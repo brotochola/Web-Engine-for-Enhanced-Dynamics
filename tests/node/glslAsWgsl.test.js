@@ -84,6 +84,11 @@ test('a texture read, a constant and an out parameter: the texture the test decl
     functions: ['weedAt'], given: '@group(0) @binding(0) var uRows: texture_2d<f32>;\n@group(0) @binding(1) var uRowsSampler: sampler;',
   });
   assert.deepEqual(wgslCall(lod, 'weedAt(uv)', { uv: [0.75, 0.25] }, { resources: { uRows: rows } }), [1, 2, 3, 4]);
+  // A call with out parameters in an if's condition: made before the if, its outs assigned, the condition reading its value.
+  const branches = glslAsWgsl('bool weedHalf(float x, out float h, out float t) {\n  h = x * 0.5;\n  t = x * 3.0;\n  return x > 1.0;\n}\n' +
+    'float weedUse(float x) {\n  float h;\n  float t;\n  if (!weedHalf(x, h, t)) {\n    return -h;\n  }\n' +
+    '  if (weedHalf(x + 1.0, h, t) && t > 0.0) return h + t;\n  return 0.0;\n}\n', { functions: ['weedHalf', 'weedUse'] });
+  assert.deepEqual([0.5, 4].map((x) => wgslCall(branches, 'weedUse(x)', { x }, { returns: 'f32' })), [-0.25, 17.5]);
 });
 
 test('a counted loop with break and continue, and mod: the loop as WGSL runs it, mod as GLSL defines it', () => {

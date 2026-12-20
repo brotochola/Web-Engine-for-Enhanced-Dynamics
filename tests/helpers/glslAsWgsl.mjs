@@ -7,9 +7,9 @@
 // uintBitsToFloat and floatBitsToUint, unpackHalf2x16, inversesqrt, mod, texture, texelFetch, textureLod and textureSize (the test
 // declares a function's texture, and for a sample its sampler, `<texture>Sampler`), a counted for loop with break and
 // continue, discard, an out parameter (a private global the test reads after the call, `<function>_<parameter>`, which a
-// call statement assigns to its argument), and a function written on one line. Anything else (a while loop, an inout
-// parameter, a struct) is not handled: a test passes its own WGSL for such a function (`given`), and a construct the
-// reader does not know fails the run.
+// call statement, or an if whose condition makes the call, assigns to its argument), and a function written on one line.
+// Anything else (a while loop, an inout parameter, a struct) is not handled: a test passes its own WGSL for such a
+// function (`given`), and a construct the reader does not know fails the run.
 
 import { runWgsl, wgslEntry, wgslResources } from './wgslRun.mjs';
 
@@ -292,7 +292,8 @@ function statement(text, types) {
     const open = s.indexOf('(');
     const end = closing(s, open);
     const body = s.slice(end + 1).trim();
-    return `${branch[1]} (${expression(s.slice(open + 1, end), types)}) { ${statement(body, types)} }`;
+    const { before, condition } = outCalls(branch[1], s.slice(open + 1, end), types);
+    return `${before}${branch[1]} (${expression(condition, types)}) { ${statement(body, types)} }`;
   }
   if (s.startsWith('else ')) return `else { ${statement(s.slice(5), types)} }`;
   if (s === 'return' || s === 'break' || s === 'continue' || s === 'discard') return `${s};`;
@@ -314,6 +315,29 @@ function statement(text, types) {
   const assign = /^([\w.[\]]+) ([-+*/|&]?=) ([\s\S]*)$/.exec(s);
   if (assign) return `${assign[1]} ${assign[2]} ${expression(assign[3], types)};`;
   throw new Error(`glslAsWgsl: no WGSL for the statement ${s}`);
+}
+
+/**
+ * An if's condition whose calls have out parameters: each such call made before the if (its value a let, its out arguments
+ * assigned from their globals, as callStatement does) and read in the condition by its let. An else if cannot have one.
+ * The call is made whatever an && or || before it decides (GLSL would skip it): the engine's conditions do not rely on that.
+ */
+function outCalls(kind, condition, types) {
+  let before = '';
+  let c = condition;
+  for (const m of [...condition.matchAll(/\b(\w+)\(/g)].reverse()) {
+    const outs = types[`${m[1]}(out)`] ?? [];
+    if (!outs.length) continue;
+    if (kind !== 'if') throw new Error(`glslAsWgsl: an else if calls ${m[1]}, which has an out parameter`);
+    const end = closing(c, m.index + m[1].length);
+    const args = splitTop(c.slice(m.index + m[1].length + 1, end), ',').map((x) => x.trim());
+    const given = args.filter((_, i) => !outs.some(([at]) => at === i)).map((a) => expression(a, types));
+    const name = `weedOut${types['#outCalls'] = (types['#outCalls'] ?? 0) + 1}`;
+    types[name] = types[`${m[1]}()`];
+    before += `let ${name} = ${m[1]}(${given.join(', ')}); ${outs.map(([at, global]) => `${args[at]} = ${global};`).join(' ')} `;
+    c = `${c.slice(0, m.index)}${name}${c.slice(end + 1)}`;
+  }
+  return { before, condition: c };
 }
 
 /**
@@ -352,7 +376,10 @@ function body(text, types) {
     } else if (depth === 0 && ch === '{') {
       const head = text.slice(from, i).trim();
       const branch = /^(else if|if) \(([\s\S]*)\)$/.exec(head);
-      if (branch) out.push(`${branch[1]} (${expression(branch[2], types)}) {`);
+      if (branch) {
+        const { before, condition } = outCalls(branch[1], branch[2], types);
+        out.push(`${before}${branch[1]} (${expression(condition, types)}) {`);
+      }
       else if (head === 'else') out.push('else {');
       else if (/^for \(/.test(head)) out.push(forHead(head, types));
       else if (head === '') out.push('{');
