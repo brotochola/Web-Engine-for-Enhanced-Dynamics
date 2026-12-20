@@ -2,7 +2,7 @@
 // and writes Transform's columns where the scene keeps them, the engine block, and walks the child list in the block's
 // childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
 // offsets, written by each worker with the same values. A scene without the engine block, or with one of the columns
-// outside it, keeps ChildLinks' walk in JavaScript (childLinks.js walk and walkMixed, the kernel's twins).
+// outside it, keeps ChildLinks' walk in JavaScript (childLinks.js walk, the kernel's twin; said once beside the block).
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { engineWasmUrl } from '../wasm/engine.js';

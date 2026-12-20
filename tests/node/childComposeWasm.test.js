@@ -1,5 +1,5 @@
 // N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c through childComposeClient.js) against
-// ChildLinks' walk in JavaScript (walk, walkMixed), on two copies of one world: the same poses to the bit, the same
+// ChildLinks' walk in JavaScript (walk), on two copies of one world: the same poses to the bit, the same
 // orphans queued, the same children left alone. And two logic workers on the one list in the childWalk region: the
 // one that did not build it takes it as it is, and builds it again when the links change.
 import test from 'node:test';
@@ -172,7 +172,31 @@ test('the kernel poses pairs, fans and chains as the JavaScript walk does, to th
   });
 });
 
-test('a kinematic child gets its height and keeps its pose, as in walkMixed', async () => {
+test("the cos and sin kept per entry are floats in both walks: a child turns by its parent's turn and them", async () => {
+  const p = await pair(8, {
+    build(w) {
+      link(w, 4, 0, 10, 0, 0.3);
+      link(w, 5, 1, 10, 0, -2.2);
+    },
+  });
+  turnRoots(p.a, 2, [0, 1]);
+  turnRoots(p.b, 2, [0, 1]);
+  p.js.compose();
+  p.wasm.compose();
+  const f = Math.fround;
+  for (const w of [p.a, p.b]) {
+    for (const [c, r] of [[4, 0], [5, 1]]) {
+      const lc = f(Math.cos(w.localRot[c]));
+      const ls = f(Math.sin(w.localRot[c]));
+      assert.equal(w.rotC[c], f(w.rotC[r] * lc - w.rotS[r] * ls), `rotC[${c}]`);
+      assert.equal(w.rotS[c], f(w.rotS[r] * lc + w.rotC[r] * ls), `rotS[${c}]`);
+    }
+  }
+  assert.equal(p.kernel.region.cos.BYTES_PER_ELEMENT, 4);
+  assert.equal(childWalkBytes(4096) - childWalkBytes(0), 4096 * 18, '18 B an entity: cos, sin, list, turn, kind, queued');
+});
+
+test('a kinematic child gets its height and keeps its pose, as in the JavaScript walk', async () => {
   const p = await pair(16, {
     build(w) {
       for (let k = 0; k < 4; k++) link(w, 4 + k, k, 10, 0, 0.5);
@@ -264,13 +288,45 @@ test('two logic workers on the one list: the one that did not build it takes it,
   sameBits(p.b, p.a, 'after the link');
 });
 
-test('a column outside the kernel\'s memory keeps the walk in JavaScript', async () => {
+/** What console.warn said while `run` ran. */
+function warningsOf(run) {
+  const said = [];
+  const warn = console.warn;
+  console.warn = (...a) => said.push(a.join(' '));
+  try {
+    run();
+  } finally {
+    console.warn = warn;
+  }
+  return said;
+}
+
+test('a column outside the kernel\'s memory keeps the walk in JavaScript, said once; without the block, nothing is said', async () => {
   const p = await pair(8, {
     build(w) {
       link(w, 4, 0, 10, 0, 0);
+      link(w, 5, 1, 10, 0, 0);
+      w.rbActive[5] = 1;
+      w.rbKinematic[5] = 1;
     },
   });
-  p.wasm.bindPose(new Float32Array(8), p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active);
+  const x = new Float32Array(8);
+  p.wasm.bindPose(x, p.b.y, p.b.rotation, p.b.rotC, p.b.rotS, p.b.active);
   assert.equal(connectChildKernel(p.wasm, p.kernel), false);
   assert.equal(p.wasm.kernelOn, false);
+  turnRoots(p.b, 0, [0, 1]);
+  x.set(p.b.x);
+  const said = warningsOf(() => {
+    p.wasm.compose();
+    p.wasm.compose();
+  });
+  assert.equal(said.length, 1, 'once');
+  assert.match(said[0], /the child walk runs in JavaScript although the scene has the engine block/);
+  assert.equal(x[4], x[0] + 10, 'the JavaScript walk wrote the body-less child');
+  assert.equal(x[5], 0, 'and left the kinematic one to Box2D');
+  assert.notEqual(p.b.z[5], 0, 'with its height');
+  // A ChildLinks with no engine block (plain node tests, lockstep harnesses): its JavaScript walk is the only one.
+  turnRoots(p.a, 0, [0, 1]);
+  assert.deepEqual(warningsOf(() => p.js.compose()), [], 'nothing said');
+  assert.equal(p.a.x[4], p.a.x[0] + 10, 'and it walks');
 });

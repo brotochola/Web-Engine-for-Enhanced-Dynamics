@@ -16,6 +16,8 @@ import { Box2d } from '../../src/core/box2d.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
+import { LINK_KINEMATIC } from '../../src/components/transformLayout.js';
+import { ChildLinks } from '../../src/core/childLinks.js';
 import { createMovedBodiesSab, getMovedBodiesViews } from '../../src/box2d/box2dMovedBodies.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
@@ -107,6 +109,9 @@ test('a kinematic child follows its moving, turning kinematic parent and pushes 
   const crate = Block.spawn({ x: 2.8, y: 3.1, width: 1, height: 1 });
   const spark = Spark.spawn({ parent: hammer, localY: 1 }); // body-less: a grandchild hanging from the hammer
   assert.ok(arm && hammer && crate && spark);
+  // The end of the logic frame that spawned them, before physics' next step: logic's walk lists the hammer (physics drives
+  // a kinematic child from the first step after that; the test below has a step before it).
+  logic.afterUpdate();
   let worst = 0;
   for (let f = 0; f < 90; f++) {
     sc.step();
@@ -162,4 +167,48 @@ test("a teleport of the parent places its kinematic child at once, still, and li
   near(base.y, -20, 1e-5, 'nothing stepped');
   near(tool.x, 50, 1e-5, 'placed while paused: x');
   near(tool.y, -15, 1e-5, 'y');
+});
+
+test("physics makes no child list of its own while logic's lists no kinematic child, and drives one once it does", () => {
+  const sc = scene(0);
+  // Whose ChildLinks rebuilt its list: physics' (its drive) or logic's (its walk).
+  const rebuilds = [];
+  const rebuild = ChildLinks.prototype.rebuild;
+  ChildLinks.prototype.rebuild = function (version) {
+    rebuilds.push(this.drives ? 'physics' : 'logic');
+    return rebuild.call(this, version);
+  };
+  try {
+    const cart = Block.spawn({ x: 0, y: 0, width: 2, height: 1, isKinematic: true, vx: 1 });
+    const flag = Spark.spawn({ parent: cart, localX: 1 });
+    const tail = Spark.spawn({ parent: cart, localX: -1 });
+    assert.ok(cart && flag && tail);
+    for (let f = 0; f < 3; f++) sc.step();
+    assert.deepEqual(rebuilds, ['logic'], 'body-less children only: logic lists them, physics builds nothing');
+    assert.equal(Transform.links[LINK_KINEMATIC], 0, 'none kinematic, logic says');
+    assert.equal(logic._childLinks.up.length, 0, "logic's keeps no parent entries (only physics' drive walks up)");
+    near(flag.x, cart.x + 1, 1e-5, 'the body-less children follow');
+    near(tail.x, cart.x - 1, 1e-5, 'both');
+
+    const hook = Block.spawn({ parent: cart, localX: 3, width: 0.5, height: 0.5, isKinematic: true });
+    assert.ok(hook);
+    sc.step();
+    assert.equal(Transform.links[LINK_KINEMATIC], 1, "logic's walk listed the kinematic child at the end of the frame");
+    sc.step();
+    assert.deepEqual(rebuilds, ['logic', 'logic', 'physics'], 'physics built its list from the next step');
+    near(hook.x, composed(cart, 3, 0).x, 1e-4, 'and drove the child to its offset: x');
+    near(hook.y, composed(cart, 3, 0).y, 1e-4, 'y');
+    sc.step();
+    near(hook.vx, cart.vx, 1e-4, "then at its parent's velocity");
+
+    hook.despawn();
+    sc.step();
+    assert.equal(Transform.links[LINK_KINEMATIC], 0, 'gone: none kinematic again');
+    const after = rebuilds.length;
+    for (let f = 0; f < 3; f++) sc.step();
+    assert.equal(rebuilds.length, after, 'and nobody rebuilds a list while no link changes');
+    near(flag.x, cart.x + 1, 1e-5, 'the body-less children still follow');
+  } finally {
+    ChildLinks.prototype.rebuild = rebuild;
+  }
 });

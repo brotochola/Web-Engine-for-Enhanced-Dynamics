@@ -395,7 +395,7 @@ walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
 
 | Property   | Value |
 | ---------- | ----- |
-| **Size**   | `childWalkBytes(entities)`: a 16-byte header, the table (88 bytes), then 26 bytes an entity |
+| **Size**   | `childWalkBytes(entities)`: a 16-byte header, the table (88 bytes), then 18 bytes an entity |
 | **Writer** | the logic worker composing the trees (`childLinks.js` rebuild and walk, `childComposeClient.js`) |
 | **Reader** | the same; no other worker |
 

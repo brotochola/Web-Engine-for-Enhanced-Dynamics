@@ -1,8 +1,8 @@
-/* Logic's walk of the entity trees (N-711: src/core/childLinks.js walk and walkMixed, its JavaScript twins): each
-   body-less child where its parent is, each child's height, in the child list's depth order, so a parent is written
-   before its children read it. The arithmetic is the JavaScript's, in doubles, each result stored as a float; a child's
-   localRotation's cos and sin are musl's (fdlibmSincos.h), kept per entry until it changes, as the JavaScript keeps
-   Math.cos's (tests/node/childComposeWasm.test.js holds the two walks to the same poses).
+/* Logic's walk of the entity trees (N-711: src/core/childLinks.js walk, its JavaScript twin): each body-less child
+   where its parent is, each child's height, in the child list's depth order, so a parent is written before its children
+   read it. The arithmetic is the JavaScript's, in doubles, each result stored as a float; a child's localRotation's cos
+   and sin are musl's (fdlibmSincos.h), kept per entry as floats until it changes, as the JavaScript keeps Math.cos's
+   (tests/node/childComposeWasm.test.js holds the two walks to the same poses).
    Two cases go back to the caller, which is the only one that writes the orphan ring (with Atomics) and the only one
    with the large reduction of an angle: the walk stops at the entry and returns it, and the caller calls it again from
    there. Rare (a parent despawned, a localRotation past 2^20 * pi/2 rad), and nothing after the loop (E-668).
@@ -28,8 +28,8 @@
     const uint8_t *kind = PTR(const uint8_t, KIND);                                                                  \
     const uint8_t *queued = PTR(const uint8_t, QUEUED);                                                              \
     float *turn = PTR(float, TURN);                                                                                  \
-    double *cosT = PTR(double, COS);                                                                                 \
-    double *sinT = PTR(double, SIN);                                                                                 \
+    float *cosT = PTR(float, COS);                                                                                   \
+    float *sinT = PTR(float, SIN);                                                                                   \
     const ID_T *parent = PTR(const ID_T, PARENT);                                                                    \
     const uint8_t *active = PTR(const uint8_t, ACTIVE);                                                              \
     const int32_t *life = PTR(const int32_t, LIFE);                                                                  \
@@ -64,8 +64,8 @@
         double s, co;                                                                                                \
         if (!weed_sincos((double)lr, &s, &co)) return k;                                                             \
         turn[k] = lr;                                                                                                \
-        cosT[k] = co;                                                                                                \
-        sinT[k] = s;                                                                                                 \
+        cosT[k] = (float)co;                                                                                         \
+        sinT[k] = (float)s;                                                                                          \
       }                                                                                                              \
       const double pc = rotC[p];                                                                                     \
       const double ps = rotS[p];                                                                                     \

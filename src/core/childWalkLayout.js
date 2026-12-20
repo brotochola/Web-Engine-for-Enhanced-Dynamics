@@ -17,24 +17,24 @@ const HEADER_BYTES = 16;
 const TABLE_BYTE = HEADER_BYTES;
 const TABLE_BYTES = ((CHILD_COMPOSE_SLOTS.length * 4 + 7) & ~7) >>> 0;
 
-/** The region's bytes for `entities` slots: header, table, then cos and sin (f64), list (i32), turn (f32), kind, queued. */
+/** The region's bytes for `entities` slots: header, table, then cos and sin (f32), list (i32), turn (f32), kind, queued. */
 export function childWalkBytes(entities) {
   const e = entities | 0;
-  return (HEADER_BYTES + TABLE_BYTES + e * 26 + 7) & ~7;
+  return (HEADER_BYTES + TABLE_BYTES + e * 18 + 7) & ~7;
 }
 
 /**
  * The region's views at byte `at` of `buffer` (8-aligned), for `entities` slots.
- * @returns {{ built: Int32Array, tableByte: number, table: Uint32Array, cos: Float64Array, sin: Float64Array,
+ * @returns {{ built: Int32Array, tableByte: number, table: Uint32Array, cos: Float32Array, sin: Float32Array,
  *   list: Int32Array, turn: Float32Array, kind: Uint8Array, queued: Uint8Array }}
  */
 export function childWalkViews(buffer, at, entities) {
   const e = entities | 0;
   let byte = at + HEADER_BYTES + TABLE_BYTES;
-  const cos = new Float64Array(buffer, byte, e);
-  byte += e * 8;
-  const sin = new Float64Array(buffer, byte, e);
-  byte += e * 8;
+  const cos = new Float32Array(buffer, byte, e);
+  byte += e * 4;
+  const sin = new Float32Array(buffer, byte, e);
+  byte += e * 4;
   const list = new Int32Array(buffer, byte, e);
   byte += e * 4;
   const turn = new Float32Array(buffer, byte, e);
