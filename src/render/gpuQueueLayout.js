@@ -242,9 +242,10 @@ function align4(n) {
  *   the update lists hold an update and a texture update a row (every row marked since Pixi's last keyed frame)
  * @param {boolean} [pixiPacks] E-678: Pixi packs the sprites (preRender.packGpuSprites 'pixi', in rows of its own): the
  *   regions only pre-render's pack writes (the instances, the glow rows, the G-buffer words) hold none (maxPacked 0).
- *   The light slots' caps (maxSun, maxStamp) stay by maxSprites.
  * @param {number} [queueRows] the render queue's rows (renderer.maxVisibleRenderables; E-678: a piece character is one
- *   row, `maxSprites` its layers' instances): the glow region's words (default maxSprites, a queue without pieces)
+ *   row, `maxSprites` its layers' instances): the glow region's words and the light slots' caps (maxSun, maxStamp: the
+ *   caster scan writes a row a queue row at most, a piece root's one whatever its layers, which Pixi expands); default
+ *   maxSprites, a queue without pieces
  * @param {boolean} [glowsAdded] lighting.lightGlow is 'add' (the halos in a batch of their own, which pre-render pack mode
  *   lists into the glow region); with 'sorted' they are rows of the entities and the region holds none
  */
@@ -261,11 +262,13 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
     : 0;
   const perLight = shadowOn ? Math.max(0, lighting.maxShadowsPerLight | 0) : 0;
   const perEnt = shadowOn ? Math.max(0, lighting.maxShadowsPerEntity | 0) : 0;
+  // N-713's light slot follower: the sun's casters and the stamp's are queue rows (gpuPack.c casters_keyed_scan: a row a
+  // caster in the queue's order, a piece root one row with its layers in its code, PIECE_CAST_LAYER0), not instances.
   let stamp = 0;
   if (shadowOn && castLights > 0) {
-    const lightCap = perLight > 0 ? perLight : sprites;
+    const lightCap = perLight > 0 ? perLight : rows;
     const fromLights = castLights * lightCap;
-    const fromEnt = perEnt > 0 ? sprites * perEnt : sprites * castLights;
+    const fromEnt = perEnt > 0 ? rows * perEnt : rows * castLights;
     stamp = Math.max(1, Math.min(fromLights, fromEnt));
   }
   return {
@@ -275,7 +278,7 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
     // N-713's GPU queue follower: a word a glow row, at most the queue's rows (the glow split lists some of them, a root once
     // whatever its layers), only where pre-render packs and the halos are added (E-678 had 15 floats an instance).
     maxGlow: lightsOn && glowsAdded && packed > 0 ? rows : 0,
-    maxSun: shadowOn ? sprites : 0,
+    maxSun: shadowOn ? rows : 0,
     maxStamp: stamp,
     // DX-SHADOW3D (F7): the lights a frame's stamps can go to (stampLightIds).
     maxStampLights: shadowOn ? castLights : 0,

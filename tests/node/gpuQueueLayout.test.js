@@ -307,6 +307,30 @@ test('N-713\'s GPU queue follower: the glow region holds a word a queue row, whe
   assert.equal(gpuQueueCaps(rows, lighting, true, true, false, undefined, true).maxGlow, rows);
 });
 
+test('N-713\'s light slot follower: the light slots\' caps count the queue\'s rows (a caster row a row), not its instances', () => {
+  const rows = 500;
+  const instances = 8000;
+  for (const pixiPacks of [false, true]) {
+    // No cap a light or an entity: every caster row to every casting light.
+    const all = gpuQueueCaps(instances, { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 }, false,
+      !pixiPacks, pixiPacks, rows);
+    assert.equal(all.maxSun, rows);
+    assert.equal(all.maxStamp, 4 * rows);
+    assert.equal(all.maxStampLights, 4);
+    // A light's cap and an entity's.
+    const capped = gpuQueueCaps(instances, {
+      enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4, maxShadowsPerLight: 300, maxShadowsPerEntity: 2,
+    }, false, !pixiPacks, pixiPacks, rows);
+    assert.equal(capped.maxSun, rows);
+    assert.equal(capped.maxStamp, Math.min(4 * 300, 2 * rows));
+    assert.equal(gpuQueueCaps(instances, { enabled: true, shadows: false }, false, !pixiPacks, pixiPacks, rows).maxSun, 0);
+  }
+  // Without the queue's rows (a queue without pieces) they are the sprites, as they were.
+  const plain = gpuQueueCaps(rows, { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 });
+  assert.equal(plain.maxSun, rows);
+  assert.equal(plain.maxStamp, 4 * rows);
+});
+
 test('E-162: the header carries an indexed frame\'s rows and slot pairs\' generation, and a cleared header none', () => {
   const caps = gpuQueueCaps(8, null, true);
   const views = createGpuQueueViews(new ArrayBuffer(computeGpuQueueBufferSize(caps)), caps);

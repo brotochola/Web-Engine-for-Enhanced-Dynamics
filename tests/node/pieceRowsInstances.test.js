@@ -32,8 +32,14 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_WORDS, GPU_KEYED_TINT_WORDS,
 } from '../../src/render/gpuPackClient.js';
-import { GPU_GLOW_ROW_WORDS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, POSE_BLOCKS } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_GLOW_ROW_WORDS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
+  PIECE_CAST_ROOT_STEP, POSE_BLOCKS, floatFrameWord,
+} from '../../src/render/gpuQueueLayout.js';
+import { packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
 import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { KeyedCasterRows } from '../../src/render/keyedCasterRows.js';
+import { computeLightSlotBytes, createLightSlotViews } from '../../src/render/lightSlots.js';
 import { ROW_LAYER_SHIFT, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { keyedPoseRecordCap, renderQueueMemoryMap } from '../../src/util/renderQueueMemory.js';
@@ -148,7 +154,7 @@ test('a piece character is a queue row: the queue\'s regions by row, the instanc
   assert.equal(L.pixiKeyPoseRecordCap, keyedPoseRecordCap(rows), 'the pose records, a quad of queue rows each');
   assert.equal(L.pixiKeyUpdateRows, rows, 'the keyed updates, a queue row each');
   assert.equal(scene.gpuQueueCaps.maxSprites, instances, 'the GPU queue\'s sprites');
-  // Pixi packs: the GPU queue holds its header (the light slots' caps stay by the instances).
+  // Pixi packs: the GPU queue holds its header.
   assert.equal(scene.gpuQueueCaps.maxPacked, 0, 'no instances in the GPU queue where Pixi packs');
   const gpuQueueBytes = L.gpuBByte - L.gpuAByte;
   assert.ok(gpuQueueBytes >= computeGpuQueueBufferSize(scene.gpuQueueCaps) && gpuQueueBytes < 4096,
@@ -216,6 +222,56 @@ test('N-713\'s GPU queue follower: where pre-render packs, the glow region is a 
       assert.equal(gq.glowU32.length, 0);
     }
     assert.ok(L.gpuBByte - L.gpuAByte >= computeGpuQueueBufferSize(caps));
+  }
+});
+
+test('N-713\'s light slot follower: a frame whose every queue row is a casting piece root fits the light slot\'s sun rows, a row a root, which the maps expand', async () => {
+  const asset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+  const layers = layersOf(asset);
+  AdobeAnimRegistry.clearForSceneUnload();
+  try {
+    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+    // Every entity a character: every queue row can be a root that casts.
+    const lit = { enabled: true, shadows: true, maxLights: 8, maxShadowCastingLights: 4 };
+    const scene = await quietly(() => pieceScene(asset, {}, undefined, lit, ENTITIES));
+    const rows = scene.maxVisibleRenderables;
+    assert.equal(scene.maxSpriteInstances, rows * layers);
+    // The caps: the sun's casters a queue row each, the stamp's four lights' worth of them (no cap a light or an entity).
+    const caps = scene.gpuQueueCaps;
+    assert.equal(caps.maxSun, rows, 'a sun caster row a queue row');
+    assert.equal(caps.maxStamp, 4 * rows, 'a stamp row a queue row and a light');
+    const L = scene.renderQueueMemory.layout;
+    assert.equal(L.lightSlots.bytes, computeLightSlotBytes(caps), 'the light slots by those caps');
+    const slot = createLightSlotViews(scene.renderQueueMemory.buffer, caps, L.lightSlots.aByte);
+    assert.equal(slot.sun.length, rows * GPU_KEYED_CASTER_FLOATS);
+    await quietly(() => bindPixi(px, scene));
+    // The frame: every row a piece root with every layer of the fixture's largest frame, keyed by its entity, casting.
+    const q = { ...px.renderQueueBuffers[0], count: rows };
+    for (let i = 0; i < rows; i++) {
+      q.x[i] = 3 * i;
+      q.y[i] = 5 * i;
+      q.rotC[i] = 1;
+      q.rotS[i] = 0;
+      q.scaleX[i] = q.scaleY[i] = 1;
+      q.textureId[i] = 0xffffff;
+      q.pieces[i] = layers;
+      q.key[i] = i;
+      q.type[i] = 6;
+      q.shadowH[i] = 1;
+    }
+    // The scan the lighting worker runs into the slot (shadowPack.js _packGpuSun), at its cap: every root, a row each.
+    const n = packKeyedCastersScanWasm(px._pixiGpuPack, q, rows, slot.sun, L.pixiKeyBase, caps.maxSun);
+    assert.equal(n, rows, 'every root cast, none past the slot');
+    for (let c = 0; c < n; c++) {
+      const word = floatFrameWord(slot.sun[c * GPU_KEYED_CASTER_FLOATS + 3]);
+      if (word !== PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * layers) assert.fail(`row ${c}: its root code`);
+    }
+    // The maps' copy (shadowMaps.js: a capacity of the slot's caps) casts every layer of every root.
+    const casters = new KeyedCasterRows({ capacity: Math.max(caps.maxSun, caps.maxStamp), useWebGpu: false });
+    const geometry = casters.commit(slot.sun, n, GPU_KEYED_CASTER_FLOATS, null, true);
+    assert.equal(geometry.instanceCount, rows * layers, 'a row a layer');
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
   }
 });
 
