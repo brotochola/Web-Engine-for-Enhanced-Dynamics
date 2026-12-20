@@ -78,8 +78,9 @@ export function setupSetters(GameObject, n) {
   SpriteRenderer.animationRate = new Float32Array(n);
   SpriteRenderer.animationEndSeen = new Uint32Array(n);
   if (noteEntityType !== null) noteEntityType(0, PoseWalker);
-  // E-692: the moved marks the pose methods set, where this tree has them.
+  // E-692: the moved marks the pose methods set, where this tree has them; E-699: the turned marks the rotation's set.
   if (Transform._poseMoved !== undefined) Transform._poseMoved = new Uint8Array(n);
+  if (Transform._poseTurned !== undefined) Transform._poseTurned = new Uint8Array(n);
   const has = { RigidBody: true, SpriteRenderer: true, MeshRenderer: false, adobeAnimComponent: false, Box2dBody: false };
   const entities = [];
   for (let i = 0; i < n; i++) {
@@ -103,6 +104,7 @@ export function resetSetters() {
     SpriteRenderer.keyedDirty, SpriteRenderer.animationStart, SpriteRenderer.animationRate,
     SpriteRenderer.animationEndSeen]) a.fill(0);
   if (Transform._poseMoved !== undefined) Transform._poseMoved.fill(0);
+  if (Transform._poseTurned !== undefined) Transform._poseTurned.fill(0);
   for (const a of [Transform.rotC, SpriteRenderer.alpha, SpriteRenderer.scaleX, SpriteRenderer.scaleY,
     SpriteRenderer.isAnimated]) a.fill(1);
 }
