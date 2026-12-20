@@ -84,6 +84,7 @@ import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
+import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
 import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
@@ -131,6 +132,7 @@ import {
   captureSources,
   setCapturePaused,
   setCaptureRanges,
+  bindCaptureKernel,
   wholeCaptures,
   writeCapture,
 } from '../util/logicCapture.js';
@@ -692,6 +694,8 @@ class LogicWorker extends AbstractWorker {
     this._capture = collect && data.renderQueueMemory
       ? bindCapture(data.renderQueueMemory.buffer, collect.logicPoseHeaderByte | 0, collect.logicPoseBytes, collect.entities | 0)
       : null;
+    // E-697: the capture copies the marked poses with engine.wasm's kernel (before its sources are bound).
+    if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
   }
 
   shouldReportReadyAfterInit() {
