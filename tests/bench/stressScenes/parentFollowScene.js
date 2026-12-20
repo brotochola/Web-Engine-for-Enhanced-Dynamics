@@ -30,6 +30,10 @@
  *                         step) instead, so its drawn travel shows how pre-render picks physics' poses with nothing from
  *                         logic in between; default pose (the setters)
  *   ?physics=0            physics off (physics.enabled false: no Box2D, no RigidBody, no Collider); default 1
+ *   ?local=animated       the turret orbits its hull: a new local pose every logic tick (localX, localY on a circle of
+ *                         LOCAL_RADIUS px, localRotation the orbit's angle), so its drawn offset from the hull says which
+ *                         tick's local pose it was composed with (N-701: with a logic frame held, the one of the hull's
+ *                         drawn pose); default fixed (local (0, 0))
  *   ?art=apc              the demo's pictures (a directional hull of 8 frames, a directional turret aiming round at 1.3
  *                         rad/s) from /tests/results/apc-repro/ (hull.json, hull_move.png, turret.json, turret_fire.png,
  *                         ground.png: copied there from the demo, not in git); default plain: a red square of 32 px and a
@@ -52,6 +56,7 @@ const PHYSICS = P?.get('physics') !== '0';
 const BODY = PHYSICS && P?.get('body') === '1';
 const VELOCITY = BODY && P?.get('move') === 'velocity';
 const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+const LOCAL_ANIMATED = P?.get('local') === 'animated';
 
 export const stressSceneConfig = {
   requested: {
@@ -62,6 +67,7 @@ export const stressSceneConfig = {
     move: VELOCITY ? 'velocity' : 'pose',
     physics: PHYSICS ? 1 : 0,
     backend: BACKEND,
+    local: LOCAL_ANIMATED ? 'animated' : 'fixed',
   },
 };
 
@@ -81,6 +87,10 @@ const DRIVE_X = WORLD / 2;
 const DRIVE_Y = WORLD / 2;
 const DRIVE_RADIUS = 600;
 const DRIVE_SPEED = 240;
+
+/** ?local=animated: the turret's orbit round its hull (px), and its angle a logic tick (rad). */
+const LOCAL_RADIUS = 24;
+const LOCAL_TURN = 0.05;
 
 /** The turret aims round at this rate (rad/ms): a new one of its 16 directions about every 0.3 s. */
 const AIM_RATE = 0.0013;
@@ -102,6 +112,7 @@ class Hull extends GameObject {
     this.y = y;
     this.ticks = 0;
     this.angle = 0;
+    this.localTicks = 0;
     if (BODY) {
       this.collider.width = 100;
       this.collider.height = 50;
@@ -122,7 +133,7 @@ class Hull extends GameObject {
       this.setTint(HULL_COLOR);
     }
     if (FOLLOW === 'once') Camera.followEntity(this.index, 0, EASE, 1);
-    Turret.spawn({ parent: this, localX: 0, localY: 0 });
+    this.turret = Turret.spawn({ parent: this, localX: LOCAL_ANIMATED ? LOCAL_RADIUS : 0, localY: 0 });
   }
 
   tick(dtRatio, deltaTime) {
@@ -154,6 +165,16 @@ class Hull extends GameObject {
       const heading = this.angle + Math.PI / 2;
       this.rotation = heading;
       if (ART === 'apc') this.directionalSprite.facing = heading;
+    }
+    if (LOCAL_ANIMATED) {
+      // The turret's local pose of this tick: logic composes it on the hull's pose of this tick (N-711).
+      // steps: the lane's tick, which the hull's drawn x tells; else a count of its own.
+      const tick = MOTION === 'steps' ? this.ticks : (this.localTicks = (this.localTicks + 1) % 10000);
+      const turn = tick * LOCAL_TURN;
+      const local = this.turret.transform;
+      local.localX = LOCAL_RADIUS * Math.cos(turn);
+      local.localY = LOCAL_RADIUS * Math.sin(turn);
+      local.localRotation = turn;
     }
     if (FOLLOW === 'rigid') Camera.followEntity(this.index, 0, 1);
     else if (FOLLOW === 'ease') Camera.followEntity(this.index, 0, EASE, dtRatio);
