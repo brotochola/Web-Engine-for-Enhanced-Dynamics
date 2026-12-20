@@ -26,12 +26,11 @@ clamp.
 vector registers. In the run of four, V8 kept the third one on the stack, a store and a load each run. One register
 holds both now. In the kernel, 700 000 sprites: 3.20 → 3.03 ms; the scenes, bound by other work, are unchanged.
 
-**Columns a line apart (E-691), not merged yet.** Each column now starts a cache line past the line after the one
+**Columns a line apart (E-691).** Each column now starts a cache line past the line after the one
 before, so two columns never share an address modulo 4 KB. Before, with an entity count that was a multiple of 1 024,
 a store to one column and a load from another could look alike to the processor, and the load waited (4K aliasing).
 In the kernels: preRenderEmit at 16 384 sprites −16.5 %, collect −1 to −3.5 %. In the scenes it is neutral. A first
-keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise. It waits for the
-owner's word.
+keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise.
 
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 

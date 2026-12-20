@@ -28,6 +28,11 @@ In the next release (since v0.23.0):
   itself: each frame it set the zoom and the position, so the zoom was drawn a frame late. Now the wheel sets the target
   zoom and a zoom anchor at the pointer, and the camera that draws eases toward it, keeping the point under the pointer
   on its pixel. The zoom is eased in one place only, and nothing changes for a game. No API change.
+- **Columns never share an address modulo 4 KB** (E-691). Each column of a component, and each region of the engine's
+  memory, starts a cache line past the line after the one before. With an entity count that was a multiple of 1 024,
+  a store to one column and a load from another could look alike to the processor, and the load waited (4K
+  aliasing). In the kernels: the sprite emit at 16 384 sprites −16.5 %, the cull −1 to −3.5 %; the scenes measured
+  are unchanged. Each column takes up to 128 bytes more. No API change.
 
 In v0.23.0 (since v0.22.0):
 

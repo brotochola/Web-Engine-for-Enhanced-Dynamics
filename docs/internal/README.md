@@ -12,11 +12,11 @@ measure:all v0.22.0 against v0.23.0 (R-3018, saved in measures/): health green o
 −63 %; pre-render's moves within the virtual machines' noise (`E-693` stays open).
 **Merged since v0.23.0:** `E-697` and `E-699` (logic's capture: wasm SIMD marks, by column group), `N-722` (pre-render's
 POSE writers: a row's z and turn words in one register), `N-716` (closed: the free camera's docs, and its point moved
-by every position set), `N-717` (the free camera's wheel zoom eased once, in the drawn camera, about a zoom anchor).
-**Ready, waiting for the owner's word:** `E-691` (each column a line past the one before: no 4K aliasing; branch
-e691-column-pad merged with main and green; kernels −1 to −16.5 %, scenes neutral).
-**Next:** `N-714` (a body-less child under a body drawn 1-2 ticks ahead) and `E-700` (the capture's mark columns on a
-line), each on its own branch; then logic's capture (`E-701`, `E-698`, `E-696`), `E-695`, `E-693`,
+by every position set), `N-717` (the free camera's wheel zoom eased once, in the drawn camera, about a zoom anchor),
+`E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral).
+**Next:** `N-714` (a body-less child under a body drawn 1-2 ticks ahead) and `E-701` (a pending summary per chunk, so a
+still world scans only its marks), each on its own branch (`E-700` dropped: aligning the marks bought nothing); then
+logic's capture (`E-698`, `E-696`), `E-695`, `E-693`,
 `N-715`; `E-523`, `N-691`; `E-657` and `E-663` wait for the owner's choice. The map of edges (`E-679`) runs its Radeon
 cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
 (`Keyboard.a`), typed in weed.d.ts (b2f01d5e).
