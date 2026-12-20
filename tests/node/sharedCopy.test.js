@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
-import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_POSE_FLOATS, SPLIT_ROW_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -90,10 +90,10 @@ test('a batch in the arena copies its pose stream in as a batch with arrays of i
   const inArena = splitBatch(true, n);
   assert.equal(inArena.batch.data.buffer, inArena.arena.buffer, 'the pose stream lives in the arena');
   for (const k of [plain, inArena]) {
-    k.batch._arena.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_POSE_FLOATS);
+    k.batch._arena.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_ROW_FLOATS);
   }
   assert.equal(inArena.copies.count, 1, 'by memory.copy');
-  assert.deepEqual(bytes(inArena.batch.data, (n - 3) * SPLIT_POSE_FLOATS), bytes(plain.batch.data, (n - 3) * SPLIT_POSE_FLOATS));
+  assert.deepEqual(bytes(inArena.batch.data, (n - 3) * SPLIT_ROW_FLOATS), bytes(plain.batch.data, (n - 3) * SPLIT_ROW_FLOATS));
   // A source outside the shared memory: TypedArray.set, the same bytes.
   const elsewhere = Float32Array.from({ length: 40 }, (_, i) => i * 0.5 - 3);
   inArena.batch._arena.copyIn(inArena.batch.data, elsewhere, 40);

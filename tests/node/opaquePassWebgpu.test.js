@@ -6,7 +6,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BATCH_SPACE, InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import {
+  BATCH_SPACE, InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS, SPLIT_ROW_FLOATS,
+} from '../../src/render/instancedSpriteBatch.js';
 import { BufferUsage } from '../../src/vendor/pixi.min.js';
 import { bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
@@ -275,7 +277,9 @@ test('WebGPU\'s opaque pass stays off where it cannot draw, or its streams do no
   assert.equal(await on({ premultiplyAlpha: false }), false);
   assert.equal(await on({ opaquePass: null }), false);
   assert.equal(await on({ opaquePass: {} }), false);
-  assert.equal(await on({ opaquePass: { maxStorageBytes: N * SPLIT_POSE_FLOATS * 4 - 4 } }), false);
+  // The row stream's buffer (a word an instance: N-713's row stream follower) and the slots' must fit the binding.
+  assert.equal(await on({ opaquePass: { maxStorageBytes: N * SPLIT_ROW_FLOATS * 4 - 4 } }), false);
+  assert.equal(await on({ opaquePass: { maxStorageBytes: N * SPLIT_ROW_FLOATS * 4 } }), true);
   // A split batch without keys draws no keyed frame, so no pass either.
   const base = {
     capacity: 16, label: 'e569-off', split: true, useWebGpu: true, shaders: SHADERS,

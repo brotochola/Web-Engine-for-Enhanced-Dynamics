@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_ROW_FLOATS, batchArenaFloats } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { GPU_KEYED_TINT_WORDS, bindGpuPack, keyedExtraWords } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
@@ -249,8 +249,8 @@ async function keyedBatch(extra = {}, label = 'e448-keyed', withArena = false, w
 test('the opaque pass stays off where it cannot draw the same picture', async () => {
   const on = (await keyedBatch()).batch;
   assert.equal(on.opaque.on, true);
-  // Its pose array is the stream's own length (no pose texture rows: the pass reads the queue's poses).
-  assert.equal(on.data.length, on.capacity * SPLIT_POSE_FLOATS);
+  // Its row array is the stream's own length, a word an instance (no pose texture rows: the pass reads the queue's poses).
+  assert.equal(on.data.length, on.capacity * SPLIT_ROW_FLOATS);
   assert.equal((await keyedBatch({ blendMode: 'add' })).batch.opaque.on, false);
   assert.equal((await keyedBatch({ premultiplyAlpha: false })).batch.opaque.on, false);
   assert.equal((await keyedBatch({ opaquePass: null })).batch.opaque.on, false);

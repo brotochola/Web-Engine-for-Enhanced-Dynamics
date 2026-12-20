@@ -58,7 +58,7 @@ import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
-  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
+  GPU_POSE_FLOATS, GPU_STATIC_FLOATS, POSE_BLOCKS, gpuIndexedStaticRows, makePackContext,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
@@ -106,13 +106,19 @@ export const INSTANCED_SPRITE_FLOATS = 15;
 // the frames' tables.
 export const POSE_STATIC_FLOATS = GPU_STATIC_FLOATS;
 export const SPLIT_POSE_FLOATS = GPU_POSE_FLOATS;
+/**
+ * A split batch's row stream as it uploads it (its `data`, the CPU copy in its arena, and its two ring buffers): each
+ * instance's queue row, a u32 (row | layer << ROW_LAYER_SHIFT; the row geometries' aInstRow, stride 4; the WebGPU opaque
+ * pass's uOpPoses). The shared rows it is copied from keep SPLIT_POSE_FLOATS a sprite (the opaque rows past the stream).
+ */
+export const SPLIT_ROW_FLOATS = 1;
 
 export const BATCH_SPACE = Object.freeze({ WORLD: 0, SCREEN: 1 });
 export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
 
 /**
  * W30: the floats of the private arena (sharedCopy.createPrivateArena) Pixi's worker gives a split batch of `maxItems`
- * rows, every copy the constructor takes there counted: its instance stream (SPLIT_POSE_FLOATS a row); an indexed frame's
+ * rows, every copy the constructor takes there counted: its row stream (SPLIT_ROW_FLOATS an instance); an indexed frame's
  * slot stream and statics rows; a keyed one's slot stream, pose texture data (E-201), statics staged for a dense rewrite
  * (DX-ONEPATH), pose records' copy, updates with their texture (E-189) and tint (N-521) words, and its opaque pass's rows
  * (E-676: OPAQUE_KEYED_ROW_FLOATS a row on WebGL, fewer on WebGPU). E-685: a copy the arena has no room for is a plain
@@ -120,19 +126,20 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {number} maxItems
  * @param {object|null} keyed the batch's `keyed` option
  * @param {boolean} indexed
- * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses and updates are sized
+ * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses, updates and (N-713)
+ *   statics are sized
  * @returns {number}
  */
 export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
   if (keyed !== null) {
     const rows = batchQueueRows(maxItems, queueRows);
-    return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
+    return maxItems * (SPLIT_ROW_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
       + poseBlockFloats(rows) * POSE_BLOCKS
-      + Math.max(gpuIndexedStaticRows(maxItems), keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS
+      + keyedStaticRows(rows, keyed.keyRows) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
       + Math.max(rows, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
   }
-  return maxItems * SPLIT_POSE_FLOATS
+  return maxItems * SPLIT_ROW_FLOATS
     + (indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0);
 }
 
@@ -147,6 +154,19 @@ function batchQueueRows(capacity, queueRows) {
   const cap = Math.max(1, capacity | 0);
   const rows = queueRows | 0;
   return rows > 0 && rows < cap ? rows : cap;
+}
+
+/**
+ * N-713: the statics rows a keyed batch that draws `queueRows` queue rows holds (its texture's or storage buffer's, and
+ * the CPU copy a dense rewrite passes through): its keyed table's `keyRows`, and never fewer than a slot a queue row. A
+ * frame writes only keys below them: a keyed row its entity's, a keyless row keyBase + its row ordinal (gpuPack.c
+ * pack_keyed; a piece root's layers share its key), so the instances a piece character's layers add take none.
+ * @param {number} queueRows
+ * @param {number} keyRows
+ * @returns {number}
+ */
+function keyedStaticRows(queueRows, keyRows) {
+  return Math.max(gpuIndexedStaticRows(queueRows), keyRows | 0);
 }
 
 /**
@@ -609,7 +629,8 @@ export class InstancedSpriteBatch {
    *   never repeat one)
    * @param {number} [opts.queueRows=0] - N-704: the rows of the queue a split batch draws, when its `capacity` instances
    *   are more (a piece character's row draws its layers): its poses (fetched by queue row) and its keyed updates (a
-   *   row's statics sent once) take these rows. 0: the capacity
+   *   row's statics sent once) take these rows, and (N-713) its statics a slot a row past its keys (a keyless row's key
+   *   is its row's). 0: the capacity
    */
   constructor({
     capacity,
@@ -703,7 +724,10 @@ export class InstancedSpriteBatch {
     }
     // The keyed regions it was made with (a follower's are taken from them).
     this._keyedRegions = keyed;
-    this._floats = this.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
+    // A split batch's rows are its row stream, a word an instance (SPLIT_ROW_FLOATS: every keyed frame uploads that, by
+    // queue row); a plain batch's, INSTANCED_SPRITE_FLOATS a sprite. N-713's row stream follower: SPLIT_POSE_FLOATS an
+    // instance before, 12 bytes of it never written in the arena and 24 in the two ring buffers.
+    this._floats = this.split ? SPLIT_ROW_FLOATS : INSTANCED_SPRITE_FLOATS;
     this._strideBytes = this._floats * 4;
     // W30: in a private memory (sharedCopy.createPrivateArena) when Pixi passes one, so the copies out of the
     // render-queue memory run as memory.copy (copyIn); else arrays of the batch's own.
@@ -757,8 +781,9 @@ export class InstancedSpriteBatch {
     const poseFloats = this._keyPosesShared ? 0 : poseBlock * POSE_BLOCKS;
     const poseRows = (poseFloats > 0 && arena && arena.f32(poseFloats)) || new Float32Array(poseFloats);
     // DX-ONEPATH step 2: a follower keeps no statics of its own (its owner's texture, held words and dense copy).
+    // N-713: a keyed batch's by its queue rows and keys (keyedStaticRows), not its instances.
     const staticRows = this.indexed && keyOwner === null
-      ? Math.max(gpuIndexedStaticRows(this.capacity), this.keyed ? keyed.keyRows | 0 : 0)
+      ? (this.keyed ? keyedStaticRows(this.queueRows, keyed.keyRows) : gpuIndexedStaticRows(this.capacity))
       : 0;
     const staticFloats = staticRows * GPU_INDEXED_STATIC_FLOATS;
     this._slotData = (this.indexed && arena && arena.f32(slotFloats)) || new Float32Array(slotFloats);
@@ -1956,7 +1981,7 @@ export class InstancedSpriteBatch {
     }
     if (this._keyOwner !== null) return this._uploadKeyedShared(q, ctx);
     if (this.keyed) return this._uploadKeyed(q, ctx);
-    return this._packRefused(SPLIT_POSE_FLOATS * 4, 'a split batch draws keyed frames, and this one has no keyed regions '
+    return this._packRefused(SPLIT_ROW_FLOATS * 4, 'a split batch draws keyed frames, and this one has no keyed regions '
       + 'nor a keyed owner (keyShare)');
   }
 
@@ -2102,9 +2127,9 @@ export class InstancedSpriteBatch {
     // draw at poses the owner's frame does not hold.
     if (this._keyPosesShared && owner.pieceFrameRows === -1) return this.geometry.instanceCount | 0;
     const scan = ctx.scanCount | 0;
-    // The glows' keyless rows at the end of the owner's slot range: the owner's list holds the queue's other rows, so a
-    // frame's two sets of slots never meet.
-    if (this._keyTail) k.keyBase = owner.keyedStatics.pack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
+    // The glows' keyless rows at the end of the owner's slot range (N-713: a slot a queue row, the owner's queueRows): the
+    // owner's list holds the queue's other rows, so a frame's two sets of slots never meet.
+    if (this._keyTail) k.keyBase = owner.keyedStatics.pack.keyBase + owner.queueRows - (scan < this.capacity ? scan : this.capacity);
     k.gbufStatics = k.gbufFlags.length > 0;
     // DX-ONEPATH step 2: a layer's piece roots, one row each, expanded into their layers as the entity batch's are, in a
     // buffer whose layers' pieces columns pre-render wrote (LAYER_ROOTS). The glows (tail) hold none.
