@@ -155,8 +155,23 @@ export function wgslTypeName(type) {
   return type.name;
 }
 
-/** The shader parsed (a syntax error throws). */
-export const wgslReflect = (source) => new WgslReflect(source);
+// The last few shaders parsed, by their text: a test runs one program many times, and every run reads its reflection
+// (entries, resources, structs) more than once. Read only, never changed by a caller.
+const REFLECTED = new Map();
+const REFLECTED_KEPT = 8;
+
+/** The shader parsed (a syntax error throws): the same reflection for the same text, while it is among the last few. */
+export function wgslReflect(source) {
+  let reflect = REFLECTED.get(source);
+  if (reflect) {
+    REFLECTED.delete(source);
+  } else {
+    reflect = new WgslReflect(source);
+    if (REFLECTED.size >= REFLECTED_KEPT) REFLECTED.delete(REFLECTED.keys().next().value);
+  }
+  REFLECTED.set(source, reflect);
+  return reflect;
+}
 
 const entriesOf = (reflect) => [
   ...reflect.entry.vertex.map((e) => ['vertex', e]),
