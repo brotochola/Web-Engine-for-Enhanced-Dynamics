@@ -33038,6 +33038,26 @@
     {
       "date": "2026-12-20",
       "refs": [],
+      "records": [
+        "R-2994"
+      ],
+      "result": "",
+      "id": "E-693",
+      "kind": "speed",
+      "area": "engine",
+      "status": "open",
+      "title": "measure:all v0.22.0 against dfc7b2dd's moves not looked into yet: pre-render +4 to +17 % in most scenes (predatorCrowd +8.0 % and balls +6.7 % on Linux x64, past their limits), and five kernels slower on two machines or more: particleShot −9 to −10 %, spawnPath −3 to −5 %, auditFix −3 % (textureUnion −23.5 % on Windows), ray −3 % (hasLineOfSight −5.2 %)",
+      "aliases": [
+        "v0.23.0 measure:all leftovers",
+        "preRender +8 % predatorCrowd",
+        "particleShot -9 %"
+      ],
+      "statusText": "Found 2026-12-20 in the v0.23.0 release check (R-2994). Explained there and left: logic's cost (N-701's capture, E-692), spinLock's −17 to −21 % (F13's seqlock write, once a main frame). Two test fixes from the same run wait for the next measure:all to show them on CI: physicsWorkerEntry.test.js on Linux (9c7ba06e, not reproduced here) and raceStress's camera case (8cc2cb53, reproduced and fixed here).",
+      "next": "Each kernel A/B on this PC (v0.22.0 against main, its own microbench), then git log of what it runs since v0.22.0 for the commit that moved it; pre-render: sceneAb --profile on predatorCrowd and balls, pre-render's self time by function on each side (the capture's statics swap and dropGoneEntities are N-701's, already in R-2985). The next measure:all confirms the two test fixes."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
       "records": [],
       "result": "",
       "kind": "speed",
