@@ -1,33 +1,20 @@
 // DX-PIXELSHADOW: lighting.pixelArt's light pass: every term at the world pixel's centre and the maps read with one tap;
-// off, the five-tap pass as before. N-699: both backends' passes run on the CPU for one pixel (lightPassRun.mjs for the
-// WGSL, glslAsWgsl.mjs runGlsl for the GLSL), over a 100 x 100 canvas whose camera stands at 0.
+// off, the five-tap pass as before. N-699: both backends' passes run on the CPU for one pixel (lightPassRun.mjs), over a
+// 100 x 100 canvas whose camera stands at 0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { lightingSource } from '../../src/render/faceMap.js';
-import { runGlsl } from '../helpers/glslAsWgsl.mjs';
-import { lightPassPixel } from '../helpers/lightPassRun.mjs';
+import { lightPassGlslPixel, lightPassPixel } from '../helpers/lightPassRun.mjs';
 import { wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const GLSL = readEngineShader('lightingBasic.frag.glsl');
 const WGSL = readEngineShader('lightingBasic.wgsl');
 
-const everywhere = (texel) => wgslTexture(4, 4, new Float32Array(Array(16).fill(texel).flat()));
-/** lightPassPixel's uniforms, for the GLSL pass: ambient 0.1, a white sun of 0.5 overhead. */
-const GLSL_VALUES = {
-  uCameraPos: [0, 0], uZoom: 1, uViewport: [100, 100], uFullCanvasSize: [100, 100], uCameraRot: [1, 0], uBaseAmbient: 0.1,
-  uSunIntensity: 0.5, uSunR: 1, uSunG: 1, uSunB: 1, uGroundInvScaleY: 1, uFaceLight: [1, 0, 0, 1], uFaceSun: [0, 0, 1, 1], uColor: [1, 1, 1, 1],
-  uFaceIds: everywhere([0, 0, 0, 1]),
-};
-
 /** The red of the pass's pixel at `position` (screen px), its face map `face` everywhere, `flags` over faces and ids. */
-function red(lang, flags, { position = [2.5, 2.5], face = [0, 0, 0, 0], uniforms = {}, resources = {} } = {}) {
-  if (lang === 'WGSL') return lightPassPixel(flags, { position, face, uniforms, resources, source: WGSL })[0];
-  const glsl = lightingSource(GLSL, { faces: true, sunMap: false, ids: true, ...flags }).replace(/MAX_LIGHTS/g, '64');
-  const values = { ...GLSL_VALUES, uFaceMap: everywhere(face), ...uniforms, ...resources };
-  return runGlsl(glsl, 'fragment', { gl_FragCoord: [...position, 0, 1] }, values, { pick: true }).out.finalColor[0];
-}
+const red = (lang, flags, { position = [2.5, 2.5], face = [0, 0, 0, 0], uniforms = {}, resources = {} } = {}) => (lang === 'WGSL'
+  ? lightPassPixel(flags, { position, face, uniforms, resources, source: WGSL })
+  : lightPassGlslPixel(flags, { position, face, uniforms, resources, source: GLSL }))[0];
 
 // A lamp of 0.5 alone (no ambient, no sun) at (x, y), in the one tile's light word; `tag` its tile of the lamps' map,
 // `height` its height, its shadows reaching 100 px.
