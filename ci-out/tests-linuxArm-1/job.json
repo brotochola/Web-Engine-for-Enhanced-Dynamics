@@ -1,0 +1,23 @@
+{
+ "id": "tests-linuxArm-1",
+ "task": "tests",
+ "args": {},
+ "machineKey": "linuxArm",
+ "machine": {
+  "platform": "linux",
+  "arch": "arm64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "Neoverse-V3",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24-arm64 20261213.212.1",
+  "sha": "a2169c430d2a712389735bbafa891f943664d96d",
+  "threadsPerCore": 1,
+  "caches": "L1d 256 KiB (4 instances), L2 12 MiB (4 instances), L3 96 MiB (1 instance)"
+ },
+ "started": "2026-12-20T20:21:15.803Z",
+ "status": 0,
+ "minutes": 1.6
+}

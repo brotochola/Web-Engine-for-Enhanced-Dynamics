@@ -1,0 +1,454 @@
+{
+ "kind": "sceneSmoke",
+ "browser": "chromium",
+ "set": "demos",
+ "query": "",
+ "webgl": [],
+ "chromeArgs": [],
+ "rows": [
+  {
+   "scene": "bichosScene",
+   "booted": true,
+   "bootMs": 4520,
+   "fps": {
+    "spatial0": 60,
+    "spatial1": 60,
+    "physics": 60.2,
+    "renderer": 1.2,
+    "misc": 60,
+    "logic0": 59.7,
+    "preRender": 1.5,
+    "lighting": 1.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "ballsScene",
+   "booted": true,
+   "bootMs": 3283,
+   "fps": {
+    "spatial0": 60.1,
+    "physics": 50.6,
+    "renderer": 10.7,
+    "misc": 60.1,
+    "logic0": 60.1,
+    "preRender": 11
+   },
+   "logs": []
+  },
+  {
+   "scene": "buenosAiresScene",
+   "booted": true,
+   "bootMs": 6575,
+   "fps": {
+    "spatial0": 59.9,
+    "physics": 59.9,
+    "renderer": 0,
+    "misc": 59.9,
+    "logic0": 59.9,
+    "logic1": 60.1,
+    "preRender": 0,
+    "lighting": 0.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "boidsScene",
+   "booted": true,
+   "bootMs": 5931,
+   "fps": {
+    "spatial0": 55,
+    "spatial1": 56.2,
+    "physics": 60,
+    "renderer": 10.7,
+    "misc": 60.2,
+    "logic0": 49.5,
+    "logic1": 60.2,
+    "logic2": 60.2,
+    "logic3": 60.2,
+    "preRender": 10.7
+   },
+   "logs": []
+  },
+  {
+   "scene": "bunnyMarkScene",
+   "booted": true,
+   "bootMs": 2643,
+   "fps": {
+    "renderer": 0.2,
+    "misc": 60,
+    "logic0": 60.2,
+    "preRender": 0.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "constraintBoxScene",
+   "booted": true,
+   "bootMs": 10823,
+   "fps": {
+    "spatial0": 60,
+    "physics": 60.2,
+    "renderer": 42,
+    "misc": 60,
+    "logic0": 60,
+    "preRender": 42.2
+   },
+   "logs": []
+  },
+  {
+   "scene": "constraintsTestScene",
+   "booted": true,
+   "bootMs": 2658,
+   "fps": {
+    "spatial0": 59.9,
+    "spatial1": 59.9,
+    "physics": 59.9,
+    "renderer": 56.7,
+    "misc": 59.9,
+    "logic0": 59.9,
+    "preRender": 56.4
+   },
+   "logs": []
+  },
+  {
+   "scene": "gpuGalaxyScene",
+   "booted": true,
+   "bootMs": 2647,
+   "fps": {
+    "renderer": 0.2,
+    "misc": 59.9,
+    "logic0": 59.9,
+    "logic1": 59.9,
+    "logic2": 59.9,
+    "logic3": 59.9,
+    "preRender": 0.2
+   },
+   "logs": []
+  },
+  {
+   "scene": "isometricPrismScene",
+   "booted": true,
+   "bootMs": 5489,
+   "fps": {
+    "spatial0": 59.9,
+    "physics": 59.9,
+    "renderer": 0.2,
+    "misc": 59.9,
+    "logic0": 59.9,
+    "preRender": 0.5,
+    "lighting": 0.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "liquidFunStressScene",
+   "booted": true,
+   "bootMs": 2334,
+   "fps": {
+    "spatial0": 60.2,
+    "physics": 59.9,
+    "renderer": 4,
+    "misc": 60.2,
+    "logic0": 60.2,
+    "preRender": 4.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "littleCityScene",
+   "booted": true,
+   "bootMs": 3115,
+   "fps": {
+    "spatial0": 59.9,
+    "spatial1": 59.9,
+    "physics": 59.9,
+    "renderer": 6.2,
+    "misc": 60.1,
+    "logic0": 59.4,
+    "preRender": 6.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "lpcCrowdDemo",
+   "booted": true,
+   "bootMs": 3188,
+   "fps": {
+    "spatial0": 56.7,
+    "renderer": 1.2,
+    "misc": 56.7,
+    "logic0": 55.9,
+    "logic1": 56.7,
+    "logic2": 56.7,
+    "preRender": 1.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "lpcLightLabScene",
+   "booted": true,
+   "bootMs": 3410,
+   "fps": {
+    "spatial0": 60,
+    "physics": 60,
+    "renderer": 1,
+    "misc": 60,
+    "logic0": 60,
+    "preRender": 1.2,
+    "lighting": 1.2
+   },
+   "logs": []
+  },
+  {
+   "scene": "mistyFieldScene",
+   "booted": true,
+   "bootMs": 4028,
+   "fps": {
+    "spatial0": 60.2,
+    "renderer": 0.5,
+    "misc": 60.2,
+    "logic0": 60.2,
+    "preRender": 0.7,
+    "lighting": 0.7
+   },
+   "logs": []
+  },
+  {
+   "scene": "parentTreeScene",
+   "booted": true,
+   "bootMs": 3081,
+   "fps": {
+    "physics": 60.2,
+    "renderer": 13,
+    "misc": 60.2,
+    "logic0": 60.2,
+    "preRender": 13.2
+   },
+   "logs": []
+  },
+  {
+   "scene": "planetScene",
+   "booted": true,
+   "bootMs": 2253,
+   "fps": {
+    "spatial0": 59.8,
+    "renderer": 8.5,
+    "misc": 59.8,
+    "logic0": 59.8,
+    "preRender": 8.5
+   },
+   "logs": []
+  },
+  {
+   "scene": "platformerGameScene",
+   "booted": true,
+   "bootMs": 2672,
+   "fps": {
+    "spatial0": 59.8,
+    "physics": 59.8,
+    "renderer": 2,
+    "misc": 59.8,
+    "logic0": 59.8,
+    "preRender": 2,
+    "lighting": 2
+   },
+   "logs": []
+  },
+  {
+   "scene": "predatorLpcScene",
+   "booted": true,
+   "bootMs": 5085,
+   "fps": {
+    "spatial0": 60,
+    "physics": 60,
+    "renderer": 0.5,
+    "misc": 60,
+    "logic0": 60,
+    "logic1": 60.2,
+    "preRender": 0.7,
+    "lighting": 0.7
+   },
+   "logs": []
+  },
+  {
+   "scene": "sunStreetScene",
+   "booted": true,
+   "bootMs": 4481,
+   "fps": {
+    "spatial0": 57.7,
+    "physics": 58,
+    "renderer": 0.7,
+    "misc": 57.7,
+    "logic0": 58.2,
+    "preRender": 1,
+    "lighting": 1
+   },
+   "logs": []
+  },
+  {
+   "scene": "waterAndBoxesScene",
+   "booted": true,
+   "bootMs": 3777,
+   "fps": {
+    "spatial0": 59.9,
+    "spatial1": 59.9,
+    "physics": 59.9,
+    "renderer": 6.2,
+    "misc": 59.9,
+    "logic0": 60.2,
+    "preRender": 6.2
+   },
+   "logs": []
+  },
+  {
+   "scene": "zenithalParticleTestScene",
+   "booted": true,
+   "bootMs": 3029,
+   "fps": {
+    "spatial0": 60.1,
+    "physics": 59.9,
+    "renderer": 2.5,
+    "misc": 60.1,
+    "logic0": 59.9,
+    "preRender": 2.7,
+    "lighting": 2.7
+   },
+   "logs": []
+  }
+ ],
+ "headed": false,
+ "version": "151.0.7922.34",
+ "gpu": {
+  "isolated": true,
+  "threads": 4,
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36",
+  "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "maxTextureSize": 8192,
+  "timerQuery": false,
+  "webgpu": "google / swiftshader",
+  "webgpuFallback": true,
+  "webgpuTimestamps": true,
+  "webgpuLimits": {
+   "maxTextureDimension1D": 8192,
+   "maxTextureDimension2D": 8192,
+   "maxTextureDimension3D": 2048,
+   "maxTextureArrayLayers": 256,
+   "maxBindGroups": 4,
+   "maxBindGroupsPlusVertexBuffers": 24,
+   "maxBindingsPerBindGroup": 1000,
+   "maxDynamicUniformBuffersPerPipelineLayout": 8,
+   "maxDynamicStorageBuffersPerPipelineLayout": 4,
+   "maxSampledTexturesPerShaderStage": 16,
+   "maxSamplersPerShaderStage": 16,
+   "maxStorageBuffersPerShaderStage": 10,
+   "maxStorageTexturesPerShaderStage": 4,
+   "maxUniformBuffersPerShaderStage": 12,
+   "maxUniformBufferBindingSize": 65536,
+   "maxStorageBufferBindingSize": 1073741824,
+   "minUniformBufferOffsetAlignment": 256,
+   "minStorageBufferOffsetAlignment": 256,
+   "maxVertexBuffers": 8,
+   "maxBufferSize": 1073741824,
+   "maxVertexAttributes": 16,
+   "maxVertexBufferArrayStride": 2048,
+   "maxInterStageShaderVariables": 28,
+   "maxColorAttachments": 8,
+   "maxColorAttachmentBytesPerSample": 128,
+   "maxComputeWorkgroupStorageSize": 32768,
+   "maxComputeInvocationsPerWorkgroup": 256,
+   "maxComputeWorkgroupSizeX": 256,
+   "maxComputeWorkgroupSizeY": 256,
+   "maxComputeWorkgroupSizeZ": 64,
+   "maxComputeWorkgroupsPerDimension": 65535,
+   "maxImmediateSize": 64,
+   "maxStorageBuffersInFragmentStage": 10,
+   "maxStorageTexturesInFragmentStage": 4,
+   "maxStorageBuffersInVertexStage": 10,
+   "maxStorageTexturesInVertexStage": 4
+  },
+  "sharedIdentity": {
+   "mainStable": true,
+   "sameObject": true,
+   "viewSameObject": true,
+   "bufferStable": true,
+   "aliased": true,
+   "sabIsView": true,
+   "plainSabSame": true
+  },
+  "bitmapAlpha": {
+   "pngDefault": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "pngPremultiply": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "pngNone": {
+    "unpackOn": "255,128",
+    "unpackOff": "255,128"
+   },
+   "canvasDefault": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "canvasPremultiply": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "imageDataDefault": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "imageDataPremultiply": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "imageDataNone": {
+    "unpackOn": "255,128",
+    "unpackOff": "255,128"
+   },
+   "transferred": {
+    "unpackOn": "128,128",
+    "unpackOff": "128,128"
+   },
+   "canvasItself": {
+    "unpackOn": "128,128",
+    "unpackOff": "255,128"
+   }
+  },
+  "webgpuSteps": {
+   "format": "rgba8unorm",
+   "copy": {
+    "bufferFirst": "ok",
+    "copyExternal": "ok",
+    "bufferAfter": "ok"
+   },
+   "present": {
+    "bufferFirst": "ok",
+    "lost": "destroyed: Device was destroyed.",
+    "present": "OperationError: A valid external Instance reference no longer exists.",
+    "bufferAfter": "RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true"
+   },
+   "presentRgba": {
+    "bufferFirst": "ok",
+    "lost": "destroyed: Device was destroyed.",
+    "present": "OperationError: A valid external Instance reference no longer exists.",
+    "bufferAfter": "RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true"
+   },
+   "presentOpaque": {
+    "bufferFirst": "ok",
+    "lost": "destroyed: Device was destroyed.",
+    "present": "OperationError: A valid external Instance reference no longer exists.",
+    "bufferAfter": "RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true"
+   },
+   "presentPage": {
+    "bufferFirst": "ok",
+    "lost": "destroyed: Device was destroyed.",
+    "present": "OperationError: A valid external Instance reference no longer exists.",
+    "bufferAfter": "RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true"
+   }
+  }
+ }
+}

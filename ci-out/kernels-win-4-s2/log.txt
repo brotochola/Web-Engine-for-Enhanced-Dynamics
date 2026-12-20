@@ -1,0 +1,36 @@
+1.1 min  angularSweep 5 rates, 6.2 s
+1.3 min  audioSlot 6 rates, 11.8 s
+1.7 min  bodyDirtyFlush 6 rates, 20.9 s
+1.7 min  clearShapes 1 rates, 2.8 s
+1.9 min  componentField 2 rates, 7.8 s
+1.9 min  computePoseSnapshot 2 rates, 4.5 s
+2.2 min  directionalSprite 27 rates, 12.3 s
+2.3 min  fl4Head 4 rates, 8 s
+2.5 min  gameObjectAccess 2 rates, 13.6 s
+2.6 min  gpuPackCastersKeyed 2 rates, 2.5 s
+2.9 min  layerCollect 2 rates, 16.2 s
+3.2 min  liquidFunComputeDepth 1 rates, 19 s
+3.2 min  liquidFunReactive 0 rates, 1.4 s
+3.2 min  logicBlockRange 2 rates, 1.7 s
+3.4 min  messageRing 5 rates, 10 s
+3.5 min  navGrid 1 rates, 2.6 s
+3.6 min  painterRadix 3 rates, 6.7 s
+3.7 min  particleShot 6 rates, 6.7 s
+3.9 min  preRenderEmitAdobe wasm 1 rates, 14 s
+4.1 min  preRenderPersistWasm keyed 1 rates, 12.9 s
+4.2 min  querySystem 4 rates, 6.9 s
+4.4 min  rebuildOwnedRows 3 rates, 8.3 s
+4.4 min  sceneryCam 2 rates, 1.6 s
+4.7 min  solidSegmentsWasm shipped 1 rates, 13.7 s
+5.8 min  spatialGridMovers auto 5 rates, 67.2 s
+6.0 min  spatialRebuildWasm 1 rates, 14.1 s
+6.1 min  spawnPath 6 rates, 6.2 s
+6.3 min  spriteNameRead 20 rates, 8.3 s
+7.6 min  tickAllInterval 18 rates, 79.8 s
+7.6 min  timeScale 1 rates, 1.5 s
+7.9 min  visibilitySweepWasm 2 rates, 13.3 s
+7.9 min  attachedGpu FAILED a: exit 1: TypeError: Cannot set properties of undefined (setting '_parentPoseLists') || as it was at a: b: exit 1: TypeError: pre._listParents is not a functio
+7.9 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/core/bulletTickClient.js' does not provide an export named 'BULLET_TICK_S
+8.0 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.294 || as it was at a: b: exit 0:   still   joints 0.000   step 0.297
+8.0 min  shadowStamp FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+31 of 35 comparisons ran

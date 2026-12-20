@@ -1,0 +1,36 @@
+0.7 min  accessorTables 3 rates, 2.4 s
+0.8 min  atlasPack 2 rates, 1.3 s
+0.8 min  audioPanel 2 rates, 3.6 s
+1.1 min  bodyAccelerations 1 rates, 18.1 s
+1.4 min  bodyStep 0 rates, 17 s
+2.8 min  collisionHooks 28 rates, 75.4 s
+3.0 min  computePack 12 rates, 8.8 s
+3.1 min  despawnBatch 3 rates, 5.9 s
+3.2 min  entityInstanceBoot 2 rates, 6 s
+3.2 min  fsmTick 1 rates, 4.4 s
+3.3 min  glowSplit 12 rates, 4.7 s
+3.5 min  gpuQueuePack 3 rates, 10.1 s
+3.5 min  liquidFunCapturePairs 1 rates, 1.1 s
+3.7 min  liquidFunPassProfile 16 rates, 11.4 s
+3.7 min  liquidFunStrictContact 0 rates, 3 s
+4.0 min  meshCornersWasm wasm 1 rates, 17.7 s
+4.3 min  particleEase 12 rates, 14.4 s
+5.5 min  preRenderCollectWasm wasm 16 rates, 70.4 s
+5.7 min  preRenderPersistWasm wasm 2 rates, 14.3 s
+5.8 min  querySnapshotRead 2 rates, 5.1 s
+6.0 min  rayVsBox2d 4 rates, 15.4 s
+6.8 min  skipWork 6 rates, 14.8 s
+7.1 min  spatialGatherWasm ordered 1 rates, 17.9 s
+7.4 min  spatialPublishWasm 2 rates, 14.2 s
+7.4 min  spawnOptions 1 rates, 3.3 s
+7.5 min  spriteBounds 2 rates, 4.1 s
+7.5 min  textureUpload 1 rates, 1.3 s
+7.9 min  tilemapGid 2 rates, 22.1 s
+8.0 min  visibilityPolar 2 rates, 4.8 s
+8.0 min  childCompose FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\childLinks.js' imported from D:\a\Web-E
+8.0 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+8.0 min  navFlowfieldWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+8.1 min  opaqueKeyedRows 6 rates, 6.3 s (the kernel of a)
+8.1 min  saveRestore FAILED b: exit 1: ReferenceError: Cannot access 'Lootable' before initialization || as it was at a: b: exit 1: ReferenceError: Cannot access 'Lootable' before initiali
+8.1 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/render/shadowStampClient.js' does not provide an export named 'STAMP_SLOT
+30 of 35 comparisons ran

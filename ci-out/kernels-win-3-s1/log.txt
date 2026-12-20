@@ -1,0 +1,36 @@
+0.9 min  accessorTables 3 rates, 2.2 s
+0.9 min  atlasPack 2 rates, 1.3 s
+0.9 min  audioPanel 2 rates, 2.9 s
+1.2 min  bodyAccelerations 1 rates, 13.7 s
+1.4 min  bodyStep 0 rates, 13.4 s
+2.4 min  collisionHooks 28 rates, 53.4 s
+2.5 min  computePack 12 rates, 6.6 s
+2.6 min  despawnBatch 3 rates, 4.3 s
+2.6 min  entityInstanceBoot 2 rates, 4.4 s
+2.7 min  fsmTick 1 rates, 3 s
+2.7 min  glowSplit 12 rates, 3.2 s
+2.9 min  gpuQueuePack 3 rates, 7.6 s
+2.9 min  liquidFunCapturePairs 1 rates, 0.8 s
+3.0 min  liquidFunPassProfile 16 rates, 8.1 s
+3.0 min  liquidFunStrictContact 0 rates, 2.4 s
+3.2 min  meshCornersWasm wasm 1 rates, 10.8 s
+4.1 min  preRenderCollectWasm wasm 16 rates, 52.7 s
+4.3 min  preRenderPersistWasm wasm 2 rates, 10.8 s
+4.4 min  querySnapshotRead 2 rates, 5.1 s
+4.6 min  rayVsBox2d 4 rates, 11.6 s
+5.9 min  saveRestore 0 rates, 78.9 s
+6.1 min  skipWork 6 rates, 10.4 s
+6.3 min  spatialGatherWasm ordered 1 rates, 13.5 s
+6.5 min  spatialPublishWasm 2 rates, 12.8 s
+6.6 min  spawnOptions 1 rates, 2.8 s
+6.6 min  spriteBounds 2 rates, 3.4 s
+6.7 min  textureUpload 1 rates, 1.4 s
+6.9 min  tilemapGid 2 rates, 16.8 s
+7.0 min  visibilityPolar 2 rates, 4.1 s
+7.1 min  childCompose FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\childLinks.js' imported from D:\a\Web-E
+7.1 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+7.1 min  navFlowfieldWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+7.1 min  opaqueKeyedRows 6 rates, 4.6 s (the kernel of a)
+7.2 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+7.2 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/render/shadowStampClient.js' does not provide an export named 'STAMP_SLOT
+30 of 35 comparisons ran

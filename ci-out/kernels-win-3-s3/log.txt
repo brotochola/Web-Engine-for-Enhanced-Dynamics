@@ -1,0 +1,36 @@
+1.0 min  astar 4 rates, 32.8 s
+1.1 min  audioMetrics 2 rates, 1.6 s
+1.2 min  auditFix 12 rates, 9.4 s
+1.4 min  bodyForceCall 18 rates, 12.4 s
+1.7 min  colliderFillPack 9 rates, 12.1 s
+1.8 min  componentGetter 2 rates, 3.7 s
+1.9 min  contacts 2 rates, 6.4 s
+3.6 min  easeDispatch 15 rates, 104.5 s
+8.0 min  framePositionsCapture 48 rates, 259.3 s
+10.0 min  gpuPackKeyedCrossCore 1 rates, 1.2 s
+17.1 min  keyboardInput 3 rates, 428.9 s
+17.2 min  layerFeed 1 rates, 2.8 s
+18.1 min  liquidFunExtract 3 rates, 54.9 s
+18.2 min  liquidFunRigidDamping 0 rates, 5 s
+18.2 min  mouseRead 1 rates, 1.7 s
+18.3 min  neighborAccess 3 rates, 5.7 s
+18.5 min  painterRadixWasm simd_inplace 5 rates, 12.3 s
+18.5 min  physicsImportCalls 1 rates, 2.5 s
+18.6 min  prismaticJoint 1 rates, 2.1 s
+18.6 min  replacePolygons 1 rates, 2.9 s
+18.7 min  setAnimation 2 rates, 5.5 s
+18.9 min  spatial 2 rates, 10.5 s
+19.1 min  spatialWorker 1 rates, 12.4 s
+19.4 min  spawnSoA 3 rates, 17.7 s
+19.5 min  staticFlowfieldSample 2 rates, 1.9 s
+19.6 min  tickLoop 2 rates, 5.7 s
+19.6 min  treiber 2 rates, 2.7 s
+22.7 min  waitSpinNotify 36 rates, 188.3 s
+22.8 min  bulletTickWasm wasm_lean FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+24.8 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+24.8 min  logicCapture FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\util\logicCapture.js' imported from D:\a\Web
+24.8 min  preRenderEmitWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\wasm\kernelTables.js' imported from D:\a\Web
+24.8 min  rayLosCrowd FAILED b: exit 1: crowd: 6000 soldiers (squad radius 813 px), 3000 civilians, world 2944 px, 0 cell entries past 96; 24000 rays || as it was at a: b: exit 1:   if (Ray
+24.8 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1: SyntaxError: The requested
+24.8 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+28 of 35 comparisons ran

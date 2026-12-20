@@ -1,0 +1,36 @@
+0.8 min  accessorTables 3 rates, 2.1 s
+0.8 min  atlasPack 2 rates, 1.1 s
+0.9 min  audioPanel 2 rates, 2.7 s
+1.2 min  bodyAccelerations 1 rates, 19.5 s
+1.4 min  bodyStep 0 rates, 15.7 s
+3.0 min  collisionHooks 28 rates, 88 s
+3.2 min  computePack 12 rates, 9.7 s
+3.3 min  despawnBatch 3 rates, 5.4 s
+3.4 min  entityInstanceBoot 2 rates, 5.7 s
+3.5 min  fsmTick 1 rates, 4.5 s
+3.5 min  glowSplit 12 rates, 4.6 s
+3.7 min  gpuQueuePack 3 rates, 10.5 s
+3.7 min  liquidFunCapturePairs 1 rates, 0.8 s
+4.0 min  liquidFunPassProfile 16 rates, 15 s
+4.0 min  liquidFunStrictContact 0 rates, 3.1 s
+4.1 min  meshCornersWasm wasm 1 rates, 5.3 s
+4.4 min  particleEase 12 rates, 15.9 s
+5.6 min  preRenderCollectWasm wasm 16 rates, 71.3 s
+5.7 min  preRenderPersistWasm wasm 2 rates, 8.2 s
+5.8 min  querySnapshotRead 2 rates, 5 s
+6.1 min  rayVsBox2d 4 rates, 15.9 s
+7.5 min  saveRestore 0 rates, 83 s
+7.7 min  skipWork 6 rates, 16.4 s
+7.9 min  spatialGatherWasm ordered 1 rates, 10.9 s
+8.1 min  spatialPublishWasm 2 rates, 8.9 s
+8.1 min  spawnOptions 1 rates, 2.7 s
+8.2 min  spriteBounds 2 rates, 4 s
+8.2 min  textureUpload 1 rates, 1 s
+8.6 min  tilemapGid 2 rates, 24.5 s
+8.7 min  visibilityPolar 2 rates, 4.2 s
+8.7 min  childCompose FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/childLinks.js' imported fr
+8.7 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+8.7 min  navFlowfieldWasm FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/wasm/kernelTables.js' imported 
+8.8 min  opaqueKeyedRows 6 rates, 5.5 s (the kernel of a)
+8.8 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 1: SyntaxError: The requested module '../../src/render/shadowStampClient.js' does not provide an export named 'STAMP_SLOT
+31 of 35 comparisons ran
