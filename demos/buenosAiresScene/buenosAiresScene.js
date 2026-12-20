@@ -226,7 +226,8 @@ export class FloorData extends SharedResource { }
 
 const f32 = (value) => ({ value, type: 'f32' });
 const _floor = { x: 0, y: 0 };
-const _way = { x: 0, y: 0 };
+/** A flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _way = new Float64Array(2);
 
 /** How rich the block at a world point is, 0 to 1 (the editor's wealth, 10 m cells). */
 function wealthAt(x, y) {
@@ -511,11 +512,13 @@ export class BuenosAiresScene extends Scene {
 
   /** The people, at random points of the sidewalks (where the round-the-block field has a direction). */
   spawnPeople() {
+    // The field's handle once, not its name at each of the tries.
+    const sidewalks = NavGrid.getStaticFlowfieldHandle('veredas');
     for (let tries = 0; tries < PEOPLE * 60 && this.people < PEOPLE; tries++) {
       const x = rng() * META.WW;
       const y = rng() * META.WH;
-      NavGrid.requestVectorFromStaticFlowfield('veredas', x, y, _way);
-      if ((_way.x !== 0 || _way.y !== 0) && Persona.spawn({ x, y })) this.people++;
+      NavGrid.sampleStaticFlowfield(sidewalks, x, y, _way);
+      if ((_way[0] !== 0 || _way[1] !== 0) && Persona.spawn({ x, y })) this.people++;
     }
   }
 

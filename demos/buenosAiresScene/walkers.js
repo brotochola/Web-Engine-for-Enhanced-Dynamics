@@ -33,8 +33,9 @@ const LOOK_FOR_CARS_PX = 160;
 /** A person checks whether its next 1.2 m (on the floor) are street. */
 const KERB_LOOKAHEAD_M = 1.2;
 
-const _way = { x: 0, y: 0 };
-const _street = { x: 0, y: 0 };
+/** The flowfields' directions, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _way = new Float64Array(2);
+const _street = new Float64Array(2);
 
 export class Persona extends GameObject {
   static deriveSpeed = true;
@@ -43,6 +44,14 @@ export class Persona extends GameObject {
 
   /** What it plays now: 1 walk, 0 stand, -1 nothing yet (this thread's copy: setAnimation only when it changes). */
   animation = -1;
+
+  // The flowfields by handle, not by name every tick. A handle is this thread's, and a person's tick moves between logic
+  // workers, so each thread's copy of the person asks for its own: when it is made, and again when its field changes.
+  /** The streets ('calles'), for the kerb. */
+  streetsField = NavGrid.getStaticFlowfieldHandle('calles');
+  /** Which of WALK_FIELDS walkField is (PersonaState.field when this thread last looked it up), -1 none yet. */
+  walkFieldNumber = -1;
+  walkField = -1;
 
   onSpawned() {
     this.setSpritesheet(PEOPLE_SHEETS[Math.floor(rng() * PEOPLE_SHEETS.length)]);
@@ -103,8 +112,13 @@ export class Persona extends GameObject {
   walk(deltaTime) {
     const index = this.index;
     PersonaState.timer[index] -= (deltaTime || 33) / 1000;
-    NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[PersonaState.field[index]], this.x, this.y, _way);
-    const arrived = _way.x === 0 && _way.y === 0;
+    const field = PersonaState.field[index];
+    if (field !== this.walkFieldNumber) {
+      this.walkFieldNumber = field;
+      this.walkField = NavGrid.getStaticFlowfieldHandle(WALK_FIELDS[field]);
+    }
+    NavGrid.sampleStaticFlowfield(this.walkField, this.x, this.y, _way);
+    const arrived = _way[0] === 0 && _way[1] === 0;
     if (arrived || PersonaState.timer[index] <= 0) {
       // There, no way on, or tired of it: a rest, and then another field.
       PersonaState.walking[index] = 0;
@@ -113,7 +127,7 @@ export class Persona extends GameObject {
       return;
     }
     const speed = this.waitsAtTheKerb() ? 0 : PersonaState.walkSpeed[index];
-    this.addAcceleration((_way.x * speed - RigidBody.vx[index]) * 6, (_way.y * speed - RigidBody.vy[index]) * 6);
+    this.addAcceleration((_way[0] * speed - RigidBody.vx[index]) * 6, (_way[1] * speed - RigidBody.vy[index]) * 6);
   }
 
   /**
@@ -121,9 +135,9 @@ export class Persona extends GameObject {
    * towards the person, or is already over them (its length plus a margin), within LOOK_FOR_CARS_PX.
    */
   waitsAtTheKerb() {
-    const reach = KERB_LOOKAHEAD_M / metresPerWorldPx(META, _way.x, _way.y);
-    NavGrid.requestVectorFromStaticFlowfield('calles', this.x + _way.x * reach, this.y + _way.y * reach, _street);
-    if (_street.x === 0 && _street.y === 0) return false;
+    const reach = KERB_LOOKAHEAD_M / metresPerWorldPx(META, _way[0], _way[1]);
+    NavGrid.sampleStaticFlowfield(this.streetsField, this.x + _way[0] * reach, this.y + _way[1] * reach, _street);
+    if (_street[0] === 0 && _street[1] === 0) return false;
     for (let n = 0; n < this.neighborCount; n++) {
       const car = this.getNeighbor(n);
       if (AutoState.car[car] !== 1 || !Transform.active[car]) continue;

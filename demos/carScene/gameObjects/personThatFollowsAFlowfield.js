@@ -6,8 +6,8 @@ const { ParticleEmitter, Decal, SoundManager } = WEED;
 
 const { rng, GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, NavGrid, Transform, Time } = WEED;
 
-// Reusable object for flowfield sampling (zero allocation)
-const _navVec = { x: 0, y: 0 };
+/** The flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _nav = new Float64Array(2);
 
 export class PersonThatFollowsAFlowfield extends GameObject {
   static deriveSpeed = true;
@@ -43,6 +43,12 @@ export class PersonThatFollowsAFlowfield extends GameObject {
   /** Match MySoldier.chaseStrength — used for car avoid 1/r */
   static avoidChaseStrength = 24500;
   static peopleSpritesheets = ['civil1', 'civil2', 'civil3'];
+
+  /**
+   * The field's handle, not its name every tick. A handle is this thread's: each logic worker's copy of the person asks
+   * for it when it is made (a plain field set in onSpawned would be the spawning worker's alone).
+   */
+  flowfield = NavGrid.getStaticFlowfieldHandle(PersonThatFollowsAFlowfield.flowfieldName);
 
   onSpawned(spawnConfig = {}) {
     const spritesheets = this.constructor.peopleSpritesheets;
@@ -237,14 +243,9 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
     this.avoidCars();
 
-    NavGrid.requestVectorFromStaticFlowfield(
-      PersonThatFollowsAFlowfield.flowfieldName,
-      this.x,
-      this.y,
-      _navVec,
-    );
+    NavGrid.sampleStaticFlowfield(this.flowfield, this.x, this.y, _nav);
     const factor = PersonThatFollowsAFlowfield.flowFollowStrength;
-    this.addAcceleration(_navVec.x * factor, _navVec.y * factor);
+    this.addAcceleration(_nav[0] * factor, _nav[1] * factor);
 
     const myX = this.x;
     const myY = this.y;

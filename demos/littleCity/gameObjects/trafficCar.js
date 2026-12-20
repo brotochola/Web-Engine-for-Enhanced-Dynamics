@@ -47,12 +47,16 @@ export class TrafficCar extends Car {
   static aiCreepForward = 0.45;
   static flowfieldName = 'roads';
 
+  /**
+   * The field's handle, not its name every tick (E-489). A handle is this thread's: each logic worker's copy of the car
+   * asks for it when it is made (a plain field set in onSpawned would be the spawning worker's alone).
+   */
+  flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
+
   onSpawned(spawnConfig = {}) {
     const cfg = { ...spawnConfig };
-    // The field's handle once, not its name every tick (E-489).
-    this._flowfield = NavGrid.getStaticFlowfieldHandle(this.constructor.flowfieldName);
     if (cfg.rotation == null) {
-      NavGrid.sampleStaticFlowfield(this._flowfield, cfg.x || 0, cfg.y || 0, _nav);
+      NavGrid.sampleStaticFlowfield(this.flowfield, cfg.x || 0, cfg.y || 0, _nav);
       if (_nav[0] !== 0 || _nav[1] !== 0) {
         cfg.rotation = Math.atan2(_nav[1], _nav[0]);
       }
@@ -65,7 +69,7 @@ export class TrafficCar extends Car {
   }
 
   _sampleFlowfield(worldX, worldY) {
-    const handle = this._flowfield;
+    const handle = this.flowfield;
     for (let i = 0; i < _PROBE.length; i++) {
       NavGrid.sampleStaticFlowfield(handle, worldX + _PROBE[i][0], worldY + _PROBE[i][1], _nav);
       if (_nav[0] * _nav[0] + _nav[1] * _nav[1] >= 0.01) return true;

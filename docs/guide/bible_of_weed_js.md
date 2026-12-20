@@ -235,10 +235,10 @@ A static flowfield is one direction per cell, baked once (by an editor or a scri
 const _dir = new Float64Array(2);
 
 class Walker extends GameObject {
-  onSpawned(config) {
-    super.onSpawned(config);
-    this.field = NavGrid.getStaticFlowfieldHandle('sidewalks'); // -1 if no such field
-  }
+  // A handle is the thread's: each logic worker's copy of the walker asks for it when it is made. Set in onSpawned, it
+  // would be on the spawning worker's copy alone, and another worker may tick the walker.
+  field = NavGrid.getStaticFlowfieldHandle('sidewalks'); // -1 if no such field
+
   tick() {
     NavGrid.sampleStaticFlowfield(this.field, this.x, this.y, _dir); // _dir[0], _dir[1]: the same numbers
     this.addAcceleration(_dir[0] * 200, _dir[1] * 200);
