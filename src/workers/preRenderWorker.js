@@ -1772,9 +1772,11 @@ class PreRenderWorker extends AbstractWorker {
                 // DX-WORLD3D 1d: a halo is drawn its entity's z x heightScaleY higher (the emit's z, the keyed lift).
                 const glowZ = Transform.z;
                 const glowLift = cameraHeightScaleY(this.config);
+                // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+                const glowEntityActive = Transform.active;
                 for (let li = 0; li < lights.length; li++) {
                     const i = lights[li];
-                    if (!leActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
+                    if (!leActive[i] || !glowEntityActive[i] || !leGlow[i] || !(leRadius[i] > 0)) continue;
                     if (!skipCull) {
                         const ox = glowOffsetX[i];
                         const oy = glowOffsetY[i];
@@ -2045,10 +2047,12 @@ class PreRenderWorker extends AbstractWorker {
         const entity = list.entity;
         const poses = list.pose;
         const pose = this._drawnPoseOut;
+        // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+        const entityActive = Transform.active;
         let k = 0;
         for (let li = 0; li < lights.length && k < cap; li++) {
             const e = lights[li];
-            if (!active[e]) continue;
+            if (!active[e] || !entityActive[e]) continue;
             this._drawnPose(e, pose);
             entity[k] = e;
             const o = k * MESH_POSE_FLOATS;
