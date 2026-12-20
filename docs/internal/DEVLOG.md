@@ -32,6 +32,14 @@ a store to one column and a load from another could look alike to the processor,
 In the kernels: preRenderEmit at 16 384 sprites −16.5 %, collect −1 to −3.5 %. In the scenes it is neutral. A first
 keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise.
 
+**A turret one tick ahead, then none jumping (N-714).** The turret that orbits its hull in parentFollowScene, the hull
+with a body, was drawn one tick ahead of its hull in 351 frames of 481 and two in 130, up to 2.4 px. The hull is drawn
+from physics' pose; pre-render placed the turret on it with the local pose logic had written last, which could be a
+frame past the one held. Now logic copies the local pose of each child under a body into the frame it captures, for
+three captures after a local write, and pre-render uses that copy. The probe reads one tick in all 481 frames, 1.2 px at
+worst: that tick is the hull's, whose teleport physics takes a step later; with no body it reads 0. A child whose
+locals stand still copies nothing. parentStress with 54 000 entities: pre-render +1.0 %, inside the noise.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache

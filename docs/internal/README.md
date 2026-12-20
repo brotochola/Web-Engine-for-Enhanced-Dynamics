@@ -13,9 +13,9 @@ measure:all v0.22.0 against v0.23.0 (R-3018, saved in measures/): health green o
 **Merged since v0.23.0:** `E-697` and `E-699` (logic's capture: wasm SIMD marks, by column group), `N-722` (pre-render's
 POSE writers: a row's z and turn words in one register), `N-716` (closed: the free camera's docs, and its point moved
 by every position set), `N-717` (the free camera's wheel zoom eased once, in the drawn camera, about a zoom anchor),
-`E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral).
-**Next:** `N-714` (a body-less child under a body drawn 1-2 ticks ahead) and `E-701` (a pending summary per chunk, so a
-still world scans only its marks), each on its own branch (`E-700` dropped: aligning the marks bought nothing); then
+`E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral), `N-714` (a
+child under a body drawn with its drawn frame's local pose: no 1-2 tick jump).
+**Next:** `E-701` (a pending summary per chunk, so a still world scans only its marks), on its own branch (`E-700` dropped: aligning the marks bought nothing); then
 logic's capture (`E-698`, `E-696`), `E-695`, `E-693`, `N-691`;
 at low priority, after the rest (the owner, R-3028 and R-3029): `N-715` (warm-up deopts only) and `E-523` (pays only on
 tile-based GPUs). `E-657` and `E-663` wait for the owner's choice. The map of edges (`E-679`) runs its Radeon

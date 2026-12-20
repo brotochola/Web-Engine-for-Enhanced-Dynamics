@@ -33,6 +33,13 @@ In the next release (since v0.23.0):
   a store to one column and a load from another could look alike to the processor, and the load waited (4K
   aliasing). In the kernels: the sprite emit at 16 384 sprites −16.5 %, the cull −1 to −3.5 %; the scenes measured
   are unchanged. Each column takes up to 128 bytes more. No API change.
+- **A child that logic animates under a body stays on its frame** (N-714). A body-less child under a parent with a
+  body (a turret on a hull) whose local pose logic changes every tick was drawn with its newest local pose on the
+  parent's drawn pose: one or two ticks ahead, jumping between the two (up to 2.4 px in the probe). Logic now copies such
+  a child's local pose with the frame, for a few frames after any local write, and pre-render places it with that one:
+  the same frame as everything else drawn from logic, no jump. Costs nothing while local poses stand still, about 9 ns
+  a child under a body in a frame that writes one; the scenes measured are unchanged. Writes through
+  `Transform.localX[i]` (no setter) still draw the live pose. No API change.
 
 In v0.23.0 (since v0.22.0):
 
