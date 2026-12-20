@@ -190,6 +190,8 @@ for (const useWebGpu of [false, true]) {
         }
         assert.notEqual(programOf(s), own[name], `${name}: on its second program`);
         assert.equal(ownLevelReads(fragmentOf(s)), 1, `${name}: the one read left to the GPU's level is weedRead's, of the sprites that repeat nothing`);
+        // N-699: kept pin: the twin's read is weedRead's, its bias a number: which mip level a read takes comes from the
+        // pixel's neighbours (dFdx, dpdx), which a CPU run of one pixel does not have, so the program's text is the test.
         assert.match(fragmentOf(s), /weedRead\((?:in\.vAtlasUV, in\.vRepeat, in\.vPlace, )?-?[\d.]+\)/, name);
         if (useWebGpu) assert.deepEqual(programOf(s).gpuLayout, own[name].gpuLayout, `${name}: the same bindings`);
       }
@@ -213,6 +215,7 @@ for (const useWebGpu of [false, true]) {
       for (const faces of [false, true]) {
         batch.setDepthFaces(faces);
         drawRepeating(batch);
+        // N-699: kept pin: on the twin (weedRead's level comes from the pixel's neighbours: no CPU run sees it).
         assert.match(fragmentOf(batch.mesh.shader), /weedRead\(/, 'the programs made now are on their second ones too');
       }
     };
@@ -257,6 +260,7 @@ test('WebGL: the G-buffer\'s twins link at load and draw once with each program\
 test('the second program keeps the mip bias of each read, and its text is the first one\'s but for the reads', () => {
   const glsl = mipmapBiasSource(readEngineShader('instancedSprite.frag.glsl'), -1);
   const second = repeatReadsGlsl(glsl);
+  // N-699: kept pin: the rewrite is of the text (a read's level from its neighbours is GPU-only): its line and the rest equal.
   assert.match(second, /vec4 t = weedRead\(-1\.000\);/);
   assert.equal(second.slice(second.indexOf('void main')).replace('weedRead(-1.000)', 'texture(uTexture, weedAt(), -1.000)'),
     glsl.slice(glsl.indexOf('void main')));
@@ -277,6 +281,7 @@ const WGSL_LINE = 'let t = textureSampleBias(uTexture, uSampler, weedUv(in.vAtla
 
 /** `text` with its first `from` (which it must hold) made `to`. */
 function written(text, from, to) {
+  // N-699: kept pin: the premise that the engine's text has the read this test rewrites.
   assert.ok(text.includes(from), `the engine's shader reads ${from}`);
   return text.replace(from, () => to);
 }
@@ -333,6 +338,7 @@ test('a pass with no read whose level the GPU takes has no twin (null); reads at
   assert.equal(repeatReadsWgsl('@fragment\nfn mainFrag() -> @location(0) vec4<f32> {\n  return vec4<f32>(1.0);\n}\n'), null);
   // The sun's map reads its cards' cover at level 0: no line at a repeat to take off.
   const sun = readEngineShader('sunShadowMap.frag.glsl');
+  // N-699: kept pin: the premise, a read at an explicit level in the text the rewrite leaves.
   assert.match(sun, /textureLod\(uTexture/);
   assert.equal(repeatReadsGlsl(sun), null);
   assert.equal(repeatReadsWgsl('fn f(uv: vec2<f32>, p: vec2<i32>) -> vec4<f32> {\n  let size = textureDimensions(uTexture, 0);\n'
@@ -342,6 +348,7 @@ test('a pass with no read whose level the GPU takes has no twin (null); reads at
   // at level 0 and by texel left.
   const shadow = readEngineShader('instancedSpriteShadow.wgsl');
   for (const module of [sunMapWgsl(shadow), lampMapWgsl(shadow)]) {
+    // N-699: kept pin: the premise, reads at an explicit level or by texel in the text the rewrite leaves.
     assert.match(module, /textureSampleLevel\(uTexture|textureLoad\(uTexture/);
     assert.equal(ownLevelReads(repeatReadsWgsl(module)), 1, 'weedRead\'s read alone');
   }
@@ -379,6 +386,7 @@ for (const useWebGpu of [false, true]) {
             plain.add(pass);
             continue;
           }
+          // N-699: kept pin: on its twin (weedRead's level comes from the pixel's neighbours: no CPU run sees it).
           assert.match(fragmentOf(s), /weedRead\(/, `${where}: on its twin`);
           assert.equal(ownLevelReads(fragmentOf(s)), 1, `${where}: weedRead's read alone left to the GPU's level`);
         }
