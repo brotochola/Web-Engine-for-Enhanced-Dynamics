@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { Transform, LINK_WORDS } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Tween } from '../../src/core/tween.js';
+import { bindCommandRing } from '../../src/box2d/box2dCommandRing.js';
+import { bindStaticTypes, staticSceneryGen } from '../../src/core/staticScenery.js';
 import { STATIC_TYPE, entity, nextFloat32, withWorld } from '../helpers/setterWorld.mjs';
 
 const N = 4;
@@ -55,6 +57,39 @@ test('E-692: Transform\'s pose methods mark the entity moved, and not for the va
     assertMarks(moved, 3, 'setRotationCS', () => Transform.setRotationCS(3, 0.6, 0.8));
     assertMarks(moved, 3, 'moveBy', () => Transform.moveBy(3, 1, -1), () => Transform.moveBy(3, 0, 0));
     assert.equal(moved.reduce((a, b) => a + b, 0), 0, 'no other entity marked');
+  });
+});
+
+test('E-692: with no link, no physics and no static type, setPosition writes its columns and the mark, nothing more', () => {
+  withMarks((w, moved) => {
+    bindCommandRing(null);
+    bindStaticTypes([{ entityType: 0, isStatic: false }]);
+    assertMarks(moved, 2, 'setPosition, plain', () => Transform.setPosition(2, 5.5, 6.6));
+    // No compare on this path: the pose it has marks it again (a copy too many, never a frame missed).
+    Transform.setPosition(2, 5.5, 6.6);
+    assert.equal(moved[2], 1);
+    assert.equal(Transform.x[2], 5.5);
+    assert.equal(Transform.y[2], Math.fround(6.6));
+    // A link in the scene: the whole work, which refuses a child's write.
+    const warned = [];
+    const hook = Transform._poseWriteIgnored;
+    Transform._poseWriteIgnored = (i) => warned.push(i);
+    try {
+      Transform.writeLink(3, 1, 0);
+      Transform.setPosition(3, 1, 1);
+      assert.equal(Transform.x[3], 0, 'a child\'s write refused');
+      assert.deepEqual(warned, [3]);
+    } finally {
+      Transform._poseWriteIgnored = hook;
+      Transform.clearLink(3);
+    }
+    // A static type in the scene: the whole work, which bins a static entity again.
+    bindStaticTypes([{ entityType: 0, isStatic: false }, { entityType: STATIC_TYPE, isStatic: true }]);
+    Transform.entityType[1] = STATIC_TYPE;
+    const gen = staticSceneryGen();
+    Transform.setPosition(1, 7, 7);
+    assert.equal(staticSceneryGen(), gen + 1);
+    assert.equal(moved[1], 1);
   });
 });
 

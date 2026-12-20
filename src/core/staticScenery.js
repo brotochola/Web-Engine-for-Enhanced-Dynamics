@@ -57,6 +57,11 @@ export function staticSceneryChanged() {
   if (gen !== null) Atomics.add(gen, 0, 1);
 }
 
+/** Whether any of the scene's types declares isStatic (E-692: a pose write with none is its columns and its mark). */
+export function anyStaticScenery() {
+  return anyStatic;
+}
+
 /** Whether entity `i`'s type declares isStatic. */
 export function isStaticScenery(i) {
   return staticTypes[Transform.entityType[i]] === 1;
