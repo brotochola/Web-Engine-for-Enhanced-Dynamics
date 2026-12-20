@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 
 import { runGlsl } from './glslAsWgsl.mjs';
-import { floatBits, runWgsl, wgslEntry, wgslResources, wgslTexture } from './wgslRun.mjs';
+import { floatBits, runWgsl, wgslEntry, wgslResources, wgslStruct, wgslTexture } from './wgslRun.mjs';
 
 /** A mat3x3 identity, column by column (the matrices' uniforms). */
 export const IDENTITY = Object.freeze([1, 0, 0, 0, 1, 0, 0, 0, 1]);
@@ -77,6 +77,35 @@ export function spriteVertexRun(source, instance = {}, { entry = 'mainVert', uni
   if (declared.aInstSlot) all.uStatics ??= new Uint32Array(statics ?? staticsRow(i));
   const inputs = { ...i, aInstTintBits: floatBits(i.tint), aInstSlot: i.aInstSlot ?? 0 };
   return runWgsl(source, entry, pick(inputs, declared), pick(all, resourcesOf(source))).out;
+}
+
+/**
+ * A by-row WGSL program's mainVert (spriteRowsWgsl's, or the opaque pass's, opaqueSlotsVertexWgsl's) for one corner of
+ * one instance (SPRITE_INSTANCE's, `instance` over it), queue row `row` (its word, `word`: row | layer << 24) drawn by draw
+ * slot `slot` (instance_index; the opaque pass's aInstPainter, whose streams give the row's word and its statics row,
+ * `key`): its place, facing and lift in the pose buffer (`poseBlock` floats a column), its statics row `key` of `statics`
+ * (staticsRow's of the instance as row 0, by default). `uniforms` the uniform struct's members it has; `inputs` and
+ * `resources` over those, as spriteVertexRun's.
+ * @returns {Record<string, number|number[]>} its outputs by name
+ */
+export function spriteRowVertexRun(source, instance = {}, {
+  row = 7, word = row, slot = 0, key = 0, lift = 0, poseBlock = 4096, statics = null, uniforms = {}, resources = {}, inputs = {},
+} = {}) {
+  const i = { ...SPRITE_INSTANCE, ...instance };
+  const declared = wgslResources(source);
+  const struct = declared.uniforms ? wgslStruct(source, declared.uniforms.type) : {};
+  const poses = new Float32Array(5 * poseBlock);
+  for (const [k, v] of [i.aInstXY[0], i.aInstXY[1], i.aInstRotCS[0], i.aInstRotCS[1], lift].entries()) poses[row + k * poseBlock] = v;
+  const opPoses = new Uint32Array(slot + 1);
+  opPoses[slot] = word;
+  const opSlots = new Float32Array(slot + 1);
+  opSlots[slot] = key;
+  const all = {
+    uTexLut: frameTable(10, 20), uMapsLut: mapsTable(0), ...MATRICES, uniforms: pick(uniforms, struct),
+    uStatics: new Uint32Array(statics ?? staticsRow(i)), uPoses: poses, uOpPoses: opPoses, uOpSlots: opSlots, ...resources,
+  };
+  const given = { aQuad: i.aQuad, aInstRow: word, aInstSlot: key, aInstPainter: slot, weedInstance: slot, ...inputs };
+  return runWgsl(source, 'mainVert', pick(given, wgslEntry(source, 'mainVert').inputs), pick(all, declared)).out;
 }
 
 /**
