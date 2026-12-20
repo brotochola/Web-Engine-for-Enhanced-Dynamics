@@ -33161,10 +33161,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3033"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "answered",
       "id": "E-696",
       "area": "logic",
       "title": "N-701's capture copies at about a tenth of the memory's speed in a scene: copyWithin moves 31 GB/s in Node warm, the capture about 7 µs a frame per 1 000 live entities in bunnyMark and Predator (R-2993)",
@@ -61482,6 +61484,15 @@
       "title": "particleShot's −8 to −10 % is F13's notify (58664599) on the sim clock write each op, not the emitter; kept",
       "verdict": "answered",
       "text": "measure:all's particleShot −8 to −10 % (v0.22.0 against v0.23.0) is F13's (58664599) `Atomics.notify` on every seqlock release: the kernel's op steps the sim clock once (`Time._advanceSimNow`, so old calls expire), and no emitter file changed since v0.22.0 (git log v0.22.0..21c2a2c1 empty for particleEmitter.js, gpuParticles.js and the rest of the bench's emit path).\n- This PC, Node 24, shared, the base's bench on each side's src, median of 3, v0.22.0 → 21c2a2c1: shot (literal) 329 620 → 322 654 ops/s, chips (preset) 2 315 747 → 2 165 941, blood (preset) 2 319 722 → 2 061 034; the checksums identical.\n- Bisect (chips preset, ns an op / the clock write alone): v0.22.0 380/103, 58664599^ 377/116, 58664599 423/168, 21c2a2c1 421/164, 21c2a2c1 without the release's notify (a scratch experiment) 387/116.\n- GitHub's rows agree: a roughly flat 46–114 ns an op in every case (ops of 0.43 to 3 µs), beside spinLock's uncontendedSimClock +26 / +44 / +40 ns (Linux x64 / ARM / Windows). TurboFan inlines claimSeqWrite and releaseSeqWrite; the notify stays a call into V8's C++ code.\n- The game writes the clock once a main frame (scene.js), about 55 ns, as F13 priced it: kept, nothing changed. particleShot carries one clock write an op, so read its moves beside spinLock's uncontendedSimClock. E-693 stays open for pre-render."
+    },
+    {
+      "id": "R-3033",
+      "date": "2026-12-20",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "Answered on the ASUS: the capture runs at its kernel's speed in a scene; the drawing machine (clock -27 %, shared memory) slows all of logic",
+      "verdict": "answered",
+      "text": "**Answered on the ASUS (i7-7500U 2C/4T, single-channel DDR4, the HD 620; Chrome 159, main 5d992445): the capture copies\nat its kernel's speed in a scene; what slows it there is the machine drawing, not the copy.** Every run of next's list\nexcept the Ryzen arm of the last one.\n\nKernel, logicCaptureMicrobench (µs a capture, median of 7):\n\n| case | Node | Chrome |\n|---|---|---|\n| bunny (100 000, whole copy) | 420 | 269 |\n| 100 000 entities, whole copy | 325 | 285 |\n| 102 400 (a multiple of 1 024) | 296 | 367 (reps 284-520) |\n| 100 000, every one moved (marks, as bunnyMark) | 455 | 453 |\n| predator | 42.7 | 76.8 |\n\n- Chrome against Node: the same within the ASUS's noise, as on Zen 2 (R-3016: 1 438 against 1 465 µs at 400 000, all\n  moving). Nothing in V8's copy.\n- A multiple of 1 024: not slower (E-691's line between columns holds on Intel too).\n- In bunnyMark 100 000 (--trace-cpu, logic's self time per second of window, drawing → not drawing (--no-draw: the\n  renderer idle, pre-render still reading the capture)): capture_marked_span 67.2 → 21.7 ms/s (×3.1; about 1.19 →\n  0.32 ms a frame, the second under the kernel's 0.45), setPosition 72.6 → 28.2 (×2.6), the bunnies' tickAll 107.7 →\n  54.4 (×2.0). The whole logic worker slows while the GPU draws, the more memory-bound the more.\n- Why (2 + 2 alternated runs, no trace, the processor's performance counter every second): drawing, logic0 4.68 and\n  4.66 ms at 82-88 % of the 2.7 GHz base (~2.3 GHz); not drawing, 2.52 and 2.32 ms at 117-118 % (~3.17 GHz). The\n  shared 15 W cut the clock 27 % (×1.38 of the ×1.9); the rest is memory and last-level cache shared with the\n  integrated GPU and the GPU process on the same four threads.\n- Spans: bunny is one class, so one span a column; the wasm kernel takes one call a column. Not the number of calls.\n\nE-696's \"a tenth of memory speed\" compared the scene with copyWithin on hot data (31 GB/s, R-2993); the capture walks\nmarks and writes 2 MB a frame at 100 000, and against its own kernel the scene costs about 3× on both machines (Zen 2:\nR-2993's 0.5 ms a frame at 60 000 under the profiler, about 130 µs in the kernel by R-3030's bunny case). On the ASUS\nall of that excess is the drawing machine's. Not measured: the same draw / no-draw pair on the Ryzen (GTX 1650,\ndiscrete: no shared memory with the GPU, but the laptop's power and cooling, and two CCX).\n\nWhy: no cheap fix in the copy; the lever stays copying fewer bytes (E-692, E-697, E-701)."
     }
   ],
   "leads": [
