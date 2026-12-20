@@ -466,8 +466,9 @@ export class NavGrid {
   }
 
   /**
-   * A static flowfield's handle, for sampleStaticFlowfield (E-489): ask once by name (when a game object spawns, or
-   * the first time), then sample by handle every frame, without the lookup by name. -1 when no field has that name
+   * A static flowfield's handle, for sampleStaticFlowfield (E-489): ask once by name in a class field initializer
+   * (`flowfield = NavGrid.getStaticFlowfieldHandle('roads')`), which runs on every logic worker's copy of the object
+   * (onSpawned runs on the spawning worker's copy only), then sample by handle every frame, without the lookup by name. -1 when no field has that name
    * (sampling -1 gives 0, 0). A handle stays valid until the scene unloads; a field registered again under the same
    * name keeps it.
    *
