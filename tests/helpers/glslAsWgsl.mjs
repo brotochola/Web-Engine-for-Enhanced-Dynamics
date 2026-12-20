@@ -1,12 +1,12 @@
 // N-699: a WebGL program's functions in WGSL, so a test runs the GLSL twin's arithmetic on the CPU through wgslRun.mjs as
 // it runs the WGSL program's, instead of matching its lines. It reads what the engine's vertex functions are written
 // with: scalar, vector and unsigned types, declarations with or without a value, if and else with or without braces,
-// ternaries (WGSL's select: both sides are evaluated, so only pure ones), constructors and casts, uintBitsToFloat and
-// floatBitsToUint, unpackHalf2x16, mod, texelFetch, textureLod and textureSize (the test declares the texture, and for
-// textureLod its sampler, `<texture>Sampler`), constants, a counted for loop with break and continue, and an out
-// parameter (a private global the test reads after the call, `<function>_<parameter>`). Anything else (a while loop, a
-// matrix, an inout parameter) is not handled: a test passes its own WGSL for such a function (`given`), and a construct
-// the reader does not know fails the run.
+// ternaries (WGSL's select: both sides are evaluated, so only pure ones), constructors and casts, clamp of a vector between
+// scalar literals, uintBitsToFloat and floatBitsToUint, unpackHalf2x16, mod, texelFetch, textureLod and textureSize (the
+// test declares the texture, and for textureLod its sampler, `<texture>Sampler`), constants, a counted for loop with break
+// and continue, an out parameter (a private global the test reads after the call, `<function>_<parameter>`), and a
+// function written on one line. Anything else (a while loop, a matrix, an inout parameter) is not handled: a test passes
+// its own WGSL for such a function (`given`), and a construct the reader does not know fails the run.
 
 const SCALARS = { float: 'f32', int: 'i32', uint: 'u32', bool: 'bool' };
 const VECTOR = /^(u|i|b)?vec([234])$/;
@@ -23,7 +23,7 @@ const widthOf = (glsl) => (glsl in SCALARS ? 1 : Number(VECTOR.exec(glsl)[2]));
 
 /** The text of GLSL function `name` (its header and body), or null. */
 export function glslFunction(source, name) {
-  const head = new RegExp(`(^|\\n)\\w+ ${name}\\([^)]*\\) \\{\\n`).exec(source);
+  const head = new RegExp(`(^|\\n)\\w+ ${name}\\([^)]*\\) \\{`).exec(source);
   if (!head) return null;
   const from = head.index + head[1].length;
   let depth = 0;
@@ -104,6 +104,7 @@ function valueWidth(expr, types) {
   if (types[e]) return widthOf(types[e]);
   const call = /^(\w+)\(/.exec(e);
   if (call && types[`${call[1]}()`]) return widthOf(types[`${call[1]}()`]);
+  if (call && isType(call[1])) return widthOf(call[1]);
   throw new Error(`glslAsWgsl: no width for ${e}`);
 }
 
@@ -123,6 +124,20 @@ function expression(expr, types) {
     const end = closing(e, at + 3);
     const [a, b] = splitTop(e.slice(at + 4, end), ',').map((x) => x.trim());
     e = `${e.slice(0, at)}((${a}) - (${b}) * floor((${a}) / (${b})))${e.slice(end + 1)}`;
+  }
+  // GLSL's clamp of a vector between two scalar literals: WGSL's takes three of one type, so the bounds become vectors.
+  for (const at of [...e.matchAll(/\bclamp\(/g)].map((m) => m.index).reverse()) {
+    const end = closing(e, at + 5);
+    const args = splitTop(e.slice(at + 6, end), ',').map((x) => x.trim());
+    let n = 1;
+    try {
+      n = valueWidth(args[0], types);
+    } catch {
+      n = 1;
+    }
+    if (args.length !== 3 || n === 1) continue;
+    const widen = (x) => (/^-?[\d.]+$/.test(x) ? `vec${n}<f32>(${x})` : x);
+    e = `${e.slice(0, at)}clamp(${args[0]}, ${widen(args[1])}, ${widen(args[2])})${e.slice(end + 1)}`;
   }
   return e
     .replace(/\b(u|i|b)?vec([234])\(/g, (_, k, n) => `vec${n}<${{ u: 'u32', i: 'i32', b: 'bool' }[k] ?? 'f32'}>(`)
