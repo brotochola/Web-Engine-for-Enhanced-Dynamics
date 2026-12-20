@@ -4,7 +4,7 @@
 // types, declarations with or without a value, constants, if and else with or without braces, a bare block, ternaries
 // (WGSL's select: both sides are evaluated, so only pure ones), constructors and casts, clamp of a vector between scalar
 // literals, mix by a bool vector and the relational functions (greaterThan, notEqual...), a vector's == and != (all, any),
-// uintBitsToFloat and floatBitsToUint, unpackHalf2x16, mod, texture, texelFetch, textureLod and textureSize (the test
+// uintBitsToFloat and floatBitsToUint, unpackHalf2x16, inversesqrt, mod, texture, texelFetch, textureLod and textureSize (the test
 // declares a function's texture, and for a sample its sampler, `<texture>Sampler`), a counted for loop with break and
 // continue, discard, an out parameter (a private global the test reads after the call, `<function>_<parameter>`, which a
 // call statement assigns to its argument), and a function written on one line. Anything else (a while loop, an inout
@@ -268,6 +268,7 @@ function expression(expr, types) {
     .replace(/\buint\(/g, 'u32(')
     .replace(/\bint\(/g, 'i32(')
     .replace(/\bunpackHalf2x16\(/g, 'unpack2x16float(')
+    .replace(/\binversesqrt\(/g, 'inverseSqrt(')
     .replace(/\btexelFetch\(/g, 'textureLoad(')
     .replace(/\btextureLod\((\w+), /g, 'textureSampleLevel($1, $1Sampler, ')
     .replace(/\btextureSize\((\w+), ([^)]+)\)/g, 'vec2<i32>(textureDimensions($1, $2))');
