@@ -45,6 +45,7 @@ export class ChapterTour {
     };
     for (const el of this.dots) el.addEventListener('click', this.onGo);
     this.show();
+    this.aim();
   }
 
   /** Turns to chapter i (clamped). */
@@ -55,6 +56,15 @@ export class ChapterTour {
     this.cooldownMs = TURN_COOLDOWN_MS;
     this.wheel = 0;
     this.show();
+    this.aim();
+  }
+
+  /**
+   * The camera follows this chapter's middle: a follow of a point, called again only when the point moves. The first
+   * one puts the view on chapter 0 at the first drawn frame; after a turn the engine eases the view to the new chapter.
+   */
+  aim() {
+    Camera.follow((this.index + 0.5) * this.width, this.height / 2, FOLLOW);
   }
 
   /** The page shows this chapter's panel and marks its dot. */
@@ -64,7 +74,7 @@ export class ChapterTour {
     for (const el of this.dots) el.classList.toggle('active', el.dataset.go === String(this.index));
   }
 
-  /** Reads the wheel and keys, eases the camera. Call from Scene.update. */
+  /** Reads the wheel and keys, and turns the page. Call from Scene.update. */
   update(deltaMs) {
     this.cooldownMs = Math.max(0, this.cooldownMs - deltaMs);
     // Trackpads send many small deltas: they add up, and fade if the hand stops.
@@ -79,7 +89,6 @@ export class ChapterTour {
     if (Keyboard.isPressed('arrowleft') || Keyboard.isPressed('pageup') || Keyboard.isPressed('arrowup')) {
       this.go(this.index - 1);
     }
-    Camera.follow((this.index + 0.5) * this.width, this.height / 2, FOLLOW);
   }
 
   /** The time of day at the camera: the chapters' times, blended across the pan. */

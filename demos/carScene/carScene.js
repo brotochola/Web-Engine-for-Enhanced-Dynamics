@@ -7,7 +7,7 @@ import { Rock } from '/demos/predatorScene/gameObjects/rock.js';
 
 import { PersonThatFollowsAFlowfield } from './gameObjects/personThatFollowsAFlowfield.js';
 
-const { Camera, Transform, LAYER_KIND, NavGrid, rng } = WEED;
+const { LAYER_KIND, NavGrid, rng } = WEED;
 const excludedLPCAnimations = [
     'spellcast_up',
     'spellcast_left',
@@ -256,13 +256,6 @@ export class CarScene extends WEED.Scene {
         }
 
         this.createNavGridForTheFlowField();
-
-        if (this.playerCar) {
-            Camera.centerOn(
-                Transform.x[this.playerCar.index],
-                Transform.y[this.playerCar.index]
-            );
-        }
 
         console.log('🚗 CarScene: Preloaded!');
 

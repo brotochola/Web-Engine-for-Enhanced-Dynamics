@@ -529,7 +529,6 @@ export class BuenosAiresScene extends Scene {
     if (VIEW_SHARE > 0) this.zoomTarget = Math.sqrt((Camera.canvasWidth * Camera.canvasHeight) / (VIEW_SHARE * META.WW * META.WH));
     Camera.setZoom(this.zoomTarget);
     Camera.centerOn(this.focusX, this.focusY);
-    Camera.setFreeTarget(this.focusX, this.focusY);
     for (let which = 0; which < 4; which++) TownSwitches.off.store(STILL && (which === OFF.CARS || which === OFF.PEOPLE) ? 1 : 0, which);
     this.panel = new SunPanel([
       { key: ' ', keyName: 'Space', label: 'Clock', note: 'Z and X move the hour while held', press: () => this.togglePause() },

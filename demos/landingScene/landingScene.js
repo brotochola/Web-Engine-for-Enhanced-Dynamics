@@ -177,8 +177,7 @@ export class LandingScene extends Scene {
   static sharedResources = [[TerrainMap, terrainSchema(WORLD_W)]];
 
   create() {
-    Camera.setZoom(1);
-    Camera.centerOn(VIEW_W / 2, VIEW_H / 2);
+    Camera.setZoom(1); // the view: the chapter tour's follow (chapters.js) puts it on the first chapter
     writeHeights(WORLD_W, VIEW_W, VIEW_H);
     this.landscape = Layer.get(LANDSCAPE);
     this.landscape.updateTexture('heights', TerrainMap.heights);

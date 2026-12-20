@@ -53,6 +53,9 @@ export class Ship extends GameObject {
     this._lastFireAt = 0;
     this._laserOn = 0;
     this._benchRemesh = !!spawnConfig.benchRemesh;
+    // The camera follows the ship from its first drawn frame on, looking a little ahead of where it flies: one call,
+    // since a follow is a mode the engine keeps and eases every drawn frame.
+    Camera.followEntity(this.index, CAM_SMOOTH, LOOK_AHEAD);
   }
 
   /** World-space thrusters. Planet scenes override this for camera-local flight. */
@@ -91,9 +94,6 @@ export class Ship extends GameObject {
         this._tryShoot();
       }
     }
-
-    Camera.targetZoom = 0.9;
-    Camera.followEntity(this.index, CAM_SMOOTH, LOOK_AHEAD);
   }
 
   _benchShootNearest() {

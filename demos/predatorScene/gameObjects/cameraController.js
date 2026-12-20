@@ -1,6 +1,5 @@
 import { MySoldier } from './mySoldier.js';
 
-
 const { Camera, Transform } = WEED;
 
 const PAD = 0.25;
@@ -18,8 +17,9 @@ export function resetSquadCameraHold() {
 }
 
 /**
- * The squad camera: the view follows the squad's (held) bounding box, zoomed to fit it. The first frame with a squad
- * puts the view on it at once; after that Camera.follow eases it there (the engine eases on its drawn frames).
+ * The squad camera: the view follows the squad's (held) bounding box, zoomed to fit it. The box's centre moves, so this
+ * calls Camera.follow every tick with it; the engine eases the view there on its drawn frames. The first follow's first
+ * drawn frame is on the squad, at the zoom that fits it.
  * @param {number} dtRatio this tick's length in 60 Hz frames: how fast the held box shrinks back to the squad
  * @param {number} [pinZoom] the page's ?zoom= (0: none): the view follows the squad at that zoom instead of fitting it.
  *   N-248: the scene used to set the pinned zoom after this, and the two zooms fought every frame.
@@ -71,11 +71,8 @@ export function updateSquadCamera(dtRatio, pinZoom = 0) {
 
   const centerX = (holdMinX + holdMaxX) * 0.5;
   const centerY = (holdMinY + holdMaxY) * 0.5;
-  if (firstFrame) {
-    // Start on the squad, not a pan from wherever create() left the view.
-    Camera.setZoom(zoom);
-    Camera.centerOn(centerX, centerY);
-  }
+  // The first frame with a squad zooms at once: the follow puts the view on the squad, and its zoom must fit it there.
+  if (firstFrame) Camera.setZoom(zoom);
   Camera.targetZoom = zoom;
   Camera.follow(centerX, centerY, SMOOTH);
 }

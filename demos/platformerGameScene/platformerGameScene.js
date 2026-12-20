@@ -1,7 +1,7 @@
 import { BluePlatformerPlayer } from './gameObjects/bluePlatformerPlayer.js';
 import { Platform } from './gameObjects/platform.js';
 
-const { Scene, Camera, Transform, BLEND_MODES, LAYER_KIND } = WEED;
+const { Scene, Camera, BLEND_MODES, LAYER_KIND } = WEED;
 
 const BLOOM_LAYER = 'bloom';
 const BLOOM_RESOLUTION = 1;
@@ -99,18 +99,14 @@ export class PlatformerGameScene extends Scene {
     [Platform, 64],
   ];
 
-  constructor(game) {
-    super(game);
-    this.playerIndex = -1;
-  }
-
   create() {
     this.spawnLevelPlatforms();
+    // The player's follow (BluePlatformerPlayer.onSpawned) puts the view on the player from the first drawn frame.
     Camera.setZoom(1.25);
   }
 
   createNewGame() {
-    const playerHandle = BluePlatformerPlayer.spawn({
+    BluePlatformerPlayer.spawn({
       x: 240,
       y: 1700,
       scaleX: 0.42,
@@ -119,12 +115,6 @@ export class PlatformerGameScene extends Scene {
       worldHeight: this.config.worldHeight,
       layer: BLOOM_LAYER,
     });
-
-    this.playerIndex = playerHandle.index;
-    const startX = this.playerIndex >= 0 ? Transform.x[this.playerIndex] : 240;
-    const startY = this.playerIndex >= 0 ? Transform.y[this.playerIndex] : 1700;
-    Camera.centerOn(startX, startY);
-
   }
 
   spawnLevelPlatforms() {
@@ -149,11 +139,5 @@ export class PlatformerGameScene extends Scene {
       defs[i].layer = BLOOM_LAYER;
       Platform.spawn(defs[i]);
     }
-  }
-
-  update() {
-    this._playerX = Transform.x[this.playerIndex];
-    this._playerY = Transform.y[this.playerIndex];
-    Camera.follow(this._playerX, this._playerY, 0.15);
   }
 }

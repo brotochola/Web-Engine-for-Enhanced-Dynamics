@@ -244,7 +244,6 @@ export class BadPiggiesScene extends Scene {
     const cx = this.originX;
     const cy = this.originY - CELL * 4;
     Camera.setFree(true, { panSpeed: 12, zoomSensitivity: 0.001, maxZoom: 3, arrows: true });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     Camera.setZoom(0.7);
 

@@ -9,8 +9,6 @@ export class MachineWheel extends GameObject {
   static serializable = true;
   static components = [RigidBody, Collider, SpriteRenderer];
 
-
-
   onSpawned(spawnConfig = {}) {
 
     this.spriteRenderer.anchorX = 0.5;
@@ -19,8 +17,6 @@ export class MachineWheel extends GameObject {
     const ghost = !!spawnConfig.ghost;
     const radius = spawnConfig.radius ?? WHEEL_RADIUS;
 
-    this.x = spawnConfig.x ?? this.x;
-    this.y = spawnConfig.y ?? this.y;
     this.rotation = 0;
 
     this.collider.radius = radius;

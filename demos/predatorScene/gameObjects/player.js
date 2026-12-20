@@ -132,6 +132,10 @@ export class Player extends GameObject {
     this.setSpritesheet('poli');
     this.setAnimation('idle');
     this.setAnimationSpeed(0.15);
+
+    // The camera follows the player from its first drawn frame on: one call, since a follow is a mode the engine keeps
+    // and eases every drawn frame (with Camera.smoothing, as none is given).
+    Camera.followEntity(this.index);
   }
 
   /**
@@ -155,9 +159,6 @@ export class Player extends GameObject {
       this.handleMovement();
     }
 
-    // Update camera to follow player
-    this.updateCameraFollow(i);
-
     // Update animation based on movement
     this.updateAnimation(i);
 
@@ -172,15 +173,6 @@ export class Player extends GameObject {
     if (Keyboard.isDown('s')) this.addAcceleration(0, moveForce);
     if (Keyboard.isDown('a')) this.addAcceleration(-moveForce, 0);
     if (Keyboard.isDown('d')) this.addAcceleration(moveForce, 0);
-  }
-
-  /**
-   * Update camera to smoothly follow the player
-   * @param {number} i - Entity index
-   */
-  updateCameraFollow(i) {
-    // Smoothly follow player position
-    Camera.follow(this.x, this.y);
   }
 
   /**

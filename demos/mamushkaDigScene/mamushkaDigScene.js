@@ -162,10 +162,6 @@ export class MamushkaDigScene extends WEED.Scene {
   }
 
   update() {
-    const i = this.playerIndex;
-    if (i >= 0 && Transform.active[i]) {
-      Camera.follow(Transform.x[i], Transform.y[i], 0.15);
-    }
     this._refreshHud();
   }
 
@@ -177,7 +173,9 @@ export class MamushkaDigScene extends WEED.Scene {
     const y = gridOriginY + ORDER1_CELL * 2;
     const spawned = Digger.spawn({ x, y });
     this.playerIndex = spawned ? spawned.index : -1;
-    if (this.playerIndex >= 0) Camera.centerOn(x, y);
+    // The camera follows the digger from its first drawn frame on: one call, since a follow is a mode the engine keeps
+    // and eases every drawn frame, toward where the digger is drawn.
+    if (this.playerIndex >= 0) Camera.followEntity(this.playerIndex, 0.15);
   }
 
   _spawnLampStash() {

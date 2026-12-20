@@ -123,11 +123,8 @@ export class PlanetScene extends Scene {
   ];
 
   create() {
-    Camera.setFree(false);
+    // The walker's follow (Walker.onSpawned) puts the view on it from the first drawn frame.
     Camera.setZoom(1);
-    const pcx = (GRID >> 1) * CELL;
-    const surface = (GRID >> 1) * CELL - PLANET_RADIUS * CELL;
-    Camera.centerOn(pcx, surface - 80);
   }
 
   createNewGame() {

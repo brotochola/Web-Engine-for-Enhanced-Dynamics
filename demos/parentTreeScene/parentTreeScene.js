@@ -17,7 +17,6 @@
 // the magnet. R moves the turret between the cart and the lift. X takes the chandelier down and puts it back.
 // WASD and the mouse wheel move the camera.
 
-
 const {
   Scene,
   GameObject,
@@ -533,7 +532,6 @@ export class ParentTreeScene extends Scene {
     // The zoom first: centerOn places the view for the zoom it finds.
     Camera.setFree(true, { panSpeed: 14, arrows: false, maxZoom: 2 });
     Camera.setZoom(VIEW_ZOOM);
-    Camera.setFreeTarget(VIEW_X, VIEW_Y);
     Camera.centerOn(VIEW_X, VIEW_Y);
     this.createHud();
   }
