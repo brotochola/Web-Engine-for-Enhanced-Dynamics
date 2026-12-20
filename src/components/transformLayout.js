@@ -48,7 +48,17 @@ export const LINK_TICKS_DONE = 7;
  * the logic frame it draws only when this moved since that frame was captured (logicCapture.js).
  */
 export const LINK_LIVES_ENDED = 8;
-export const LINK_WORDS = 9;
+/**
+ * N-701: the logic frame whose ticks every logic worker has ended, claimed by the one that ends it last (it poses the
+ * children and captures the frame): the frame's vsync and the count of workers done, in one word.
+ */
+export const LINK_FRAME_CLAIM = 9;
+/**
+ * N-711: the kinematic children in logic's child list (its walk's count when it rebuilt it): physics builds a drive list
+ * of its own only when there is one.
+ */
+export const LINK_KINEMATIC = 10;
+export const LINK_WORDS = 11;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;
 
