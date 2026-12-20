@@ -33160,11 +33160,13 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3014"
+      ],
+      "result": "fixed: dead method, its nav grid helper and the House import removed",
       "kind": "bug",
       "area": "demos",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-720",
       "title": "bichosScene's spawnRocksTreesAndHouses is never called, and its fetch of trees_and_rocks.json is neither returned nor awaited",
       "aliases": [
@@ -61150,6 +61152,18 @@
       "text": "**note.** The guard owed after demos-idioms (237c4cd4, the barrio's Prop pool sized to its solid objects): `runPredatorAbab --vs 7771e44b --hyp-rev 237c4cd4 --owner logic --full-rev`, buenosAiresScene ?people=20000, 4 pairs --early. Logic 5.744 -> 5.354 ms (under the floor), spatial 7.667 -> 7.121 ms -7.2 % worse 0/4, physics 6.932 -> 6.683 ms -3.6 % worse 0/4, cpu/frame -4.2 %, presented 59.0 -> 59.1 fps. Faster where it was judged; the row stays kept-hygiene.",
       "commits": [
         "237c4cd4"
+      ]
+    },
+    {
+      "id": "R-3014",
+      "date": "2026-12-20",
+      "time": "14:56",
+      "timeFrom": "recorded",
+      "title": "N-720 fixed: bichosScene's never-called map method and its unawaited fetch removed",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The method is gone (it was dead code): bichosScene spawns its rocks with spawnRocks(500) and draws no map, so nothing called spawnRocksTreesAndHouses, and wired as it stood (its fetch neither returned nor awaited) its map would have popped in after the first frames. createNavGridForTheFlowField, which only that method called, and the House import go with it. Removing code that was never called cannot change the picture, so no scene was drawn; test:demos 228/228, lint clean.",
+      "commits": [
+        "64440360"
       ]
     }
   ],
