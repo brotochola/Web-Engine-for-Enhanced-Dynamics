@@ -6,6 +6,50 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 20 December 2026 — v0.23.0: A Turret That Stays on Its Hull
+
+v0.23.0 gathers the backlog's last days (the entries of 17, 18 and 19 December below: physics queries answered the
+next frame, Ray and the grid answering as Box2D does, bunnyMark's renderer a third lighter, things attached to a
+sprite drawn where it is) and the work on the APC demo, this entry.
+
+**A turret that stays on its hull, with physics or without (N-700, N-701, N-711, N-712).** The owner's APC demo
+shook: the hull, moved by `this.x` in its tick, and its turret, a body-less child, trembled under a following camera,
+and the turret seemed to vanish now and then. Three causes, each fixed where it lives:
+
+- *Two workers, one picture.* Logic, physics and pre-render all wake on the vsync and none waits (E-661), so whether
+  pre-render read logic's frame of this vsync or the one before was a coin toss each frame, and the camera and the
+  entity it follows could come from different frames. The last logic worker to end a frame now copies every pose and
+  the camera into a ring of three slots, and pre-render draws the frame of the vsync before, whole: a picture that never
+  mixes two frames. It costs no lag we can measure (input to screen 35.6 ms before, 35.3 after, in Predator). The copy
+  takes only each class's live span (20 µs a frame in Predator), the life column only when someone died, and
+  pre-render looks for despawned entities only then.
+- *Children placed by the wrong worker.* The physics worker composed every body-less child after its own step, so a
+  turret stood a tick off a hull logic had moved, and a scene without physics had nobody to place its children. Logic
+  composes the trees now, right after its ticks, so parent and child always come from the same frame, Box2D or not.
+  The walk is WebAssembly only, four children at a time in SIMD with its own sine and cosine: 4 000 children cost
+  19 µs instead of the JavaScript's 70 (25 instead of 126 when they turn).
+- *Two writers on one column.* With a RigidBody, logic's pose setters wrote the columns Box2D publishes a body's pose
+  from, and physics wrote back the pose of the step before: the hull jumped 0, 4 or 8 px. Physics keeps its own copy
+  of every pose now (16 bytes a body), logic's teleports never touch the columns, a body at rest keeps its pose's exact
+  bits, and a body that falls asleep is not written again.
+
+The probe that counts frames where the hull stalls went from 22 or 23 in 600 to 0, with a body, without one, and with
+physics off; the turret's offset from its hull is 0 in every frame. Filmed beside v0.22.0 with the demo's own art, no
+frame drops the turret: the "vanish" was the shake. The APC scene is a demo now.
+
+**The camera follows what is drawn.** `Camera.followEntity(index, smoothing, lookAheadSec)` and `Camera.follow(x, y,
+smoothing)` are one call each: the follow is a mode, eased once a drawn frame in pre-render toward where the entity
+is drawn, the same with a body, without one or without physics, and the same share of the way a second at 60 or
+144 Hz. A new follow starts on its target and eases from there. The getters and the screen helpers read the drawn
+camera, so what a script asks is what the player sees. The demos and the guide's first game moved to the one call.
+
+**Something about processors, learned on the way (E-691).** Transform's columns sit one after another, so with 1 024,
+2 048 or 4 096 entities every column starts at the same address modulo 4 KB. The CPU then mixes up a store to one
+column with a load from another (it checks only the low 12 bits) and makes the load wait, and more than eight columns
+fight over the same cache sets. Measured on this Ryzen: the child walk 3x slower, the sprite collect 10 to 26 %, the
+emit 7 to 12 %, bunnyMark's pre-render 9.5 % at 65 536 bunnies; physics, bullets, spatial and the capture not at all.
+The fix (a cache line between columns) comes next, on its own branch.
+
 ## Saturday 19 December 2026 — Odd Numbers, Black Demos, and a Barrio That Can Grow
 
 **Odd numbers past 2^23 read one high (N-698).** The shaders carry some whole numbers in float32 (entity words, face
