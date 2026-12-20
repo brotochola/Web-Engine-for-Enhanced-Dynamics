@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   createSceneSharedBuffers,
   computeAutoMaxVisibleRenderables,
+  resolveMaxSpriteInstances,
   resolveMaxVisibleRenderables,
   validateSceneSharedBufferConfig,
   MAX_SPATIAL_CELLS,
@@ -209,7 +210,8 @@ test('computeAutoMaxVisibleRenderables counts decorations once, and every LightE
   assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 20 + 300);
 });
 
-test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {
+// E-678: a piece character is one queue row; its layers are sprite instances.
+test('a piece character is one auto row, and its largest frame\'s layers are sprite instances', () => {
   AdobeAnimRegistry.clearForSceneUnload();
   AdobeAnimRegistry.register('testAsset', {
     framePieceCount: new Uint16Array([3, 8, 2]),
@@ -232,8 +234,14 @@ test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {
       lighting: { enabled: false },
     },
   });
-  // 10 + 10*(8-1) = 80
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 80);
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 10, 'a row a character');
+  // Auto rows (10), and 10 + 10*(8-1) = 80 instances.
+  scene.config.renderer = { maxVisibleRenderables: null };
+  assert.equal(resolveMaxSpriteInstances(scene), 80, 'its layers past its row');
+  assert.equal(scene.config.renderer.maxVisibleRenderables, 10, 'the rows the scene keeps');
+  // Rows set below the characters' pool: as many roots as rows can be drawn, each with its layers.
+  scene.config.renderer = { maxVisibleRenderables: 4 };
+  assert.equal(resolveMaxSpriteInstances(scene), 4 + 4 * 7);
   AdobeAnimRegistry.clearForSceneUnload();
 });
 

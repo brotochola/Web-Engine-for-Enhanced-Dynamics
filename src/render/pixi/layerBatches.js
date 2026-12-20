@@ -175,12 +175,17 @@ export class PixiLayerBatches {
     };
   }
 
-  createEntities(maxItems) {
+  /**
+   * The entities' batch (and its glow follower) for a queue of `queueRows` rows that expand into `instances` sprite
+   * instances (E-678: a piece character's row into its layers; the batch's capacity). The painter's slot lists are rows.
+   */
+  createEntities(queueRows, instances = queueRows) {
+    const maxItems = Math.max(queueRows | 0, instances | 0);
     // DX-ONEPATH step 2: the batches made to share this one's keyed statics (followerOptions), made after it.
     this.followers = [];
     const painterWasm = this.worker._painterWasm;
-    this.idxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
-    this.idxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
+    this.idxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', queueRows) : new Uint32Array(queueRows);
+    this.idxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', queueRows) : new Uint32Array(queueRows);
     this.worker._painter = this.worker._ySort ? this.worker._newEntityPainter() : null;
     const gpuCaps = this.worker.gpuQueueBuffers && this.worker.gpuQueueBuffers[0] ? this.worker.gpuQueueBuffers[0].caps : null;
     // E-177: keyed frames where Pixi packs into the render-queue memory and the scene laid out their regions (on WebGPU

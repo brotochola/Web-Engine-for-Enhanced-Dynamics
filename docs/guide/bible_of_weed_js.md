@@ -3214,7 +3214,7 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Physics: `subStepCount = 4`
 - Spatial: `cellSize = 128`
 - Logic: `staggeredUpdates = false`
-- Renderer: `maxVisibleRenderables` defaults to auto (pool sum + decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
+- Renderer: `maxVisibleRenderables` (the main queue's rows) defaults to auto (pool sum + decorations/bullets/glows); a piece character (Adobe, .lpc) is one row, and the engine adds its layers to the GPU's sprite instances itself; set it explicitly only to cap below that floor
 - Renderer: sprite frames are keyed and always on (no option). Each sprite's statics stay on the GPU by key (a texture on WebGL, a storage buffer on WebGPU) and a frame sends only the poses and the statics that changed; a scene whose rows pass what the GPU holds does not load, and the error says which limit to lower (`renderer.maxVisibleRenderables`, the entity pools, `decoration.maxDecorations`)
 - Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
 - Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one channel named `main` unless `audio.channels` says otherwise

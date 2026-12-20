@@ -74,7 +74,7 @@ test('keyed statics past the GPU\'s rows are a load error that names entities, q
   const big = scene({ entities: 1100000, decorations: 700000 });
   assert.throws(() => renderQueueMemorySpec(big), (e) => {
     assert.match(e.message, /need 3 600 000 rows in the keyed statics table/);
-    assert.match(e.message, /1 100 000 entities \+ 700 000 decoration slots \+ 1 800 000 queue rows/);
+    assert.match(e.message, /1 100 000 entities \+ 700 000 decoration slots \+ 1 800 000 sprite instances/);
     assert.match(e.message, new RegExp(`holds ${String(INDEXED_SPRITES_MAX_WEBGPU).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}`));
     assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations/);
     return true;

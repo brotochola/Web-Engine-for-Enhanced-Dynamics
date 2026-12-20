@@ -282,7 +282,8 @@ function staticsLimitText(config, limits) {
 
 /**
  * E-177, E-188, E-194: the rows the keyed statics table needs: a key for each entity, decoration slot and LiquidFun
- * particle, then one slot for each row of the queue (a row without a key); DX-ONEPATH step 2: and of
+ * particle, then one slot for each sprite instance of the queue (a row without a key; E-678: maxSprites, the queue's rows
+ * and the piece characters' layers, sceneSharedBuffers.js resolveMaxSpriteInstances); DX-ONEPATH step 2: and of
  * each custom sprite layer's queue (`layerRows`, their rows together).
  * @param {{ entities: number, decorations?: number, liquidFun?: number, maxSprites: number, layerRows?: number }} parts
  * @returns {number}
@@ -306,7 +307,7 @@ export function keyedStaticsError(config, parts, limits = null) {
   if (need <= max) return null;
   const list = [
     [parts.entities, 'entities'], [parts.decorations, 'decoration slots'], [parts.liquidFun, 'LiquidFun particles'],
-    [parts.maxSprites, 'queue rows (renderer.maxVisibleRenderables)'],
+    [parts.maxSprites, "sprite instances (renderer.maxVisibleRenderables and the piece characters' layers)"],
     [parts.layerRows, "custom layers' rows (their maxItems)"],
   ].filter(([n]) => (n | 0) > 0).map(([n, what]) => `${spaced(n)} ${what}`).join(' + ');
   return `WeedJS: the scene's sprites need ${spaced(need)} rows in the keyed statics table (${list}), but ${staticsLimitText(config, limits)} holds `
@@ -340,7 +341,7 @@ export function keyedRowsDeviceError(webgpu, keyRows, limits) {
  * E-162: whether the main sprites go to the renderer as indexed frames when the painter's order moved: whenever there is
  * a renderer config. A queue of `maxSprites` rows the backend does not hold is a load error.
  * @param {object} [renderer] config.renderer
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
+ * @param {number} maxSprites the queue's sprite instances (E-678: maxVisibleRenderables and the piece characters' layers)
  * @param {object|null} [limits] the GPU's limits (gpuLimits.js)
  * @returns {boolean}
  */
@@ -349,7 +350,7 @@ export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
   const config = { renderer };
   const max = keyedStaticsMax(config, limits);
   if ((maxSprites | 0) > max) {
-    throw new Error(`WeedJS: the indexed sprite frames need ${spaced(maxSprites)} statics rows (renderer.maxVisibleRenderables), but `
+    throw new Error(`WeedJS: the indexed sprite frames need ${spaced(maxSprites)} statics rows (renderer.maxVisibleRenderables and the piece characters' layers), but `
       + `${staticsLimitText(config, limits)} holds ${spaced(max)}. Lower the entity pools, decoration.maxDecorations `
       + 'or renderer.maxVisibleRenderables.');
   }

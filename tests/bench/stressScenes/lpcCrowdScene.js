@@ -1,7 +1,7 @@
 // DX-GPUANIM: N characters of demos/img/lpc (m01 alone by default), each playing one of the LPC fork bench's
 // actions (three walks, a shot, a death) at a seeded rate; the walkers go back and forth and turn. Phase 5 draws them on
 // the CPU path (one queue row per layer); phase 6 will on the GPU.
-//   ?characters=<n>   the characters (default 2000, at most 200 000; the bench runner takes ?count for itself)
+//   ?characters=<n>   the characters (default 2000, at most 400 000; the bench runner takes ?count for itself)
 //   ?zoom=<z>    the camera's zoom (default 1; 2 with ?lit=1, whose small crowd would be tiny)
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
@@ -35,7 +35,7 @@ import { LPC_CHARACTERS, LPC_GENERATED_DIR, lpcCharacterAssets } from './lpcCrow
 const { Scene, Camera, Sun, seededRandom, LAYER_KIND } = WEED;
 
 const LIT = WEED.params?.get('lit') === '1';
-const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || (LIT ? 60 : 2000), 1), 200000);
+const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || (LIT ? 60 : 2000), 1), 400000);
 const ZOOM = Number(WEED.params?.get('zoom') ?? (LIT ? 2 : 1)) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';

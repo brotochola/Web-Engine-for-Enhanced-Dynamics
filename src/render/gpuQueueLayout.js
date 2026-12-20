@@ -234,9 +234,13 @@ function align4(n) {
  * @param {boolean} [indexedSprites] E-162: room for indexed frames (rendererBackend.indexedSpritesEnabled)
  * @param {boolean} [keyedPack] DX-ONEPATH step 1(c): pre-render runs the keyed pack (rendererBackend.preRenderKeyedPack):
  *   the update lists hold an update and a texture update a row (every row marked since Pixi's last keyed frame)
+ * @param {boolean} [pixiPacks] E-678: Pixi packs the sprites (preRender.packGpuSprites 'pixi', in rows of its own): the
+ *   regions only pre-render's pack writes (the instances, the glow rows, the G-buffer words) hold none (maxPacked 0).
+ *   The light slots' caps (maxSun, maxStamp) stay by maxSprites.
  */
-export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false) {
+export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false, pixiPacks = false) {
   const sprites = Math.max(1, maxSprites | 0);
+  const packed = pixiPacks ? 0 : sprites;
   const lightsOn = !!(lighting && lighting.enabled);
   const shadowOn = !!(lighting && lighting.shadows);
   const maxLights = Math.max(1, (lighting && lighting.maxLights) | 0 || 1);
@@ -254,14 +258,16 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
   }
   return {
     maxSprites: sprites,
-    maxGlow: lightsOn ? sprites : 0,
+    // E-678: the instances the sprite region holds: pre-render's pack writes them, none where Pixi packs.
+    maxPacked: packed,
+    maxGlow: lightsOn ? packed : 0,
     maxSun: shadowOn ? sprites : 0,
     maxStamp: stamp,
     // DX-SHADOW3D (F7): the lights a frame's stamps can go to (stampLightIds).
     maxStampLights: shadowOn ? castLights : 0,
     // DX-GBUF: each sprite instance's G-buffer words (GPU_FLAG_GBUF), in a lit scene (the G-buffer, the glow and the
     // zIndex bands of the pixel depth read them).
-    maxGbuf: lightsOn ? sprites : 0,
+    maxGbuf: lightsOn ? packed : 0,
     indexedSprites: !!indexedSprites,
     // E-514: an indexed frame's lists of the statics rows that changed.
     maxIndexedUpdates: keyedPack ? sprites : indexedSprites ? gpuIndexedUpdateRows(sprites) : 0,
@@ -272,7 +278,7 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyed
 export function computeGpuQueueBufferSize(caps) {
   const c = caps || gpuQueueCaps(1, null);
   let offset = GPU_HEADER_INTS * 4;
-  offset += gpuSpriteRegionFloats(c.maxSprites, c.indexedSprites) * 4;
+  offset += gpuSpriteRegionFloats(c.maxPacked, c.indexedSprites) * 4;
   offset += (c.maxGlow | 0) * GPU_SPRITE_FLOATS * 4;
   // LW-3: the sun's and the stamp's rows, the stamp rows' lights and the lights' ids and fades went to the light slots
   // (lightSlots.js computeLightSlotBytes).
@@ -314,16 +320,18 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   let offset = start;
   const header = new Int32Array(sab, offset, GPU_HEADER_INTS);
   offset += GPU_HEADER_INTS * 4;
-  const sprites = regionF32(sab, offset, (c.maxSprites | 0) * GPU_SPRITE_FLOATS);
+  // E-678: maxPacked instances (gpuQueueCaps' pixiPacks: none).
+  const packed = c.maxPacked | 0;
+  const sprites = regionF32(sab, offset, packed * GPU_SPRITE_FLOATS);
   // E-82b: the same region as two streams.
-  const spritePose = regionF32(sab, offset, (c.maxSprites | 0) * GPU_POSE_FLOATS);
-  const spriteStatic = regionF32(sab, spritePose.next, (c.maxSprites | 0) * GPU_STATIC_FLOATS);
+  const spritePose = regionF32(sab, offset, packed * GPU_POSE_FLOATS);
+  const spriteStatic = regionF32(sab, spritePose.next, packed * GPU_STATIC_FLOATS);
   // E-162: and, with caps.indexedSprites, as an indexed frame: the same poses, the slot pairs, then every row's statics
   // in whole texture rows.
   const indexed = !!c.indexedSprites;
-  const spriteSlots = regionF32(sab, spritePose.next, indexed ? (c.maxSprites | 0) * GPU_INDEXED_SLOT_FLOATS : 0);
-  const spriteRowStatics = regionF32(sab, spriteSlots.next, indexed ? gpuIndexedStaticRows(c.maxSprites) * GPU_INDEXED_STATIC_FLOATS : 0);
-  offset += gpuSpriteRegionFloats(c.maxSprites, indexed) * 4;
+  const spriteSlots = regionF32(sab, spritePose.next, indexed ? packed * GPU_INDEXED_SLOT_FLOATS : 0);
+  const spriteRowStatics = regionF32(sab, spriteSlots.next, indexed ? gpuIndexedStaticRows(packed) * GPU_INDEXED_STATIC_FLOATS : 0);
+  offset += gpuSpriteRegionFloats(packed, indexed) * 4;
   const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_SPRITE_FLOATS);
   offset = glow.next;
   // LW-3: the shadow regions (sun, sunWaysFrame, sunWays, stamp, stampLightIdx, stampLightIds, stampLightFade) are a

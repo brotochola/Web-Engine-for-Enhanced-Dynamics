@@ -449,6 +449,8 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
       // Its byte offset there: the emit memory's emitLastTexture region (E-112), or 0.
       entityTextureByte: scene.buffers.entityTextureByte | 0,
       maxItems: scene.maxVisibleRenderables,
+      // E-678: the sprite instances its rows expand into (piece characters' layers): Pixi's entity batch's capacity.
+      maxInstances: scene.maxSpriteInstances,
       itemSize: 48,
     },
     gpuQueue: scene.buffers.gpuQueueDataA && scene.buffers.gpuQueueDataB
