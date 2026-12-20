@@ -24251,7 +24251,7 @@
     {
       "id": "E-523",
       "title": "Every render pass stores its depth and stencil (Pixi's storeOp 'store'; nothing calls invalidateFramebuffer on WebGL), also the depth of the opaque pass and of pixel depth that no later pass reads: on tile-based GPUs each such pass writes a whole depth buffer to memory",
-      "status": "parked",
+      "status": "open",
       "statusText": "proposed 2026-11-18 from three.js (depthStoreOp and stencilStoreOp 'discard', a5b4ce6d, #33946; invalidateFramebuffer kept to the Oculus Browser since 2022, #23692, #30606) (R-1428); not measured; pays only on tile-based GPUs",
       "date": "2026-11-18",
       "result": "",
@@ -24271,7 +24271,8 @@
         "R-1428",
         "R-2675",
         "R-2790",
-        "R-3027"
+        "R-3027",
+        "R-3029"
       ]
     },
     {
@@ -32977,10 +32978,11 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-3026"
+        "R-3026",
+        "R-3028"
       ],
       "result": "",
-      "status": "parked",
+      "status": "open",
       "id": "N-715",
       "kind": "speed",
       "area": "pre-render",
@@ -61427,6 +61429,24 @@
       "title": "Parked: gains only on tile-based GPUs, nothing on this PC's",
       "verdict": "note",
       "text": "Parked by the owner (2026-12-20): it pays only on tile-based GPUs; on this PC's GTX 1650 and Radeon iGPU it gains nothing. The plan in next stays as written for when it is reopened."
+    },
+    {
+      "id": "R-3028",
+      "date": "2026-12-20",
+      "time": "19:31",
+      "timeFrom": "recorded",
+      "title": "Reopened at low priority (owner)",
+      "verdict": "note",
+      "text": "Reopened by the owner (2026-12-20), at low priority: after every other open row. The gain is the warm-up's first seconds only (none at steady state, Predator's trace); the plan in next stands."
+    },
+    {
+      "id": "R-3029",
+      "date": "2026-12-20",
+      "time": "19:31",
+      "timeFrom": "recorded",
+      "title": "Reopened at low priority (owner)",
+      "verdict": "note",
+      "text": "Reopened by the owner (2026-12-20), at low priority: after every other open row. It pays only on tile-based GPUs (Adreno, Mali, PowerVR); none of the four GPUs we measure on is one (GTX 1650, Radeon iGPU, HD 620, MX110). The plan in next stands."
     }
   ],
   "leads": [

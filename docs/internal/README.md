@@ -16,8 +16,9 @@ by every position set), `N-717` (the free camera's wheel zoom eased once, in the
 `E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral).
 **Next:** `N-714` (a body-less child under a body drawn 1-2 ticks ahead) and `E-701` (a pending summary per chunk, so a
 still world scans only its marks), each on its own branch (`E-700` dropped: aligning the marks bought nothing); then
-logic's capture (`E-698`, `E-696`), `E-695`, `E-693`,
-`N-715`; `E-523`, `N-691`; `E-657` and `E-663` wait for the owner's choice. The map of edges (`E-679`) runs its Radeon
+logic's capture (`E-698`, `E-696`), `E-695`, `E-693`, `N-691`;
+at low priority, after the rest (the owner, R-3028 and R-3029): `N-715` (warm-up deopts only) and `E-523` (pays only on
+tile-based GPUs). `E-657` and `E-663` wait for the owner's choice. The map of edges (`E-679`) runs its Radeon
 cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
 (`Keyboard.a`), typed in weed.d.ts (b2f01d5e).
 
