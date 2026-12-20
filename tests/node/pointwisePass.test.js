@@ -132,9 +132,10 @@ test('the fused WGSL: suffixed names and uniforms, an alias of customUniforms, n
   const wgsl = buildLookPrelude(map, { uCanvasSize: 'vec2<f32>' }) + f.source;
   assert.deepEqual(wgslEntries(wgsl).fragment, ['mainFrag']);
   for (const [on0, on1] of SWITCHES) {
-    const customUniforms = { uTime: 3, uCanvasSize: [800, 600], uWeedOn_0: on0, uWeedOn_1: on1, uAmount_0: 0.25, uAmountExtra_0: 0.125, uAmount_1: 0.5 };
+    // Amounts 1.5 + 0.5: A mixes past the colour (2c - grey), out of [0, 1], which the clamp takes back before B reads it.
+    const customUniforms = { uTime: 3, uCanvasSize: [800, 600], uWeedOn_0: on0, uWeedOn_1: on1, uAmount_0: 1.5, uAmountExtra_0: 0.5, uAmount_1: 0.5 };
     let want = FRAME;
-    if (on0) want = clamp01(passA(want, 0.375, 1));
+    if (on0) want = clamp01(passA(want, 2, 1));
     if (on1) want = clamp01(passB(want, 0.5, false));
     const out = runWgsl(wgsl, 'mainFrag', { position: [0.5, 0.5, 0, 1], vTextureCoord: [0.5, 0.5] }, { customUniforms, uTexture: wgslTexture(1, 1, new Float32Array(FRAME)) }).out;
     near(out, want, `switches ${on0}, ${on1}`);
