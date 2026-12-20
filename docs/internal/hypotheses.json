@@ -31544,7 +31544,8 @@
       "records": [
         "R-2871",
         "R-2873",
-        "R-2898"
+        "R-2898",
+        "R-3039"
       ],
       "result": "",
       "statusText": "R-2898 (WPR, v0.21.0): with every worker running at once the same instructions run 10-50 % slower (Pixi's sprite pack -47/-51 %), no thread waits for a core, cross-CCX moves +78 %: fewer threads at once is the lever for E-669. R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
@@ -61560,6 +61561,15 @@
       "title": "ray's hasLineOfSight −3 to −5 % is N-679 (Box2D's edges in the walk, kept); spawnPath's 10-30 ns a spawn too noisy to place on the ASUS, priced; E-693 answered",
       "verdict": "answered",
       "text": "E-693's last two kernels, on the ASUS (i7-7500U, Node 24, nothing else running; kernelAb's way: src/ from each revision, the kernels main's, one process a run, the order rotating by round).\n- **The ray kernel is bimodal by process here**: every run lands in a slow or a fast mode about 18 % apart (cast 2.33 or 2.75 M/s, hasLineOfSight about 3.05 or 3.57 M/s), whatever the revision. Pinning the runs to one thread per physical core (`start /affinity 5`) does not change it. So every comparison below is a mode's median against the same mode's.\n- **hasLineOfSight: N-679 (e5172810).** 16 rounds, 1f8cc907 (its parent) → e5172810 → f1b9c509 (spatial-lane's tip): slow mode 3.02 → 2.92 → 2.92 M/s, fast mode 3.56 → 3.45 → 3.44 (−3 % in each); cast and linecastBetweenEntities flat at that commit. A 10-point chain v0.22.0 → dfc7b2dd (5 rounds) puts the same step at the spatial-lane merge (edda86dd), the one that carries N-679; v0.22.0 → dfc7b2dd pinned, 12 rounds: hasLineOfSight −4 % (fast) / −5 % (slow), linecastBetweenEntities −3 / −2.5 %, cast and castAll flat. N-679 made line_of_sight's walk hold each cell to the grid (bodies outside the world are listed in the border cells) and pass over a shape that holds the ray's start, Box2D's results: about 10 ns a ray, kept. cast's −3 to −5 % on the VMs does not show on this Kaby Lake (flat in both modes at all 10 points); not split further.\n- **spawnPath: not placeable on this machine.** The ASUS reads it 4 000 to 7 300 ops/s from run to run (±20 %, pinned or not, no modes), so the VMs' 3 to 8 % cannot be put on a commit here (60 runs over 10 points, then 24 pinned at v0.22.0 and dfc7b2dd: medians within noise). Priced instead from the VMs: +2 to +8 µs an op of 256 spawns, 10 to 30 ns a spawn; a frame that spawns 1 000 entities pays 10 to 30 µs. Left unsplit; the next measure:all says whether it grows.\n- With R-3032 (particleShot), R-3035 (auditFix) and R-3036 (pre-render, E-702 filed), every move of the v0.23.0 check is named or priced: E-693 answered."
+    },
+    {
+      "id": "R-3039",
+      "date": "2026-12-20",
+      "time": "20:49",
+      "timeFrom": "recorded",
+      "title": "The ASUS (4 logical CPUs): Predator holds crowd 0.75 with 2 physics threads, 0.7 with 4 or 1 (physics' tail at 4, its solve at 1)",
+      "verdict": "note",
+      "text": "**note.** Predator's capacity on the ASUS (i7-7500U, 2 cores / 4 logical CPUs, HD 620, WebGL) by Box2D's thread count, `?physicsWorkers=4|2|1` (Predator's default is 4 on every machine), runCapacity.mjs at 5d992445, warm-up 60 s, the usual rule (p99 ≤ 16.7 ms on every worker, ≥ 59 fps), each edge run twice:\n- **4 threads: crowd 0.7 (11 200).** 0.75 breaks on physics' tail (p99 69.3, p95 38.9 ms), 0.85 too (p99 89.4) (R-3037).\n- **2 threads: crowd 0.75 (12 000)**, one step more. At 0.75: spatial0 6.44 mean / 10.9 p99, physics 2.24 / 6.12, pre-render 4.35 / 6.87, renderer 2.94 / 4.69, logic0 1.21, logic1 1.77, lighting 0.50 (ms). 0.8 breaks on spatial0 (p99 41.0, p95 32.6), 0.85 too (p99 44.4).\n- **1 thread: crowd 0.7 (11 200).** spatial0 is lighter at 0.7 (p99 9.3 against 10.1 with 4 and 11.3 with 2), but 0.75 breaks on physics itself (p99 30.9, p95 26.6 ms: one thread no longer solves the step in a frame); 0.85 breaks on spatial0 (p99 28.5).\n- Reading: with all the engine's workers starting on the vsync (about 19.6 ms of work a frame at 0.75, 9 threads beside Chrome's own) on 4 logical CPUs, Box2D's 4 pool threads take cores the other workers need: physics' mean stays near 2.3 ms while its tail jumps. Two pool threads is the best count here; on the 16-CPU Ryzen four is (R-2873: fewer threads lowered Predator's capacity). Both fit a default of half the logical CPUs (the physical cores where SMT is 2), at most 4: 2 on this laptop, 4 on the Ryzen."
     }
   ],
   "leads": [
