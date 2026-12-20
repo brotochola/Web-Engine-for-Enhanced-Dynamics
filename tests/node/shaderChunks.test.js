@@ -42,10 +42,10 @@ test('a WGSL mesh program gets the groups header, a sprite fragment weedUv, from
   }
 });
 
-test('the JS-written WGSL programs start with the same groups header (after their enable directives, which WGSL takes first)', () => {
+test('the JS-written WGSL programs start with the same groups header', () => {
   const programs = [RENDER_VIEW_WGSL, RENDER_TILES_WGSL, UNSHADED_COMPOSITE_WGSL, LAMP_CACHE_COPY_WGSL,
     ...LIGHT_EDGES_KINDS.map((kind) => lightEdgesWgsl(kind)), buildLookPrelude(null, null), buildWorldRectWgsl('', null, null, [])];
-  for (const program of programs) assert.ok(program.replace(/^(enable [\w, ]+;\n+)+/, '').startsWith(`${PIXI_GROUPS_WGSL}\n`));
+  for (const program of programs) assert.ok(program.startsWith(`${PIXI_GROUPS_WGSL}\n`));
 });
 
 /** E-600's weedPlace in JS: a corner's place in its frame, or the repeats counted from the world's origin or the quad's corner. */

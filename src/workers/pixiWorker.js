@@ -71,7 +71,6 @@ import {
   renderViewGpuProgram,
   renderViewTextures,
 } from '../render/renderViews.js';
-import { LIGHT_EDGES_DUAL_BLEND } from '../render/lightEdges.js';
 import { additiveFragGlsl } from '../render/shaderVariants.js';
 import {
   ENGINE_SHADERS_GLSL, ENGINE_SHADERS_WGSL, PARTICLE_SHADERS_GLSL, PARTICLE_SHADERS_WGSL,
@@ -200,7 +199,6 @@ import { PixiGpuRecording } from '../render/pixi/gpuRecording.js';
 import { PixiLayerBatches } from '../render/pixi/layerBatches.js';
 import { PixiKeyedFrames } from '../render/pixi/keyedFrames.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
-import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
   opaqueCanvasDepth16,
   opaquePassOn,
@@ -346,9 +344,6 @@ class PixiRenderer extends AbstractWorker {
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
-    // E-464b. WebGPU: a frame's render calls record into one command encoder, submitted once at its end (bound with the
-    // renderer; unbound, on WebGL, a no-op).
-    this._frameEncoder = new FrameEncoder();
     // W9d. With packGpuSprites 'pixi' and no pose interpolation, the entity batch's rows live in the
     // render-queue memory (the view below) and gpuPack.wasm packs them, on Pixi's own scratch.
     this._pixiGpuPack = null;
@@ -882,9 +877,8 @@ class PixiRenderer extends AbstractWorker {
    */
   setupWebGLHooks() {
     if (this._useWebGpu) {
-      // E-97b. Pixi's WebGPU renderer owns the device; the frame's encoder (E-464b) wraps its queue.
+      // E-97b. Pixi's WebGPU renderer owns the device; nothing else here hooks it.
       this._framePacer.bindDevice(this.pixiApp.renderer?.gpu?.device);
-      this._frameEncoder.bind(this.pixiApp.renderer);
       return;
     }
     this.setupDrawCallMonitoring();
@@ -2071,21 +2065,13 @@ class PixiRenderer extends AbstractWorker {
    * DX-UNSHADED: the unshaded target (the canvas's size) and the unshaded layer, a quad over the canvas just above the
    * lighting layer that adds unshaded · (1 - light) (unshadedComposite.js), its blend additive.
    */
-  /**
-   * DX-LIGHTEDGES: the programs' environment for lightEdges.js. E-575's dualSource: the device has 'dual-source-blending'
-   * (WebGPU, asked for in requestGpuDevice.js), or Pixi's WebGL blend map has the dual-source mode (made where the
-   * context offers WEBGL_blend_func_extended, which the map's getExtension also turns on for the programs).
-   */
+  /** DX-LIGHTEDGES: the programs' environment for lightEdges.js. */
   _lightEdgesEnv() {
-    const renderer = this.pixiApp?.renderer;
-    const dualSource = this._useWebGpu
-      ? renderer?.gpu?.device?.features?.has('dual-source-blending') === true
-      : renderer?.state?.blendModesMap?.[LIGHT_EDGES_DUAL_BLEND] !== undefined;
     // N-299: the entities marked the stencil themselves (a flat view: InstancedSpriteBatch.markHost): no mark quad.
     const entityMark = this.entitiesBatch?.stencilMarkOn === true;
     // N-510: the entities wrote neither depth nor stencil: both lights in one quad, mixed by the light's alpha.
     const mixed = !entityMark && this.entitiesBatch?.pixelDepthOn !== true;
-    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark, mixed };
+    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, entityMark, mixed };
   }
 
   /**
@@ -2401,9 +2387,6 @@ class PixiRenderer extends AbstractWorker {
     this._gpuShadowLightsThisFrame = 0;
     this._lightComputedThisFrame = 0;
 
-    // E-464b: the frame's render calls into one encoder, submitted after the present (before the pacer's mark) or, when
-    // the frame throws, in the finally.
-    this._frameEncoder.beginFrame();
     try {
       // LW-7: the light's work that needs no queue frame (the maps from the light slot, the lights' data), before one is
       // taken; the slot goes back as soon as it is read (the finally below gives back one a throw left held).
@@ -2471,12 +2454,10 @@ class PixiRenderer extends AbstractWorker {
       }
       this.applyLayerVisibility();
       this.presentStage();
-      this._frameEncoder.endFrame();
       // DX-GPUDECALS: the margin's next page, made after the present so no frame waits on it.
       if (this.decalsEnabled) this.decalPages.afterPresent();
       if (paced) this._framePacer.submitted();
     } finally {
-      this._frameEncoder.endFrame();
       this._giveLightSlotBack();
       this.releaseRenderQueueIfHeld();
     }
