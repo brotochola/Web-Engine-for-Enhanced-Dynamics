@@ -11,13 +11,21 @@
  *             more as holes (dead since), the rest of the range never spawned
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
- *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--output path]
+ *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--moved F]
+ *     [--layout scattered|clustered] [--output path]
  *
  * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
  * the columns and the slots a multiple of 4 KB apart.
+ * --moved F (E-692): a fraction F (0..1) of the live entities of the classes without a body moves before every capture
+ * (its mark set, as Transform's pose methods set it: a byte store each, in the timed loop); predator's classes with a
+ * RigidBody (Barrel, Civilian, MySoldier) are copied whole, as logic gives them. --layout: the movers spread over the
+ * live entities at random (scattered, the default) or one run at the top of each class's live ones (clustered).
  *
  * When the module exports setCaptureRanges, the scene's class ranges are given to it, as logic gives its registered
- * classes; without it (before), writeCapture copies every column whole. No life ended between captures (life kept).
+ * classes; without it (before), writeCapture copies every column whole. With --moved, Transform's mark columns (E-692:
+ * _poseMoved, _posePending) are handed to captureSources too: a tree whose sources take them (more than seven columns)
+ * copies the marked entities, one without copies every live one.
+ * No life ended between captures (life kept).
  */
 import * as LogicCapture from '../../src/util/logicCapture.js';
 import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -31,13 +39,19 @@ const PREDATOR_CLASSES = [
   ['Destination', 1, 1], ['DropMoney', 1000, 1], ['DropAk47', 1000, 0], ['DropPistol', 1000, 0], ['DropShotgun', 1000, 0],
   ['Trash', 100, 97],
 ];
+/** Predator's classes with a RigidBody: logic copies them whole (physics moves them; E-692). */
+const BODY_CLASSES = new Set(['Barrel', 'Civilian', 'MySoldier']);
 const CASES = {
   predator: PREDATOR_CLASSES,
   bunny: [['Bunny', 100000, 100000]],
 };
 
-/** A memory like the render-queue one with Transform's columns of `classes`' entities, live ones set, and the ring. */
-export function setupCapture(classes, seed = 0x0701) {
+/**
+ * A memory like the render-queue one with Transform's columns of `classes`' entities, live ones set, and the ring.
+ * opts.moved (E-692): the fraction of each body-less class's live entities that moves before every capture, at random
+ * or (opts.layout 'clustered') the top run of them.
+ */
+export function setupCapture(classes, seed = 0x0701, opts = {}) {
   const rng = mulberry32(seed);
   const n = classes.reduce((sum, c) => sum + c[1], 0);
   const f = (n * 4 + 7) & ~7;
@@ -48,6 +62,10 @@ export function setupCapture(classes, seed = 0x0701) {
     return b;
   };
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(n) };
+  // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits.
+  const markBytes = { moved: take(n), pending: take(n) };
+  T._poseMoved = new Uint8Array(0);
+  T._posePending = new Uint8Array(0);
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
@@ -64,8 +82,9 @@ export function setupCapture(classes, seed = 0x0701) {
   const ranges = [];
   let start = 0;
   let live = 0;
-  for (const [, size, alive] of classes) {
-    ranges.push({ startIndex: start, endIndex: start + size });
+  const movable = [];
+  for (const [name, size, alive] of classes) {
+    ranges.push({ startIndex: start, endIndex: start + size, copyWhole: BODY_CLASSES.has(name) });
     // Live at the top of the range, a tenth more of it holes (despawned since), below them never spawned: the lowest
     // of the used slots live, the holes among the others.
     const used = Math.min(size, alive + Math.ceil(alive / 10));
@@ -79,6 +98,11 @@ export function setupCapture(classes, seed = 0x0701) {
       }
     }
     live += Math.min(alive, used);
+    if (!BODY_CLASSES.has(name)) {
+      const liveOnes = [];
+      for (let i = low; i < start + size; i++) if (T.active[i] !== 0) liveOnes.push(i);
+      movable.push(liveOnes);
+    }
     start += size;
   }
   for (let i = 0; i < n; i++) {
@@ -88,14 +112,47 @@ export function setupCapture(classes, seed = 0x0701) {
   }
   const capture = bindCapture(buffer, header, slots, n);
   if (typeof LogicCapture.setCaptureRanges === 'function') LogicCapture.setCaptureRanges(capture, ranges);
-  return { n, live, T, capture, sources: captureSources(capture, T), ranges };
+  let movers = new Int32Array(0);
+  if (opts.moved !== undefined) {
+    const fraction = Math.max(0, Math.min(1, Number(opts.moved)));
+    const list = [];
+    for (const liveOnes of movable) {
+      if (opts.layout === 'clustered') {
+        const k = Math.round(liveOnes.length * fraction);
+        for (let j = liveOnes.length - k; j < liveOnes.length; j++) list.push(liveOnes[j]);
+      } else {
+        for (const i of liveOnes) if (rng() < fraction) list.push(i);
+      }
+    }
+    movers = Int32Array.from(list.sort((a, b) => a - b));
+    T._poseMoved = new Uint8Array(buffer, markBytes.moved, n);
+    T._posePending = new Uint8Array(buffer, markBytes.pending, n);
+  }
+  const sources = captureSources(capture, T);
+  const marks = sources !== null && sources.length > 14;
+  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, marks };
 }
 
 const clock = Float64Array.of(0);
 
-/** One capture (the slot pre-render holds never in the way: it holds none). */
+/**
+ * One capture (the slot pre-render holds never in the way: it holds none), the movers moved first: x one more and the
+ * mark, what Transform's pose methods do (a tree without marks only moves them).
+ */
 export function captureOnce(s) {
-  writeCapture(s.capture, s.sources, 0, clock, null, null, 0, null, 0, 0);
+  const movers = s.movers;
+  const x = s.T.x;
+  const moved = s.moved;
+  if (s.marks) {
+    for (let k = 0; k < movers.length; k++) {
+      const i = movers[k];
+      x[i] += 1;
+      moved[i] = 1;
+    }
+  } else {
+    for (let k = 0; k < movers.length; k++) x[movers[k]] += 1;
+  }
+  writeCapture(s.capture, s.sources, 0, clock, null, null, 0, null, 0, 0, 0, false);
 }
 
 async function main() {
@@ -103,15 +160,21 @@ async function main() {
   const name = args.entities !== undefined ? 'entities' : String(args.case || 'predator');
   const classes = name === 'entities' ? [['Entity', Number(args.entities), Number(args.entities)]] : CASES[name];
   if (!classes) throw new Error(`--case ${name}: predator or bunny`);
-  const s = setupCapture(classes);
-  const small = setupCapture([['Warm', 64, 48]]);
+  const opts = { moved: args.moved, layout: args.layout === 'clustered' ? 'clustered' : 'scattered' };
+  const s = setupCapture(classes, 0x0701, opts);
+  const small = setupCapture([['Warm', 64, 48]], 0x0701, opts);
   warmNormalCompile(() => captureOnce(small));
-  const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live)`, () => captureOnce(s), { iterations: 50, warmup: 20 });
+  const movedNote = opts.moved !== undefined
+    ? `, ${s.movers.length} moved ${opts.layout}${s.marks ? '' : ', no marks in this tree'}` : '';
+  const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote})`, () => captureOnce(s),
+    { iterations: 50, warmup: 20 });
   // The checksum: every slot's x as the last captures left them.
   let sum = 0;
   for (const slot of s.capture.slots) sum += checksumFloats(slot.x);
   const report = {
     case: name, entities: s.n, live: s.live, ranges: typeof LogicCapture.setCaptureRanges === 'function',
+    moved: opts.moved !== undefined ? Number(opts.moved) : null, layout: opts.moved !== undefined ? opts.layout : null,
+    movers: s.movers.length, marks: s.marks,
     msPerCapture: t.ms / t.iterations, capturesPerSec: t.opsPerSec, checksum: sum,
   };
   console.log(`  ${(report.msPerCapture * 1000).toFixed(1)} µs a capture | checksum ${sum}`);
