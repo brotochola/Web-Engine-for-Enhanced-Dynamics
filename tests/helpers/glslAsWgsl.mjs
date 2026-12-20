@@ -135,7 +135,9 @@ function valueWidth(expr, types) {
   if (types[e]) return widthOf(types[e]);
   const element = /^(\w+)\[[^\]]+\]$/.exec(e);
   if (element && VECTOR.test(types[element[1]] ?? '')) return 1;
-  const call = /^(\w+)\(/.exec(e);
+  // A call's width only where the call is the whole expression (not `f(x).y & 4u`).
+  const head = /^(\w+)\(/.exec(e);
+  const call = head && closing(e, head[0].length - 1) === e.length - 1 ? head : null;
   if (call && types[`${call[1]}()`]) return widthOf(types[`${call[1]}()`]);
   if (call && isType(call[1])) return widthOf(call[1]);
   if (call && /^(texelFetch|texture|textureLod)$/.test(call[1])) return 4;

@@ -36,16 +36,21 @@ vec2 weedBits(uvec4 w) {
 }
 // A built-in WGSL spells otherwise, in a function on one line.
 float weedInvLen(vec2 v) { return inversesqrt(dot(v, v)); }
+// A scalar compare whose left side starts with a call to a vector function: a scalar's, no any().
+uvec4 weedWord(uint x) { return uvec4(0u, x, 0u, 0u); }
+bool weedBit(uint x) { return (weedWord(x).y & 4u) != 0u; }
 `;
 
 test('a GLSL function reads into WGSL that runs as the GLSL would: ternaries, branches, globals', () => {
-  const wgsl = glslAsWgsl(GLSL, { functions: ['weedPick', 'weedBits', 'weedInvLen'], globals: ['uScale', 'weedOff', 'weedOn'] });
+  const wgsl = glslAsWgsl(GLSL, { functions: ['weedPick', 'weedBits', 'weedInvLen', 'weedWord', 'weedBit'], globals: ['uScale', 'weedOff', 'weedOn'] });
   const pick = (x, code, on) => wgslCall(wgsl, 'weedPick(x, code)', { x, code: { u32: code } },
     { returns: 'f32', prelude: `uScale = 2.0; weedOff = vec2<f32>(0.25, 9.0); weedOn = ${on};` });
   // y = clamp(2x, -1, 1) + (on ? 0.5 : 0), then + k (10 past 7, 20 past 3, else 30), + 0.25; a negative x gives -k.
   assert.equal(pick(0.25, 9, true), 0.5 + 0.5 + 10 + 0.25);
   assert.equal(pick(0.25, 5, false), 0.5 + 20 + 0.25);
   assert.equal(wgslCall(wgsl, 'weedInvLen(v)', { v: [3, 4] }, { returns: 'f32' }), Math.fround(0.2), 'inversesqrt: WGSL\'s inverseSqrt');
+  const bit = (x) => wgslCall(wgsl, 'select(0.0, 1.0, weedBit(x))', { x: { u32: x } }, { returns: 'f32' });
+  assert.deepEqual([bit(4), bit(3)], [1, 0], 'f(x).y & 4u != 0u compares scalars');
   assert.equal(pick(2, 1, false), 1 + 30 + 0.25);
   assert.equal(pick(-1, 1, true), -30);
   // 1.5 and -2's bits; -3 in the low half of z (sign kept by the shift); 0.5 as a half float (0x3800).
