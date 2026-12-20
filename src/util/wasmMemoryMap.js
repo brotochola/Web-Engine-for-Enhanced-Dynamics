@@ -3,13 +3,15 @@
 // Kernels own no memory (T6): no statics, no stack, no data segments. Everything a kernel reads or
 // writes is a region declared here, with the worker role that writes it and its size. Regions are
 // laid out in order, each starting on a 64-byte line, so a region one worker writes never shares
-// a cache line with a region another worker writes. Inside a region, entities owned by different
+// a cache line with a region another worker writes, and a line apart (E-691), so regions of 1 024·k
+// entries do not start a multiple of 4 KB apart. Inside a region, entities owned by different
 // workers still interleave (each spatial worker writes the rows of the entities it owns).
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 import { CAPTURE_HEADER_BYTES, captureSlotBytes } from './logicCapture.js';
 import { childWalkBytes } from '../core/childWalkLayout.js';
+import { nextColumnByte } from './schemaLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -48,7 +50,9 @@ export function alignToLine(bytes) {
 }
 
 /**
- * Lay out `regions` in order from address 0, each on a cache line.
+ * Lay out `regions` in order from address 0, each on a cache line: the first at 0, each next one with bytes at
+ * nextColumnByte past the one before (E-691: a line between them). A region of 0 bytes takes no room: its byte is the
+ * line after the region before it.
  * @param {Array<{ name: string, owner: string, bytes: number }>} regions
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -58,7 +62,7 @@ export function layoutRegions(regions) {
   for (const r of regions) {
     if (Object.hasOwn(out, r.name)) throw new Error(`wasm memory map: region ${r.name} declared twice`);
     if (!Number.isInteger(r.bytes) || r.bytes < 0) throw new Error(`wasm memory map: region ${r.name} has ${r.bytes} bytes`);
-    const byte = alignToLine(end);
+    const byte = r.bytes > 0 && end > 0 ? nextColumnByte(end) : alignToLine(end);
     out[r.name] = { byte, bytes: r.bytes, owner: r.owner };
     end = byte + r.bytes;
   }

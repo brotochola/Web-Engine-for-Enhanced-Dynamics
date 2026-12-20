@@ -14,6 +14,8 @@
 //
 // Adding a new field: add it to FIELDS, bump version. All consumers update automatically.
 
+import { nextColumnByte } from '../util/schemaLayout.js';
+
 const FIELDS = [
     // name,        TypedArray constructor, bytes-per-element
     ['count',       Int32Array,             4,   1],  // always exactly 1 element
@@ -195,13 +197,9 @@ export function readDrawnQueueCamera(sync, a, b, out) {
     return 0;
 }
 
-/**
- * E-113: where the next column starts, from the queue's base. Each column begins one cache line past a
- * line boundary: at a capacity that is a multiple of 1 024 the float columns are a multiple of 4 KB apart,
- * and starting each on the boundary put every column of a row in one L1 set (the C emit ran 2.4× slower
- * at 32 768 rows than at 33 000).
- */
-function nextColumn(offset) { return ((offset + 63) & ~63) + 64; }
+// E-113: each column starts at nextColumnByte from the queue's base, one cache line past a line boundary: at a capacity
+// that is a multiple of 1 024 the float columns are a multiple of 4 KB apart, and starting each on the boundary put every
+// column of a row in one L1 set (the C emit ran 2.4× slower at 32 768 rows than at 33 000).
 
 export function computeBufferSize(maxItems) {
     let offset = 0;
@@ -209,7 +207,7 @@ export function computeBufferSize(maxItems) {
         const [, , bpe, fixed] = FIELDS[i];
         const count = fixed || maxItems;
         offset += count * bpe;
-        if (i < FIELDS.length - 1) offset = nextColumn(offset);
+        if (i < FIELDS.length - 1) offset = nextColumnByte(offset);
     }
     return offset;
 }
@@ -224,7 +222,7 @@ export function createViews(sab, maxItems, base = 0) {
         const count = fixed || maxItems;
         views[name] = new TypedArrayCtor(sab, at + offset, count);
         offset += count * bpe;
-        if (i < FIELDS.length - 1) offset = nextColumn(offset);
+        if (i < FIELDS.length - 1) offset = nextColumnByte(offset);
     }
     // The CPU painter sorts the keys' bit patterns. One alias per queue, made
     // here: building it at pack time made one per frame (review G3).

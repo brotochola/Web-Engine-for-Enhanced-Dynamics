@@ -70,6 +70,8 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 - Doubles on hot paths live in typed arrays (per-entity data, results, arguments across a call TurboFan may
   not inline), not in object fields or returned values. Use a module `const INF = Infinity`; seed a loop
   variable from a parameter with `+param`.
+- Per-entity arrays a line apart: `nextColumnByte` between columns and regions (laySchema, layoutRegions), never
+  back to back (4K aliasing at 1 024·k entities, E-691).
 - Waits between workers (Windows): never wait in sub-ms slices; bound a short wait under 1 ms; sleep long
   waits on a word every party notifies.
 - Correctness-sensitive reorders keep the output bit-identical, with a golden or parity test.

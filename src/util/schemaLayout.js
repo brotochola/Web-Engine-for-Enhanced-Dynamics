@@ -16,9 +16,25 @@ export function schemaEntry(typeOrSpec) {
 }
 
 /**
+ * E-691 (E-113's rule): where the next column or region starts after one that ends at `end` bytes from its block's
+ * start: a cache line past the next line boundary. Back to back, columns of 1 024·k entries start a multiple of 4 KB
+ * apart: a store to one and a later load of another with the same low 12 bits wait on each other (4K aliasing), and a
+ * row's columns share one L1 set (R-2991: the bunny collect 26 % slower, the child walk 3x). A line between them puts
+ * each in a set of its own; only columns 16 or more apart can meet again (steps of 64 B plus sizes in KB). Not int32
+ * math: a block or a memory past 2 GB must come out past 2 GB, not negative (N-685), so its size is refused.
+ * @param {number} end
+ * @returns {number}
+ */
+export function nextColumnByte(end) {
+  return Math.ceil(end / 64) * 64 + 64;
+}
+
+/**
  * CR-19: an ARRAY_SCHEMA laid out in a buffer, the walk Component and SharedResource each wrote twice (once to size the
- * buffer, once to bind it). Each column starts at the next multiple of its element size and holds count * length
- * elements; with a buffer, bind(name, view, entry) receives each column's view.
+ * buffer, once to bind it). The first column starts at `offset`, each next one at nextColumnByte past the one before
+ * (counted from `offset`, so a block lies the same from any multiple of 8), each at a multiple of its element size, and
+ * holds count * length elements; with a buffer, bind(name, view, entry) receives each column's view. A count of 0 lays
+ * every (empty) column at `offset`.
  * @param {Object} schema field name -> a TypedArray constructor or a spec entryOf resolves
  * @param {(spec: any) => { type: Function, length: number }} entryOf
  * @param {number} count elements per unit length (a component's instances; 1 for a shared resource)
@@ -28,6 +44,8 @@ export function schemaEntry(typeOrSpec) {
  * @returns {number} the byte past the last column
  */
 export function laySchema(schema, entryOf, count, offset, buffer, bind) {
+  const start = offset;
+  let end = offset;
   for (const name of Object.keys(schema)) {
     const entry = entryOf(schema[name]);
     const type = entry.type;
@@ -36,7 +54,8 @@ export function laySchema(schema, entryOf, count, offset, buffer, bind) {
     if (remainder !== 0) offset += bytes - remainder;
     const elements = count * entry.length;
     if (buffer !== null) bind(name, new type(buffer, offset, elements), entry);
-    offset += elements * bytes;
+    end = offset + elements * bytes;
+    offset = elements > 0 ? start + nextColumnByte(end - start) : end;
   }
-  return offset;
+  return end;
 }

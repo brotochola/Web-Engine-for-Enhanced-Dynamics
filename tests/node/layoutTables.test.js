@@ -230,15 +230,16 @@ test('the layers\' config buffer keeps its byte offsets, and reset drops every c
   for (const [name] of ref) assert.equal(Layer[name], null, `${name} after reset`);
 });
 
-test('laySchema aligns each column to its element size and binds count x length elements', () => {
+test('laySchema starts each column a line past the line after the one before (E-691) and binds count x length elements', () => {
   const schema = { a: Uint8Array, b: { type: Float64Array, length: 3 }, c: Uint16Array, d: Int32Array };
   const entryOf = (spec) => (spec.type ? { type: spec.type, length: spec.length } : { type: spec, length: 1 });
   const bytes = laySchema(schema, entryOf, 5, 0, null, null);
-  // a: 0..5; b at 8 (15 doubles, 120 bytes) to 128; c: 128..138; d at 140, 20 bytes: 160.
-  assert.equal(bytes, 160);
+  // a: 0..5; b at 128 (15 doubles, 120 bytes) to 248; c at 320 to 330; d at 448, 20 bytes: 468.
+  assert.equal(bytes, 468);
   const seen = {};
   laySchema(schema, entryOf, 5, 8, new ArrayBuffer(8 + bytes), (name, view) => {
     seen[name] = [view.byteOffset, view.length];
   });
-  assert.deepEqual(seen, { a: [8, 5], b: [16, 15], c: [136, 5], d: [148, 5] });
+  // From 8 the same, 8 further on.
+  assert.deepEqual(seen, { a: [8, 5], b: [136, 15], c: [328, 5], d: [456, 5] });
 });
