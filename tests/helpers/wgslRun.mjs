@@ -8,8 +8,22 @@
 // error inside (an unknown name or function, a bad constructor) is logged, not thrown: `runWgsl` throws it. No
 // neighbour pixels: fwidth and the derivatives have none to differ from.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
-import { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
+// N-699: wgsl_reflect 1.6.0 holds a vector built from a list (a constructor's arguments, a swizzle, an operator's result)
+// in a Float32Array unless its type is named vec4u or vec4i, and its own vec2<u32>, vec4<i32> types are named vec2 and
+// vec4 (their element type apart): every integer vector it built was floats, so a word past 2^24 lost its low bits
+// (a tint's alpha byte, a float's bits before a bitcast) and one past 2^31 went negative. The library is loaded here
+// with that one choice made by the element type (u32: Uint32Array, i32: Int32Array), the rest as it ships.
+const LIBRARY = new URL(import.meta.resolve('wgsl_reflect/wgsl_reflect.module.js'));
+const VECTOR_FLOATS = "'vec2'===t||'vec3'===t||'vec4'===t?this.data=new Float32Array(e)";
+const shipped = fs.readFileSync(LIBRARY, 'utf8');
+assert.equal(shipped.split(VECTOR_FLOATS).length, 2, 'wgsl_reflect builds an unnamed vector over a Float32Array (the patch below finds its line)');
+const patched = shipped.split(VECTOR_FLOATS).join(
+  "'vec2'===t||'vec3'===t||'vec4'===t?this.data=new({u32:Uint32Array,i32:Int32Array}[this.typeInfo.format?.name]??Float32Array)(e)",
+);
+const { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } =
+  await import(`data:text/javascript;base64,${Buffer.from(patched).toString('base64')}`);
 
 // N-699: wgsl_reflect 1.6.0 gives a bool no size in a struct (bool is not host-shareable, and its size table has none), so a
 // struct with a bool member (spriteIndexed.js WeedCast) laid its next member over it; and a scalar member it reads stays a
@@ -90,6 +104,28 @@ WgslExec.prototype._assign = function assignColourMember(node, context) {
     return assign.call(this, node, context);
   } finally {
     member.value = colour;
+  }
+};
+
+// N-699: wgsl_reflect 1.6.0's textureLoad gives a vec4<f32> whatever the texture holds: a texture_2d<u32>'s words came
+// back as floats (a bitcast of them read the number, not the bits; a word past 2^24 lost its low bits). A u32 or i32
+// texture's texel is a vec4<u32> or vec4<i32> here, its words as they are.
+const BUILTINS = Object.getPrototypeOf(new WgslExec('fn weedNone() {}').builtins);
+const textureLoad = BUILTINS.TextureLoad;
+BUILTINS.TextureLoad = function integerTextureLoad(node, context) {
+  const texture = typeof node.args[0]?.name === 'string' ? context.getVariableValue(node.args[0].name) : null;
+  const sample = texture?.typeInfo?.format?.name;
+  if (sample !== 'u32' && sample !== 'i32') return textureLoad.call(this, node, context);
+  const own = Object.prototype.hasOwnProperty.call(this, 'getTypeInfo');
+  const typeInfo = this.getTypeInfo;
+  this.getTypeInfo = function texelType(name) {
+    return typeInfo.call(this, name === 'vec4f' ? `vec4${sample[0]}` : name);
+  };
+  try {
+    return textureLoad.call(this, node, context);
+  } finally {
+    if (own) this.getTypeInfo = typeInfo;
+    else delete this.getTypeInfo;
   }
 };
 
