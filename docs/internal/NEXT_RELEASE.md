@@ -3,6 +3,19 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.23.0):
+
+- **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
+  (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
+  bunnies, every one moving every frame: logic 7.3 → 6.0 ms a frame (−18 %), so the 15 % E-692's methods cost there is
+  gone (6.6 ms before E-692). 600 000 bunnies with 90 % standing still: logic 2.1 → 1.6 ms. No API change.
+- **An entity that only moved copies its position, not its rotation** (E-699). That copy now marks x and y apart from
+  the rotation and the height (z): `setPosition`, `moveBy`, `x` and `y` copy 8 of an entity's 20 bytes, the rotation
+  and z setters the other 12, a spawn or a child both. bunnyMark with 400 000 bunnies (setPosition only): logic 5.5 →
+  4.8 ms a frame (−13 %). In the copy alone, at 400 000 entities: everything moving 1 779 → 1 335 µs, 10 % rotating
+  1 265 → 1 048; a world standing still pays a third byte an entity to scan (52 → 83 µs), and entities that both move
+  and turn every frame 4–8 % more. No API change.
+
 In v0.23.0 (since v0.22.0):
 
 **In short.** Every frame is drawn from one logic frame, whole, and the camera follows what is drawn in one call: an
@@ -150,6 +163,14 @@ settings.
   (375 asserts on shader text down to 129),
   kernel tables and particle-shader numbers written once, new stress scenes and load knobs mapping where 37 scenes
   break, the Buenos Aires demo up to 100 000 people (`?people=`, `?view=`), and the WebGPU demos drawn on CI.
+
+- **Measured on GitHub** (measure:all, v0.22.0 against v0.23.0, 64 virtual machines). The production bundle is 2 %
+  smaller, engine.wasm 9 % larger. The suites pass on Linux and Windows, x64 and ARM, and no thread race shows. The
+  engine's 108 kernels have a median within 0.2 %. The keyed GPU pack runs 1.8 to 2.9 times as fast, the opaque rows 8 to
+  18 % faster, the spawn ring 10 % faster. The lock wait is 17 to 21 % slower in its kernel (it spins 2 048 turns, then
+  sleeps), and the particle shot 8 %. Without drawing, logic costs more in every scene with entities, the price of
+  drawing each frame from one logic frame: bunnyMark 0.56 → 1.23 ms, predatorCrowd 1.54 → 2.40 ms (Linux x64). Pixi's
+  step in bunnyMark went 1.13 → 0.44 ms.
 
 In v0.22.0 (since v0.21.0):
 

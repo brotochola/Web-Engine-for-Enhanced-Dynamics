@@ -66,8 +66,8 @@ export const LINK_ORPHAN_CAP = 1024;
  * The link region's parts for `count` entities, in bytes from the region's start (which is 8-aligned, after the
  * columns): the words, the life of each child's parent when it was linked (Int32), the published child list (Int32),
  * the orphan ring (Int32, LINK_ORPHAN_CAP), each entity's life (Int32), the pre-render frame each entity's life last
- * ended in (Int32), then (E-692) each entity's moved mark and its capture's pending slots (a byte each, on 8 bytes:
- * logicCapture.js).
+ * ended in (Int32), then (E-692) each entity's moved mark (x, y) and its capture's pending slots, then (E-699) its
+ * turned mark (rotation, z) (a byte each, on 8 bytes: logicCapture.js).
  * @param {number} count
  */
 export function linkRegionLayout(count) {
@@ -79,7 +79,8 @@ export function linkRegionLayout(count) {
   const lifeEnd = life + n * 4;
   const moved = lifeEnd + n * 4;
   const pending = moved + ((n + 7) & ~7);
-  return { parentLife, list, orphans, life, lifeEnd, moved, pending, bytes: pending + ((n + 7) & ~7) };
+  const turned = pending + ((n + 7) & ~7);
+  return { parentLife, list, orphans, life, lifeEnd, moved, pending, turned, bytes: turned + ((n + 7) & ~7) };
 }
 
 /**
@@ -103,5 +104,6 @@ export function bindLinkRegion(buffer, count, byteOffset, columnBytes) {
     lifeEnd: new Int32Array(buffer, at + layout.lifeEnd, n),
     moved: new Uint8Array(buffer, at + layout.moved, n),
     pending: new Uint8Array(buffer, at + layout.pending, n),
+    turned: new Uint8Array(buffer, at + layout.turned, n),
   };
 }

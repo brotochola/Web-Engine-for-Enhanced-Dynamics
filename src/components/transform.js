@@ -14,13 +14,14 @@
 // Pre-render draws each child from where its parent is drawn. After the columns, Transform's block holds the link
 // region (linkRegionLayout): LINK_WORDS words, the life of its parent each child was linked to, the child list logic
 // publishes for pre-render, the orphan ring logic0 drains, each entity's
-// life and the pre-render frame its life last ended in, and E-692's marks. The block's layout is transformLayout.js's,
+// life and the pre-render frame its life last ended in, and E-692's marks (E-699: two, by column group). The block's layout is transformLayout.js's,
 // which the physics host (src/box2d/physicsHost.js) binds too.
 //
 // E-692: the pose (x, y, z, rotC, rotS, rotation) is written only through Transform's methods (setX, setY, setZ,
-// setPosition, setRotation, setRotationCS, moveBy) and the entity's setters, which mark the entity moved
-// (Transform._poseMoved[i] = 1, after the value); the engine's own writers mark too (a spawn's activation, the child
-// walk, tweens). Logic's capture of the frame (src/util/logicCapture.js) copies only the marked entities, and the
+// setPosition, setRotation, setRotationCS, moveBy) and the entity's setters, which mark the entity after the value:
+// E-699, by column group, Transform._poseMoved[i] = 1 for x and y, Transform._poseTurned[i] = 1 for the rotation and z.
+// The engine's own writers mark too (a spawn's activation and a restore both, the child walk both, tweens x and y).
+// Logic's capture of the frame (src/util/logicCapture.js) copies only the marked entities' marked groups, and the
 // classes with a body whole. A pose written straight into a column is seen by logic, not drawn.
 
 import { Component } from '../core/component.js';
@@ -135,11 +136,17 @@ export class Transform extends Component {
    */
   static lifeEnd = new Int32Array(0);
   /**
-   * E-692: each entity's mark, 1 once its pose (x, y, z, rotC, rotS) was written since logic's capture took it: the
-   * pose methods and setters set it after the value, the capture clears it (logicCapture.js).
+   * E-692: each entity's mark, 1 once its x or y was written since logic's capture took it: the pose methods and
+   * setters set it after the value, the capture clears it (logicCapture.js). A byte a group (E-699), each stored 1
+   * whatever it holds: the capture clears only a byte it read set, so another group's mark is never cleared with it.
    */
   static _poseMoved = new Uint8Array(0);
-  /** E-692: each entity's pending slots, the capture's alone (logicCapture.js): bit s, slot s lacks its pose of now. */
+  /** E-699: the same for the rotation (rotation, rotC, rotS) and the height (z). */
+  static _poseTurned = new Uint8Array(0);
+  /**
+   * E-692: each entity's pending slots, the capture's alone (logicCapture.js): bit s, slot s lacks its x and y of now;
+   * bit 3 + s (E-699), its rotation and z.
+   */
   static _posePending = new Uint8Array(0);
   /** The child list logic publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
@@ -181,6 +188,7 @@ export class Transform extends Component {
     Transform.lifeEnd = links.lifeEnd;
     Transform._poseMoved = links.moved;
     Transform._posePending = links.pending;
+    Transform._poseTurned = links.turned;
   }
 
   static clearArrays() {
@@ -204,6 +212,7 @@ export class Transform extends Component {
     Transform.lifeEnd = new Int32Array(0);
     Transform._poseMoved = new Uint8Array(0);
     Transform._posePending = new Uint8Array(0);
+    Transform._poseTurned = new Uint8Array(0);
   }
 
   /**
@@ -327,6 +336,7 @@ export class Transform extends Component {
       rotation[i] = r;
     }
     Transform._poseMoved[i] = 1;
+    Transform._poseTurned[i] = 1;
   }
 
   /** A pose write to a child: GameObject's warning, and nothing written. */
@@ -385,7 +395,8 @@ export class Transform extends Component {
       return;
     }
     col[i] = z;
-    TransformClass._poseMoved[i] = 1;
+    // E-699: z is in the rotation's group (the capture's rotC, rotS and z).
+    TransformClass._poseTurned[i] = 1;
     staticSceneryChangedAt(i);
   }
 
@@ -743,7 +754,7 @@ export function rotationAt(i, bits) {
     rotC[i] = c;
     rotS[i] = s;
   }
-  T._poseMoved[i] = 1;
+  T._poseTurned[i] = 1;
   // R-2869: the values given, not the columns read back (physics's export may be writing them now).
   if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetRotCS(i, c, s);
 }
@@ -767,7 +778,7 @@ export function rotationCSAt(i, bits) {
     rotC[i] = c;
     T.rotS[i] = s;
   }
-  T._poseMoved[i] = 1;
+  T._poseTurned[i] = 1;
   if (isCommandRingBound() && (bits & HAS_BODY) !== 0) {
     enqueueSetRotCS(i, c, s);
     return;

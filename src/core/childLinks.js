@@ -95,8 +95,10 @@ export class ChildLinks {
     this.rotC = new Float32Array(0);
     this.rotS = new Float32Array(0);
     this.active = new Uint8Array(0);
-    // E-692: Transform._poseMoved: the walk marks every child it placed, for logic's capture (logicCapture.js).
+    // E-692: Transform._poseMoved and (E-699) _poseTurned: the walk marks every child it placed, both groups, for
+    // logic's capture (logicCapture.js).
     this.moved = NO_MARKS;
+    this.turned = NO_MARKS;
     // A child's body, for its kind (RigidBody.active, Collider.active, RigidBody.static, RigidBody.kinematic): empty
     // columns in a scene without them.
     this.rbActive = new Uint8Array(0);
@@ -194,8 +196,8 @@ export class ChildLinks {
     this.kernelWarned = false;
   }
 
-  /** The pose columns the walk reads and writes, active, and (E-692) the marks of the moves it makes. */
-  bindPose(x, y, rotation, rotC, rotS, active, moved = NO_MARKS) {
+  /** The pose columns the walk reads and writes, active, and (E-692, E-699) the marks of the moves it makes. */
+  bindPose(x, y, rotation, rotC, rotS, active, moved = NO_MARKS, turned = NO_MARKS) {
     this.x = x;
     this.y = y;
     this.rotation = rotation;
@@ -203,6 +205,7 @@ export class ChildLinks {
     this.rotS = rotS;
     this.active = active;
     this.moved = moved;
+    this.turned = turned;
   }
 
   /**
@@ -286,7 +289,7 @@ export class ChildLinks {
     if (n > 0) {
       if (this.kernelOn) this.walkKernel(n);
       else if (!this.kernelWarned) this.warnNoKernel();
-      markChildren(this.moved, this.list, n);
+      markChildren(this.moved, this.turned, this.list, n);
     }
     if (this.publishDue) this.publish();
   }
@@ -545,11 +548,17 @@ export class ChildLinks {
 }
 
 /**
- * E-692: the first n children of the walk's list moved (their pose composed, their height too): marked for logic's capture.
+ * E-692: the first n children of the walk's list moved (their pose composed, their height too): marked for logic's capture,
+ * both groups (E-699).
  * @param {Uint8Array} moved Transform._poseMoved
+ * @param {Uint8Array} turned Transform._poseTurned
  * @param {Int32Array} list
  * @param {number} n
  */
-function markChildren(moved, list, n) {
-  for (let k = 0; k < n; k++) moved[list[k]] = 1;
+function markChildren(moved, turned, list, n) {
+  for (let k = 0; k < n; k++) {
+    const c = list[k];
+    moved[c] = 1;
+    turned[c] = 1;
+  }
 }

@@ -5,6 +5,8 @@
  * memory (preRenderCollectKernel.mjs).
  *
  *   bunny     BunnyMark: skipCull, every sprite queued, the sprite query's list (copied into the memory)
+ *   bunnyPosed  BunnyMark with every sprite turned and one in two lifted (z): the keyed header's POSE word sees both
+ *             (E-687, E-688)
  *   holes     BunnyMark with one sprite in twenty dead, so the list's runs of consecutive ids are twenty long
  *   sparse    half of them dead, so four ids in a row are one time in eight
  *   cull      a straight camera at zoom 0.5 over a world five times the view: about a fifth queued
@@ -28,6 +30,8 @@
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderCollectWasmMicrobench.mjs --variants js,wasm --rounds 5
  *   node tests/bench/preRenderCollectWasmMicrobench.mjs --variant wasm [--scale 0.1] [--sprites n] [--skew 1]
  *     [--layout engine] [--cases bunny,holes] [--output path]
+ *
+ * --cases times those cases alone (all of them by default).
  */
 import { Query } from '../../src/core/query.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -45,10 +49,10 @@ const SKEW = Number(ARGS.skew ?? 0) === 1;
 // --layout engine (E-691): each column where a scene keeps it, by this tree's layouts (preRenderCollectKernel.mjs
 // engineOffsets), so the same command in two trees times their layouts. --cases runs only the cases named.
 const ENGINE = ARGS.layout === 'engine';
-const ONLY = typeof ARGS.cases === 'string' ? ARGS.cases.split(',') : null;
 
 const CASES = {
   bunny: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true },
+  bunnyPosed: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true, posed: true },
   holes: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true, dead: 0.05 },
   sparse: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true, dead: 0.5 },
   cull: { skipCull: false, rot: 0, zoom: 0.5, world: 5, list: false },
@@ -83,6 +87,12 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
     v.y[i] = 8 + (c.rows ? i / N : rng()) * (h - 16);
     v.rotC[i] = 1;
     v.rotS[i] = 0;
+    if (c.posed) {
+      const a = rng() * 6.3;
+      v.rotC[i] = Math.cos(a);
+      v.rotS[i] = Math.sin(a);
+      v.z[i] = rng() < 0.5 ? 0 : 1 + rng() * 40;
+    }
     v.sActive[i] = 1;
     v.sVisible[i] = 1;
     v.halfW[i] = 13;
@@ -183,8 +193,9 @@ async function main() {
   const cases = {};
   let checksum = 2166136261;
   let tier = null;
-  for (const name of Object.keys(CASES)) {
-    if (ONLY && !ONLY.includes(name)) continue;
+  const names = ARGS.cases ? String(ARGS.cases).split(',') : Object.keys(CASES);
+  for (const name of names) if (!CASES[name]) throw new Error(`unknown case ${name}`);
+  for (const name of names) {
     const s = await quietly(() => setupCollectKernel(name));
     const run = variant === 'wasm' ? s.wasm : s.js;
     const queued = run();
