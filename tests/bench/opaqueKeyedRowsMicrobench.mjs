@@ -5,12 +5,12 @@
  *
  *   wasm  opaqueKeyedRowsWasm (gpuPack.c opaque_keyed_rows) into the memory, then the copy of its rows into the array the
  *         upload reads (E-123), as the batch does
- *   wasm-cover  the same with the rows' cover worked out (one frame in OPAQUE_RECHECK_FRAMES)
+ *   wasm-cover  the same with the rows' whole cover worked out, all COVER_SLICES slices (the frames' texels or the rows'
+ *         count changed; until E-690 one frame in OPAQUE_RECHECK_FRAMES + 1)
  *   wasm-slice  E-690: a frame of the cover's recheck spread over the frames whose stream moved: the rows of every slot
- *         and the cover of one slice of the slots (COVER_SLICE of COVER_SLICES, blocks of four from the top). Until
- *         E-690, the rows without the cover, then the kernel again over that slice's slots with it (rows into scratch).
- *   wasm-cover-slice  E-690: a frame of the spread recheck whose stream is the last frame's: the cover of that slice alone.
- *         Until E-690, the kernel over the slice's slots with their cover (rows into scratch).
+ *         and the cover of one slice of the slots (COVER_SLICE of COVER_SLICES, blocks of four from the top)
+ *   wasm-cover-slice  E-690: a frame of the spread recheck whose stream is the last frame's: the cover of that slice alone
+ *         (opaqueKeyedCoverWasm, gpuPack.c opaque_keyed_cover)
  *   js    the loop it replaced (tests/reference/opaqueKeyedRowsJs.mjs), from the batch's own copies into that array
  *   wasm-slots  E-569: opaqueKeyedSlotsWasm (gpuPack.c opaque_keyed_slots), the rows of a keyed frame on WebGPU: each a
  *         draw slot, its queue row from its row word (the same words as wasm's), then the copy of its rows; js-slots its
@@ -22,7 +22,7 @@
  * bunny: every row opaque, in queue order, 8 frames. mixed: the rows in a painter's order (near sorted), a third of them
  * with an alpha under 1 or a frame with soft texels (Predator's crowd). none: no row opaque.
  */
-import { bindGpuPack, opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../../src/render/gpuPackClient.js';
+import { bindGpuPack, opaqueKeyedCoverWasm, opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../../src/render/gpuPackClient.js';
 import { OPAQUE_FRAME_MASK } from '../../src/render/opaquePass.js';
 import { buildOpaqueKeyedRows, buildOpaqueKeyedSlots } from '../reference/opaqueKeyedRowsJs.mjs';
 import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -95,7 +95,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   return {
     n, q, pack, texels, area, rows: pose.subarray(0, n), slots, outShared: pose.subarray(n, n * 4), tables,
     ownRows: rowWords.slice(), ownSlots: slots.slice(), out: new Float32Array(n * 3), cover: new Float64Array(1),
-    slotsShared,
+    parts: new Float64Array(COVER_SLICES), slotsShared,
   };
 }
 
@@ -104,8 +104,9 @@ export function runOpaqueRowsJs(s, n = s.n) {
   return buildOpaqueKeyedRows(s.ownRows, s.ownSlots, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
 }
 
-export function runOpaqueRowsWasm(s, n = s.n, cover = null) {
-  const m = opaqueKeyedRowsWasm(s.pack, s.q, s.rows, s.slots, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.outShared, cover);
+export function runOpaqueRowsWasm(s, n = s.n, parts = null, first = 0, count = 0) {
+  const m = opaqueKeyedRowsWasm(s.pack, s.q, s.rows, s.slots, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.outShared,
+    parts, first, count);
   if (m > 0) s.out.set(s.outShared.subarray(0, m * 3));
   return m;
 }
@@ -118,11 +119,9 @@ export function coverSlice(n, j, slices = COVER_SLICES) {
   return { lo, hi };
 }
 
-/** E-690 until the kernels take slices: the kernel over slice `j`'s slots alone with their cover, its rows into scratch. */
-function runSliceAlone(s, n, j) {
-  const { lo, hi } = coverSlice(n, j);
-  return opaqueKeyedRowsWasm(s.pack, s.q, s.rows.subarray(lo, hi), s.slots.subarray(lo, hi), hi - lo, s.texels, s.area,
-    OPAQUE_FRAME_MASK, s.tables, s.slotsShared, s.cover);
+/** E-690: the cover alone of `count` slices from `first` (gpuPack.c opaque_keyed_cover) into s.parts. */
+export function runOpaqueCoverWasm(s, n = s.n, first = 0, count = COVER_SLICES) {
+  return opaqueKeyedCoverWasm(s.pack, s.q, s.rows, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.parts, first, count);
 }
 
 export function runOpaqueSlotsJs(s, n = s.n) {
@@ -130,8 +129,9 @@ export function runOpaqueSlotsJs(s, n = s.n) {
   return buildOpaqueKeyedSlots(s.ownRows, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
 }
 
-export function runOpaqueSlotsWasm(s, n = s.n, cover = null) {
-  const m = opaqueKeyedSlotsWasm(s.pack, s.q, s.rows, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, cover);
+export function runOpaqueSlotsWasm(s, n = s.n, parts = null, first = 0, count = 0) {
+  const m = opaqueKeyedSlotsWasm(s.pack, s.q, s.rows, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared,
+    parts, first, count);
   if (m > 0) s.out.set(s.slotsShared.subarray(0, m));
   return m;
 }
@@ -143,15 +143,11 @@ async function main() {
   const runs = {
     js: runOpaqueRowsJs,
     wasm: runOpaqueRowsWasm,
-    'wasm-cover': (s, k) => runOpaqueRowsWasm(s, k, s.cover),
-    'wasm-slice': (s, k = s.n) => {
-      const m = runOpaqueRowsWasm(s, k);
-      runSliceAlone(s, k, COVER_SLICE);
-      return m;
-    },
+    'wasm-cover': (s, k) => runOpaqueRowsWasm(s, k, s.parts, 0, COVER_SLICES),
+    'wasm-slice': (s, k) => runOpaqueRowsWasm(s, k, s.parts, COVER_SLICE, 1),
     // No rows of its own: its checksum is the empty one.
-    'wasm-cover-slice': (s, k = s.n) => {
-      runSliceAlone(s, k, COVER_SLICE);
+    'wasm-cover-slice': (s, k) => {
+      runOpaqueCoverWasm(s, k, COVER_SLICE, 1);
       return 0;
     },
     'js-slots': runOpaqueSlotsJs,
@@ -160,6 +156,7 @@ async function main() {
   const run = runs[variant];
   if (!run) throw new Error(`unknown variant ${variant}`);
   const slots = variant.endsWith('slots');
+  const kernel = variant === 'wasm-cover-slice' ? 'opaque_keyed_cover' : slots ? 'opaque_keyed_slots' : 'opaque_keyed_rows';
   const rowFloats = slots ? 1 : 3;
   const cases = {};
   let checksum = 2166136261;
@@ -169,12 +166,13 @@ async function main() {
     const m = run(s);
     checksum = Math.imul(checksum ^ checksumFloats(s.out, m * rowFloats) ^ m, 16777619) >>> 0;
     if (variant.startsWith('js')) warmNormalCompile(() => run(s, 2000));
-    else tier = await warmWasm(slots ? s.pack.opaqueKeyedSlots : s.pack.opaqueKeyedRows, () => run(s, 2000));
+    else tier = await warmWasm({ opaque_keyed_cover: s.pack.opaqueKeyedCover, opaque_keyed_slots: s.pack.opaqueKeyedSlots,
+      opaque_keyed_rows: s.pack.opaqueKeyedRows }[kernel], () => run(s, 2000));
     const t = timeIt(`opaque rows ${variant} ${name} (${m} of ${n})`, () => run(s), { iterations: 10, warmup: 5 });
     cases[name] = { ...t, rows: m, nsPerSlot: 1e9 / t.opsPerSec / n };
     console.log(`  ${variant} ${name}: ${cases[name].nsPerSlot.toFixed(2)} ns a draw slot, ${(1e3 / t.opsPerSec).toFixed(3)} ms a frame`);
   }
-  const report = { feature: 'opaque-keyed-rows', variant, functions: [slots ? 'opaque_keyed_slots' : 'opaque_keyed_rows'], n, checksum, wasmTier: tier, cases };
+  const report = { feature: 'opaque-keyed-rows', variant, functions: [kernel], n, checksum, wasmTier: tier, cases };
   if (args.output) writeReport(String(args.output), report);
   else console.log(`checksum ${checksum}`);
 }

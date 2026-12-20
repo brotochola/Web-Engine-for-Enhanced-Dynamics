@@ -451,9 +451,9 @@ export class BatchOpaquePass {
     }
     const m = gpu
       ? opaqueKeyedSlotsWasm(this._gpuPack, q, rows, n, this._texels, this._area, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedRows, recheck ? this._cover : null)
+        this._sharedTables, this._sharedRows, recheck ? this._cover : null, 0, 1)
       : opaqueKeyedRowsWasm(this._gpuPack, q, rows, slots, n, this._texels, this._area,
-        OPAQUE_FRAME_MASK, this._sharedTables, this._sharedRows, recheck ? this._cover : null);
+        OPAQUE_FRAME_MASK, this._sharedTables, this._sharedRows, recheck ? this._cover : null, 0, 1);
     if (recheck) {
       this._coverFrames = OPAQUE_RECHECK_FRAMES;
       this._coverRows = n;
