@@ -1,6 +1,9 @@
 /**
- * Node module hooks: remap every src/ URL to the loaded bundle namespace.
- * Never falls through to src/. Requires WEED_TEST_BUNDLE.
+ * Node module hooks: remap every src/ URL a test or a test helper imports to the loaded bundle namespace.
+ * Never falls through to src/ for them. A tool under scripts/ that a test drives (the ESLint plugin of a lint test)
+ * imports src/ as it is, and so do the src/ modules it loaded: it is not the engine under test, and bundleTestScan.mjs
+ * does not walk scripts/ (an import of a name the bundle does not export failed the run there).
+ * Requires WEED_TEST_BUNDLE.
  */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,14 +16,22 @@ function repoSrcRoot() {
   return path.resolve(here, '..', 'src');
 }
 
-function isUnderSrc(fileUrl) {
+function repoScriptsRoot() {
+  return path.dirname(fileURLToPath(import.meta.url));
+}
+
+function isUnderDir(fileUrl, dir) {
+  if (!fileUrl || !fileUrl.startsWith('file:')) return false;
   try {
-    const abs = fileURLToPath(fileUrl);
-    const rel = path.relative(repoSrcRoot(), abs);
+    const rel = path.relative(dir, fileURLToPath(fileUrl));
     return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
   } catch {
     return false;
   }
+}
+
+function isUnderSrc(fileUrl) {
+  return isUnderDir(fileUrl, repoSrcRoot());
 }
 
 function bundleHref() {
@@ -64,6 +75,9 @@ export async function resolve(specifier, context, nextResolve) {
     return { url: 'weed-bundle:ns', shortCircuit: true };
   }
   const resolved = await nextResolve(specifier, context);
+  const parent = context.parentURL;
+  // A tool under scripts/, or a src/ module one of them loaded: src/ as it is.
+  if (isUnderDir(parent, repoScriptsRoot()) || isUnderSrc(parent)) return resolved;
   if (resolved.url && isUnderSrc(resolved.url)) {
     return { url: 'weed-bundle:ns', shortCircuit: true };
   }
