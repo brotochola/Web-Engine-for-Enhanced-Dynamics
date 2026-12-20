@@ -25,7 +25,7 @@ async function makeWorld() {
     return b;
   };
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(N) };
-  const marks = { moved: take(N), pending: take(N) };
+  const marks = { moved: take(N), pending: take(N), turned: take(N) };
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(N)));
@@ -42,6 +42,7 @@ async function makeWorld() {
     active: new Uint8Array(buffer, cols.active, N).fill(1),
     _poseMoved: new Uint8Array(buffer, marks.moved, N),
     _posePending: new Uint8Array(buffer, marks.pending, N),
+    _poseTurned: new Uint8Array(buffer, marks.turned, N),
   };
   for (let i = 0; i < N; i++) T.x[i] = i * 10;
   const capture = bindCapture(buffer, header, slots, N);
@@ -127,4 +128,45 @@ test('E-692: with the checks off, the pose check reads nothing', async () => {
   T.x[5] = 999;
   assert.equal(capture1(), true);
   assert.deepEqual(checkTurns(T, capture), []);
+});
+
+test('E-699: a rotation written into its columns is named though the entity\'s x and y were marked', async () => {
+  resetWarnOnce();
+  setDevChecks(true);
+  setDevLookups(() => 'Spinner');
+  try {
+    const { T, capture, capture1 } = await makeWorld();
+    // Moved with setPosition (x and its mark) and turned by hand: the capture copies x and y only.
+    T.x[7] = 55;
+    T.rotS[7] = 0.5;
+    T._poseMoved[7] = 1;
+    assert.equal(capture1(), true);
+    const warned = checkTurns(T, capture);
+    assert.equal(warned.length, 1, warned.join('\n'));
+    assert.match(warned[0], /Spinner wrote Transform\.rotS\[i\] directly/);
+  } finally {
+    setDevChecks(false);
+    setDevLookups(null, null, null);
+    resetWarnOnce();
+  }
+});
+
+test('E-699: a turn written with its mark is not named, nor a move written with its own', async () => {
+  resetWarnOnce();
+  setDevChecks(true);
+  setDevLookups(() => 'Spinner');
+  try {
+    const { T, capture, capture1 } = await makeWorld();
+    T.rotS[8] = 0.25;
+    T.z[8] = 3;
+    T._poseTurned[8] = 1;
+    T.y[9] = 41;
+    T._poseMoved[9] = 1;
+    assert.equal(capture1(), true);
+    assert.deepEqual(checkTurns(T, capture), []);
+  } finally {
+    setDevChecks(false);
+    setDevLookups(null, null, null);
+    resetWarnOnce();
+  }
 });
