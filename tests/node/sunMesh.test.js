@@ -7,6 +7,9 @@ import { MeshGeometry } from '../../src/core/meshGeometry.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import { MeshUvFillBatch } from '../../src/render/meshUvFillBatch.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { runWgsl, wgslTexture } from '../helpers/wgslRun.mjs';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { MATRICES } from '../helpers/spriteRun.mjs';
 
 const read = (name) => readEngineShader(name);
 
@@ -65,17 +68,36 @@ test('MeshRenderer.setHeights is the geometry call, on this entity, and chains',
   assert.deepEqual(Array.from(MeshGeometry.uvU.subarray(off, off + 3)), [1, 2, 3]);
 });
 
+/**
+ * The mesh pose table with no pose of its own for any entity and `lift` for entity 2: four texels a row, five rows (the
+ * poses' four fifths, then the lifts, four a texel: meshPoseLift.test.js has the table's side).
+ */
+function liftTable(lift) {
+  const texels = new Float32Array(4 * 5 * 4);
+  texels[(4 * 4) * 4 + 2] = lift;
+  return wgslTexture(4, 5, texels);
+}
+
 test('both UV shaders move the vertex by height times the uniform', () => {
-  // E-453: the height is the vertex record's own U.
-  const glsl = read('meshUvFill.vert.glsl');
-  assert.match(glsl, /vec2 aUV = aVert0\.zw;/);
-  // DX-WORLD3D 1g: plus the entity's lift on a projected layer (meshPoseLift.test.js has the table's side).
-  assert.match(glsl, /float height = aUV\.x \+ \(projected \? lift : 0\.0\);/);
-  assert.match(glsl, /vec2 world = rotated \+ xy \+ height \* uSunShadow\.xy;/);
+  // N-699: the WGSL form runs on the CPU (tests/helpers/wgslRun.mjs). A vertex record (E-453): its local point (6, -4),
+  // its height the record's own U (40), V 0; entity 2 at (100, 50), unturned, no texture.
   const wgsl = read('meshUvFill.wgsl');
-  assert.match(wgsl, /let aUV = aVert0\.zw;/);
-  assert.match(wgsl, /let height = aUV\.x \+ select\(0\.0, lift, projected\);/);
-  assert.match(wgsl, /var world = rotated \+ xy \+ height \* sunShadow\.uSunShadow\.xy;/);
+  const worldOf = (uSunShadow, lift) => runWgsl(
+    wgsl,
+    'mainVert',
+    { aVert0: [6, -4, 40, 0], aVert1: [100, 50, 1, 0], aVert2: [0, 0, -1, 2], aVert3: [0, 0, 0, 0] },
+    { sunShadow: { uSunShadow }, uPoseTable: liftTable(lift), ...MATRICES },
+  ).out.vWorld;
+  const near = (actual, expected, what) => expected.forEach((e, i) => assert.ok(Math.abs(actual[i] - e) < 1e-4, `${what}: ${actual} ≈ ${expected}`));
+  // A sunProjected layer (setSunShadow: the shift, w 1): the vertex moves its height times the shift.
+  near(worldOf([0.5, -0.25, 0, 1], 0), [106 + 40 * 0.5, 46 - 40 * 0.25], 'a projected layer');
+  // DX-WORLD3D 1g: plus the entity's lift on a projected layer, a height like the vertex's own.
+  near(worldOf([0.5, -0.25, 0, 1], 8), [106 + 48 * 0.5, 46 - 48 * 0.25], 'a projected layer, lifted');
+  // Any other layer: its heights move nothing; the lift draws the whole mesh that much higher.
+  near(worldOf([0, 0, 0, 0], 8), [106, 46 - 8], 'a layer that is not projected, lifted');
+  // The GLSL twin (WebGL): its interface; its arithmetic is the WGSL's, run above.
+  const glsl = glslDeclarations(read('meshUvFill.vert.glsl'));
+  assert.deepEqual([glsl.in.aVert0, glsl.uniform.uSunShadow, glsl.uniform.uPoseTable, glsl.out.vWorld], ['vec4', 'vec4', 'sampler2D', 'vec2']);
 });
 
 test('the UV batch\'s sun uniform starts at 0, and only a sun that moved changes it', () => {

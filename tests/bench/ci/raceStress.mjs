@@ -41,6 +41,7 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -368,12 +369,12 @@ export const CASES = {
       while (performance.now() < until) {
         for (let i = 0; i < 64; i++) {
           reads++;
-          const seq = Atomics.load(w, 2);
-          const count = (seq & 1) === 0 ? Atomics.load(w, 3) : 0;
+          const seq = Atomics.load(w, LINK_LIST_SEQ);
+          const count = (seq & 1) === 0 ? Atomics.load(w, LINK_LIST_COUNT) : 0;
           if (count === 0) continue;
           for (let k = 0; k < count; k++) dst[k] = l[k];
           memoryFence();
-          if (Atomics.load(w, 2) !== seq) continue;
+          if (Atomics.load(w, LINK_LIST_SEQ) !== seq) continue;
           accepted++;
           if (count !== LIST_N || !wholeParity(dst, LIST_N)) bad++;
         }
@@ -763,8 +764,10 @@ async function runCase(name, seconds) {
 
 if (!isMainThread) {
   const { name, shared, stop, id } = workerData;
+  const c = CASES[name];
+  const state = c.prepare ? c.prepare(shared, id) : null;
   parentPort.once('message', () => {
-    parentPort.postMessage(CASES[name].write(shared, new Int32Array(stop), id));
+    parentPort.postMessage(c.write(shared, new Int32Array(stop), id, state));
   });
   parentPort.postMessage('up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {

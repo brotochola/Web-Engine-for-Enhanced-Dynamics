@@ -118,7 +118,7 @@ async function installInPage({ source, pollMs, budgetMs, overrides }) {
 }
 
 async function runScene(args) {
-  const { chromium } = await import('playwright');
+  const { chromium } = await import('./benchChromium.mjs');
   const { createStaticBenchmarkServer } = await import('../helpers/createStaticBenchmarkServer.mjs');
   const sceneModule = String(args.scene ?? '/tests/bench/stressScenes/landingDecalsScene.js');
   const sceneExport = String(args['scene-export'] ?? 'LandingDecalsScene');

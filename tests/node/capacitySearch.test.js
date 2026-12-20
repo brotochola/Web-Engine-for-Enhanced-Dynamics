@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
+// The catalogued scenes import the engine and each other as the page serves them ('/src/…', '/demos/…').
+import '../helpers/registerWebRoot.mjs';
 import { mulberry32 } from '../../tests/bench/benchMath.js';
 import { MAX_ENTITIES_U32 } from '../../src/util/entityIdWidth.js';
 import {
@@ -285,13 +288,14 @@ test('the reference set names catalogued scenes, and a run query carries the fix
   }
 });
 
-test('every catalogued scene is a file that exports its class, under its own key', () => {
+test('every catalogued scene is a module that exports its class, a Scene, under its own key', async () => {
+  // As a run loads it: the bench page imports the scene's module and takes its export.
   for (const [key, def] of Object.entries(CAPACITY_SCENES)) {
     assert.equal(def.key, key);
     const file = path.join(repoRoot, def.path);
     assert.ok(fs.existsSync(file), `${key}: ${def.path} does not exist`);
-    const exported = new RegExp(`export\\s+class\\s+${def.exportName}\\b`);
-    assert.match(fs.readFileSync(file, 'utf8'), exported, `${key}: ${def.exportName}`);
+    const Scene = (await import(pathToFileURL(file).href))[def.exportName];
+    assert.ok(Scene?.prototype instanceof WEED.Scene, `${key}: ${def.path} exports ${def.exportName}`);
   }
 });
 
@@ -306,6 +310,21 @@ test("the shadow entries are heavy Predator's lights at crowd 2, their knob the 
     delete want[def.knob];
     assert.deepEqual(keys(def.query), want, key);
   }
+});
+
+test("the barrio's entries stop the clock and pin the people where the knob is the view", () => {
+  const keys = (q) => Object.fromEntries(new URLSearchParams(q));
+  for (const key of ['barrio', 'barrioNight', 'barrioView', 'barrioViewNight']) {
+    const def = CAPACITY_SCENES[key];
+    const fixed = keys(def.query);
+    assert.equal(fixed.dayMinutes, '0', key);
+    assert.ok(!(def.knob in fixed), `${key}: its knob is not in the fixed part`);
+    if (def.knob === 'view') assert.equal(fixed.people, '5000', key);
+  }
+  assert.equal(
+    sceneQuery(CAPACITY_SCENES.barrioViewNight, 0.05),
+    'dayMinutes=0&hour=22&pan=40&people=5000&view=0.05',
+  );
 });
 
 test('--channel and --backend: checked, the backend in every run as the scene knob and the page override', () => {

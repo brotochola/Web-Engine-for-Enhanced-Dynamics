@@ -122,6 +122,25 @@ export function factsOf(rev) {
   }
 }
 
+/** E-671: the demos that draw with WebGPU (their own backend, or the default one where their looks are WGSL only). */
+export const WEBGPU_DEMOS = ['badPiggiesScene', 'burningBoxesScene', 'destructibleTerrainScene', 'gearChainScene', 'meshGalleryScene',
+  'ySortOverlayScene'];
+
+/**
+ * The health's demos, in Chromium on GitHub's Linux VMs (no GPU). E-671: there a WebGPU frame presented in headless
+ * Chromium loses its device, on a canvas of the page or of a worker, whatever its format (those demos drew nothing,
+ * R-2885 to R-2914); in a window on an Xvfb display, with Chromium's Vulkan and ANGLE on SwiftShader, it presents. The
+ * WebGPU demos draw there, every other one headless, where WebGL draws on SwiftShader as it always did.
+ */
+export function demoJobs() {
+  const only = WEBGPU_DEMOS.join(',');
+  return [
+    { task: 'scenes', machines: ['linux'], shards: 2, label: 'demos', args: { browser: 'chromium', set: 'demos', seconds: 4, skip: only } },
+    { task: 'scenes', machines: ['linux'], label: 'demos-webgpu', args: { browser: 'chromium', set: 'demos', seconds: 8, only, headed: true,
+      'chrome-args': '--enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader' } },
+  ];
+}
+
 function requestOf(o, shaA, shaB, health) {
   const machines = o.machines.split(',');
   const jobs = [];
@@ -142,9 +161,7 @@ function requestOf(o, shaA, shaB, health) {
   if (health) {
     jobs.push({ task: 'tests', machines: ['linux', 'linuxArm', 'win', 'winArm'] });
     jobs.push({ task: 'race', machines: ['linux', 'linuxArm', 'winArm'], args: { seconds: 15, rounds: 2 } });
-    // E-671: these ask for WebGPU and SwiftShader's WebGPU device is lost on CI (0 fps); they draw with WebGL here.
-    jobs.push({ task: 'scenes', machines: ['linux'], shards: 2, label: 'demos',
-      args: { browser: 'chromium', set: 'demos', seconds: 4, webgl: 'destructibleTerrainScene,gearChainScene,ySortOverlayScene' } });
+    jobs.push(...demoJobs());
   }
   return { name: o.name, plan: { revs: { a: shaA, b: shaB } }, jobs };
 }

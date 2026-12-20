@@ -20,9 +20,12 @@ import { createWeedjsPost } from '../../src/box2d/weedjsPost.js';
 import { NO_MEMORY_WEBASSEMBLY, hostContext } from './physicsHostVm.mjs';
 import { workerConsole, workerScope } from './workerScope.mjs';
 
-/** Loads the worker; no init message yet (a barrier, for one, needs none). */
-export function loadPhysicsWorker() {
-  const { memory, fn, names } = instantiateBox2dWasm();
+/**
+ * Loads the worker; no init message yet (a barrier, for one, needs none). `memory`: a shared memory of the engine's
+ * default size to run Box2D on (one another thread holds too), else a new one.
+ */
+export function loadPhysicsWorker({ memory: given = null } = {}) {
+  const { memory, fn, names } = instantiateBox2dWasm([], given ? { memory: given } : {});
   const wasmCalls = [];
   const Module = {
     HEAPF32: new Float32Array(memory.buffer),

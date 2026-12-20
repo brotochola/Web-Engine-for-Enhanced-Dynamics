@@ -211,7 +211,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     self.postMessage({ msg: 'workerReady', worker: 'PhysicsHost', loadMarks: takeLoadMarks() });
   }
 
-  // bm6-memory-start
   // Box2D's memory, made here and handed to the glue (Module.wasmMemory), sized once from this worker's name
   // ('physics pages=N', physics.wasmMemoryMB x 16; 8192 pages without one), initial = maximum: it never grows. Every
   // Weed worker binds views onto it once, at boot, and a growth would put new allocations in pages those views do not
@@ -241,7 +240,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
       ' MB. Rebuild box2dWasm.js with weedjs\\build_for_weed.bat: the glue must take the memory it is given (-sIMPORTED_MEMORY).'
     );
   }
-  // bm6-memory-end
 
   function reportError(title, err) {
     self.postMessage({
@@ -253,7 +251,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     });
   }
 
-  // bm8-abort-start
   // The text the scene shows when Box2D aborts. "OOM" is the glue's abort when Box2D's memory is
   // full; the memory never grows, so name the key that sizes it, with the value the scene set: the
   // worker's name carries it ('mb=M'), since Phase 4 grows the memory by the engine's block (pages=N
@@ -271,7 +268,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     }
     return 'Box2D aborted: ' + what;
   }
-  // bm8-abort-end
 
   // An abort (out of memory, first of all) stops physics with the scene's fatal error. Set at load,
   // before the first pthread_create: Emscripten hands a helper thread the main thread's onAbort when
@@ -335,7 +331,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     });
   }
 
-  // physics-capacity-start
   // A joint is an index into the Joint component's 16-bit lists (activeIndices, 0xffff for none: jointLayout.js).
   var JOINT_INDEX_LIMIT = 65535;
 
@@ -371,7 +366,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     var defaultCapacity = Box2dJointBreakRing.BOX2D_JOINT_BREAK_DEFAULT_CAPACITY;
     return maxJoints > defaultCapacity ? maxJoints | 0 : defaultCapacity;
   }
-  // physics-capacity-end
 
   function bootWorld() {
     var entityCount = state.globalEntityCount | 0;
@@ -870,7 +864,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     return view ? sanitizeTimeScale(view[0]) : 1;
   }
 
-  // b7-split-start
   /** Longest step Box2D and LiquidFun stay stable with. */
   var MAX_STABLE_DT = 1 / 30;
   /** Most ordinary steps one frame may take; past that the frame is cut short. */
@@ -903,7 +896,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     _frameSplit.steps = steps;
     return _frameSplit;
   }
-  // b7-split-end
 
   /** N-128: the fixed-rate frame's timer, which clears its id before the loop asks for the next one. */
   function fixedTick() {
@@ -1023,7 +1015,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
     return poseTimeOf(vsyncAbs - (gap < FRAME_MS_60 ? gap : FRAME_MS_60) * 0.5);
   }
 
-  // paused-frame-start
   // N-81: a frame at a time scale of 0 steps nothing, but what logic spawned, despawned, teleported or joined in it
   // reaches Box2D now (weedjsPost.js weedjsSyncPaused), so a game's hitstop and the editor's held world can query it.
   // Marked in a step, so the query wake leaves the services to it.
@@ -1035,7 +1026,6 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
       state._inStep = false;
     }
   }
-  // paused-frame-end
 
   function stepOnce(deltaTimeMs) {
     if (!(deltaTimeMs > 0)) deltaTimeMs = 1000 / 60;

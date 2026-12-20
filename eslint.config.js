@@ -92,4 +92,21 @@ export default [
       ],
     },
   },
+  {
+    // Playwright's own chromium brings a headed window to the foreground, over the owner's game in full screen.
+    files: ['tests/**/*.{js,mjs}', 'scripts/**/*.{js,mjs}'],
+    ignores: ['tests/bench/benchChromium.mjs'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{
+            name: 'playwright',
+            importNames: ['chromium'],
+            message: 'Import chromium from tests/bench/benchChromium.mjs: its headed windows open behind what the owner has in front.',
+          }],
+        },
+      ],
+    },
+  },
 ];

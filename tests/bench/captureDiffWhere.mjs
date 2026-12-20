@@ -2,7 +2,7 @@
 // within 64 px by which edge, for a render fix that must change only what lies near the screen's edges.
 //   node tests/bench/captureDiffWhere.mjs a.png b.png   (two PNGs of one size, compareCaptures --save makes them)
 import fs from 'node:fs';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 
 const [aPath, bPath] = process.argv.slice(2);
 const browser = await chromium.launch({ headless: true });

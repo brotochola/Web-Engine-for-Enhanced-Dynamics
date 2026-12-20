@@ -3,18 +3,27 @@
  * Every demo (or every stress scene) opened in one browser: does it boot, does each worker publish frames, what does it
  * log, what does it draw (a small screenshot), and which GPU the page got.
  *
- *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chrome|webkit|firefox] [--set demos|stress|boot] [--seconds 8]
- *        [--only a,b] [--query k=v] [--webgl a,b] [--shots dir] [--shard 1/2] --output file.json
+ *   node tests/bench/ci/sceneSmoke.mjs [--browser chromium|chromium-headless-shell|chrome|webkit|firefox]
+ *        [--set demos|stress|boot] [--seconds 8] [--only a,b] [--skip a,b] [--query k=v] [--webgl a,b] [--chrome-args "--a --b"]
+ *        [--trace] [--headed] [--shots dir] [--shard 1/2] --output file.json
  *
- * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell always
- * draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for a browser's first check.
+ * chromium is Playwright's full build in the new headless mode (channel 'chromium'): its default headless shell
+ * (chromium-headless-shell) always draws in software. chrome is the installed Google Chrome. --set boot: four scenes, for
+ * a browser's first check.
  * --webgl a,b: those scenes draw with WebGL whatever backend they ask for (the bench page's ?rendererBackend=webgl).
+ * --headed: a window, on an Xvfb display sceneSmoke starts where Linux has none (GitHub's VMs).
+ * --chrome-args: more Chromium switches, space-separated: a CI request tries a switch without a commit (E-671).
+ * --trace: a scene's whole story, for a loss its first error does not explain (E-671): every console line of the page
+ * and its workers (all levels) with its second, the frames each worker made each second, and Chromium's own stderr
+ * lines about the GPU (out.browserLog, with --enable-logging=stderr among --chrome-args).
  */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import * as playwright from 'playwright';
+import { firefox, webkit } from 'playwright';
+import { chromium } from '../benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { menuScenes } from '../demoWarnings.mjs';
@@ -39,12 +48,30 @@ function stressScenes() {
   return out;
 }
 
-function launch(which) {
-  if (which === 'webkit') return playwright.webkit.launch();
-  if (which === 'firefox') return playwright.firefox.launch();
+/** --headed on Linux without a display: an Xvfb of our own (killed at the end), its display in DISPLAY. */
+async function startXvfb() {
+  if (os.platform() !== 'linux' || process.env.DISPLAY) return null;
+  const xvfb = spawn('Xvfb', [':99', '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+  xvfb.on('error', (e) => console.warn(`Xvfb: ${e.message}`));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  process.env.DISPLAY = ':99';
+  return xvfb;
+}
+
+/** Chromium's stderr lines a GPU's loss leaves (its GPU process, Dawn, SwiftShader, ANGLE). */
+const GPU_LINE = /gpu|dawn|vulkan|swiftshader|angle|webgpu|context lost|watchdog|crash|fatal|oom|out of memory/i;
+
+/** @param {(line: string) => void} [onBrowserLine] Chromium's stderr, a line at a time (--trace) */
+function launch(which, chromeArgs = [], onBrowserLine = null, headed = false) {
+  if (which === 'webkit') return webkit.launch();
+  if (which === 'firefox') return firefox.launch();
   const args = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--enable-unsafe-webgpu', ...(os.platform() === 'linux' ? ['--no-sandbox'] : [])];
-  return playwright.chromium.launch({ channel: which === 'chrome' ? 'chrome' : 'chromium', args });
+    '--enable-unsafe-webgpu', ...(os.platform() === 'linux' ? ['--no-sandbox'] : []), ...chromeArgs];
+  const logger = onBrowserLine
+    ? { isEnabled: (name) => name === 'browser', log: (name, severity, message) => onBrowserLine(String(message)) }
+    : undefined;
+  const channel = which === 'chromium-headless-shell' ? undefined : which === 'chrome' ? 'chrome' : 'chromium';
+  return chromium.launch({ channel, args, logger, headless: !headed });
 }
 
 /** The page's GPU: the WebGL renderer string and the WebGPU adapter. */
@@ -66,6 +93,10 @@ function probeGpu(page) {
       out.webgpu = adapter ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' / ') || 'adapter' : null;
       out.webgpuFallback = adapter ? Boolean(adapter.isFallbackAdapter ?? info.isFallbackAdapter) : null;
       out.webgpuTimestamps = adapter ? adapter.features.has('timestamp-query') : null;
+      if (adapter) {
+        out.webgpuLimits = {};
+        for (const k in adapter.limits) out.webgpuLimits[k] = adapter.limits[k];
+      }
     } catch (e) {
       out.webgpu = `error: ${e.message}`;
     }
@@ -153,6 +184,99 @@ function probeBitmapAlpha(page) {
   });
 }
 
+/**
+ * What a WebGPU device survives in this browser (E-671), each test in a worker of its own (its own WebGPU connection, as
+ * the renderer's): a mapped buffer before and after an ImageBitmap's copyExternalImageToTexture (the atlas's upload), and
+ * before and after a frame presented to an OffscreenCanvas (the renderer's canvas). A step that loses the connection
+ * leaves every later mapped buffer refused ("too large for the implementation") and the device's lost message.
+ */
+function probeWebGpuSteps(page) {
+  return page.evaluate(() => {
+    const body = `async (data) => {
+      const out = {};
+      const step = async (label, fn) => {
+        try { await fn(); out[label] = 'ok'; } catch (err) { out[label] = (err.name + ': ' + err.message).slice(0, 200); }
+      };
+      try {
+        const adapter = await navigator.gpu.requestAdapter();
+        const device = await adapter.requestDevice();
+        device.lost.then((i) => { out.lost = i.reason + ': ' + i.message; });
+        device.addEventListener('uncapturederror', (ev) => { out.uncaptured = String(ev.error && ev.error.message).slice(0, 200); });
+        const mapped = () => {
+          const b = device.createBuffer({ size: 32, usage: GPUBufferUsage.VERTEX, mappedAtCreation: true });
+          b.unmap();
+          b.destroy();
+        };
+        const settle = () => Promise.race([device.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 5000))]);
+        await step('bufferFirst', mapped);
+        if (data.test === 'copy') {
+          await step('copyExternal', async () => {
+            const c = new OffscreenCanvas(64, 64);
+            const g = c.getContext('2d');
+            g.fillStyle = '#f00';
+            g.fillRect(0, 0, 64, 64);
+            const bitmap = await createImageBitmap(c);
+            const texture = device.createTexture({ size: [64, 64], format: 'rgba8unorm',
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+            device.queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: true }, [64, 64]);
+            await settle();
+          });
+        } else {
+          await step('present', async () => {
+            const ctx = data.canvas.getContext('webgpu');
+            ctx.configure({ device, format: data.format || navigator.gpu.getPreferredCanvasFormat(), alphaMode: data.alphaMode || 'premultiplied' });
+            for (let i = 0; i < 3; i++) {
+              const enc = device.createCommandEncoder();
+              const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(),
+                loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 0, b: 0, a: 1 } }] });
+              pass.end();
+              device.queue.submit([enc.finish()]);
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await settle();
+          });
+        }
+        await new Promise((r) => setTimeout(r, 300));
+        await step('bufferAfter', mapped);
+      } catch (err) {
+        out.error = (err.name + ': ' + err.message).slice(0, 200);
+      }
+      return out;
+    }`;
+    const code = `const body = ${body}; onmessage = async (e) => postMessage(await body(e.data));`;
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    const newCanvas = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      document.body.appendChild(canvas);
+      return canvas;
+    };
+    const run = (test, opts = {}) => new Promise((resolve) => {
+      const worker = new Worker(url);
+      const timer = setTimeout(() => resolve({ error: 'timeout' }), 20000);
+      worker.onmessage = (e) => { clearTimeout(timer); worker.terminate(); resolve(e.data); };
+      worker.onerror = (e) => { clearTimeout(timer); resolve({ error: e.message }); };
+      if (test === 'copy') {
+        worker.postMessage({ test });
+        return;
+      }
+      const offscreen = newCanvas().transferControlToOffscreen();
+      worker.postMessage({ test, canvas: offscreen, ...opts }, [offscreen]);
+    });
+    return (async () => {
+      if (!navigator.gpu) return null;
+      const out = { format: navigator.gpu.getPreferredCanvasFormat(), copy: await run('copy'), present: await run('present') };
+      out.presentRgba = await run('present', { format: 'rgba8unorm' });
+      out.presentOpaque = await run('present', { alphaMode: 'opaque' });
+      // eslint-disable-next-line no-eval -- the workers' body, run on the page: a canvas of the page, not an OffscreenCanvas
+      out.presentPage = await Promise.race([(0, eval)(`(${body})`)({ test: 'present', canvas: newCanvas() }),
+        new Promise((r) => setTimeout(() => r({ error: 'timeout' }), 20000))]);
+      return out;
+    })();
+  });
+}
+
 /** Frames every worker has published so far, by worker. */
 function framesNow(page) {
   return page.evaluate(async () => {
@@ -173,16 +297,23 @@ function within(promise, ms, fallback) {
 async function runScene(browser, port, { file, exportName }, opts) {
   const name = path.basename(file, '.js');
   const logs = new Map();
-  const note = (t) => logs.set(t, (logs.get(t) || 0) + 1);
   const row = { scene: name, booted: false };
   const t0 = Date.now();
+  const sec = () => ((Date.now() - t0) / 1000).toFixed(1);
+  if (opts.trace) row.trace = [];
+  const note = (t) => {
+    logs.set(t, (logs.get(t) || 0) + 1);
+    if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} ${t}`);
+  };
   let page = null;
   try {
     page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     page.on('pageerror', (e) => note(`[page error] ${String(e).slice(0, 300)}`));
     page.on('console', (m) => {
       if (m.type() === 'error' || m.type() === 'warning') note(`[${m.type()}] ${m.text().slice(0, 300)}`);
+      else if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
     });
+    if (row.trace) page.on('crash', () => note('[harness] the page crashed'));
     const query = [opts.query, opts.webgl.includes(name) ? 'rendererBackend=webgl' : ''].filter(Boolean).map((q) => `&${q}`).join('');
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query}`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 60000 });
@@ -196,7 +327,14 @@ async function runScene(browser, port, { file, exportName }, opts) {
     row.booted = true;
     const before = await within(framesNow(page), 30000, null);
     const s0 = Date.now();
-    await page.waitForTimeout(opts.seconds * 1000);
+    if (row.trace) {
+      for (let i = 0; i < opts.seconds; i++) {
+        await page.waitForTimeout(1000);
+        row.trace.push(`${sec()} [frames] ${JSON.stringify(await within(framesNow(page), 10000, null))}`);
+      }
+    } else {
+      await page.waitForTimeout(opts.seconds * 1000);
+    }
     const after = await within(framesNow(page), 30000, null);
     const seconds = (Date.now() - s0) / 1000;
     row.fps = after && before
@@ -226,6 +364,7 @@ async function main() {
   }
   if (set === 'boot') scenes = scenes.filter((s) => BOOT_SET.includes(path.basename(s.file, '.js')));
   if (args.only) scenes = scenes.filter((s) => String(args.only).split(',').includes(path.basename(s.file, '.js')));
+  if (args.skip) scenes = scenes.filter((s) => !String(args.skip).split(',').includes(path.basename(s.file, '.js')));
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);
     scenes = scenes.filter((_, i) => i % n === k - 1);
@@ -234,18 +373,32 @@ async function main() {
     seconds: Number(args.seconds ?? 8),
     query: args.query ? String(args.query) : '',
     webgl: args.webgl ? String(args.webgl).split(',') : [],
+    trace: Boolean(args.trace),
     shots: args.shots ? path.resolve(String(args.shots)) : null,
   };
   const server = await createStaticBenchmarkServer(repoRoot);
-  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, webgl: opts.webgl, rows: [] };
+  const chromeArgs = args['chrome-args'] ? String(args['chrome-args']).split(' ').filter(Boolean) : [];
+  const out = { kind: 'sceneSmoke', browser: which, set, query: opts.query, webgl: opts.webgl, chromeArgs, rows: [] };
   const write = () => fs.writeFileSync(path.resolve(String(args.output ?? 'scene-smoke.json')), `${JSON.stringify(out, null, 1)}\n`);
-  let browser = await launch(which);
+  const T0 = Date.now();
+  let onBrowserLine = null;
+  if (opts.trace) {
+    out.browserLog = [];
+    onBrowserLine = (line) => {
+      if (GPU_LINE.test(line) && out.browserLog.length < 600) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} ${line.slice(0, 400)}`);
+    };
+  }
+  const headed = Boolean(args.headed);
+  const xvfb = headed ? await startXvfb() : null;
+  out.headed = headed;
+  let browser = await launch(which, chromeArgs, onBrowserLine, headed);
   out.version = browser.version();
   const probe = await browser.newPage();
   await probe.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html`, { waitUntil: 'load' });
   out.gpu = await probeGpu(probe).catch((e) => ({ error: e.message }));
   out.gpu.sharedIdentity = await probeSharedIdentity(probe).catch((e) => ({ error: e.message }));
   out.gpu.bitmapAlpha = await probeBitmapAlpha(probe).catch((e) => ({ error: e.message }));
+  out.gpu.webgpuSteps = await within(probeWebGpuSteps(probe).catch((e) => ({ error: e.message })), 60000, { error: 'timeout' });
   await probe.close();
   console.log(`${which} ${out.version}`, JSON.stringify(out.gpu));
   try {
@@ -253,7 +406,8 @@ async function main() {
       // A scene that took the browser down with it: the next one gets a new browser. WebKit gets one a scene: a WebGL
       // context lost in one page stayed lost in every later one (macOS VM, 2026-11-24).
       if (which === 'webkit' && out.rows.length > 0) await within(browser.close().catch(() => {}), 15000);
-      if (!browser.isConnected()) browser = await launch(which);
+      if (!browser.isConnected()) browser = await launch(which, chromeArgs, onBrowserLine, headed);
+      if (out.browserLog) out.browserLog.push(`${((Date.now() - T0) / 1000).toFixed(1)} [harness] ${s.file}`);
       const row = await runScene(browser, server.port, s, opts);
       out.rows.push(row);
       write();
@@ -264,6 +418,7 @@ async function main() {
     write();
     await within(browser.close().catch(() => {}), 15000);
     await server.close?.();
+    xvfb?.kill();
   }
   console.log(`${out.rows.filter((r) => r.booted).length} of ${out.rows.length} booted`);
 }

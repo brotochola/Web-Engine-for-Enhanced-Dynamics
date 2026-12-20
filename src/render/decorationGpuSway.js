@@ -406,7 +406,7 @@ export const DECO_POSE_GLSL =
   '  }\n' +
   '}\n' +
   'float weedDecoFaceMirror(float off) {\n' +
-  `  uint code = uint(off * ${FACE_CODE_SCALE}.0 + 0.5);\n` +
+  `  uint code = uint(off * ${FACE_CODE_SCALE}.0);\n` +
   '  if (code < 4096u) return off;\n' +
   `  return float(((${2 * FACE_OCT_MID}u - (code >> 12u)) << 12u) | (code & 4095u)) / ${FACE_CODE_SCALE}.0;\n` +
   '}\n' +
@@ -461,7 +461,7 @@ export const DECO_POSE_WGSL =
   '  return d;\n' +
   '}\n' +
   'fn weedDecoFaceMirror(off: f32) -> f32 {\n' +
-  `  let code = u32(off * ${FACE_CODE_SCALE}.0 + 0.5);\n` +
+  `  let code = u32(off * ${FACE_CODE_SCALE}.0);\n` +
   '  if (code < 4096u) { return off; }\n' +
   `  return f32(((${2 * FACE_OCT_MID}u - (code >> 12u)) << 12u) | (code & 4095u)) / ${FACE_CODE_SCALE}.0;\n` +
   '}\n' +

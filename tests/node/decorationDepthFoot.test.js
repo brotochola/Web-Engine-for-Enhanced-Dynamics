@@ -4,14 +4,18 @@
 // house's front was tested 136 px behind it, and the roof's plane hid it. A depth foot code in the row's V tile offset
 // carries the painter's foot, less where the row is drawn, and the depth programs add it to the instance's y (depthFootY
 // is their JS twin). Here: the code, and the programs that read it.
+// N-699: the WGSL programs run on the CPU (tests/helpers/spriteRun.mjs) against depthFootY; the GLSL twins, which WebGL
+// cannot run here, by what they declare (their foot is DEPTH_FOOT_GLSL, the twin of the DEPTH_FOOT_WGSL that runs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from '../../src/render/depthFootTerms.js';
-import { gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
+import { gbufDepthVertex, gbufDepthWgsl, pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { DEPTH_FOOT_MAX, depthFootCode, depthFootY } from '../reference/renderMathJs.mjs';
-import { faceMapVertex, faceMapWgsl, gbufAttributeWgsl } from '../../src/render/faceMap.js';
+import { FACE_CODE_SCALE, faceMapVertex, faceMapWgsl, gbufAttributeWgsl } from '../../src/render/faceMap.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
+import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { spriteVertexRun } from '../helpers/spriteRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 test('N-450: the depth foot code holds a foot to 1/256 px; none, a NaN and -0 are 0, and past its reach it clamps', () => {
@@ -38,27 +42,51 @@ test('N-450: the depth foot code holds a foot to 1/256 px; none, a NaN and -0 ar
   assert.equal(DEPTH_FOOT_UNITS, 256);
 });
 
+/** The colour pass's depth terms: the floor drawn half as tall, a px of height 0.8 px up, a 600 px view from y 100. */
+const TERMS = Array.from(pixelDepthTerms(new Float32Array(4), 0.5, 0.8, 100, 600));
+/** The G-buffer's uFaceSpace: heightScaleY, floorScaleY, the view's top floor place, 1 / its span. */
+const SPACE = [0.5, 0.8, 10, 0.004];
+const close = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+
+/**
+ * Rows of spriteRun.mjs's instance (drawn at y 50): a decoration sorted 136 px below it, one 40.5 px above it, a row with
+ * no code, and a tiled one with a code (a tile's offset, no foot): each with the tile offset and multiplier the batch
+ * streams (the code as code / 65536 in a float32).
+ */
+const ROWS = [[136, [0, 0]], [-40.5, [0, 0]], [0, [0, 0]], [136, [0.5, 0]]].map(([dy, tileInv]) => {
+  const code = depthFootCode(dy);
+  return { dy, row: { aInstTileOff: [0, Math.fround(code / FACE_CODE_SCALE)], aInstTileInv: tileInv }, footY: depthFootY(50, tileInv[0], tileInv[1], 0, code) };
+});
+
 test('N-450: every depth program stands its instance on the decoded foot (WebGL and WebGPU, colour and G-buffer)', () => {
   const glsl = readEngineShader('instancedSprite.vert.glsl');
   const wgsl = readEngineShader('instancedSprite.wgsl');
-  const decodeGlsl = `depthFootY += (float(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;`;
-  const decodeWgsl = `depthFootY += (f32(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;`;
+  assert.deepEqual(ROWS.map((r) => r.footY), [186, 9.5, 50, 50], 'the feet the rows stand on (depthFootY)');
   for (const faces of [false, true]) {
-    for (const source of [glsl, spriteIndexedVertex(glsl)]) {
-      const v = pixelDepthVertex(source, { gbuf: true, faces, cull: faces ? 'heights' : 'none' });
-      assert.ok(v.includes(decodeGlsl) && v.includes('vFootFloor = depthFootY * uDepth.x;'), `GLSL, faces ${faces}`);
-      if (faces) assert.ok(v.includes('float depthFloor = depthFootY * uDepth.x;'));
-      assert.doesNotMatch(v, /aInstXY\.y \* uDepth\.x/, `GLSL, faces ${faces}: no foot at the drawn y`);
+    const options = { gbuf: true, faces, cull: faces ? 'heights' : 'none' };
+    // The WGSL, plain and indexed, run: the foot the fragments test (vDepthFoot.x) and, with faces, the vertex's floor
+    // place, are the decoded foot's, never the drawn y's.
+    for (const [form, source] of [['plain', wgsl], ['indexed', spriteIndexedWgsl(wgsl)]]) {
+      const w = pixelDepthWgsl(gbufAttributeWgsl(source), options);
+      for (const { dy, row, footY } of ROWS) {
+        const out = spriteVertexRun(w, row, { uniforms: { uDepth: TERMS } });
+        const what = `WGSL ${form}, faces ${faces}, foot ${dy}${row.aInstTileInv[0] ? ', tiled' : ''}`;
+        assert.ok(close(out.vDepthFoot[0], footY * TERMS[0]), `${what}: ${out.vDepthFoot[0]}`);
+        if (faces) assert.ok(close(out.vDepthFloor, footY * TERMS[0]), `${what}: its floor place ${out.vDepthFloor}`);
+      }
     }
-    for (const source of [wgsl, spriteIndexedWgsl(wgsl)]) {
-      const w = pixelDepthWgsl(gbufAttributeWgsl(source), { gbuf: true, faces, cull: faces ? 'heights' : 'none' });
-      assert.ok(w.includes(decodeWgsl) && w.includes('out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x,'), `WGSL, faces ${faces}`);
-      if (faces) assert.ok(w.includes('var depthFloor = depthFootY * uniforms.uDepth.x;'));
-      assert.doesNotMatch(w, /aInstXY\.y \* uniforms\.uDepth\.x/, `WGSL, faces ${faces}: no foot at the drawn y`);
+    // GLSL: the outputs the foot goes to, and the terms it takes.
+    for (const source of [glsl, spriteIndexedVertex(glsl)]) {
+      const d = glslDeclarations(pixelDepthVertex(source, options));
+      assert.deepEqual([d.out.vFootFloor, d.out.vDepthFloor, d.uniform.uDepth], ['float', faces ? 'float' : undefined, 'vec4'], `GLSL, faces ${faces}`);
     }
   }
-  const g = gbufDepthVertex(faceMapVertex(glsl, { gbuf: true }));
-  assert.ok(g.includes(decodeGlsl) && !/aInstXY\.y \* uDepth\.x/.test(g), 'the G-buffer (GLSL)');
+  // The G-buffer: its painter's foot (vGbufPainter.y, floor px) the decoded foot's.
+  const g = glslDeclarations(gbufDepthVertex(faceMapVertex(glsl, { gbuf: true })));
+  assert.deepEqual([g.out.vGbufPainter, g.uniform.uFaceSpace], ['vec3', 'vec4'], 'the G-buffer (GLSL)');
   const gw = gbufDepthWgsl(faceMapWgsl(gbufAttributeWgsl(wgsl), { gbuf: true }));
-  assert.ok(gw.includes(decodeWgsl) && !/aInstXY\.y \* weedDepth\.x/.test(gw), 'the G-buffer (WGSL)');
+  for (const { dy, row, footY } of ROWS) {
+    const painter = spriteVertexRun(gw, row, { uniforms: { uFaceSpace: SPACE } }).vGbufPainter;
+    assert.ok(close(painter[1], footY / SPACE[1]), `the G-buffer (WGSL), foot ${dy}: ${painter[1]}`);
+  }
 });

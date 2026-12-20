@@ -1,138 +1,181 @@
+/**
+ * What the physics worker does when it cannot make an entity's body (syncBodySlot's create, weedjsPost.js), run whole on
+ * the shipped WASM (bodySlotWorld.mjs). A create that finds the entity despawned meanwhile (no RigidBody or Collider
+ * active any more) is not a failure: physics runs beside the logic workers, and SpawnStorm despawned ~470 entities a
+ * second while their bodies were being made, each one a warning and a retry mark. A create that fails on a live entity
+ * still warns once and retries every step. A body made turned takes the entity's own cosine and sine, not Box2D's.
+ *
+ * The race is played as it happens: a compound's body is made shapeless first and gets its pieces next, so a despawn
+ * that lands between the two (its first half: the pieces freed, the active flags off) leaves physics nothing to shape;
+ * the despawn's end (the generation bump) comes after the step. A failing create is Box2D's export answering -1.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
-import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
+import { BODY_DIRTY, bumpBodyGeneration } from '../../src/box2d/box2dBodySync.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Transform } from '../../src/components/transform.js';
+import { ColliderFixture } from '../../src/core/colliderFixture.js';
+import { bootBodySlotWorld } from '../helpers/bodySlotWorld.mjs';
 
-// syncBodySlot's create branch (weedjsPost.js, body-create-start/end), run as shipped. A create that finds
-// the entity despawned meanwhile (no RigidBody or Collider active any more) is not a failure: physics runs
-// beside the logic workers, and SpawnStorm despawned ~470 entities a second while their bodies were being
-// created, each one a warning and a retry mark. A create that fails on a live entity still warns once and
-// retries every step.
+const ALL = 0xffffffff;
+const SQUARES = [[-30, -10, -10, -10, -10, 10, -30, 10], [10, -10, 30, -10, 30, 10, 10, 10]];
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const post = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
+/** A static compound of two squares at (x, 100). */
+const compound = (x) => (e) => {
+  Transform.x[e] = x;
+  Transform.y[e] = 100;
+  Collider.active[e] = 1;
+  Collider.collisionMask[e] = ALL;
+  assert.ok(Collider.replacePolygons(e, SQUARES));
+};
 
-function loadCreate() {
-  const start = post.indexOf('// body-create-start');
-  const end = post.indexOf('// body-create-end');
-  assert.ok(start >= 0 && end > start, 'the create block is missing in weedjsPost.js');
-  return new Function('env', `
-    const { want, i, createBodyForEntity, hasBody, createFailed, seenBodyGeneration, generation, addDenseBody,
-      views, bodySetSleepThresholdFn, bodySetTransformFn, isFixedRotation, bodyDirtyFlags, bodyDirtyWords, bodyDirtyHalves, BODY_DIRTY, console } = env;
-    let have = env.have;
-    let created = false;
-    let changes = 0;
-    ${post.slice(start, end)}
-    return { created, changes };
-  `);
+/** A 20 px box at (x, 100), dynamic unless `still`. */
+const box = (x, still = false) => (e) => {
+  Transform.x[e] = x;
+  Transform.y[e] = 100;
+  Collider.active[e] = 1;
+  Collider.collisionMask[e] = ALL;
+  Collider.setShapeType(e, ShapeType.Box);
+  Collider.setSize(e, 20, 20);
+  if (!still) {
+    RigidBody.active[e] = 1;
+    RigidBody.static[e] = 0;
+  }
+};
+
+/** The first half of a despawn (GameObject._despawnAt): the slot's pieces freed, every active flag off. */
+function despawnBegins(e) {
+  ColliderFixture.removeAllForEntity(e);
+  Transform.active[e] = 0;
+  RigidBody.active[e] = 0;
+  Collider.active[e] = 0;
 }
 
-const N = 64;
-function env(create) {
-  const words = new Int32Array(new SharedArrayBuffer(Math.ceil(N / 32) * 4));
-  const warnings = [];
-  const dense = [];
-  const turns = [];
-  return {
-    want: 1,
-    have: 0,
-    i: 21,
-    generation: 3,
-    createBodyForEntity: create,
-    hasBody: new Uint8Array(N),
-    createFailed: new Uint8Array(N),
-    seenBodyGeneration: new Int32Array(N),
-    addDenseBody: (i) => dense.push(i),
-    views: {
-      entityActive: new Uint8Array(N).fill(1),
-      rbActive: new Uint8Array(N),
-      colActive: new Uint8Array(N).fill(1),
-      sleepThreshold: null,
-      px: null,
-      x: new Float32Array(N),
-      y: new Float32Array(N),
-      rotC: new Float32Array(N).fill(1),
-      rotS: new Float32Array(N),
+test('a create that finds its entity despawned meanwhile neither warns nor retries', () => {
+  const RACED = 2;
+  let despawnDuring = -1;
+  const w = bootBodySlotWorld(4, {
+    fixtures: 16,
+    wrap: {
+      create_body: (exported) => (...args) => {
+        const slot = exported(...args);
+        if (args[args.length - 1] === despawnDuring) despawnBegins(despawnDuring);
+        return slot;
+      },
     },
-    bodySetSleepThresholdFn: () => {},
-    bodySetTransformFn: (...pose) => turns.push(pose),
-    isFixedRotation: () => false,
-    bodyDirtyFlags: new Int32Array(new SharedArrayBuffer(N * 4)),
-    bodyDirtyWords: words,
-    bodyDirtyHalves: new Uint16Array(words.buffer),
-    BODY_DIRTY,
-    console: { warn: (...a) => warnings.push(a) },
-    warnings,
-    dense,
-    turns,
-  };
-}
-
-test('a create that finds the entity despawned meanwhile neither warns nor retries', () => {
-  const run = loadCreate();
-  const e = env(function despawnedMeanwhile(i) {
-    e.views.entityActive[i] = 0;
-    e.views.colActive[i] = 0;
-    return false;
   });
-  const r = run(e);
-  assert.deepEqual(r, { created: false, changes: 0 });
-  assert.equal(e.warnings.length, 0, 'no warning');
-  assert.equal(e.bodyDirtyFlags[21], 0, 'no retry mark');
-  assert.deepEqual([...e.bodyDirtyWords], [0, 0]);
-  assert.equal(e.createFailed[21], 0);
+  try {
+    const flags = new Int32Array(w.init.buffers.bodyDirtyFlags);
+    const words = new Int32Array(w.init.buffers.bodyDirtyWords);
+    w.spawn(1, compound(100));
+    w.spawn(RACED, compound(300));
+    despawnDuring = RACED;
+    const since = w.wasmCalls.length;
+    w.step();
+    assert.deepEqual(w.calls('create_body', since).map((call) => call.at(-1)), [1, RACED], 'both bodies were begun');
+    const pieces = (e) => w.calls('body_add_shape_polygon', since).filter((call) => call[0] === e).length;
+    assert.ok(pieces(1) >= 2, 'the other compound was made whole');
+    assert.equal(pieces(RACED), 0, 'the despawned one got no pieces');
+    assert.deepEqual(w.calls('destroy_body', since), [[RACED]], 'and its shapeless body was taken away');
+    assert.deepEqual(w.warnings, [], 'no warning');
+    assert.equal(Atomics.load(flags, RACED), 0, 'no retry mark');
+    assert.deepEqual([...words], [0]);
+    // The despawn ends (its generation bump marks the slot): the next steps make nothing there.
+    bumpBodyGeneration(RACED);
+    const after = w.wasmCalls.length;
+    w.step();
+    w.step();
+    assert.deepEqual(w.calls('create_body', after), []);
+    assert.deepEqual(w.warnings, []);
+  } finally {
+    w.release();
+  }
 });
 
-test('a create that fails on a live entity warns once and retries every step', () => {
-  const run = loadCreate();
-  const e = env(() => false);
-  run(e);
-  assert.equal(e.warnings.length, 1, 'one warning');
-  assert.equal(e.warnings[0][1], 21);
-  assert.equal(e.bodyDirtyFlags[21], BODY_DIRTY.LIFECYCLE, 'marked for the next step');
-  assert.equal(e.bodyDirtyHalves[21 >>> 4], 1 << (21 & 15));
-  assert.equal(e.createFailed[21], 1);
-  e.bodyDirtyFlags[21] = 0;
-  e.bodyDirtyWords.fill(0);
-  run(e);
-  assert.equal(e.warnings.length, 1, 'the same failure warns once');
-  assert.equal(e.bodyDirtyFlags[21], BODY_DIRTY.LIFECYCLE, 'and is marked again');
-});
-
-test('a create that succeeds keeps the body', () => {
-  const run = loadCreate();
-  const e = env(() => true);
-  e.createFailed[21] = 1;
-  const r = run(e);
-  assert.deepEqual(r, { created: true, changes: 1 });
-  assert.equal(e.hasBody[21], 1);
-  assert.equal(e.createFailed[21], 0);
-  assert.equal(e.seenBodyGeneration[21], 3);
-  assert.deepEqual(e.dense, [21]);
-  assert.equal(e.warnings.length, 0);
-  assert.equal(e.turns.length, 0, 'an unturned body is made where it stands');
-});
-
-test('a body made turned takes the cosine and sine the entity had before the create', () => {
-  const run = loadCreate();
-  const e = env((i) => {
-    e.views.rotC[i] = 0.5; // what Box2D's own approximation would leave
-    e.views.rotS[i] = 0.5;
-    return true;
+test('a create that fails on a live entity warns once, retries every step, and keeps the body it makes', () => {
+  const E = 1;
+  let failing = true;
+  const attempts = [];
+  const w = bootBodySlotWorld(2, {
+    physics: { gravity: { x: 0, y: 1000 } },
+    wrap: {
+      create_body_box: (exported) => (...args) => {
+        const e = args[args.length - 1];
+        attempts.push(e);
+        return failing && e === E ? -1 : exported(...args);
+      },
+    },
   });
-  e.views.x[21] = 10;
-  e.views.y[21] = 20;
-  e.views.rotC[21] = 0;
-  e.views.rotS[21] = -1;
-  run(e);
-  assert.deepEqual(e.turns, [[21, 10, 20, 0, -1]]);
-  e.turns.length = 0;
-  e.views.rotC[21] = 0;
-  e.views.rotS[21] = -1;
-  e.isFixedRotation = () => true;
-  run(e);
-  assert.equal(e.turns.length, 0, 'a body of fixed rotation stays unturned');
+  try {
+    const flags = new Int32Array(w.init.buffers.bodyDirtyFlags);
+    const words = new Int32Array(w.init.buffers.bodyDirtyWords);
+    w.spawn(E, box(100));
+    w.step();
+    assert.deepEqual(attempts, [E]);
+    assert.equal(w.warnings.length, 1, 'one warning');
+    assert.equal(w.warnings[0][1], E, 'naming the entity');
+    assert.equal(Atomics.load(flags, E), BODY_DIRTY.LIFECYCLE, 'marked for the next step');
+    assert.equal(words[0], 1 << E);
+    w.step();
+    assert.deepEqual(attempts, [E, E], 'tried again');
+    assert.equal(w.warnings.length, 1, 'the same failure warns once');
+    assert.equal(Atomics.load(flags, E), BODY_DIRTY.LIFECYCLE, 'and is marked again');
+    assert.equal(Transform.y[E], 100, 'no body: nothing moved it');
+
+    failing = false;
+    w.step();
+    assert.deepEqual(attempts, [E, E, E]);
+    assert.equal(Atomics.load(flags, E), 0, 'made: no mark');
+    assert.equal(words[0], 0);
+    const y = Transform.y[E];
+    assert.ok(y > 100, `the body falls (y ${y})`);
+    w.step();
+    w.step();
+    assert.deepEqual(attempts, [E, E, E], 'kept: never made again');
+    assert.ok(Transform.y[E] > y, 'and still falling');
+    assert.equal(w.warnings.length, 1);
+    assert.deepEqual(w.calls('body_set_transform'), [], 'an unturned body is made where it stands');
+  } finally {
+    w.release();
+  }
+});
+
+test('a body made turned takes the cosine and sine the entity had, not Box2D\'s own', () => {
+  // Box2D's cosine and sine of an angle are up to 0.0017 rad off (at 1 rad its cosine is 0.00036 off), so a body made
+  // again each frame (a collider that is dug) turned by itself.
+  const TURNED = 0;
+  const FIXED = 1;
+  const angle = 1;
+  const cos = Math.fround(Math.cos(angle));
+  const sin = Math.fround(Math.sin(angle));
+  const w = bootBodySlotWorld(2);
+  try {
+    const turn = (e) => {
+      Transform.rotation[e] = angle;
+      Transform.rotC[e] = cos;
+      Transform.rotS[e] = sin;
+    };
+    w.spawn(TURNED, (e) => {
+      box(100, true)(e);
+      turn(e);
+    });
+    w.spawn(FIXED, (e) => {
+      box(300)(e);
+      RigidBody.fixedRotation[e] = 1;
+      turn(e);
+    });
+    w.step();
+    assert.deepEqual(w.calls('body_set_transform'), [[TURNED, 100, 100, cos, sin]]);
+    // Box2D keeps them as it normalises a rotation: within a float's rounding.
+    const off = Math.max(Math.abs(Transform.rotC[TURNED] - cos), Math.abs(Transform.rotS[TURNED] - sin));
+    assert.ok(off < 1e-6, `the body's cosine and sine are ${off} off the entity's`);
+    // A body of fixed rotation is made unturned, and stays so.
+    assert.equal(w.calls('create_body_box').find((call) => call.at(-1) === FIXED)[4], 0, 'made at angle 0');
+    assert.deepEqual([Transform.rotC[FIXED], Transform.rotS[FIXED]], [1, 0]);
+  } finally {
+    w.release();
+  }
 });

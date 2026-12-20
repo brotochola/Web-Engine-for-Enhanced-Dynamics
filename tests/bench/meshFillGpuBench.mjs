@@ -44,7 +44,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { withShaderChunks } from '../../src/render/shaderChunks.js';

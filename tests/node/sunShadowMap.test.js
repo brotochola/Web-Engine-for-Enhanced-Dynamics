@@ -17,6 +17,7 @@ import { unknownConfigKeys } from '../../src/util/configKeys.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 import { runWgsl, wgslEntries, wgslEntry, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
+import { MATRICES, frameTable } from '../helpers/spriteRun.mjs';
 
 const shader = (name) => readEngineShader(name);
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
@@ -27,9 +28,6 @@ const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ $
 // their arithmetic by the WGSL's run.
 const near = (actual, expected, what, eps = 1e-3) =>
   [].concat(expected).forEach((e, i) => assert.ok(Math.abs([].concat(actual)[i] - e) <= eps, `${what}[${i}]: ${[].concat(actual)} ≈ ${[].concat(expected)}`));
-
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-const MATRICES = { globalUniforms: { uProjectionMatrix: IDENTITY, uWorldTransformMatrix: IDENTITY }, localUniforms: { uTransformMatrix: IDENTITY } };
 
 // The sun these runs take: up, to the east and behind the casters (north: its right and the cards' never-mirrored
 // direction are opposite), a floor drawn half as tall, a px of height 0.75 px up.
@@ -63,10 +61,8 @@ function keyedTurn(wgsl, turnCode = 0) {
   return wgsl.replace(body, `${body}  let weedTurnCode = ${turnCode.toFixed(1)};\n`);
 }
 
-/** The texture table with one frame, textureId 0, as the shadow programs read it (uv 0..1, its base frameBase.js's floats). */
-function frameLut({ size = [64, 64], trim = [0, 0, 64, 64], base = [0, 0] } = {}) {
-  return wgslTexture(3, 1, new Float32Array([size[0], size[1], 0, 0, 1, 1, trim[0], trim[1], trim[2], trim[3], base[0], base[1]]));
-}
+/** The texture table with one frame, textureId 0 (spriteRun.mjs frameTable), as the shadow programs read it. */
+const frameLut = ({ size = [64, 64], trim = [0, 0, 64, 64], base = [0, 0] } = {}) => frameTable(size[0], size[1], { trim, base });
 
 /**
  * One caster row's vertex run in a sprite shadow WGSL for the sun: `at` the vertex's own inputs (aQuad, or a column's aCell

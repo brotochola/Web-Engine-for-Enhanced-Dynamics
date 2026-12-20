@@ -1,14 +1,28 @@
 /**
  * DX-KINEMATIC: kinematic bodies on the shipped Box2D WASM. A kinematic body moves by its velocity alone: a dynamic box
- * resting on a moving one rides along, one in its way is pushed, and neither moves the kinematic body. The physics
- * host's moveKinematicTo glue (weedjsPost.js, kinematic-targets-start/end), run as shipped on the real bodies: the
- * velocity it sets reaches the target at the end of the frame's steps, the body stops there, a paused frame places it.
- * Not a speed claim.
+ * resting on a moving one rides along, one in its way is pushed, and neither moves the kinematic body. Then the physics
+ * worker whole on the same WASM (physicsWorkerBodies.mjs), driven by the engine's setters: moveKinematicTo's velocity
+ * reaches the target at the end of the frame's steps, the body stops there, a paused frame places it; and each body is
+ * made with the Box2D type its flags ask for. Not a speed claim.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { Transform } from '../../src/components/transform.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Collider } from '../../src/components/collider.js';
+import { ChainPoints } from '../../src/core/chainPoints.js';
+import { ShapeType } from '../../src/box2d/box2dConstants.js';
+import { enqueueMoveKinematic } from '../../src/box2d/box2dCommandRing.js';
+import { bindMovedBodies, getMovedBodiesViews } from '../../src/box2d/box2dMovedBodies.js';
+import { clearEntityTypes, noteEntityType } from '../../src/core/entityTypes.js';
+
+/** The worker's entities' class: its components are what RigidBody's setters read of an entity (entityTypes.js). */
+class Body {
+  static components = [RigidBody, Collider];
+}
+const BODY_ENTITY_TYPE = 1;
 
 const BODY_STATIC = 0;
 const BODY_DYNAMIC = 1;
@@ -88,101 +102,173 @@ test('a kinematic body pushes a dynamic one in its way and keeps its own velocit
   assert.ok(w.views.vx[CRATE] > 3, `and moves with it: ${w.views.vx[CRATE]}`);
 });
 
-/** The physics host's kinematic-targets block, run as shipped on these bodies. */
-function loadTargets(w, bodies, kinematic) {
-  const src = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const s = src.indexOf('// kinematic-targets-start');
-  const e = src.indexOf('// kinematic-targets-end');
-  assert.ok(s >= 0 && e > s, 'the kinematic-targets block is missing in weedjsPost.js');
-  const teleported = [];
-  const env = {
-    hasBody: bodies,
-    bodyForCommand: (i) => bodies[i] === 1,
-    views: { ...w.views, rbKinematic: kinematic, rbStatic: new Uint8Array(bodies.length), fixedRotation: new Uint8Array(bodies.length) },
-    bodySetTransformFn: w.fn('body_set_transform'),
-    bodySetLinearVelocityFn: w.fn('body_set_linear_velocity'),
-    bodySetAngularVelocityFn: w.fn('body_set_angular_velocity'),
-    markTeleportMoved: (i) => teleported.push(i),
+/**
+ * The physics worker whole on the shipped WASM (physicsWorkerBodies.mjs), sleeping off, its time scale the scene's
+ * clock's (`timeScale[0]`), with a chain pool (`chains`). Its entities are of one type with a RigidBody and a Collider,
+ * which RigidBody's setters read. `box(e, ...)` spawns a 20 px box, made by the next step; `bodyTypes()` the Box2D type
+ * each body was made with, by entity; `stepsSince(k)` the world steps taken since wasm call k.
+ */
+function kinematicWorld(n, { gravityY = 0, chains = false } = {}) {
+  const clockData = new SharedArrayBuffer(4);
+  const timeScale = new Float32Array(clockData);
+  timeScale[0] = 1;
+  const maxChainPoints = 8;
+  const data = new SharedArrayBuffer(ChainPoints.getBufferSize(maxChainPoints, n));
+  if (chains) ChainPoints.initializeArrays(data, maxChainPoints, n);
+  const w = bootPhysicsBodies(n, {
+    physics: { gravity: { x: 0, y: gravityY }, sleeping: false },
+    buffers: { clockData },
+    ...(chains
+      ? { chains: { enabled: true, maxChainPoints, entityCount: n, lengthUnitsPerMeter: 100, data, dataByte: 0 } }
+      : {}),
+  });
+  noteEntityType(BODY_ENTITY_TYPE, Body);
+  const CREATES = new Set(['create_body', 'create_body_box', 'create_body_circle']);
+  return {
+    ...w,
+    timeScale,
+    box(e, { x = 0, y = 0, width = 20, height = 20, vx = 0, kinematic = false, isStatic = false, rigidBody = true,
+      chain = false } = {}) {
+      w.spawn(e, (i) => {
+        Transform.entityType[i] = BODY_ENTITY_TYPE;
+        Transform.x[i] = x;
+        Transform.y[i] = y;
+        Transform.rotC[i] = 1;
+        Transform.rotS[i] = 0;
+        RigidBody.active[i] = rigidBody ? 1 : 0;
+        RigidBody.mass[i] = 1;
+        RigidBody.vx[i] = vx;
+        Collider.active[i] = 1;
+        Collider.collisionMask[i] = 0xffffffff;
+        Collider.shapeType[i] = ShapeType.Box;
+        Collider.width[i] = width;
+        Collider.height[i] = height;
+        if (chain) {
+          assert.equal(Collider.setChain(i, new Float32Array([-60, 0, -20, 0, 20, 0, 60, 0]), 4, false), true);
+          // Only its lifecycle marked: the body made by the create rule alone, no type switch after.
+          new Int32Array(w.init.buffers.bodyDirtyFlags)[i] = 0;
+        }
+        RigidBody.static[i] = isStatic ? 1 : 0;
+        RigidBody.kinematic[i] = kinematic ? 1 : 0;
+      });
+    },
+    bodyTypes() {
+      const types = {};
+      for (const [name, , type, ...rest] of w.wasmCalls) if (CREATES.has(name)) types[rest[rest.length - 1]] = type;
+      return types;
+    },
+    stepsSince: (k) => w.wasmCalls.slice(k).filter(([name]) => name === 'step_world').length,
+    release() {
+      clearEntityTypes();
+      w.release();
+    },
   };
-  const block = new Function(
-    'env',
-    `const { hasBody, bodyForCommand, views, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn, markTeleportMoved } = env;
-    ${src.slice(s, e)}
-    return { noteKinematicTarget, driveKinematicTargets, stopKinematicTargets };`,
-  )(env);
-  return { ...block, teleported, env };
 }
 
-test('moveKinematicTo reaches its target at the end of the frame\'s steps and stops there; the last target wins', () => {
-  const w = makeWorld(0);
-  const LIFT = 0;
-  const CRATE = 1;
-  w.box(LIFT, BODY_KINEMATIC, 0, 0, 1, 0.25);
-  w.box(CRATE, BODY_DYNAMIC, 10, 0, 0.5, 0.5);
-  const bodies = new Uint8Array(64);
-  bodies[LIFT] = 1;
-  bodies[CRATE] = 1;
-  const kinematic = new Uint8Array(64);
-  kinematic[LIFT] = 1;
-  const t = loadTargets(w, bodies, kinematic);
+const LIFT = 0;
+const CRATE = 1;
+const angleOf = (i) => Math.atan2(Transform.rotS[i], Transform.rotC[i]);
 
-  const hostSteps = 2;
-  t.noteKinematicTarget(LIFT, 9, 9, 1, 0); // replaced below: the last target of a frame wins
-  t.noteKinematicTarget(LIFT, 1.5, -0.75, Math.cos(0.5), Math.sin(0.5));
-  t.noteKinematicTarget(CRATE, 50, 50, 1, 0); // a dynamic body: not a kinematic target
-  t.driveKinematicTargets(DT * hostSteps);
-  w.step(hostSteps);
-  t.stopKinematicTargets();
-  near(w.views.x[LIFT], 1.5, 1e-4, 'x at the target');
-  near(w.views.y[LIFT], -0.75, 1e-4, 'y at the target');
-  near(w.views.rotation[LIFT], 0.5, 2e-3, 'turned to the target (Box2D integrates the turn in small chords)');
-  near(w.views.vx[LIFT], 0, 0, 'stopped there');
-  near(w.views.w[LIFT], 0, 0, 'and not turning');
-  near(w.views.x[CRATE], 10, 0, 'the crate was not moved');
+test("moveKinematicTo reaches its target at the end of the frame's steps and stops there; the last target wins", () => {
+  const world = kinematicWorld(2);
+  try {
+    world.box(LIFT, { x: 100, y: 100, width: 40, height: 10, kinematic: true });
+    world.box(CRATE, { x: 1000, y: 100 });
+    world.step(); // the bodies made
+    RigidBody.moveKinematicTo(LIFT, 900, 900, 0); // replaced below: the last target of a frame wins
+    RigidBody.moveKinematicTo(LIFT, 150, 25, 0.5);
+    // A target for a body that is not kinematic, as a logic worker that still saw it kinematic sent it (moveKinematicTo
+    // refuses a dynamic body): physics leaves the body.
+    enqueueMoveKinematic(CRATE, 5000, 5000, 1, 0);
+    const from = world.wasmCalls.length;
+    world.step(50); // a frame of 1/20 s: two steps of 1/40 s (B7)
+    assert.equal(world.stepsSince(from), 2, 'the frame took two steps');
+    near(Transform.x[LIFT], 150, 1e-3, 'x at the target');
+    near(Transform.y[LIFT], 25, 1e-3, 'y at the target');
+    near(angleOf(LIFT), 0.5, 2e-3, 'turned to the target (Box2D integrates the turn in small chords)');
+    const motion = (e) => [RigidBody.vx[e], RigidBody.vy[e], RigidBody.angularVelocity[e]];
+    assert.deepEqual(motion(LIFT), [0, 0, 0], 'stopped there');
+    assert.deepEqual([Transform.x[CRATE], Transform.y[CRATE], ...motion(CRATE)], [1000, 100, 0, 0, 0], 'crate left');
 
-  w.step(10);
-  near(w.views.x[LIFT], 1.5, 1e-4, 'it stays where it arrived');
-  t.driveKinematicTargets(DT); // nothing listed: nothing set
-  near(w.views.vx[LIFT], 0, 0, 'no target, no velocity');
+    for (let k = 0; k < 10; k++) world.step();
+    near(Transform.x[LIFT], 150, 1e-3, 'it stays where it arrived');
+    assert.deepEqual([RigidBody.vx[LIFT], RigidBody.angularVelocity[LIFT]], [0, 0], 'no target, no velocity');
+  } finally {
+    world.release();
+  }
 });
 
-test('a paused frame (T of 0) places the kinematic body at its target and marks the teleport', () => {
-  const w = makeWorld(0);
-  w.box(0, BODY_KINEMATIC, 0, 0, 1, 1);
-  const bodies = new Uint8Array(64);
-  bodies[0] = 1;
-  const kinematic = new Uint8Array(64);
-  kinematic[0] = 1;
-  const t = loadTargets(w, bodies, kinematic);
-  t.noteKinematicTarget(0, -3, 4, 0, 1);
-  t.driveKinematicTargets(0);
-  near(w.views.x[0], -3, 0, 'placed: x');
-  near(w.views.y[0], 4, 0, 'placed: y');
-  near(w.views.rotC[0], 0, 1e-6, 'turned a quarter: cos');
-  near(w.views.rotS[0], 1, 1e-6, 'turned a quarter: sin');
-  near(w.views.vx[0], 0, 0, 'no velocity left behind');
-  assert.deepEqual(t.teleported, [0], 'pre-render snaps rather than sweeps');
-  t.stopKinematicTargets();
-  t.driveKinematicTargets(DT);
-  near(w.views.vx[0], 0, 0, 'the target was used up');
+test('a paused frame (a time scale of 0) places the kinematic body at its target and publishes its teleport', () => {
+  const world = kinematicWorld(1);
+  bindMovedBodies(world.ready.movedSab);
+  const moved = () => {
+    const v = getMovedBodiesViews();
+    return Array.from(v.movedList.subarray(0, v.count));
+  };
+  try {
+    world.box(LIFT, { kinematic: true });
+    world.step();
+    world.timeScale[0] = 0;
+    RigidBody.moveKinematicTo(LIFT, -300, 400, Math.PI / 2);
+    const from = world.wasmCalls.length;
+    world.step();
+    assert.equal(world.stepsSince(from), 0, 'paused: nothing stepped');
+    assert.deepEqual([Transform.x[LIFT], Transform.y[LIFT]], [-300, 400], 'placed');
+    near(Transform.rotC[LIFT], 0, 1e-6, 'turned a quarter: cos');
+    near(Transform.rotS[LIFT], 1, 1e-6, 'turned a quarter: sin');
+    assert.equal(RigidBody.vx[LIFT], 0, 'no velocity left behind');
+    assert.deepEqual(moved(), [LIFT], 'its teleport in the moved list: pre-render snaps rather than sweeps');
+
+    // Its target used up: the next running frame leaves the body to its own velocity.
+    world.timeScale[0] = 1;
+    RigidBody.setVelocity(LIFT, 60, 0);
+    world.step();
+    assert.equal(RigidBody.vx[LIFT], 60, 'no target steers it');
+    near(Transform.x[LIFT], -299, 1e-3, 'it goes by its velocity');
+  } finally {
+    bindMovedBodies(null);
+    world.release();
+  }
 });
 
-test('the host makes a kinematic body for RigidBody.kinematic, a static one for static or a Collider alone', () => {
-  const src = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const s = src.indexOf('  function bodyTypeOf(');
-  const e = src.indexOf('\n  }\n', s);
-  assert.ok(s >= 0 && e > s, 'bodyTypeOf is missing in weedjsPost.js');
-  const views = { rbStatic: new Uint8Array(4), rbKinematic: new Uint8Array(4) };
-  const Box2dBodyType = { STATIC: BODY_STATIC, DYNAMIC: BODY_DYNAMIC, KINEMATIC: BODY_KINEMATIC };
-  const bodyTypeOf = new Function('views', 'Box2dBodyType', `${src.slice(s, e + 4)} return bodyTypeOf;`)(views, Box2dBodyType);
-  views.rbKinematic[1] = 1;
-  views.rbStatic[2] = 1;
-  views.rbKinematic[3] = 1;
-  views.rbStatic[3] = 1;
-  assert.equal(bodyTypeOf(0, true, false), BODY_DYNAMIC);
-  assert.equal(bodyTypeOf(1, true, false), BODY_KINEMATIC);
-  assert.equal(bodyTypeOf(2, true, false), BODY_STATIC);
-  assert.equal(bodyTypeOf(3, true, false), BODY_STATIC, 'static wins over a stale kinematic flag');
-  assert.equal(bodyTypeOf(1, false, false), BODY_STATIC, 'a Collider alone');
-  assert.equal(bodyTypeOf(1, true, true), BODY_STATIC, 'a chain');
+test('the worker makes a kinematic body for RigidBody.kinematic; static for static, a Collider or a chain', () => {
+  const world = kinematicWorld(6, { gravityY: 600, chains: true });
+  const warn = console.warn;
+  console.warn = () => {}; // setChain says a chain's body is static
+  try {
+    // Each spawned going right at 60 px/s, under gravity.
+    const cases = [
+      ['a RigidBody', { kinematic: false }, BODY_DYNAMIC],
+      ['RigidBody.kinematic', { kinematic: true }, BODY_KINEMATIC],
+      ['RigidBody.static', { isStatic: true }, BODY_STATIC],
+      ['static and a stale kinematic flag', { isStatic: true, kinematic: true }, BODY_STATIC],
+      ['a Collider alone', { rigidBody: false, kinematic: true }, BODY_STATIC],
+      ['a chain', { chain: true, kinematic: true }, BODY_STATIC],
+    ];
+    cases.forEach(([, options], e) => world.box(e, { x: 200 * e, y: 100, vx: 60, ...options }));
+    world.step();
+    const types = world.bodyTypes();
+    const differ = cases.filter(([, , type], e) => types[e] !== type).map(([name], e) => `${name}: ${types[e]}`);
+    assert.deepEqual(differ, [], 'made with the type of its flags');
+    near(Transform.x[1], 201, 1e-3, 'the kinematic body moves by its velocity');
+    assert.equal(Transform.y[1], 100, 'and gravity leaves it');
+    assert.ok(Transform.y[0] > 100, 'the dynamic one falls');
+    for (const e of [2, 3, 4, 5]) {
+      assert.deepEqual([Transform.x[e], Transform.y[e]], [200 * e, 100], `${cases[e][0]} stays`);
+    }
+
+    // And at run time: the dynamic body turned kinematic (RigidBody.setKinematic marks its type for physics).
+    RigidBody.setKinematic(0, true);
+    const from = world.wasmCalls.length;
+    world.step();
+    const switched = world.wasmCalls.slice(from).filter(([name]) => name === 'body_set_type');
+    assert.deepEqual(switched, [['body_set_type', 0, BODY_KINEMATIC]]);
+    const vy = RigidBody.vy[0];
+    assert.ok(vy > 0, 'it was falling');
+    world.step();
+    assert.equal(RigidBody.vy[0], vy, 'it keeps the velocity it had: gravity leaves it');
+  } finally {
+    console.warn = warn;
+    world.release();
+  }
 });

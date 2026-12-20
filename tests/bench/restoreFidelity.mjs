@@ -13,7 +13,7 @@
 // From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (the bench's flags); the expression should not write.
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { repoRoot } from './measureLib.mjs';

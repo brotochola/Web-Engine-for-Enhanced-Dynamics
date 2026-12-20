@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { benchWindowArgs } from './benchWindow.mjs';
@@ -99,7 +99,6 @@ async function main() {
     page.on('pageerror', (e) => console.error('[page error]', e.message));
     await page.goto(`http://127.0.0.1:${server.port}/tests/bench/decoGpuDraw.html`);
     await page.waitForFunction(() => Boolean(window.__DECO_GPU__));
-    await page.bringToFront();
     if (o.copy) {
       await runCopy(page, o);
       return;

@@ -138,10 +138,10 @@ Collected here so no stage stops to ask. Each can be answered at any time before
 
 | Decision | Needed by | Until he answers |
 |---|---|---|
-| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 1; no code |
-| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | Proposed in API_PROPOSALS_2026-12.md, section 2; the parity test and the list of gaps first; the query waits |
-| F10's leftovers: keep the emitter's `with*` chain (its leak was fixed on 12-14, 5d225769) or make it arguments; take `DecorationPool` out of `WEED` and the types (`channel`, `maxParticlesPerThread` and private decoration columns were done by DX-APIUNITS, R-2816) | Stage 6.8 | Proposed in API_PROPOSALS_2026-12.md, section 3; no code |
-| WebGPU alone? (the review's question 2) | After stage 1, with the phone's data | Both backends stay; on record against it: E-656 (WebGPU costs Predator 2.5 times WebGL's GPU cycles on the Adreno 619) |
+| DX-QUERYHOOK's shape: the hook's name, a tag component or not, the request id, the result buffer | Stage 5 | **Done**: decided under the owner's delegation and merged (DX-QUERYHOOK kept) |
+| DX-GRIDQUERY: the box query's name and signature on the Grid | Stage 5 | **Done**: decided under the owner's delegation and merged (DX-GRIDQUERY kept) |
+| F10's leftovers: keep the emitter's `with*` chain (its leak was fixed on 12-14, 5d225769) or make it arguments; take `DecorationPool` out of `WEED` and the types (`channel`, `maxParticlesPerThread` and private decoration columns were done by DX-APIUNITS, R-2816) | Stage 6.8 | **Done**: the chain stays (decided 2026-12-17, delegated), `DecorationPool` out of `WEED` and the types (2026-12-17), the mixer's inside says channel (2026-12-18); API_PROPOSALS_2026-12.md, section 3 |
+| WebGPU alone? (the review's question 2) | — | **Answered by the owner, 2026-12-19: both backends stay, the developer picks.** Closed; not asked again |
 | Code for a GPU edge that only the Radeon has | After stage 1 | Written in the map; no code (rule 7) |
 | E-657 (logic0's lists kept by the MiscWorker) if logic0 is no scene's limit | After stage 1 | Parked, his option (c) |
 | The start of stage 7 (DX-BARRIOS' final pass) and of stage 8 (the phone plan) | When he says | Not started |
@@ -469,8 +469,8 @@ or not it is an edge.
    bounded spin and then `Atomics.wait`, as `src/util/wordLock.js` does (on Windows: no wait in slices under 1 ms). It
    matters wherever there are more threads than cores. Measured: predator's and bunnyMark's capacities unchanged; a
    test that a held lock sleeps.
-2. **Question 2: WebGPU alone?** The owner's decision, from stage 1's two backends and the phone. If it is not WebGPU
-   alone, the middle route is WGSL written by hand and GLSL generated at build time (naga or tint), a plan of its own.
+2. **Question 2: WebGPU alone?** Answered by the owner on 2026-12-19: WebGL and WebGPU both stay and the developer
+   picks. Nothing to do; not asked again.
 3. **N-303's CR-39 first (the Box2D glue as an ES module, the review's question 6).** A short trial before anything
    else of F4: does Box2D's glue run as a module worker with its threads? If it does, the `src/box2d/*Impl.js` twins
    and the schemas kept by hand for the physics host go, and F4 is half its size.
@@ -501,6 +501,16 @@ closed.
 
 Buenos Aires (Parque Chas) with the same method: a load knob, its edge on both GPUs and both backends, the trace kit on
 what limits it, and only that optimized. With it DX-FACESBENCH and the relief map left in DX-MAPSBENCH.
+
+The knobs (2026-12-19): `?people=` (5 000 by default, now up to 100 000: 100 000 boot with physics at 87 ms a step,
+200 000 run Box2D out of memory) loads the workers, every person a Box2D body, a neighbour list and a tick, about 1 % of them in view at zoom 1.2;
+`?view=` (the share of the barrio's area in view, the zoom from the canvas's size; zoom 1.2 is about 0.009 on 1 920 x
+1 080) loads the drawing: faces, lamps, trees and people in view. Capacity entries `barrio` and `barrioNight` (people),
+`barrioView` and `barrioViewNight` (view, at 5 000 people), with the clock stopped at 17.5 h or 22 h and the camera
+drifting 40 px a second. DX-FACESBENCH's leftover is the barrio's faces draw by draw by day and by night, at zoom 1.2
+and at a wide view (`glFrameRecorder --gpu-draws`, `webgpuFrameRecorder --gpu-passes`). DX-MAPSBENCH's relief map was
+answered (R-1288: a relief map costs what a height map does); what the barrio added since is the floor's relief
+(DX-CURBS' normalFragment, 2026-12-13), never timed: `?relief=0` against the default, draw by draw.
 
 ## Stage 8: the phone plan, when the owner says
 

@@ -69,7 +69,7 @@ export const DEPTH_FOOT_GLSL = `
   // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   float depthFootY = aInstXY.y;
   {
-    uint dfFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    uint dfFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     if (dfFoot != 0u && aInstTileOff.x == 0.0 && aInstTileInv == vec2(0.0)) {
       depthFootY += (float(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
     }
@@ -78,7 +78,7 @@ export const DEPTH_FOOT_GLSL = `
 /** DEPTH_FOOT_GLSL in WGSL (the vertex's `depthFootY`). */
 export const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (the depth foot code in the V tile offset).
   var depthFootY = aInstXY.y;
-  let dfFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+  let dfFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
   if (dfFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
     depthFootY += (f32(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
   }
@@ -115,7 +115,7 @@ function plainGlsl(gbuf) {
       float weedF = weedC == 0 ? weedFlags.x : (weedC == 1 ? weedFlags.y : (weedC == 2 ? weedFlags.z : weedFlags.w));
       if (((uint(weedF) >> uint(weedSlot - ${TEX_LUT_FLAG_BITS} * weedC)) & 1u) == 0u) vPlain = 1.0;
     }
-  }${gbuf ? '\n  if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) vPlain = 0.0;' : ''}`;
+  }${gbuf ? '\n  if (((uint(aInstGbuf.x) >> 21u) & 1u) != 0u) vPlain = 0.0;' : ''}`;
 }
 
 /** DEPTH_BODY's depth from the floor place, the band and the painter step (GLSL and WGSL alike). */
@@ -174,14 +174,14 @@ function facesDepthCoreGlsl(gbuf) {
   float depthFloor = depthFootY * uDepth.x;
   float depthPainter = ${PAINTER_STEP_GLSL};
   {
-    uint dfCode = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+    uint dfCode = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
     if (dfCode != 0u && aInstTileInv == vec2(0.0)) {
       vec2 dfF = (vec2(float(dfCode >> 12u), float(dfCode & 4095u)) - ${FACE_OCT_MID}.0) / ${FACE_OCT_HALF}.0;
       vec3 dfN = vec3(dfF, 1.0 - abs(dfF.x) - abs(dfF.y));
       float dfT = max(-dfN.z, 0.0);
       dfN.x += dfN.x >= 0.0 ? -dfT : dfT;
       dfN.y += dfN.y >= 0.0 ? -dfT : dfT;
-      uint dfHeight = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+      uint dfHeight = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
       float dfInner = float(dfHeight >> ${FACE_INNER_Z_SHIFT}u);
       vec2 dfD = world - aInstXY;
       float dfSlope = dfN.z + dfN.y * uDepth.y * uDepth.x;
@@ -190,7 +190,7 @@ function facesDepthCoreGlsl(gbuf) {
       depthFloor = (world.y + uDepth.y * dfZ) * uDepth.x + dfInner * ${FACE_INNER_Z_TIE.toFixed(4)};
       depthPainter = 0.0;
     }${gbuf ? ` else {
-      uint dfw = uint(aInstGbuf.x + 0.5);
+      uint dfw = uint(aInstGbuf.x);
       if ((dfw & 65535u) != 0u && ((dfw >> 18u) & 1u) != 0u) depthFloor = world.y * uDepth.x;
     }` : ''}
   }`;
@@ -329,7 +329,7 @@ function floorMarkGlsl(faces) {
   return `
   {
     // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): a row lit as the floor, a hair nearer than its depth.
-    uint fmWord = uint(aInstGbuf.x + 0.5);
+    uint fmWord = uint(aInstGbuf.x);
     if ((fmWord & 65535u) != 0u || ((fmWord >> 21u) & 1u) != 0u || twinHas(vMapsWin) || twinUnshaded(vMapsWin)
       || (aInstTileInv == vec2(0.0) && aInstTileOff.x != 0.0)) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -346,7 +346,7 @@ function floorMarkGlsl(faces) {
 function floorMarkWgsl(faces) {
   return `  {
     // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): a row lit as the floor, a hair nearer than its depth.
-    let fmWord = u32(aInstGbuf.x + 0.5);
+    let fmWord = u32(aInstGbuf.x);
     if ((fmWord & 65535u) != 0u || ((fmWord >> 21u) & 1u) != 0u || twinHas(out.vMapsWin) || twinUnshaded(out.vMapsWin)
       || (all(aInstTileInv == vec2<f32>(0.0)) && aInstTileOff.x != 0.0)) {
       out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -385,7 +385,7 @@ function depthBodyGlsl({ edge, gbuf, faces }) {
     float band = 0.0;
     float floorY = ${faces ? 'vDepthFloor' : 'vFootFloor'};
 ${gbuf
-    ? `    uint dw = uint(vDepthWord.x + 0.5);
+    ? `    uint dw = uint(vDepthWord.x);
     glow = glow || ((dw >> 21u) & 1u) != 0u;
     band = min(vDepthWord.y, ${PIXEL_DEPTH_BANDS - 1}.0);
 ${surface}`
@@ -413,7 +413,7 @@ ${GLOW_IN_FRONT_GLSL}    gl_FragDepth = (${faces ? DEPTH_FORMULA_FACES : DEPTH_F
 function vertexDepthBodyGlsl(gbuf) {
   return `  {
     float ad = texture(uTexture, weedAt()).a * abs(vColor.a);
-    bool glow = twinUnshaded(vMapsWin)${gbuf ? ' || ((uint(vDepthWord.x + 0.5) >> 21u) & 1u) != 0u' : ''};
+    bool glow = twinUnshaded(vMapsWin)${gbuf ? ' || ((uint(vDepthWord.x) >> 21u) & 1u) != 0u' : ''};
     if (ad < 0.5 || glow) discard;
   }
 `;
@@ -514,7 +514,7 @@ fn weedPixelDepth(in: VertexOut, edge: bool, rate: vec2<f32>) -> vec2<f32> {
   var band = 0.0;
   var floorY = ${faces ? 'in.vDepthFloor' : 'in.vDepthFoot.x'};
 ${gbuf
-    ? `  let dw = u32(in.vDepthWord.x + 0.5);
+    ? `  let dw = u32(in.vDepthWord.x);
   glow = glow || ((dw >> 21u) & 1u) != 0u;
   band = min(in.vDepthWord.y, ${PIXEL_DEPTH_BANDS - 1}.0);
 ${faces ? '' : '  if ((dw & 65535u) != 0u && ((dw >> 18u) & 1u) != 0u) { floorY = in.vWorld.y * uniforms.uDepth.x; }\n'}`
@@ -548,7 +548,7 @@ fn weedWholePixel(c: vec4<f32>, in: VertexOut, rate: vec2<f32>) -> vec4<f32> {
 fn weedVertexDepthKeep(in: VertexOut) -> bool {
   let ad = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat)).a * abs(in.vColor.a);
   var glow = twinUnshaded(in.vMapsWin);
-${gbuf ? '  glow = glow || ((u32(in.vDepthWord.x + 0.5) >> 21u) & 1u) != 0u;\n' : ''}  return ad >= 0.5 && !glow;
+${gbuf ? '  glow = glow || ((u32(in.vDepthWord.x) >> 21u) & 1u) != 0u;\n' : ''}  return ad >= 0.5 && !glow;
 }
 `;
 
@@ -569,7 +569,7 @@ function plainWgsl(gbuf) {
       if (((u32(weedF) >> u32(weedSlot - ${TEX_LUT_FLAG_BITS} * weedC)) & 1u) == 0u) { out.vPlain = 1.0; }
     }
   }
-${gbuf ? '  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }\n' : ''}`;
+${gbuf ? '  if (((u32(aInstGbuf.x) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }\n' : ''}`;
 }
 
 /** DX-FACEDEPTH: facesDepthGlsl and cullGlsl in WGSL (after out.vMapsWin and out.vDepthFoot). */
@@ -600,14 +600,14 @@ ${keep}`;
 function facesDepthCoreWgsl(gbuf) {
   return `  var depthFloor = depthFootY * uniforms.uDepth.x;
   var depthPainter = ${PAINTER_STEP_WGSL};
-  let dfCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+  let dfCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
   if (dfCode != 0u && all(aInstTileInv == vec2<f32>(0.0))) {
     let dfF = (vec2<f32>(f32(dfCode >> 12u), f32(dfCode & 4095u)) - ${FACE_OCT_MID}.0) / ${FACE_OCT_HALF}.0;
     var dfN = vec3<f32>(dfF, 1.0 - abs(dfF.x) - abs(dfF.y));
     let dfT = max(-dfN.z, 0.0);
     dfN.x += select(dfT, -dfT, dfN.x >= 0.0);
     dfN.y += select(dfT, -dfT, dfN.y >= 0.0);
-    let dfHeight = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    let dfHeight = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0);
     let dfInner = f32(dfHeight >> ${FACE_INNER_Z_SHIFT}u);
     let dfD = world - aInstXY;
     let dfSlope = dfN.z + dfN.y * uniforms.uDepth.y * uniforms.uDepth.x;
@@ -617,7 +617,7 @@ function facesDepthCoreWgsl(gbuf) {
     depthFloor = (world.y + uniforms.uDepth.y * dfZ) * uniforms.uDepth.x + dfInner * ${FACE_INNER_Z_TIE.toFixed(4)};
     depthPainter = 0.0;
   }${gbuf ? ` else {
-    let dfw = u32(aInstGbuf.x + 0.5);
+    let dfw = u32(aInstGbuf.x);
     if ((dfw & 65535u) != 0u && ((dfw >> 18u) & 1u) != 0u) { depthFloor = world.y * uniforms.uDepth.x; }
   }` : ''}`;
 }
@@ -771,8 +771,8 @@ function gbufSplitCullGlsl(vertex, faces) {
   const stepped = faces
     ? ''
     : `
-    uint gbufFace = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
-    uint gbufWord = uint(aInstGbuf.x + 0.5);
+    uint gbufFace = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
+    uint gbufWord = uint(aInstGbuf.x);
     if ((gbufFace != 0u && aInstTileInv == vec2(0.0)) || ((gbufWord & 65535u) != 0u && ((gbufWord >> 18u) & 1u) != 0u)) gbufVertex = false;`;
   return `  {
     // E-378: whether this instance's depth is its vertices' (pixelDepth.js GBUF_SPLIT_VERTEX).
@@ -790,8 +790,8 @@ function gbufSplitCullWgsl(vertex, faces) {
   const stepped = faces
     ? ''
     : `
-    let gbufFace = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
-    let gbufWord = u32(aInstGbuf.x + 0.5);
+    let gbufFace = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0);
+    let gbufWord = u32(aInstGbuf.x);
     if ((gbufFace != 0u && all(aInstTileInv == vec2<f32>(0.0))) || ((gbufWord & 65535u) != 0u && ((gbufWord >> 18u) & 1u) != 0u)) { gbufVertex = false; }`;
   return `  {
     // E-378: whether this instance's depth is its vertices' (pixelDepth.js GBUF_SPLIT_VERTEX).
@@ -856,7 +856,7 @@ flat in vec3 vGbufPainter;
 float weedGbufDepth(vec2 uv) {
   ${GBUF_DEPTH_TERMS_GLSL}
   vec4 md = twinTexel(uv, vMapsWin);
-  uint dw = uint(vGbuf.x + 0.5);
+  uint dw = uint(vGbuf.x);
   bool glow = twinUnshaded(vMapsWin) || ((dw >> 21u) & 1u) != 0u;
   float floorY = vGbufFloor;
   if (twinPresent(md) && twinHeights(vMapsWin) && !glow) {
@@ -971,7 +971,7 @@ fn weedGbufDepth(in: VertexOut) -> f32 {
   ${GBUF_DEPTH_TERMS_WGSL}
   let uvd = weedUv(in.vAtlasUV, in.vRepeat, in.vPlace);
   let md = twinTexel(uvd, in.vMapsWin);
-  let dw = u32(in.vGbuf.x + 0.5);
+  let dw = u32(in.vGbuf.x);
   let glow = twinUnshaded(in.vMapsWin) || ((dw >> 21u) & 1u) != 0u;
   var floorY = in.vGbufFloor;
   if (twinPresent(md) && twinHeights(in.vMapsWin) && !glow) {

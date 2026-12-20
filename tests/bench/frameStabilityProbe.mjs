@@ -15,7 +15,7 @@
  * light target only (a copy into a mappable buffer each frame, a pool of them; a frame with every buffer busy is skipped
  * and counted). The readback slows the frame: a flicker that needs the GPU busy shows less often than in a free run.
  */
-import { chromium } from 'playwright';
+import { chromium } from './benchChromium.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';

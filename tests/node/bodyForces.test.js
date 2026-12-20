@@ -1,7 +1,6 @@
 import test from 'node:test';
 import { bitsOfFlags } from '../../src/core/entityTypes.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
@@ -16,11 +15,13 @@ import {
 import { bindPoseColumns } from '../bench/workerHarness.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { clearEntityTypes, noteEntityType } from '../../src/core/entityTypes.js';
+import { DT, FORCE_PATHS, bootForceWorker } from '../helpers/bodyForcesWorker.mjs';
 
 // DX 2: applyForce / applyTorque hold until the body's next tick, through the
 // ax / ay / angularAccel columns the physics worker already turns into a force
 // (× mass) and a torque (× inertia). applyImpulse / applyAngularImpulse are
-// commands that run Box2D's own impulse once, so several add up.
+// commands that run Box2D's own impulse once, so several add up. What physics does with the columns and the commands
+// runs on the physics worker whole, on the shipped WASM (bodyForcesWorker.mjs).
 
 const N = 4;
 function setup() {
@@ -97,41 +98,34 @@ test('applyTorque adds torque × invInertia; static and unpowered bodies stay pu
   assert.deepEqual([RigidBody.ax[1], RigidBody.ay[1], RigidBody.angularAccel[1]], [0, 0, 0]);
 });
 
-test('the physics force pass turns those columns back into the force and torque asked for', () => {
-  setup();
-  RigidBody.applyForce(1, 12, -8, 30, 0); // at (30, 0): torque = 30 × -8 = -240
-  const weedjsPost = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const massStart = weedjsPost.indexOf('// angular-mass-start');
-  const massEnd = weedjsPost.indexOf('// angular-mass-end');
-  const start = weedjsPost.indexOf('function applyForcesAndTorque()');
-  const end = weedjsPost.indexOf('function entityGen(', start);
-  const pass = new Function(
-    'denseList', 'views', 'bodyApplyForceCenterFn', 'bodyApplyTorqueFn',
-    `let denseCount = denseList.length;
-    function isFixedRotation() { return false; }
-    ${weedjsPost.slice(massStart, massEnd)}
-    ${weedjsPost.slice(start, end)}
-    return applyForcesAndTorque;`,
-  );
-  const forces = [];
-  const torques = [];
-  pass(
-    [1],
-    {
-      rbStatic: new Uint8Array(N),
-      mass: RigidBody.mass,
-      inertia: RigidBody.inertia,
-      ax: RigidBody.ax,
-      ay: RigidBody.ay,
-      angularAccel: RigidBody.angularAccel,
-    },
-    (i, fx, fy) => forces.push([i, fx, fy]),
-    (i, t) => torques.push([i, t]),
-  )();
-  assert.deepEqual(forces, [[1, 12, -8]]);
-  assert.equal(torques.length, 1);
-  assert.ok(Math.abs(torques[0][1] - -240) < 1e-3, `torque ${torques[0][1]}`);
-});
+// The physics worker whole on the shipped WASM (bodyForcesWorker.mjs), on both of its force paths (Box2D's batch
+// export, and the per-body calls of a build without it): the body moves and turns as the force asked for moves it.
+for (const path of FORCE_PATHS) {
+  test(`${path}: the physics force pass turns those columns back into the force and torque asked for`, () => {
+    const w = bootForceWorker(2, path);
+    try {
+      w.body(1, { x: 0, y: 0, width: 20, height: 20, mass: 4 }); // inertia 4 × (20² + 20²) / 12 = 266.7
+      w.step(); // the body made
+      RigidBody.applyForce(1, 12, -8, 30, 0); // at (30, 0): torque = 30 × -8 = -240
+      const { forces, torques } = w.stepForces();
+      const near = (actual, expected, what) => {
+        assert.ok(Math.abs(actual - expected) <= 1e-6, `${what}: ${actual} vs ${expected}`);
+      };
+      near(RigidBody.vx[1], (12 / 4) * DT, 'vx = fx / mass × dt');
+      near(RigidBody.vy[1], (-8 / 4) * DT, 'vy');
+      near(RigidBody.angularVelocity[1], (-240 / RigidBody.inertia[1]) * DT, 'angular velocity: torque / inertia × dt');
+      if (path === 'per-body') {
+        assert.deepEqual(forces, [[1, 12, -8]]);
+        assert.equal(torques.length, 1);
+        assert.ok(Math.abs(torques[0][1] - -240) < 1e-3, `torque ${torques[0][1]}`);
+      } else {
+        assert.deepEqual([forces, torques], [[], []], 'the batch: no call a body');
+      }
+    } finally {
+      w.release();
+    }
+  });
+}
 
 test('impulses are commands: point or centre, linear or angular, in order', () => {
   setup();
@@ -194,33 +188,33 @@ test('RigidBody.setVelocity writes the columns and sends Box2D the velocity once
   }
 });
 
-test('the physics host runs Box2D impulses: centre without a point, at the point with one', () => {
-  const src = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const s = src.indexOf('// body-impulse-start');
-  const e = src.indexOf('// body-impulse-end');
-  assert.ok(s > 0 && e > s, 'impulse handlers not found in weedjsPost.js');
-  const calls = [];
-  const make = new Function(
-    'bodyForCommand', 'isFixedRotation', 'bodyApplyLinearImpulseFn', 'bodyApplyLinearImpulseCenterFn', 'bodyApplyAngularImpulseFn',
-    `${src.slice(s, e)}\nreturn { applyImpulseToBody, applyAngularImpulseToBody };`,
-  );
-  const h = make(
-    (i) => i !== 0,
-    (i) => i === 2,
-    (...a) => calls.push(['point', ...a]),
-    (...a) => calls.push(['centre', ...a]),
-    (...a) => calls.push(['angular', ...a]),
-  );
-  h.applyImpulseToBody(1, 3, 4, NaN, NaN);
-  h.applyImpulseToBody(1, 3, 4, 10, 20);
-  h.applyImpulseToBody(0, 9, 9, NaN, NaN); // no body yet: nothing
-  h.applyAngularImpulseToBody(1, 5);
-  h.applyAngularImpulseToBody(2, 5); // fixed rotation: nothing
-  assert.deepEqual(calls, [
-    ['centre', 1, 3, 4, 1],
-    ['point', 1, 3, 4, 10, 20, 1],
-    ['angular', 1, 5, 1],
-  ]);
+test('the physics worker runs Box2D impulses: centre without a point, at the point with one', () => {
+  // The worker whole on the shipped WASM, its command ring bound in this realm as logic binds it.
+  const w = bootForceWorker(5);
+  try {
+    for (let e = 1; e <= 4; e++) w.body(e, { x: 200 * e, radius: 10, mass: 4, fixedRotation: e === 4 }); // inertia 200
+    w.step(); // the bodies made; entity 0 has none
+    RigidBody.applyImpulse(1, 3, 4);
+    RigidBody.applyImpulse(2, 3, 4, 410, 0); // 10 px right of its centre: r × J = 10 × 4 = 40
+    RigidBody.applyAngularImpulse(3, 5);
+    RigidBody.applyAngularImpulse(4, 5); // fixed rotation: nothing
+    RigidBody.applyImpulse(0, 9, 9); // no body: nothing
+    const from = w.wasmCalls.length;
+    w.step();
+    assert.deepEqual(w.wasmCalls.slice(from).filter(([name]) => name.includes('impulse')), [
+      ['body_apply_linear_impulse_center', 1, 3, 4, 1],
+      ['body_apply_linear_impulse', 2, 3, 4, 410, 0, 1],
+      ['body_apply_angular_impulse', 3, 5, 1],
+    ]);
+    // Box2D's mass is the density it is given × the circle's area, in float32: to 6 decimals.
+    const motion = (e) => [RigidBody.vx[e], RigidBody.vy[e], RigidBody.angularVelocity[e]].map((v) => +v.toFixed(6));
+    assert.deepEqual(motion(1), [0.75, 1, 0], 'J / mass, no turn');
+    assert.deepEqual(motion(2), [0.75, 1, 0.2], 'and turned by r × J / inertia');
+    assert.deepEqual(motion(3), [0, 0, 0.025], 'impulse / inertia');
+    assert.deepEqual(motion(4), [0, 0, 0]);
+  } finally {
+    w.release();
+  }
 });
 
 test('GameObject forwards the four calls and chains; a body without RigidBody ignores them', () => {

@@ -27,6 +27,7 @@ import {
 import { lightingSource } from '../../src/render/faceMap.js';
 import { lightingGpuProgram } from '../../src/render/webgpu/pixiMeshWgsl.js';
 import { LIGHT_DATA_TEX_HEIGHT } from '../../src/util/utils.js';
+import { wgslResources } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const f32 = Math.fround;
@@ -325,6 +326,7 @@ test('both shaders: each path walks its tile\'s bits in one loop (CR-37: the loo
     // cones' body and the others' its two arms.
     assert.equal(tiled.split(bit).length - 1, 2, `${name}: a tiled loop in each path`);
     assert.equal(tiled.split(cone).length - 1, 2, `${name}: the cones first in each`);
+    // N-699: kept pin: lightingSource's flags are text (#if blocks), and the loop's bound with them; a leftover is text.
     assert.doesNotMatch(tiled, /< MAX_LIGHTS|#if|#endif|uLightCount|uLightTexWidth/, name);
   }
 });
@@ -332,7 +334,7 @@ test('both shaders: each path walks its tile\'s bits in one loop (CR-37: the loo
 test('the tiled WebGPU program binds the tiles\' texture at group 2, binding 8, as the WGSL declares it', () => {
   const wgsl = readEngineShader('lightingBasic.wgsl');
   const source = lightingSource(wgsl, { faces: true, sunMap: true, lampMap: true });
-  assert.match(source, /@group\(2\) @binding\(8\) var uLightTiles: texture_2d<u32>;/);
+  assert.deepEqual(wgslResources(source).uLightTiles, { at: '2:8', type: 'texture_2d<u32>', access: 'read' });
   const GpuProgram = { from: (o) => o };
   const program = lightTilesGpuProgram(GpuProgram, (G) => lightingGpuProgram(G, source, 'l', true, true, true, false));
   assert.equal(program.layout[2].uLightTiles, 8);

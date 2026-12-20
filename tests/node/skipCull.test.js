@@ -1,23 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 
+// A stress scene reads the WEED global, as a game file does.
+import '../helpers/defineWeed.mjs';
 import { PRE_RENDER_DEFAULTS } from '../../src/util/configDefaults.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { bootEmitWorker } from '../helpers/preRenderEmitBoot.mjs';
+import { getFeature } from '../bench/engineFeatureCatalog.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const renderQueue = readFileSync(join(root, 'tests/bench/stressScenes/renderQueueStressScene.js'), 'utf8');
-const catalogRenderQueue = renderQueue.slice(
-  0,
-  renderQueue.indexOf('const HIGH_REJECT_ZOOM'),
-);
-
-test('skipCull defaults null (automatic: by the world and the cull box); the render-queue catalog scene leaves it off', () => {
+test('skipCull defaults null (automatic: by the world and the cull box); the render-queue catalog scene leaves it off', async () => {
   assert.equal(PRE_RENDER_DEFAULTS.skipCull, null);
-  assert.doesNotMatch(catalogRenderQueue, /skipCull:\s*true/);
+  // The catalog's preRender row (engineFeatureCatalog.mjs) measures the cull: its scene never asks to skip it.
+  const { scene } = getFeature('preRender');
+  const Scene = (await import(new URL(`../..${scene.path}`, import.meta.url)))[scene.exportName];
+  assert.notEqual(Scene.config.preRender.skipCull, true, scene.exportName);
 });
 
 // What each mode does per frame is skipCullAuto.test.js's; that the collect walks take it, preRenderCollectWasm.test.js's

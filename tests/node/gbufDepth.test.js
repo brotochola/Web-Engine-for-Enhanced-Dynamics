@@ -16,16 +16,16 @@ import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteI
 import { twinTexels } from '../../src/render/spriteMaps.js';
 import { MAPS_HEIGHTS, MAPS_TWIN, MAPS_UNSHADED } from '../../src/render/mapsTable.js';
 import { GBUF_FLAGS, GBUF_FOOT_NONE, gbufWord } from '../../src/render/gbufWord.js';
-import { floatBits, runWgsl, wgslEntry, wgslReflect, wgslTexture } from '../helpers/wgslRun.mjs';
+import { runWgsl, wgslEntry, wgslReflect, wgslTexture } from '../helpers/wgslRun.mjs';
+import { frameTable, mapsTable, spritePixelRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
 import { glslDeclarations } from '../helpers/glslDeclarations.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const shader = readEngineShader;
 const count = (s, part) => s.split(part).length - 1;
 
-// ---- N-691: the runs (faceMap.test.js has their like) ----
+// ---- N-691: the runs (tests/helpers/spriteRun.mjs) ----
 
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 /** The G-buffer's uFaceSpace: heightScaleY, floorScaleY, the view's top floor place, 1 / its span (pixelDepthTerms'). */
 const SPACE = [0.5, 0.8, 10, 0.004];
 const INV_FLOOR = 1 / SPACE[1];
@@ -35,37 +35,14 @@ const close = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
 /** Where an instance goes that a program does not draw: off the target. */
 const OFF_TARGET = [2, 2, 2, 1];
 
-/** The texture table's three texels of a w x h frame (frameBase.js): its size, the whole page, its trim, `base` the third's zw. */
-const frameTable = (w, h, base = [0, 0]) => wgslTexture(3, 1, new Float32Array([w, h, 0, 0, 1, 1, 0, 0, w, h, base[0], base[1]]));
 /** A face row's code as its tile offset carries it: code / FACE_CODE_SCALE in a float32. */
 const rowCode = (code) => Math.fround(code / FACE_CODE_SCALE);
-const f32Bits = (f) => new Uint32Array(new Float32Array([f]).buffer)[0];
-/** An instance: a 10 x 20 frame's top left at (100, 50), unturned, white, an entity's (4) words, the 300th drawn. */
-const INSTANCE = {
-  aQuad: [0, 0], aInstXY: [100, 50], aInstScale: [1, 1], aInstAnchor: [0, 0], aInstRotCS: [1, 0], tint: 0xffffffff,
-  aInstTexId: 0, aInstTileInv: [0, 0], aInstTileOff: [0, 0], aInstGbuf: [gbufWord(4, 0, 0), 2, GBUF_FOOT_NONE], weedInstance: 300,
-};
+/** The G-buffer's instance: the sprite's (spriteRun.mjs), with an entity's (4) words, the 300th drawn. */
+const INSTANCE = { aInstGbuf: [gbufWord(4, 0, 0), 2, GBUF_FOOT_NONE], weedInstance: 300 };
 
 /** mainVert of a module, plain or indexed (its statics from the instance, row 0); `marks` its frame's in the maps table. */
 function vertexRun(source, instance = {}, { frame = frameTable(10, 20), marks = 0 } = {}) {
-  const declared = wgslEntry(source, 'mainVert').inputs;
-  const i = { ...INSTANCE, ...instance };
-  const resources = {
-    uTexLut: frame,
-    uMapsLut: wgslTexture(1, 1, new Float32Array([1, 1, marks, 0])),
-    uniforms: { uFaceSpace: SPACE },
-    globalUniforms: { uProjectionMatrix: IDENTITY, uWorldTransformMatrix: IDENTITY },
-    localUniforms: { uTransformMatrix: IDENTITY, uColor: [1, 1, 1, 1] },
-  };
-  if (declared.aInstSlot) {
-    resources.uStatics = new Uint32Array([
-      f32Bits(i.aInstScale[0]), f32Bits(i.aInstScale[1]), f32Bits(i.aInstAnchor[0]), f32Bits(i.aInstAnchor[1]),
-      0, i.tint, f32Bits(i.aInstTexId), f32Bits(i.aInstTileInv[0]),
-      f32Bits(i.aInstTileInv[1]), f32Bits(i.aInstTileOff[0]), f32Bits(i.aInstTileOff[1]), 0,
-    ]);
-  }
-  const inputs = { ...i, aInstTintBits: floatBits(i.tint), aInstSlot: 0 };
-  return runWgsl(source, 'mainVert', Object.fromEntries(Object.entries(inputs).filter(([name]) => name in declared)), resources).out;
+  return spriteVertexRun(source, { ...INSTANCE, ...instance }, { uniforms: { uFaceSpace: SPACE }, resources: { uTexLut: frame, uMapsLut: mapsTable(marks) } });
 }
 
 /** A 3 x 3 twin page (spriteMaps.js twinTexels), every texel opaque at `height` px; a window at (1, 1) reads its centre. */
@@ -80,11 +57,8 @@ const TEXEL = { vGbuf: [gbufWord(4, 0, 0), 2], vGbufFloor: 60, vGbufPainter: [17
 
 /** A fragment `entry` for one pixel of a 1 x 1 frame (its texture's alpha `alpha`), over TEXEL's varyings (those it has). */
 function pixelRun(source, entry, vary = {}, { alpha = 1, page } = {}) {
-  const resources = { uTexture: wgslTexture(1, 1, new Float32Array([1, 1, 1, alpha])), uniforms: { uFaceSpace: SPACE } };
-  if (page) resources.uMaps = page;
-  const declared = wgslEntry(source, entry).inputs;
-  const all = { vColor: [1, 1, 1, 1], vAtlasUV: [0, 0, 1, 1], vPlace: [0.5, 0.5], vNormalTurn: [1, 0, 1, 1], vMapScale: 1, ...TEXEL, ...vary };
-  return runWgsl(source, entry, Object.fromEntries(Object.entries(all).filter(([name]) => name in declared)), resources);
+  const resources = page ? { uMaps: page } : {};
+  return spritePixelRun(source, entry, { ...TEXEL, ...vary }, { texel: [1, 1, 1, alpha], uniforms: { uFaceSpace: SPACE }, resources });
 }
 
 /** The G-buffer's WGSL sources as the batch makes them: the one pass with the unshaded entries, and the indexed form. */
@@ -128,11 +102,11 @@ test('N-274: the G-buffer\'s vertex passes on the floor place and painter step t
     // instance's low bits; N-262: its feet's half depth (frameBase.js: 0.6 rx at its scale x).
     const code = depthFootCode(12);
     const foot = depthFootY(50, 0, 0, 0, code) * INV_FLOOR;
-    const sorted = vertexRun(w, { aInstTileOff: [0, rowCode(code)], aInstScale: [-2, 1] }, { frame: frameTable(10, 20, [6, 4]) });
+    const sorted = vertexRun(w, { aInstTileOff: [0, rowCode(code)], aInstScale: [-2, 1] }, { frame: frameTable(10, 20, { base: [6, 4] }) });
     assert.equal(sorted.vGbufFloor, foot, `${form}: its painter's foot`);
     assert.ok(close(sorted.vGbufPainter[0], 300 % 128) && close(sorted.vGbufPainter[1], foot), `${form}: ${sorted.vGbufPainter}`);
     assert.ok(close(sorted.vGbufPainter[2], 0.6 * 4 * 2), `${form}: its feet's half depth`);
-    assert.equal(vertexRun(w, {}, { frame: frameTable(10, 20, [-6, 4]) }).vGbufPainter[2], 0, `${form}: a round trunk's: none`);
+    assert.equal(vertexRun(w, {}, { frame: frameTable(10, 20, { base: [-6, 4] }) }).vGbufPainter[2], 0, `${form}: a round trunk's: none`);
     // A sprite lying on the floor (its surface): each corner at its own floor place.
     const lying = vertexRun(w, { aQuad: [1, 1], aInstGbuf: [gbufWord(4, GBUF_FLAGS.FLOOR, 0), 2, GBUF_FOOT_NONE] });
     assert.ok(close(lying.vGbufFloor, 70 * INV_FLOOR), `${form}: lying on the floor`);

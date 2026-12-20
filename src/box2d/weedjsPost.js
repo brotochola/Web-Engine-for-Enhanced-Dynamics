@@ -187,7 +187,6 @@ export function createWeedjsPost(Module) {
   let maxFixtures = 0;
   let chainViews = null;
   let maxChainPoints = 0;
-  // chain-scratch-start
   let chainVertexHeapPointer = 0;
   let chainVertexHeapFloatIndex = 0;
   let chainVertexHeapCapacity = 0;
@@ -212,7 +211,6 @@ export function createWeedjsPost(Module) {
     chainVertexHeapFloatIndex = chainVertexHeapPointer >> 2;
     chainVertexHeapCapacity = req;
   }
-  // chain-scratch-end
   // Lifetime = physics worker. Not a JS new Float32Array per fixture.
   let polygonVertexHeapPointer = 0;
   let polygonVertexHeapFloatIndex = 0;
@@ -430,7 +428,6 @@ export function createWeedjsPost(Module) {
     seedPrevPose(count);
   }
 
-  // pose-publish-start (tests/node/posePublish.wasm.test.js runs this block as shipped, on the real module)
   function bindRotationEpoch(sab, ready) {
     rotationEpoch = new Int32Array(sab, ready.rotationEpochByteOffset, 1);
     poseRotationSince.fill(-1);
@@ -535,7 +532,6 @@ export function createWeedjsPost(Module) {
     }
     return cleared;
   }
-  // pose-publish-end
 
   /**
    * The next publish would overwrite a frame a reader still holds (src/util/poseSlots.js): the next slot holds frame
@@ -606,7 +602,6 @@ export function createWeedjsPost(Module) {
     driveCount = 0;
   }
 
-  // child-links-start (tests/node/transformParent.test.js runs this block as shipped)
   // DX-KINEMATIC, N-711: physics composes no child: logic poses the entity trees at the end of its frame, with physics
   // or without (src/core/childLinks.js), and pre-render draws each child from its parent's drawn pose. What is left
   // here is Box2D's: a child with a kinematic body is driven before the step (driveKinematicChildren) with the velocity
@@ -787,7 +782,6 @@ export function createWeedjsPost(Module) {
       if (w[c] !== Math.fround(nw)) bodySetAngularVelocityFn(c, nw);
     }
   }
-  // child-links-end
 
   /**
    * N-712: a body whose rotation is locked turns to none whatever logic set; its columns say so (body_teleport writes no
@@ -809,7 +803,6 @@ export function createWeedjsPost(Module) {
     return layer <= 31 ? 1 << layer : 1;
   }
 
-  // polygon-mass-area-start
   // The area Box2D 3 weighs a convex polygon by. With a skin r it pushes each
   // vertex out by 1.412·r along the bisector of its two edge normals
   // (b2ComputePolygonMass), so density must be mass / this area, or a skinned
@@ -866,7 +859,6 @@ export function createWeedjsPost(Module) {
     twice += prevX * firstY - firstX * prevY;
     return Math.abs(twice) * 0.5;
   }
-  // polygon-mass-area-end
 
   function fixtureAreaSum(entityIdx, skin) {
     const F = fixtureViews;
@@ -1110,7 +1102,6 @@ export function createWeedjsPost(Module) {
     return kinematic !== null && kinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC;
   }
 
-  // sync-body-geometry-start
   function syncBodyGeometry(i) {
     const shapeNow = views.shapeType[i] | 0;
     if (shapeNow === ShapeType.Chain) {
@@ -1175,7 +1166,6 @@ export function createWeedjsPost(Module) {
       );
     }
   }
-  // sync-body-geometry-end
 
   function syncBodyProperties(i, flags) {
     const rb = views.rbActive[i] !== 0;
@@ -1278,7 +1268,6 @@ export function createWeedjsPost(Module) {
       changes++;
     }
 
-    // body-create-start
     if (want && !have) {
       const rotC = views.rotC[i];
       const rotS = views.rotS[i];
@@ -1314,7 +1303,6 @@ export function createWeedjsPost(Module) {
       // RigidBody or Collider active): nothing failed and there is nothing to retry; the despawn marks the slot.
       // SpawnStorm warned 470 times a second here, and the warning was ~23 % of its physics.
     }
-    // body-create-end
     // In the place of another: the last step may have written that one's pose over the columns after a setter's write,
     // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion), and write the columns back.
     if (created) noteBorn(i, replaced ? 1 : 0);
@@ -1382,7 +1370,6 @@ export function createWeedjsPost(Module) {
     bornRingMark = box2dCommandRingWritePosition(cmdI32);
     let changes = 0;
     let visited = 0;
-    // sync-bodies-drain-start
     const words = bodyDirtyWords;
     const halves = bodyDirtyHalves;
     for (let wordIndex = 0; wordIndex < words.length; wordIndex++) {
@@ -1403,7 +1390,6 @@ export function createWeedjsPost(Module) {
         }
       }
     }
-    // sync-bodies-drain-end
     lastBodySyncVisited = visited;
     return changes;
   }
@@ -1554,7 +1540,6 @@ export function createWeedjsPost(Module) {
   let updateDistanceJointFn = null;
   let updateWeldJointFn = null;
 
-  // joint-update-start
   /** N-558: Joint.update's limits, motor or spring on the live joint, which keeps its impulses and its place. */
   function updateJointAt(idx, rev) {
     const jv = jointViews;
@@ -1571,11 +1556,9 @@ export function createWeedjsPost(Module) {
       );
     }
   }
-  // joint-update-end
 
   function syncJoints() {
     if (!jointViews || !jointHandle || !world) return 0;
-    // joint-sync-start
     const jv = jointViews;
     const activeCount = Atomics.load(jv.activeCount, 0) | 0;
     let changes = 0;
@@ -1626,7 +1609,6 @@ export function createWeedjsPost(Module) {
     jointDense = jointDenseNext;
     jointDenseNext = lastDense;
     jointDenseCount = nextDenseCount;
-    // joint-sync-end
     return changes;
   }
 
@@ -1645,7 +1627,6 @@ export function createWeedjsPost(Module) {
   let bodyApplyLinearImpulseCenterFn = null;
   let bodyApplyAngularImpulseFn = null;
 
-  // body-impulse-start
   /** APPLY_IMPULSE: Box2D's own impulse; a point (both finite) also turns the body about its centre of mass. */
   function applyImpulseToBody(entity, ix, iy, px, py) {
     if (!bodyForCommand(entity)) return;
@@ -1657,7 +1638,6 @@ export function createWeedjsPost(Module) {
     if (!bodyForCommand(entity) || isFixedRotation(entity)) return;
     bodyApplyAngularImpulseFn(entity, impulse, 1);
   }
-  // body-impulse-end
   let bodySetLinearVelocityFn = null;
   let bodySetTransformFn = null;
   // N-712: a teleport logic asked for, which leaves the pose columns to logic (body_teleport).
@@ -1693,7 +1673,6 @@ export function createWeedjsPost(Module) {
     pendingTeleportList[pendingTeleportCount++] = e >>> 0;
   }
 
-  // kinematic-targets-start
   // DX-KINEMATIC: moveKinematicTo's targets, gathered by the command drain (the last target of a frame wins) and used
   // before the step: the entities, and per entity its mark (1 while listed) and [x, y, cos, sin]. Made at the first.
   let kinematicTargets = new Int32Array(0);
@@ -1784,7 +1763,6 @@ export function createWeedjsPost(Module) {
     }
     kinematicTargetCount = 0;
   }
-  // kinematic-targets-end
 
   // Hoisted once — drainCommands must not allocate a fresh handlers object every step
   const cmdHandlers = {
@@ -2131,7 +2109,6 @@ export function createWeedjsPost(Module) {
     return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLives, commandLimit);
   }
 
-  // query-services-start
   // E-257: the services' query callbacks are made once, here, not by each service* call: those ran six times a
   // doStep and six times a chain-query wake, each making its closure (and serviceLiquidFunQuery a context) before
   // the impl found nothing pending, about 65 KB/s of physics' garbage once Box2D's clock was quiet (R-1103). They read
@@ -2255,9 +2232,7 @@ export function createWeedjsPost(Module) {
       LiquidFunExtract.servicePendingLiquidFunExtract(liquidFunExtract);
     }
   }
-  // query-services-end
 
-  // query-ring-start
   // DX-QUERYHOOK: the requests of the logic workers' rings (box2dQueryRingCore.js), answered between steps from the
   // world physics last published. Each writes its hits straight into the ring: the entity (or particle) at word
   // hitBase + k, and for a ray its fraction, x and y one, two and three hit capacities further. Nothing is allocated a
@@ -2343,7 +2318,6 @@ export function createWeedjsPost(Module) {
     if (queryRingHitCap === 0) return 0;
     return QUERY_RING.serviceQueryRings(answerQueryRingRequest);
   }
-  // query-ring-end
 
   /**
    * W28. The dense body list in Box2D's heap when the RigidBody columns are in Box2D's memory (the engine block,
@@ -2375,7 +2349,6 @@ export function createWeedjsPost(Module) {
     }
   }
 
-  // dense-list-start
   /**
    * N-253: the most entities whose indices the dense list holds in 16 bits (a 16-bit id width). A larger scene lists
    * its bodies in 32 bits, and the batch is bodies_apply_accelerations_u32: a 16-bit scene keeps its 2-byte list.
@@ -2427,7 +2400,6 @@ export function createWeedjsPost(Module) {
     applyAccelerationsFn = batch;
     return list;
   }
-  // dense-list-end
 
   /** W28: the force pass, one call into Box2D when the columns are there, else applyForcesAndTorque. */
   function applyAccelerations() {
@@ -2439,7 +2411,6 @@ export function createWeedjsPost(Module) {
     applyForcesAndTorque();
   }
 
-  // angular-mass-start
   /**
    * What RigidBody.angularAccel is multiplied by to make a torque (N-4): the
    * body's rotational inertia, so angularAccel is an angular acceleration
@@ -2450,7 +2421,6 @@ export function createWeedjsPost(Module) {
     const inertia = inertiaView ? inertiaView[i] : 0;
     return inertia > 0 ? inertia : mass;
   }
-  // angular-mass-end
 
   function applyForcesAndTorque() {
     for (let n = 0; n < denseCount; n++) {
@@ -2766,7 +2736,6 @@ export function createWeedjsPost(Module) {
     for (let i = start; i < end; i++) arr[i] = value;
   }
 
-  // group-light-start
   function stampGroupLightIntensity(gid, intensity) {
     const arr = liquidFunGroupsViews && liquidFunGroupsViews.lightIntensity;
     if (!arr) return;
@@ -2799,7 +2768,6 @@ export function createWeedjsPost(Module) {
       if (alive[gid] === 0 && world.getParticleGroupAlive(gid)) lightGroupAs(gid, groupId);
     }
   }
-  // group-light-end
 
   function refillGroupLightSqrt() {
     const I = liquidFunGroupsViews && liquidFunGroupsViews.lightIntensity;
@@ -3024,7 +2992,6 @@ export function createWeedjsPost(Module) {
     world.cullParticlesOutsideBounds(0, 0, w, h);
   }
 
-  // b7-steps-start
   /**
    * B7. The world steps of one frame. A frame longer than the stable step
    * (Time.scale above 2, fixedFps under 30) is hostSteps ordinary steps of dt.
@@ -3077,9 +3044,7 @@ export function createWeedjsPost(Module) {
       gatherMovedAsleep[at] = asleep ? asleep[i] | 0 : 0;
     }
   }
-  // b7-steps-end
 
-  // radial-gravity-start
   /**
    * N-17. Pull every LiquidFun particle toward (radialGravityX, radialGravityY):
    * accel × dt is added to its velocity before each world step, as gravity is,
@@ -3108,7 +3073,6 @@ export function createWeedjsPost(Module) {
       heap[vys + i] += dy * k;
     }
   }
-  // radial-gravity-end
 
   function afterStep() {
     publishContactRingFromWasm();
@@ -3787,7 +3751,6 @@ export function createWeedjsPost(Module) {
     return changes;
   }
 
-  // paused-sync-start
   /**
    * N-81: a frame at a time scale of 0 (a game's hitstop, the editor's held world) steps nothing, and the host used to
    * skip it whole: what logic spawned, despawned, teleported or joined in it reached Box2D only at the next step, so the
@@ -3826,7 +3789,6 @@ export function createWeedjsPost(Module) {
     }
     return changes;
   }
-  // paused-sync-end
 
   function weedjsWhenModuleReady(cb) {
     if (typeof cb !== 'function') return;

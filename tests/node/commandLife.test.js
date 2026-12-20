@@ -2,32 +2,34 @@
 // physics step. An entity that despawned meanwhile leaves its slot to the next one of its class, often at once (the
 // free list gives back the last slot): that one's new body took the dead one's commands. A platform that despawned at
 // the end of its way and spawned again at the start was driven to the end in one step.
+//
+// Each command carries the life its entity had when it was asked (Transform.life, which a despawn moves), and the
+// physics step's drain leaves out the body commands of a life that ended. The first test runs a real logic world
+// (saveWorld.mjs) and reads its ring with the ring's drain as the physics step calls it, Transform.life given; the
+// second runs the physics worker as shipped (physicsWorkerBodies.mjs) on bodies a dead life asked things of.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { buildSaveWorld } from '../helpers/saveWorld.mjs';
+import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { STATE_CHANNEL_COUNT } from '../../src/box2d/box2dConstants.js';
-import { bindCommandRing, createCommandRingSab, drainCommandRing, isCommandRingBound } from '../../src/box2d/box2dCommandRing.js';
+import {
+  bindCommandRing,
+  createCommandRingSab,
+  drainCommandRing,
+  enqueueMoveKinematic,
+  enqueueSetVelocity,
+  isCommandRingBound,
+} from '../../src/box2d/box2dCommandRing.js';
+import { ShapeType } from '../../src/util/configDefaults.js';
 import { teardownSceneSharedState } from '../../src/util/sceneSharedBuffers.js';
 
 const N = 2;
 
-/** weedjsPost's drainCommands as shipped, on this ring and handlers. */
-function physicsDrain(commandSab, handlers) {
-  const src = readFileSync(new URL('../../src/box2d/weedjsPost.js', import.meta.url), 'utf8');
-  const s = src.indexOf('  function drainCommands() {');
-  const e = src.indexOf('\n  }\n', s);
-  assert.ok(s >= 0 && e > s, 'drainCommands is missing in weedjsPost.js');
-  return new Function('drainBox2dCommandRing', 'cmdI32', 'cmdF32', 'cmdHandlers', 'commandLives', `let commandLimit = 0; ${src.slice(s, e + 4)} return drainCommands;`)(
-    drainCommandRing, new Int32Array(commandSab), new Float32Array(commandSab), handlers, Transform.life,
-  );
-}
-
-test("a dead entity's velocity, impulse and kinematic target do not reach the next entity in its slot", async () => {
+test("a dead entity's velocity, impulse and kinematic target are told apart from the next entity's in its slot", async () => {
   class Lift extends GameObject {
     static components = [RigidBody, Collider];
     onSpawned() {
@@ -48,14 +50,15 @@ test("a dead entity's velocity, impulse and kinematic target do not reach the ne
     commandSab,
   });
   let asked = [];
-  const drainCommands = physicsDrain(commandSab, {
+  const handlers = {
     setVelocity: (e, vx, vy) => asked.push(['velocity', e, vx, vy]),
     applyImpulse: (e, ix, iy) => asked.push(['impulse', e, ix, iy]),
     moveKinematic: (e, x, y) => asked.push(['target', e, x, y]),
-  });
+  };
+  // The ring's drain as the physics step calls it (weedjsPost.js drainCommands): Transform.life given.
   const drain = () => {
     asked = [];
-    drainCommands();
+    drainCommandRing(new Int32Array(commandSab), new Float32Array(commandSab), handlers, Transform.life);
     return asked;
   };
   try {
@@ -78,5 +81,62 @@ test("a dead entity's velocity, impulse and kinematic target do not reach the ne
     assert.equal(isCommandRingBound(), false, "the scene's end lets go of the ring, and of Transform.life with it");
   } finally {
     bindCommandRing(null);
+  }
+});
+
+/** Entity e's body components: a 10 px box at (x, y), kinematic or dynamic, touching nothing. */
+const box = (x, y, kinematic) => (e) => {
+  RigidBody.active[e] = 1;
+  RigidBody.static[e] = 0;
+  RigidBody.kinematic[e] = kinematic ? 1 : 0;
+  RigidBody.mass[e] = kinematic ? 0 : 1;
+  Collider.active[e] = 1;
+  Collider.shapeType[e] = ShapeType.Box;
+  Collider.width[e] = 10;
+  Collider.height[e] = 10;
+  Collider.collisionMask[e] = 0;
+  Transform.x[e] = x;
+  Transform.y[e] = y;
+};
+
+test("the physics step gives a body none of what a dead entity in its slot asked for", () => {
+  // The physics worker on the shipped WASM, no gravity; its command ring bound with Transform.life, as a logic worker
+  // binds it at box2dReady.
+  const w = bootPhysicsBodies(N);
+  bindCommandRing(w.ready.commandSab, Transform.life);
+  try {
+    const BOX = 0;
+    const LIFT = 1;
+    w.spawn(BOX, box(0, 0, false));
+    w.spawn(LIFT, box(0, 50, true));
+    w.step();
+    enqueueMoveKinematic(LIFT, 500, 50, 1, 0);
+    w.step();
+    assert.ok(Math.abs(Transform.x[LIFT] - 500) < 1e-3, `the living lift is driven: ${Transform.x[LIFT]}`);
+
+    // Their last asks, then both go and others start in their slots, all before the next physics step.
+    enqueueSetVelocity(BOX, 30, 0);
+    RigidBody.applyImpulse(BOX, 900, 0);
+    enqueueMoveKinematic(LIFT, 0, 50, 1, 0);
+    for (const e of [BOX, LIFT]) Transform.endLife(e);
+    w.spawn(BOX, box(100, 0, false));
+    w.spawn(LIFT, box(200, 50, true));
+    RigidBody.applyImpulse(BOX, 0, 6); // the new box's own (a mass of 1: 6 px/s)
+    const from = w.wasmCalls.length;
+    w.step();
+
+    assert.equal(RigidBody.vx[BOX], 0, "neither the dead one's velocity nor its impulse");
+    assert.ok(Math.abs(RigidBody.vy[BOX] - 6) < 1e-3, `the new one's own impulse: ${RigidBody.vy[BOX]}`);
+    assert.ok(Math.abs(Transform.x[BOX] - 100) < 1e-3, `where the new one started: ${Transform.x[BOX]}`);
+    assert.equal(Transform.x[LIFT], 200, "the new lift is not driven to the dead one's target");
+    const impulses = w.wasmCalls.slice(from).filter((c) => c[0].startsWith('body_apply_linear_impulse'));
+    assert.deepEqual(impulses.map((c) => c.slice(2, 4)), [[0, 6]], "only the new one's impulse reached Box2D");
+
+    enqueueMoveKinematic(LIFT, 210, 50, 1, 0);
+    w.step();
+    assert.ok(Math.abs(Transform.x[LIFT] - 210) < 1e-3, `the new lift goes to its own target: ${Transform.x[LIFT]}`);
+  } finally {
+    bindCommandRing(null);
+    w.release();
   }
 });
