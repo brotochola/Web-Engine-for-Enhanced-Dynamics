@@ -31,12 +31,8 @@ import {
   HAS_COLLIDER as HAS_COLLIDERImport,
   typeBitsOf as typeBitsOfImport,
 } from '../core/entityTypes.js';
-import {
-  anyStaticScenery as anyStaticSceneryImport,
-  isStaticScenery,
-  setSceneryTransform,
-  staticSceneryChangedAt as staticSceneryChangedAtImport,
-} from '../core/staticScenery.js';
+import { isStaticScenery, setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
+import { POSE_WORK as POSE_WORKImport } from '../core/poseWork.js';
 import { isSpawningBodiless as isSpawningBodilessImport } from '../core/spawningHere.js';
 import {
   enqueueSetRotCS as enqueueSetRotCSImport,
@@ -82,7 +78,7 @@ const HAS_BODY = HAS_BODYImport;
 const HAS_COLLIDER = HAS_COLLIDERImport;
 const typeBitsOf = typeBitsOfImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
-const anyStaticScenery = anyStaticSceneryImport;
+const POSE_WORK = POSE_WORKImport;
 const isSpawningBodiless = isSpawningBodilessImport;
 const enqueueSetRotCS = enqueueSetRotCSImport;
 const enqueueSetTransform = enqueueSetTransformImport;
@@ -394,14 +390,17 @@ export class Transform extends Component {
   }
 
   /**
-   * entity.setPosition(x, y) by index: both at once, one SET_TRANSFORM for a body.
+   * entity.setPosition(x, y) by index: both at once, one SET_TRANSFORM for a body. E-692: in a scene with no physics
+   * ring, no static type and no link, the two columns and the mark and nothing else, with no compare (the pose it has
+   * marks it again: one copy too many, never a frame missed).
    * @param {number} i - entity index
    * @param {number} x - px
    * @param {number} y - px
    */
   static setPosition(i, x, y) {
-    if (isPlainPoseWorld()) {
-      const T = TransformClass;
+    const T = TransformClass;
+    // E-692: no body to tell, no grid to bin again, no child to refuse (poseWork.js): the columns and the mark.
+    if ((POSE_WORK[0] | POSE_WORK[1] | T.links[LINK_COUNT]) === 0) {
       T.x[i] = x;
       T.y[i] = y;
       T._poseMoved[i] = 1;
@@ -573,16 +572,6 @@ export function componentBitsAt(i) {
  */
 function poseBitsAt(i) {
   return isCommandRingBound() ? componentBitsAt(i) : 0;
-}
-
-/**
- * E-692: whether a pose write is only its columns and its mark: no link (no child to refuse), no physics ring (no body
- * to tell), no type that declares isStatic (no grid to bin again). Transform.setPosition then writes its columns and
- * the mark inline, with no compare (the pose it has marks it again: a copy too many, never a frame missed): bunnyMark's
- * 400 000 calls a frame cost logic 20 % through positionAt's checks and the scratch.
- */
-function isPlainPoseWorld() {
-  return TransformClass.links[LINK_COUNT] === 0 && !isCommandRingBound() && !anyStaticScenery();
 }
 
 

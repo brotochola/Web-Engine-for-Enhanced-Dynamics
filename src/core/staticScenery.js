@@ -5,10 +5,11 @@
 // GameObject setters. Writing a static entity's Transform columns directly does not move the counter.
 
 import { onSceneReset } from '../util/sceneReset.js';
+import { POSE_WORK, POSE_WORK_STATIC } from './poseWork.js';
 
 /**
  * The Transform class, which transform.js hands over as it loads (setSceneryTransform). Not an import: this module
- * imports nothing but sceneReset.js (which imports nothing), so transform.js's pose setters (Transform.setX, E-533) can
+ * imports nothing but sceneReset.js and poseWork.js (which import nothing), so transform.js's pose setters (Transform.setX, E-533) can
  * alias staticSceneryChangedAt as a module const, which the lint (weed/safe-import-alias) allows only from outside the
  * importer's import cycle (E-474).
  */
@@ -45,6 +46,8 @@ export function bindStaticTypes(registeredClasses) {
       anyStatic = true;
     }
   }
+  // E-692: a pose write may have a grid to bin again (Transform.setPosition's plain path is off).
+  POSE_WORK[POSE_WORK_STATIC] = anyStatic ? 1 : 0;
 }
 
 onSceneReset(() => {
@@ -55,11 +58,6 @@ onSceneReset(() => {
 /** A static entity changed what pre-render binned: bin again. */
 export function staticSceneryChanged() {
   if (gen !== null) Atomics.add(gen, 0, 1);
-}
-
-/** Whether any of the scene's types declares isStatic (E-692: a pose write with none is its columns and its mark). */
-export function anyStaticScenery() {
-  return anyStatic;
 }
 
 /** Whether entity `i`'s type declares isStatic. */
