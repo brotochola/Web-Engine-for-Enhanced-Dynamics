@@ -95,7 +95,6 @@ export class MeshGalleryScene extends Scene {
     const cx = WORLD_W * 0.5;
     const cy = WORLD_H * 0.46;
     Camera.setFree(true, { panSpeed: 12 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     Camera.setZoom(1);
   }

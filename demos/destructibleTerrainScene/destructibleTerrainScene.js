@@ -1,6 +1,6 @@
 // Destructible terrain — WorldGrid SAB. Ship on logic0 (rays). Manager on logic1 (grid write).
 // Loose dirt (not touching left/right/bottom) falls as one body. No welds.
-// Ship followEntity: LOOK_AHEAD=0. Drawn cam is renderQueueCamera (PHYSICS.md).
+// Ship: one Camera.followEntity when it spawns; the engine eases the drawn camera toward where the ship is drawn.
 // Z draw · X erase · C laser · V shatter · [ ] brush · W/A/D thrusters · click uses tool.
 // Headed bench: ?benchRemesh=1 holds laser straight down (no C+mouse).
 
@@ -138,9 +138,8 @@ export class DestructibleTerrainScene extends Scene {
 
   create() {
     spawnTerrainWalls(WORLD_W, WORLD_H);
-    Camera.setFree(false);
+    // Where the view is: the ship's follow (Ship.onSpawned) puts it on the ship from the first drawn frame.
     Camera.setZoom(0.9);
-    Camera.centerOn(WORLD_W * 0.5, Math.max(48, WORLD_H * 0.08));
     this._panel.build();
   }
 

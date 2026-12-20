@@ -38,7 +38,20 @@ import {
   LINK_ORPHAN_CAP,
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
+  LINK_LIVES_ENDED,
+  LINK_COMPOSE_SEQ,
+  LINK_FRAME_CLAIM,
 } from '../components/transform.js';
+import { Collider } from '../components/collider.js';
+import { ChildLinks } from '../core/childLinks.js';
+import {
+  COMPOSE_LATE,
+  beginCompose,
+  beginLogicFrame,
+  claimBitOf,
+  endCompose,
+  endLogicFrame,
+} from '../core/logicFrameClaim.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
@@ -70,6 +83,7 @@ import {
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
+import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
@@ -81,7 +95,7 @@ import {
 } from '../util/listUpdateRing.js';
 import { bindNavRequestRing } from '../util/navRequestRing.js';
 import { NavGrid } from '../core/navGrid.js';
-import { EntityIdArray, unpackPair } from '../util/entityIdWidth.js';
+import { EntityIdArray, entityIdNone, unpackPair } from '../util/entityIdWidth.js';
 import {
   bindContactRing,
   drainContactRing,
@@ -111,6 +125,10 @@ import { gpuLogicWriterSlot } from '../util/gpuParticleLayout.js';
 import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
+import { poseTimeOf } from '../util/poseSlots.js';
+import { bindCapture, captureSources, setCapturePaused, setCaptureRanges, writeCapture } from '../util/logicCapture.js';
+import { staticSceneryGen } from '../core/staticScenery.js';
+import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
 /** DX-GUARDS E2: the instance devChecks audits for a class. */
@@ -197,6 +215,8 @@ const TICK_ARGS = [null, null, null];
 
 // E-282: the contact pair table (LogicWorker._pairFind). An empty row has min = PAIR_EMPTY; a lookup that finds
 // nothing returns NO_PAIR, a Smi under 31-bit Smis below every foreign value -(slot + 1).
+/** N-711: a body column a scene does not have (no RigidBody or Collider registered): read as 0. */
+const EMPTY_BYTES = new Uint8Array(0);
 const PAIR_EMPTY = -1;
 const NO_PAIR = -0x40000000;
 const PAIR_TABLE_MIN = 2048;
@@ -305,6 +325,26 @@ class LogicWorker extends AbstractWorker {
 
     // Multi-worker coordination
     this.totalLogicWorkers = 1; // Total number of logic workers
+    // N-711: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren); the
+    // walk kernel (childComposeClient.js; null without the engine block: no walk, said once), and the x column its
+    // table was written for (written again when Transform's pose moves).
+    this._childLinks = new ChildLinks();
+    // N-701: this worker's busy bit in LINK_FRAME_CLAIM (logicFrameClaim.js; set with workerIndex), the count of the
+    // trees' poses it last saw, and its frames since then.
+    this._claimBit = 1;
+    // The claim's word alone (writeCapture checks it after its copy), and the link words it was taken from.
+    this._claimWord = new Int32Array(0);
+    this._claimWords = new Int32Array(0);
+    this._composeSeen = 0;
+    this._framesUncomposed = 0;
+    this._childKernel = null;
+    this._childKernelX = new Float32Array(0);
+    // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
+    // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
+    this._capture = null;
+    this._captureSources = new Int32Array(0);
+    this._captureX = new Float32Array(0);
+    this._captureLife = new Int32Array(0);
 
     // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
     // reading stopped (a published count), and whether it said it fell behind.
@@ -558,6 +598,7 @@ class LogicWorker extends AbstractWorker {
   async initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;
+    this._claimBit = claimBitOf(this.workerIndex);
     // DX-MESSAGES: send()'s ports (the page's and the other logic workers'), when some type defines onMessage.
     Messages.bindPorts(data.messagePorts || null, this.workerIndex);
     // This worker's ring in every layer that has particles.
@@ -636,6 +677,12 @@ class LogicWorker extends AbstractWorker {
       this._gameObjectInstancesCreated = true;
     }
     await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+    this._childKernel = await loadChildComposeKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+    // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
+    const collect = data.renderQueueLayout?.collect || null;
+    this._capture = collect && data.renderQueueMemory
+      ? bindCapture(data.renderQueueMemory.buffer, collect.logicPoseHeaderByte | 0, collect.logicPoseBytes, collect.entities | 0)
+      : null;
   }
 
   shouldReportReadyAfterInit() {
@@ -1345,18 +1392,6 @@ class LogicWorker extends AbstractWorker {
     despawns.length = dn;
   }
 
-  /** Read-only pose latch for Camera.followEntity. Pre_render owns sync[1]. */
-  _latchDisplayPose() {
-    this._latchPose(false);
-    Camera.bindDisplayPose(
-      this._poseX,
-      this._poseY,
-      this._poseRotC,
-      this._poseRotS,
-      this._poseReadyFrame
-    );
-  }
-
   /**
    * E-197 (logic0): the input this frame read is now in what logic published (Transform, the bodies' forces): its
    * stamp goes to the word physics and pre-render read. At the frame's end, so a stage that runs after logic in the
@@ -1408,8 +1443,17 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
+    // E-197: the input this frame acted on, before the frame's capture below, which copies it (its picture shows it).
+    if (this._latency !== null && this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
+    // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
+    // frame's readers find them written). N-701: then the frame's poses and camera into the capture pre-render draws from.
+    if (this.totalLogicWorkers === 1) {
+      this._composeChildren();
+      this._captureFrame(null, 0);
+    } else {
+      this._endSharedFrame();
+    }
     if (this._latency !== null) {
-      if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
       // N-684: this frame is out at the clock it ran at: what its ticks moved, and the particles its followers emitted
       // there, are written (before the frame chain's add below, which orders them for a reader that loads it first).
       const done = this._latency.logicDone;
@@ -1427,12 +1471,15 @@ class LogicWorker extends AbstractWorker {
   }
 
   update(deltaTime, dtRatio, resuming) {
+    // N-701: busy before this frame's first write, so no other logic worker captures while it ticks.
+    if (this.totalLogicWorkers > 1) beginLogicFrame(Transform.links, this._claimBit);
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
     // N-684: the clock this frame runs at (afterUpdate publishes it once the frame is out).
     Time.readSimNowInto(this._frameSimMs, 0);
+    // N-701: this frame's commands to physics follow its start mark.
+    this._markFrameStart();
     Tween.tick(deltaTime, this.workerIndex, this.totalLogicWorkers);
-    this._latchDisplayPose();
 
     // Reset stats for this frame
     this.entitiesProcessedThisFrame = 0;
@@ -4348,9 +4395,155 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * DX-PARENT (logic0): despawn the children physics queued as orphans (their parent despawned, or its slot holds
-   * another entity now), each checked again here: one relinked, despawned or remade since is left alone, and physics
-   * is told to read the links again. With nothing queued, two plain reads. Returns the children despawned.
+   * N-711, N-701, with more than one logic worker: this worker's frame end (logicFrameClaim.js). The one whose end leaves
+   * no logic worker busy poses the children and captures the frame, a capture that holds unless a worker began a frame
+   * while it copied; one worker at a time poses them. A worker that sees no pose for COMPOSE_LATE of its frames (every
+   * frame ended with another busy: workers whose frames overlap for good) poses them and captures the frame itself,
+   * whatever the others are doing, and again at each of its frame ends until another worker poses them: else pre-render
+   * would draw one frame for as long as the overlap lasts.
+   */
+  _endSharedFrame() {
+    const words = Transform.links;
+    const claimed = endLogicFrame(words, this._claimBit);
+    const seq = Atomics.load(words, LINK_COMPOSE_SEQ);
+    if (seq !== this._composeSeen) {
+      this._composeSeen = seq;
+      this._framesUncomposed = 0;
+    }
+    // Another worker still busy: its frame end poses them. Unless nobody has for COMPOSE_LATE of this worker's frames.
+    if (claimed === -1 && ++this._framesUncomposed < COMPOSE_LATE) return;
+    const c = beginCompose(words);
+    if (c === -1) return;
+    try {
+      this._composeChildren();
+      if (claimed !== -1) {
+        if (this._claimWords !== words) {
+          this._claimWords = words;
+          this._claimWord = words.subarray(LINK_FRAME_CLAIM, LINK_FRAME_CLAIM + 1);
+        }
+        this._captureFrame(this._claimWord, claimed);
+      } else {
+        this._captureFrame(null, 0);
+      }
+    } finally {
+      endCompose(words, c);
+    }
+    this._composeSeen = (c + 2) | 0;
+    // Late, this worker stays late (its next frame end poses and captures too) until another worker's pose shows.
+    this._framesUncomposed = claimed === -1 ? COMPOSE_LATE : 0;
+  }
+
+  /**
+   * N-711 (DX-PARENT, DX-PARENTTREE): every body-less child where its parent is, every child's height, the orphans
+   * queued for logic0 and the child list published for pre-render (src/core/childLinks.js), at the end of a logic frame,
+   * with physics or without. With no link ever made, one shared word read. Allocates nothing past the first link.
+   */
+  _composeChildren() {
+    const links = this._childLinks;
+    if (links.words !== Transform.links) this._bindChildLinks();
+    if (!links.live()) return;
+    const x = Transform.x;
+    // Physics' pose not bound yet (a scene with physics before Box2D is up): next frame.
+    if (!x || x.length === 0) return;
+    links.bindPose(x, Transform.y, Transform.rotation, Transform.rotC, Transform.rotS, Transform.active);
+    if (this._childKernel !== null && this._childKernelX !== x) {
+      this._childKernelX = x;
+      connectChildKernel(links, this._childKernel);
+    }
+    links.compose();
+  }
+
+  /**
+   * N-701: the start of this logic frame in physics' command ring (box2dCommandRing.js enqueueFrameMark), before any of
+   * its commands, stamped with when the frame began: physics takes the frame's commands in its step of the refresh
+   * after, all of them, so a body moved by its pose setters every tick moves a tick a step. Stamped with the frame's
+   * vsync (frameVsyncStart), as physics' limit is, not with when each worker woke. Each frame (a frame with no
+   * command still fences the next frame's from an older mark's time); none in a lockstep frame, whose step takes every
+   * command, nor without physics.
+   */
+  _markFrameStart() {
+    if (this._injectedDeltaTime > 0) return;
+    enqueueFrameMark(poseTimeOf(TIME_ORIGIN + this.frameVsyncStart()));
+  }
+
+  /**
+   * N-701: this frame's poses and camera into the capture pre-render draws from (logicCapture.js writeCapture), once the
+   * trees are composed: by the only logic worker (`claim` null), or by the one whose frame end left none busy, the
+   * capture dropped if one began a frame while it copied (`claim`, the word, no longer `claimed`). Stamped with the
+   * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes). E-197: with the input
+   * logic0 acted on in the frame (STAMP_LOGIC, stored before its frame end: a worker's frame begun since drops the copy).
+   * @param {Int32Array|null} claim
+   * @param {number} claimed
+   */
+  _captureFrame(claim, claimed) {
+    const capture = this._capture;
+    if (capture === null) return;
+    if (this._captureX !== Transform.x || this._captureLife !== Transform.life) this._bindCaptureSources();
+    const sources = this._captureSources;
+    if (sources.length === 0) return;
+    const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
+    // The count of lives ended before the copy (logicCapture.js livesEndedSince).
+    const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
+    const stamp = this._latency !== null ? Atomics.load(this._latency.i32, STAMP_LOGIC) : 0;
+    // Before the copy, as livesEnded: a static entity counted is in it, one moved during it is binned on a later frame.
+    const staticGen = staticSceneryGen();
+    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp,
+      staticGen);
+  }
+
+  /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
+  pause() {
+    super.pause();
+    if (this.workerIndex === 0 && this._capture !== null) setCapturePaused(this._capture, true);
+  }
+
+  /** N-701: a frame stepped while paused (a lockstep step, the editor's): paused again once it ran. */
+  afterManualStep() {
+    super.afterManualStep();
+    if (this.isPaused && this.workerIndex === 0 && this._capture !== null) setCapturePaused(this._capture, true);
+  }
+
+  /**
+   * N-701: where Transform's columns the capture copies are (bound again when Transform's columns are), and the
+   * scene's class ranges it looks for live entities in (setCaptureRanges).
+   */
+  _bindCaptureSources() {
+    this._captureX = Transform.x;
+    this._captureLife = Transform.life;
+    const sources = captureSources(this._capture, Transform);
+    this._captureSources = sources !== null ? sources : new Int32Array(0);
+    if (sources !== null) setCaptureRanges(this._capture, this.registeredClasses);
+  }
+
+  /** N-711: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */
+  _bindChildLinks() {
+    const links = this._childLinks;
+    const n = Transform.parent.length;
+    links.bind({
+      words: Transform.links,
+      parent: Transform.parent,
+      none: entityIdNone,
+      localX: Transform.localX,
+      localY: Transform.localY,
+      localRotation: Transform.localRotation,
+      z: Transform.z,
+      localZ: Transform.localZ,
+      parentLife: Transform.parentLife,
+      life: Transform.life,
+      list: Transform.childList,
+      orphans: Transform.orphans,
+      entityCount: n,
+    });
+    const none = EMPTY_BYTES;
+    links.bindBodies(RigidBody.active || none, Collider.active || none, RigidBody.static || none, RigidBody.kinematic || none);
+    // N-711: its list on the kernel's region again at the next compose (bind gave it lists of its own).
+    this._childKernelX = new Float32Array(0);
+  }
+
+  /**
+   * DX-PARENT (logic0): despawn the children the child walk queued as orphans (their parent despawned, or its slot
+   * holds another entity now; N-711: logic's walk, physics' before), each checked again here: one relinked, despawned or
+   * remade since is left alone, and the walk is told to read the links again. With nothing queued, two plain reads. Returns the children despawned.
    */
   _drainOrphanedChildren() {
     const words = Transform.links;

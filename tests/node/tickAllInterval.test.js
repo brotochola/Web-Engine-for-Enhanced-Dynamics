@@ -79,7 +79,6 @@ async function setup(classes, { staggered = true, workers = 1, worker = 0 } = {}
   lw.directionalTypes = [];
   lw._drainSpawnCommandRing = () => {};
   lw.processListUpdates = () => {};
-  lw._latchDisplayPose = () => {};
   lw.sendListUpdatesToLogic0 = () => {};
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;

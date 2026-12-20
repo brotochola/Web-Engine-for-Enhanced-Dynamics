@@ -1430,10 +1430,12 @@ export class SoundManager {
       Atomics.store(i32, e + 6, 0);
       return;
     }
-    const zoom = view[0] > 0 ? view[0] : 1;
+    // The drawn view (a follow moves it, not the camera's words).
+    const drawn = Camera._drawnView();
+    const zoom = drawn.zoom > 0 ? drawn.zoom : 1;
     const f = EAR_F;
-    f[0] = view[1] + cw / (2 * zoom);
-    f[1] = view[2] + ch / (2 * zoom);
+    f[0] = drawn.x + cw / (2 * zoom);
+    f[1] = drawn.y + ch / (2 * zoom);
     f[2] = f[0] + 1;
     f[3] = f[1];
     f[4] = f[0];
@@ -1997,14 +1999,14 @@ export class SoundManager {
     const ch = Camera.canvasHeight;
     if (!(cw > 0 && ch > 0)) return 1;
 
-    // The view's zoom and corner straight from the camera's floats: its getters return doubles, boxed when not inlined
+    // The drawn view's zoom and corner from its object, not the getters: they return doubles, boxed when not inlined
     // (E-542).
-    const view = Camera._data;
-    if (!view) return 1;
-    const zoom = view[0] > 0 ? view[0] : 1;
+    if (!Camera._data) return 1;
+    const view = Camera._drawnView();
+    const zoom = view.zoom > 0 ? view.zoom : 1;
     const earHeight = zoom < 1 ? (1 / zoom - 1) * ch * 0.5 : 0;
-    const dx = f[6] - (view[1] + cw / (2 * zoom));
-    const dy = (f[7] - (view[2] + ch / (2 * zoom))) / this._floorScaleY;
+    const dx = f[6] - (view.x + cw / (2 * zoom));
+    const dy = (f[7] - (view.y + ch / (2 * zoom))) / this._floorScaleY;
     const z = f[9] === f[9] ? f[9] : 0;
     const dz = z - earHeight;
     const d2 = dx * dx + dy * dy + dz * dz;

@@ -89,7 +89,6 @@ export class AdobeAnimateScene extends Scene {
     const cx = this.config.worldWidth * 0.5;
     const cy = this.config.worldHeight * 0.5;
     Camera.setFree(true, { panSpeed: 18, zoomSensitivity: 0.001, smoothing: 0.18 });
-    Camera.setFreeTarget(cx, cy);
     Camera.centerOn(cx, cy);
     Camera.setZoom(1.4);
     // No createNewGame() here: the engine calls it after create() for a new game. Calling it here too spawned every

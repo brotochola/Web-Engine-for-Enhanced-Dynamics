@@ -98,7 +98,6 @@ test('a throwing tick names the entity and the rest of the type still ticks', as
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
-  w._latchDisplayPose = () => {};
   w.sendListUpdatesToLogic0 = () => {};
   const before = postedMessages().length;
   silenced(() => {

@@ -18,9 +18,7 @@ const _pull = { x: 0, y: 0 };
 export class PlanetShip extends Ship {
   static components = [...Ship.components, LightEmitter];
 
-  /** The camera pose frame whose roll this ship last followed (0: none yet). */
-  _rollReady = 0;
-  /** The camera's roll as the ship eases it; NaN until the first pose. */
+  /** The camera's roll as the ship eases it; NaN until the first tick. */
   _camAngle = NaN;
 
   onSpawned(spawnConfig = {}) {
@@ -43,12 +41,8 @@ export class PlanetShip extends Ship {
 
     super.tick(dtRatio, deltaTime, accumulatedTime);
 
-    // Follow stamps the pose it accepted. A repeated pose keeps the roll that
-    // is already on screen; a new pose eases toward that pose's radial up.
-    const ready = Camera.poseReadyFrame | 0;
-    if (!(ready > 0) || ready === this._rollReady) return;
-    this._rollReady = ready;
-    const target = radialCameraAngle(Camera.followUsedX, Camera.followUsedY);
+    // The roll eases toward the radial up at the ship's position, on this tick's time.
+    const target = radialCameraAngle(this.x, this.y);
     if (Number.isNaN(this._camAngle)) this._camAngle = Camera.rotation || 0;
     // Into [-π, π] whatever the size: _camAngle accumulates over orbits.
     const diff = normalizeAngle(target - this._camAngle + Math.PI) - Math.PI;

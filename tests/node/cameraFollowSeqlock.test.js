@@ -2,115 +2,48 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Camera } from '../../src/core/camera.js';
-import { RigidBody } from '../../src/components/rigidBody.js';
 
-// B18. Pre-render builds the drawn camera from the follow snapshot, which a
-// seqlock guards. Two holes: zoom was read outside the snapshot (once to pack,
-// once to center), and clearFollowTarget wrote NaN into the follow target
-// outside the lock while the entity stamp was still set. Each test injects the
-// other thread at the exact point between two reads or two writes.
+// B18. The worker that draws reads the camera's words as one set: a seqlock guards every write of them (zoom, x/y, the
+// follow's mode and smoothing, the generations), and the drawn camera it publishes back has a lock of its own. Each test
+// puts the other thread at the exact point between two reads or two writes.
 
 const W = 1280;
 const H = 720;
-const N = 4;
 
 function boot() {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
-  Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  data[Camera.IDX_FOLLOW_X] = Number.NaN;
+  data[Camera.IDX_FOLLOW_Y] = Number.NaN;
   data[0] = 1;
   data[5] = 1;
-  RigidBody.active = new Uint8Array(N);
-  RigidBody.active[0] = 1;
+  Camera.initialize(data, W, H);
+  Camera.setWorldBounds(Infinity, Infinity);
   return data;
 }
 
-/** One logic frame: publish pose generation `f`, then followEntity on it. */
-function followFrame(f, x, y) {
-  const poseX = new Float32Array(N);
-  const poseY = new Float32Array(N);
-  poseX[0] = x;
-  poseY[0] = y;
-  Camera.bindDisplayPose(poseX, poseY, null, null, f);
-  Camera.followEntity(0, 0, 0.1, 1);
-  return { poseX, poseY };
-}
-
-const cam = () => ({ zoom: 0, x: 0, y: 0, rotation: 0 });
-
-test('clearFollowTarget never shows the drawn camera a NaN target', () => {
+test('a drawn frame read during a follow write keeps the last whole set', () => {
   const data = boot();
-  let pose;
-  for (let f = 1; f <= 5; f++) pose = followFrame(f, 1000 + f * 10, 500);
-  Camera.resolveDrawnCamera(pose.poseX, pose.poseY, cam());
+  Camera.follow(800, 400, 0.25);
+  assert.equal(Camera.readDrawnWords(data), -1);
+  const words = Camera._words;
+  assert.deepEqual([words[3], words[4], words[15]], [800, 400, 0.25]);
 
-  // Pre-render reads at the moment the stamp is being cleared.
-  const seen = [];
-  const orig = Camera._clearFollowEntityStamp;
-  Camera._clearFollowEntityStamp = function () {
-    seen.push(Camera.resolveDrawnCamera(pose.poseX, pose.poseY, cam()));
-    orig.call(this);
-    seen.push(Camera.resolveDrawnCamera(pose.poseX, pose.poseY, cam()));
+  // Logic turns to an entity; pre-render reads in the middle of that write.
+  const orig = Camera._followSmoothing;
+  let seen = null;
+  Camera._followSmoothing = function (s) {
+    seen = Camera.readDrawnWords(data);
+    return orig.call(this, s);
   };
   try {
-    Camera.clearFollowTarget();
+    Camera.followEntity(3, 1);
   } finally {
-    Camera._clearFollowEntityStamp = orig;
+    Camera._followSmoothing = orig;
   }
-  assert.ok(seen.length >= 1);
-  for (const c of seen) {
-    assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y), `drawn camera ${c.x}, ${c.y}`);
-  }
-  assert.ok(Number.isNaN(data[3]) && Number.isNaN(data[4]), 'the target is still cleared');
-  assert.equal(data[6], 0, 'and the stamp');
-});
-
-test('the drawn camera packs the zoom it centered with', () => {
-  const data = boot();
-  let pose;
-  for (let f = 1; f <= 5; f++) pose = followFrame(f, 2000, 900);
-
-  // Logic's follow write lands right after pre-render took the snapshot.
-  const orig = Camera._readFollowSnapshot;
-  Camera._readFollowSnapshot = function () {
-    const snap = orig.call(this);
-    data[0] = 0.8;
-    return snap;
-  };
-  let out;
-  try {
-    out = Camera.resolveDrawnCamera(pose.poseX, pose.poseY, cam());
-  } finally {
-    Camera._readFollowSnapshot = orig;
-  }
-  const centerX = out.x + W / (2 * out.zoom);
-  const centerY = out.y + H / (2 * out.zoom);
-  assert.ok(Math.abs(centerX - 2000) < 1e-3, `view center x ${centerX} (zoom ${out.zoom})`);
-  assert.ok(Math.abs(centerY - 900) < 1e-3, `view center y ${centerY}`);
-});
-
-test('a Camera.follow view keeps x/y and zoom from one write', () => {
-  const data = boot();
-  data[1] = 100;
-  data[2] = 50;
-  Camera.follow(800, 400, 0.1, 1);
-  const before = { x: data[1], y: data[2], zoom: data[0] };
-  const orig = Camera._readFollowSnapshot;
-  Camera._readFollowSnapshot = function () {
-    const snap = orig.call(this);
-    data[0] = 0.5; // a later write
-    data[1] = -999;
-    return snap;
-  };
-  let out;
-  try {
-    out = Camera.resolveDrawnCamera(null, null, cam());
-  } finally {
-    Camera._readFollowSnapshot = orig;
-  }
-  assert.equal(out.zoom, before.zoom);
-  assert.equal(out.x, before.x);
-  assert.equal(out.y, before.y);
+  assert.equal(seen, -1, 'mid-write: still the point follow');
+  assert.deepEqual([words[3], words[4], words[15]], [800, 400, 0.25], 'not the NaN of the half-written entity follow');
+  assert.equal(Camera.readDrawnWords(data), 3, 'after the write: the entity');
+  assert.equal(words[15], 1);
 });
 
 test('camera writes hold the lock, and nested ones keep its parity', () => {
@@ -149,21 +82,37 @@ test('free-cam zoom toward the pointer writes inside the lock', () => {
   Camera._freeFollowX = 640;
   Camera._freeFollowY = 360;
   const parity = [];
-  const orig = Camera._clearFollowEntityStamp;
-  Camera._clearFollowEntityStamp = function () {
+  const orig = Camera._endFollow;
+  Camera._endFollow = function () {
     parity.push(Atomics.load(seq, 0) & 1);
     orig.call(this);
   };
   try {
-    Camera._zoomFreeTowardPointer(1, data[0]);
+    Camera._zoomFreeTowardPointer(1);
   } finally {
-    Camera._clearFollowEntityStamp = orig;
+    Camera._endFollow = orig;
     Camera._freeZoomAnchorX = null;
     Camera._freeZoomAnchorY = null;
   }
   assert.deepEqual(parity, [1]);
   assert.equal(Atomics.load(seq, 0) & 1, 0);
   assert.ok(data[0] > 1, 'zoom moved toward the target');
+});
+
+test('the getters do not take a drawn camera read mid-publish', () => {
+  const data = boot();
+  Camera.setPosition(100, 50);
+  // Pre-render publishes the view it drew (100, 50) with the generations it took.
+  Camera._drawn[4] = data[Camera.IDX_POSITION_GEN];
+  Camera._drawn[5] = data[Camera.IDX_ZOOM_GEN];
+  Camera._publishDrawn(Float64Array.of(1, 100, 50, 0));
+  assert.equal(Camera._readDrawn(), true);
+  const drawnSeq = Camera._drawnSeq;
+  Atomics.add(drawnSeq, 0, 1); // the next publish has begun
+  data[Camera.IDX_DRAWN_X] = 999;
+  assert.equal(Camera._readDrawn(), false, 'odd: not whole');
+  assert.equal(Camera.x, 100, 'the view logic set, not the half-written one');
+  Atomics.add(drawnSeq, 0, 1);
 });
 
 test('a load that lands during another thread\'s camera write leaves the lock usable', async () => {
@@ -180,7 +129,7 @@ test('a load that lands during another thread\'s camera write leaves the lock us
   Atomics.add(seq, 0, 1); // logic's write ends
 
   assert.equal(Atomics.load(seq, 0) & 1, 0, 'the lock is even again');
-  const out = Camera.resolveDrawnCamera(null, null, cam());
-  assert.equal(out.x, 777, 'readers take fresh values, not the fallback');
-  assert.equal(out.y, 333);
+  Camera.readDrawnWords(data);
+  assert.equal(Camera._words[1], 777, 'readers take fresh values, not the fallback');
+  assert.equal(Camera._words[2], 333);
 });

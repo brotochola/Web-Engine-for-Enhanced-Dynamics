@@ -4,7 +4,7 @@
 import { Car } from './car.js';
 import { CarComponent } from '../components/carComponent.js';
 
-const { Keyboard, SpriteRenderer, RigidBody, Collider, CollisionListener, Camera, Transform, dot2 } = WEED;
+const { Keyboard, SpriteRenderer, RigidBody, Collider, CollisionListener, Camera, dot2 } = WEED;
 
 const ZOOM_AT_MIN_SPEED = 1.0;
 const ZOOM_AT_MAX_SPEED = 0.5;
@@ -17,33 +17,27 @@ export class PlayerCar extends Car {
 
     static components = [RigidBody, Collider, CollisionListener, SpriteRenderer, CarComponent];
 
-    tick(dtRatio) {
-        super.tick(dtRatio);
-        // const shadow = this.getAttachedDecoration(0);
-        // if (shadow) {
-        //     const i = this.index;
-        //     shadow.setBaseRotCS(
-        //         Transform.rotC ? Transform.rotC[i] : 1,
-        //         Transform.rotS ? Transform.rotS[i] : 0,
-        //     );
-        // }
-
-        this._handleInput();
-        this._updateCamera(dtRatio);
+    onSpawned(spawnConfig = {}) {
+        super.onSpawned(spawnConfig);
+        // The camera follows this car from its first drawn frame: one call, since a follow is a mode the engine keeps
+        // and eases every drawn frame. The follow also eases the zoom toward Camera.targetZoom, which tick sets.
+        Camera.followEntity(this.index, CAMERA_FOLLOW_SMOOTH, LOOK_AHEAD_SEC);
     }
 
-    _updateCamera(dtRatio) {
-        const player = this.index;
-        if (player === null) return;
-        if (!Transform.active[player]) return;
+    tick(dtRatio) {
+        super.tick(dtRatio);
+        this._handleInput();
+        this._zoomOutWithSpeed();
+    }
 
-        const speed = RigidBody.speed[player];
+    /** The faster the car goes, the more of the road the view shows: a new zoom target, which the follow eases to. */
+    _zoomOutWithSpeed() {
+        const speed = RigidBody.speed[this.index];
         const speedT = Math.min(
             1,
             Math.max(0, (speed - SPEED_FOR_MIN_ZOOM) / (SPEED_FOR_MAX_ZOOM - SPEED_FOR_MIN_ZOOM))
         );
         Camera.targetZoom = ZOOM_AT_MIN_SPEED + speedT * (ZOOM_AT_MAX_SPEED - ZOOM_AT_MIN_SPEED);
-        Camera.followEntity(player, LOOK_AHEAD_SEC, CAMERA_FOLLOW_SMOOTH, dtRatio);
     }
 
     /** W/S → forwardInput; A/D → turn */

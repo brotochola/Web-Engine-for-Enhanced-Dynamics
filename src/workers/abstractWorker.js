@@ -173,6 +173,10 @@ export class AbstractWorker {
     this.noLimitFPS = false; // Set to true to run as fast as possible (no RAF limiting)
     this.fixedFps = 0; // >0 → a frame every 1000 / fixedFps ms AND constant sim dt; overrides noLimitFPS/RAF
     this.timeoutId = null; // Store timeout ID for clearing
+    // N-701: the vsync this frame belongs to (requestAnimationFrame's time, performance.now()'s clock: the same in every
+    // worker that vsync wakes, where each one's own start is late by its wake-up), NaN in a frame off the vsync (a fixed
+    // rate, noLimitFPS, a lockstep step, a resume). frameVsyncStart() reads it.
+    this.frameVsyncTime = NaN;
     // N-128: the fixed-rate loop's next deadline (performance.now() ms; NaN: none since the last start or pause).
     this._fixedNextAt = NaN;
     this.rafId = 0; // The pending requestAnimationFrame: a pause cancels it
@@ -226,7 +230,10 @@ export class AbstractWorker {
     // Bind methods
     // The next frame's callback. Not gameLoop itself: requestAnimationFrame passes its timestamp, which gameLoop would
     // take for `resuming`, and every frame would drop its input as one after a pause does.
-    this._nextFrame = () => this.gameLoop();
+    this._nextFrame = (t) => {
+      this.frameVsyncTime = t > 0 ? t : NaN;
+      this.gameLoop();
+    };
     // N-128: the fixed-rate frame's timer, which clears its id before the loop asks for the next one.
     this._fixedTick = () => {
       this.timeoutId = null;
@@ -435,11 +442,22 @@ export class AbstractWorker {
       // A throw used to skip scheduleNextFrame below and stop this worker for good.
       reportWorkerError(error, 'frame');
     }
+    this.frameVsyncTime = NaN;
 
     // Schedule next frame (only if not using custom scheduler)
     if (!this.usesCustomScheduler) {
       this.scheduleNextFrame();
     }
+  }
+
+  /**
+   * N-701: when this frame began, as the workers that time each other's frames compare it (logic's command marks,
+   * pre-render's picks): its vsync's time (frameVsyncTime) when it has one, else its own start (lastFrameTime).
+   * @returns {number} performance.now()'s clock
+   */
+  frameVsyncStart() {
+    const v = this.frameVsyncTime;
+    return v === v ? v : this.lastFrameTime;
   }
 
   /**

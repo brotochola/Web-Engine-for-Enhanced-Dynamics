@@ -219,6 +219,28 @@ test('N-678: with nothing moving between the reads, the sprite, its halo and its
     [220, 210, 1, 4]);
 });
 
+test('N-701: a light the drawn frame has not got (spawned since logic captured that frame) has no halo and no pool yet', async () => {
+  const w = await setup();
+  const lights = Query.queryActiveEntities;
+  const live = Transform.active;
+  Query.queryActiveEntities = () => Uint32Array.of(E);
+  // The held frame's copy of active: E not in it. Its light is live (LightEmitter.active 1), its pose the slot's stale one.
+  Transform.active = new Uint8Array(N);
+  try {
+    w.selectWriteBuffers();
+    w._renderableCount = 0;
+    w._bindCollectPoses();
+    w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
+    w._writeLightPoses();
+  } finally {
+    Query.queryActiveEntities = lights;
+    Transform.active = live;
+  }
+  assert.equal(LightEmitter.active[E], 1);
+  assert.equal(w._renderableCount, 0, 'no halo');
+  assert.equal(w._lightPoseLists[w._queueBuf].count[0], 0, 'no pool pose');
+});
+
 test('N-687: a light\'s pose for its pool is where its entity\'s sprite was collected, though logic moved it since', async () => {
   // Pixi centres the light's pool at this pose (lighting.js packLightData), not at the Transform logic has moved on.
   const w = await setup();

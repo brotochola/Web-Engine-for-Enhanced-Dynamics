@@ -141,7 +141,6 @@ async function crateWorld() {
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w.globalEntityCount = N;
-  w._latchDisplayPose = () => {};
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
   w.sendListUpdatesToLogic0 = () => {};

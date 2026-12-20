@@ -3,8 +3,9 @@
  * physics keeps stepping with the frame's whole dt and skips only the publish, counted (POSE_SKIP_TOTAL of
  * POSE_PUBLISH_TOTAL); the next free frame publishes the newest pose. Driven on the physics worker as shipped
  * (physicsWorkerBodies.mjs: physicsHost.js and weedjsPost.js on the Box2D WASM), with the scene's pose ring in Box2D's
- * memory and one falling body; pre-render's CONSUMED word held back plays a reader that has not taken the newest frame.
- * When the guard blocks for each reader's word is posePublish.wasm.test.js's.
+ * memory and one falling body; pre-render's CONSUMED word held back plays a reader that stays on one frame. N-701:
+ * pre-render takes the frame of the vsync before, so physics publishes ahead of the frame it took, up to the slot of the
+ * one before it (its previous). When the guard blocks for each reader's word is posePublish.wasm.test.js's.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,21 +63,24 @@ function fallingBall(collectDetailedStats) {
   };
 }
 
+/** The frames of the held run: the ring filled up to pre-render's previous, two blocked, one published again. */
+const FRAMES = POSE_SLOTS + 2;
+
 test('physics keeps stepping; a blocked pose publish is skipped and counted, and dt is not zeroed', () => {
   for (const collectDetailedStats of [false, true]) {
     const label = `detailed stats ${collectDetailedStats}`;
-    // Where the ball is after each of 4 frames when pre-render takes every frame (no publish is ever blocked).
+    // Where the ball is after each of FRAMES frames when pre-render takes every frame (no publish is ever blocked).
     const free = fallingBall(collectDetailedStats);
     const ys = [];
     try {
-      for (let f = 0; f < 4; f++) {
+      for (let f = 0; f < FRAMES; f++) {
         free.step();
         assert.equal(free.sync[POSE_SYNC.READY], f + 1, `${label}: nothing held, every frame is published`);
         Atomics.store(free.sync, POSE_SYNC.CONSUMED, f + 1);
         ys.push(Transform.y[BALL]);
       }
-      assert.deepEqual(free.counts(), [0, 4], label);
-      assert.ok(ys[3] > ys[2] && ys[2] > ys[1] && ys[1] > ys[0] && ys[0] > 100, `${label}: the ball falls (${ys})`);
+      assert.deepEqual(free.counts(), [0, FRAMES], label);
+      assert.ok(ys[0] > 100 && ys.every((y, f) => f === 0 || y > ys[f - 1]), `${label}: the ball falls (${ys})`);
     } finally {
       free.release();
     }
@@ -85,20 +89,27 @@ test('physics keeps stepping; a blocked pose publish is skipped and counted, and
     try {
       held.step();
       assert.equal(held.sync[POSE_SYNC.READY], 1, `${label}: the first frame is published`);
-      // Pre-render has not taken frame 1: the next two frames step the world and publish nothing.
-      for (let f = 1; f < 3; f++) {
+      // Pre-render takes frame 1 and stays on it: physics publishes ahead, up to the slot before frame 1's.
+      Atomics.store(held.sync, POSE_SYNC.CONSUMED, 1);
+      const last = POSE_SLOTS - 1;
+      for (let f = 2; f <= last; f++) {
         held.step();
-        assert.equal(held.sync[POSE_SYNC.READY], 1, `${label}: frame ${f + 1} is not published`);
-        assert.equal(Transform.y[BALL], ys[f], `${label}: frame ${f + 1} stepped the world with the frame's whole dt`);
+        assert.equal(held.sync[POSE_SYNC.READY], f, `${label}: frame ${f} is published ahead of the one taken`);
+      }
+      // The next would go into the slot of pre-render's previous: the next two frames step the world and publish nothing.
+      for (let f = last + 1; f <= last + 2; f++) {
+        held.step();
+        assert.equal(held.sync[POSE_SYNC.READY], last, `${label}: frame ${f} is not published`);
+        assert.equal(Transform.y[BALL], ys[f - 1], `${label}: frame ${f} stepped the world with the frame's whole dt`);
       }
       assert.equal(held.publishedY(1), ys[0], `${label}: frame 1's pose is what readers hold`);
-      assert.deepEqual(held.counts(), [2, 3], `${label}: 2 skipped of 3`);
-      // Pre-render takes frame 1: the next frame publishes the newest pose.
-      Atomics.store(held.sync, POSE_SYNC.CONSUMED, 1);
+      assert.deepEqual(held.counts(), [2, last + 2], `${label}: 2 skipped of ${last + 2}`);
+      // Pre-render takes frame 2: the next frame publishes the newest pose.
+      Atomics.store(held.sync, POSE_SYNC.CONSUMED, 2);
       held.step();
-      assert.equal(held.sync[POSE_SYNC.READY], 2, `${label}: the next free frame publishes`);
-      assert.equal(held.publishedY(2), ys[3], `${label}: the published pose is the newest`);
-      assert.deepEqual(held.counts(), [2, 4], label);
+      assert.equal(held.sync[POSE_SYNC.READY], last + 1, `${label}: the next free frame publishes`);
+      assert.equal(held.publishedY(last + 1), ys[FRAMES - 1], `${label}: the published pose is the newest`);
+      assert.deepEqual(held.counts(), [2, FRAMES], label);
     } finally {
       held.release();
     }

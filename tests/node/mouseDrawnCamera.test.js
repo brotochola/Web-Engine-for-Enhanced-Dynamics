@@ -7,11 +7,10 @@ const { Mouse } = await import('../../src/core/mouse.js');
 const { Camera } = await import('../../src/core/camera.js');
 const layout = await import('../../src/render/renderQueueLayout.js');
 
-// B17. The cursor's world point has to come from the camera Pixi draws. With
-// followEntity that camera is snapped to the packed pose plus the look-ahead,
-// while the Camera SAB x/y eases toward it (MEMORY_STRUCTURE: "SAB x/y may
-// ease; drawn follow is renderQueueCamera"). At smoothing 0.1 and 600 px/s the
-// eased camera trails by 90 world px, and so did every click.
+// B17. The cursor's world point has to come from the camera Pixi draws: the one
+// pre-render eased and packed (renderQueueCamera). When the cursor read another
+// camera (logic's, which once trailed the drawn one by 90 world px at smoothing
+// 0.1 and 600 px/s), so did every click.
 
 const W = 800;
 const H = 600;

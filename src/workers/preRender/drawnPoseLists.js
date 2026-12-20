@@ -137,10 +137,12 @@ export class DrawnPoseLists {
         const entity = list.entity;
         const poses = list.pose;
         const pose = w._drawnPoseOut;
+        // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+        const entityActive = Transform.active;
         let k = 0;
         for (let li = 0; li < lights.length && k < cap; li++) {
             const e = lights[li];
-            if (!active[e]) continue;
+            if (!active[e] || !entityActive[e]) continue;
             w._drawnPose(e, pose);
             entity[k] = e;
             const o = k * MESH_POSE_FLOATS;

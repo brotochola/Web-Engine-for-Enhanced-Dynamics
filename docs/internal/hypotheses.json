@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-19",
+  "updated": "2026-12-20",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -24440,7 +24440,8 @@
         "R-2961",
         "R-2967",
         "R-2968",
-        "R-2971"
+        "R-2971",
+        "R-2983"
       ]
     },
     {
@@ -32529,13 +32530,14 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2970"
+        "R-2970",
+        "R-2984"
       ],
       "result": "",
       "id": "N-700",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "A body-less transform.parent child is drawn at the pose physics last wrote (its live Transform), not where its parent is drawn: the sprite collect kernel has no child branch, and since v0.21.0 physics composes it beside logic's tick, so it stands a frame off its parent (the APC demo's turret shakes on its hull)",
       "aliases": [
         "child drawn a frame off its parent",
@@ -32551,13 +32553,15 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2970"
+        "R-2970",
+        "R-2985",
+        "R-2986"
       ],
       "result": "",
       "id": "N-701",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "A camera that follows an entity without a body is drawn from the camera logic wrote in its tick, latched before the collect reads the entity live, so the two can be a logic frame apart; and since v0.21.0 which logic frame a pre-render frame shows is a race per vsync, so the view can repeat or skip one (the APC demo's shaking view)",
       "aliases": [
         "camera shakes on body-less entity",
@@ -32573,13 +32577,14 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2970"
+        "R-2970",
+        "R-2987"
       ],
       "result": "",
       "id": "N-702",
       "kind": "bug",
       "area": "rendering",
-      "status": "open",
+      "status": "answered",
       "title": "APC demo (v0.22.0): the turret, a body-less child with zIndex 1 under Y-sort, reportedly vanishes for a frame in 10 to 20; not explained by reading the code, to be filmed",
       "aliases": [
         "turret vanishes",
@@ -32776,11 +32781,13 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2981"
+      ],
+      "result": "fixed: one rule (clamp) on both backends; no picture changed (N-272's empty ring)",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-708",
       "title": "The WebGL and WebGPU steps marches differ at the map's edge: the GLSL march clamps an off-map sample, the WGSL one skips it",
       "aliases": [
@@ -32793,11 +32800,13 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2980"
+      ],
+      "result": "fixed: floor before the int in both shadow heads; -1 reached the read for the frames the light slot's rows lag a character turned sprite",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-709",
       "title": "In the shadow forms, a caster id of -1 (no caster) reads texture 0",
       "aliases": [
@@ -32810,11 +32819,13 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2982"
+      ],
+      "result": "no bug: the same clip clause in sunMapWgsl and sunMapVertex; 'clips' was the clip-off",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "answered",
       "id": "N-710",
       "title": "sunMapWgsl over the raw shadow clips takes the render-base frame",
       "aliases": [
@@ -32827,12 +32838,15 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2988",
+        "R-2989"
+      ],
       "result": "",
       "id": "N-711",
       "kind": "bug",
       "area": "engine",
-      "status": "open",
+      "status": "kept-kernel",
       "title": "The physics worker places every transform.parent child (walkChildren after its step), so a scene without physics never places a body-less child, and one with physics places it beside logic's tick: the entity trees belong to logic, composed at the end of its frame, with or without Box2D",
       "aliases": [
         "children placed by physics",
@@ -32847,12 +32861,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2990"
+      ],
       "result": "",
       "id": "N-712",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "Logic writes the columns Box2D exports a body's pose into (Transform.x, y, rotC, rotS are the state channels), and the fork compares and publishes from those columns: a body moved by this.x each tick is drawn at the value logic wrote or at the one its command applied, whichever was there when the pose was copied (0, 4 or 8 px a frame where 4 is right)",
       "aliases": [
         "teleported body jitter",
@@ -32867,7 +32883,9 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2991"
+      ],
       "result": "",
       "id": "E-691",
       "kind": "speed",
@@ -32882,6 +32900,94 @@
       ],
       "statusText": "Seen 2026-12-19 in childComposeMicrobench (N-711): 4096 parents and 4096 children, each child 4096 slots from its parent, its columns 16 KB (a multiple of 4 KB) from its parent's: the walk took 278 us a frame in JavaScript and 337 in WebAssembly; with 4000 of each, 84 and 56. Every column of a component is entityCount * 4 bytes (rounded to a line), so with a count that is a multiple of 1024 every column starts at the same address modulo 4096: a store to x[i] and a load of y[i] in the same iteration match too. Not measured beyond the walk: which hot loops in which scenes (counts of 4096, 8192, 16384...) pay it.",
       "next": "Premise first: a kernel or scene loop that stores a column and loads another, timed at a count that is a multiple of 1024 and at one that is not (the walk's case in childComposeMicrobench --children 4096 vs 4000; then a same-index loop, the spatial publish or the collect). If it pays, offset each column's start by a cache line times its index in the component (transformLayout's and the components' column layouts), so no two columns share an address modulo 4096."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "id": "N-713",
+      "title": "The sprite batch's keyed statics rows and the layers' key base sized by queue rows, not sprite instances (~840 B a piece character after N-704)",
+      "aliases": [
+        "keyRows by queue rows",
+        "N-704 rest",
+        "glow tail keyBase owner queue rows"
+      ],
+      "statusText": "Found by the releases lane while doing N-704 (branch releases, 2026-12-19): after N-704 a piece character still takes about 840 B of render-queue part (plus the GPU statics rows) for keyRows and the layers' key base, which count instances where queue rows suffice (a row's statics are sent once whatever its layers). The glow tail's keyBase line (instancedSpriteBatch.js, owner.capacity used as the owner's queue rows) runs every frame, so the change touches a per-frame path.",
+      "next": "After the releases branch merges: size keyRows and the key base by queue rows; the glow tail's keyBase from the owner's queue rows. engineBlockSizes.mjs on lpcCrowd ?variety=8 for the bytes (N-704 left 2 986 B per character, the wall at ~674 000), test:node + test:demos, and an ABAB on lpcCrowd and keyedPack 385 000 (owner renderer) for the per-frame line."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "status": "open",
+      "id": "N-714",
+      "kind": "bug",
+      "area": "pre-render",
+      "title": "A body-less child whose local pose logic animates each tick, under a parent with a body, is drawn 1-2 logic ticks ahead of its parent (up to 2.4 px): pre-render re-places it on the body's latched pose with the live local pose",
+      "aliases": [
+        "animated child under a body ahead",
+        "body child local pose live",
+        "local=animated body=1"
+      ],
+      "statusText": "Found 2026-12-19 by the N-701 item 3 probe (parentFollowScene ?local=animated&body=1, 481 frames: the turret orbiting its hull, a new local pose every tick). Without physics the error is 0 in every frame since 1dae8056; with the hull's body the child is 1-2 ticks ahead on both sides (before and after the branch), up to 2.4 px. With a body the parent is drawn from physics' pose of the vsync before, and _composeChildren re-places the child from the live localX/localY/localRotation columns, which logic wrote for a later frame.",
+      "next": "Capture the local pose the walk used (or the composed child) with the frame, so pre-render re-places a child under a body with the local pose of the drawn frame; the probe above (queuePoseProbe --keys) for 0 ticks off; parity test in childDrawnOnParent.test.js."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "status": "open",
+      "id": "N-715",
+      "kind": "speed",
+      "area": "pre-render",
+      "title": "preRenderWorker's _indexRows deopts 186 times while the scene warms up (none at steady state)",
+      "aliases": [
+        "_indexRows warm-up deopts",
+        "indexRows deopt"
+      ],
+      "statusText": "Found 2026-12-19 by the deopt trace asked in N-701's review (Predator, --trace-deopt): no steady deopts from the capture's statics swap; 186 at _indexRows during warm-up, as classes fill. Steady state clean, so the cost is the first seconds only.",
+      "next": "Read the deopt reasons (deoptTrace in ENGINE_CODE_RULES.md's tools): a field or array kind that changes as the first classes spawn; fix the shape in the constructor if one is the cause. Worth it only if a warm-up stall shows in a trace."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "status": "open",
+      "id": "N-716",
+      "kind": "dx",
+      "area": "demos",
+      "title": "Demos still showing older idioms after the camera sweep: a flowfield sampled by name each frame, literal ParticleEmitter.emit configs built each tick, Keyboard.w-style properties not in weed.d.ts, spawns in preload, LiquidFun bounds set from the page, setFreeTarget beside centerOn in the docs",
+      "aliases": [
+        "demos latest api rest",
+        "demos old idioms",
+        "Keyboard properties not typed"
+      ],
+      "statusText": "Listed 2026-12-19 by the demos-latest-api lane (merged with apc-child-camera), not fixed there: (1) a flowfield sampled by name every frame; (2) literal ParticleEmitter.emit config objects made each tick (garbage); (3) Keyboard.w-style properties, which demos and the engine's own Camera.isFreePanning read, are not in types/weed.d.ts: an API question for the owner (type them, or one Keyboard.isDown(key) idiom); (4) spawns in preload (carScene, littleCity); (5) liquidFunDemoScene's setWorldBounds called from the page; (6) camera.js and weed.d.ts docs still show setFreeTarget beside centerOn.",
+      "next": "Ask the owner about (3); then one commit per idiom across demos/, test:demos, and the demos drawn in motion."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "status": "open",
+      "id": "N-717",
+      "kind": "dx",
+      "area": "engine",
+      "title": "The free camera zooms toward the pointer with an ease of its own on the thread that drives it (about 60 lines, two generation bumps a frame, drawn a capture late): an anchor for the zoom in the drawn ease would remove it",
+      "aliases": [
+        "free camera zoom anchor",
+        "_zoomFreeTowardPointer"
+      ],
+      "statusText": "Found 2026-12-20 by the Fable 5.2 second review of apc-child-camera: Camera._zoomFreeTowardPointer sets the view every frame of a wheel zoom (a position set), a second ease beside the drawn one. Its jump at the zoom end (D) was fixed by resuming the follow where the zoom left the view (75b37efb); the ease itself stays.",
+      "next": "Two camera words for a zoom anchor (screen point); Camera.stepDrawnCamera keeps the anchor under its pixel while it eases the zoom, and moves the follow point with it; the free camera then only follows its point. cameraFreeZoom.test.js and cameraFreePan.test.js must pass unchanged."
     }
   ],
   "records": [
@@ -60400,6 +60506,141 @@
       "title": "A/As with the pools swapped and without --pool, keyedPack 385 000: both NEUTRAL (side B within 1.3 %), the 12-17 bias was the day's noise",
       "verdict": "answered",
       "text": "Two A/As of identical code (95d7d1fd on both sides), keyedPack n=385 000, 4 pairs each, 2026-12-19 afternoon:\n\n- Pools swapped (side A served from pool-b): NEUTRAL. logic 6.49 → 6.51 ms, paired -1.1 % (worse 2/4, cv 5/9 %); preRender 13.98 → 13.59 ms, paired -0.2 % (worse 1/4).\n- Without --pool (fresh worktree per side): NEUTRAL. preRender 12.41 → 12.09 ms, paired -1.3 % (worse 1/4); logic 5.2 ms, under the floor.\n\nSide B is not slower in either: the 12-17 bias (keyedPack logic +6.6 %, Pixi +10 %) follows neither the pool directory nor the side order. It was that day's noise, so neither revWorktree.mjs nor runPredatorAbab.mjs needs a fix. If an A/A reads side B slower again, run the same two A/As that day before changing the runner."
+    },
+    {
+      "id": "R-2980",
+      "date": "2026-12-19",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "Shadow forms round a texture id down: -1 casts nothing, where it cast texture 0's frame (CPU-run test; captures byte-identical)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene: a texture id of -1 casts nothing; it cast texture 0's frame.** The shadow programs' head took the id as\n`int(aInstTexId + 0.5)` (WGSL `i32(...)`): truncation makes -0.5 into 0, so -1 passed the table's guard (`tid >= 0`)\nand the card took texture 0's size, uv, trim and base.\n\n- Writers of -1 (spriteIndexed.js, the keyed shadow forms, GLSL and WGSL): a frame word with a piece's cast code (bit\n  30) over statics without the piece-root bit (weedS1.x bit 31), so weedPieceCast does not run; and a frame word with no\n  id (turn or mirror bits alone: gpuPack.c writes 0x1000000 for a piece root with no layers, harmless over its own\n  statics). weedPieceCast's \"none\" and a piece layer that reads nothing also give -1, but with a zero scale: no card,\n  before and after.\n- It reaches the read: Pixi draws the light slot's caster rows two frames behind its statics in the steady state\n  (lightingWorker.js: \"the rows' age, 2\"; more at lighting.updateInterval > 1), so a key that goes from an LPC or Adobe\n  character to a plain sprite (setSprite with a texture, or a slot recycled to a sprite) casts the old row's cast code\n  over the new statics for those frames: texture 0's frame (and its columns, if texture 0 has a height map) at the\n  sprite's scale and anchor.\n- Fix (f1676f9a): `int(floor(aInstTexId + 0.5))` in instancedSpriteShadow.vert.glsl and .wgsl: -1 stays -1, the guard\n  skips it, the frame has no size (every corner lands on one point), the columns' twin window and the lathe read nothing\n  for an id under 0. Every valid id (a whole number from 0) reads the same int. Cost: one floor per vertex of the shadow\n  programs (vertex stage; no per-pixel work).\n- Test: spriteIndexed.test.js \"N-709\" runs the keyed sun form and its map form (sunMapWgsl) on the CPU: before the fix a\n  cast code over a sprite's statics cast a card (corners at (80.3, 96.5) and (37.4, 85.8)); after, a cast code over a\n  sprite's statics, a frame word with a turn and no id and one mirrored with no id each land all four corners on one\n  point, while frame 0 and statics of texture 0 still cast a card. The GLSL head's id expression runs through glslAsWgsl:\n  -1 stays -1, 0, 3 and 2.9999 read 0, 3 and 3.\n- Captures: the same four compareCaptures runs as N-708's (selfShadowStressScene still, main 1eddf429 against the\n  branch, WebGL and WebGPU on the GTX 1650 and the Radeon) were byte-identical: no valid id moved.",
+      "commits": [
+        "f1676f9a"
+      ]
+    },
+    {
+      "id": "R-2981",
+      "date": "2026-12-19",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "WebGPU's steps self-shadow clamps a step past the face map to its edge texel, as WebGL's sampler does (CPU-run test of the four walks; captures byte-identical, edge ring empty)",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene: one rule at the face map's edge, clamp, on both backends.** WebGL's 'steps' march reads the face map with\ntextureLod through the render texture's sampler (Pixi's default clamp-to-edge, nearest), so a step past the map reads\nthe edge's texel; the WGSL march tested the bounds and skipped such a step. N-272 keeps the face map's edge ring empty\n(it is drawn a texel inside its edges), so both read nothing there and drew alike, but by two rules.\n\n- Picked: clamp, the cheaper that draws right. WebGL pays nothing for it (its sampler clamps; N-272 found any code added\n  to the GLSL march cost the HD 620 about 4.5 % of its frames). WebGPU's textureLoad needs a texel inside the map either\n  way: `vec2<i32>(clamp(fc * size, vec2<f32>(0.0), size - 1.0))` is the texel a nearest clamp-to-edge sample reads (the\n  same for every step inside the map), with no branch in the loop where the bounds test and its skip were. Both\n  'everyCell' walks already clamped their texel, so all four walks now read the edge alike.\n- Fix (10b56112): lightingBasic.wgsl's steps selfShadowToward; the GLSL is unchanged.\n- Test: selfShadowMarch.test.js \"N-708\" runs both walks of both backends on the CPU from a pixel next to the map's right\n  edge (its first step already past it): the ring empty, nothing shades; a height on the edge texel shades on all four\n  (before the fix: \"steps, WGSL: a height on the edge texel\" failed, WebGPU's steps skipped it); another entity's there\n  does not.\n- Captures (compareCaptures --vs 1eddf429, selfShadowStressScene ?still=1, its whole view of renders with height maps,\n  'steps' by default, --targets face,light): WebGPU on the GTX 1650 (installed Chrome) and on the Radeon (Playwright's\n  Chromium), WebGL on both: 0 of 921 600 pixels differ, and 0 texels of the face and light targets, on all four. The\n  read-back face map holds no face on its edge ring (0 of 3 996 texels, all four runs) and 1 316 of 3 988 on the ring\n  inside it: steps from those pixels do go past the edge, and both rules read nothing there.",
+      "commits": [
+        "10b56112"
+      ]
+    },
+    {
+      "id": "R-2982",
+      "date": "2026-12-19",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "No bug: the sun map's card skips a render's frame on both backends by design, its columns cast it",
+      "verdict": "answered",
+      "text": "**answered: no bug.** The N-699 note behind this row (\"sunMapWgsl over the raw shadow shader clips a frame with a render\nbase\") says the sun map's card program sends a render's frame off the map (clipOff), not that it reads a wrong frame:\n\"clips\" is the clip-off, not an animation clip.\n\n- That skip is the design, the same on both backends: sunMapWgsl and sunMapVertex insert the same clause at\n  `weed:sunCard` (`sunKind >= 3 || sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0)`), WGSL\n  through clipOff, GLSL through `gl_Position = vec4(2.0, 2.0, 0.0, 1.0)`. The columns programs (sunMapColumnsWgsl,\n  sunMapColumnsVertex) cast exactly those frames: their `solid` is the same clause.\n- No render falls between the two: a render without a height map is written with F.CARD (packedTables.js: CONTACT |\n  CARD | MAPLESS), so its base's second float is negative and its card is kept (frameBase.js N-412: it casts its card,\n  never columns).\n- Production builds the map programs only over the keyed forms (pixi/shadowMaps.js, latheShadowMap.js), where a piece's\n  layer zeroes its base before that clause on both backends (spriteIndexed.js: `if (weedPiece) aInstBase = vec2(0.0);`\n  and `if (weedCast.on) { aInstBase = vec2<f32>(0.0); }` at `weed:afterAnchor`). The raw shader's form runs only in\n  sunShadowMap.test.js, which already holds both cases on the CPU (a render's frame clipped; a render whose sheet casts its\n  card for the sun lands where renderLanding says).\n\nNo code changed, no capture: nothing differs between the twins to picture."
+    },
+    {
+      "id": "R-2983",
+      "date": "2026-12-19",
+      "time": "21:44",
+      "timeFrom": "recorded",
+      "title": "F2: the sprite batch split into src/render/batch/* (6 classes), merged; no worker 3 % worse in keyedPack, keyedPack with Pixi packing, Predator, bunnyMark 595 000",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**: F2 of BACKLOG_END_PLAN (stage 6 item 5, the big classes): InstancedSpriteBatch (src/render/instancedSpriteBatch.js, 4 183 lines) split into classes of its own under src/render/batch/ (arenaCopy, batchOpaquePass, batchRing, keyedPoses, keyedScatter, keyedStatics); the batch keeps 2 949 lines. What runs per frame is unchanged: each hot loop moved whole with its fields, behind one property load. Branch f2-batch-split (8 commits on f66752ee), merged into main as 6da80ddf on 2026-12-19.\n\nABAB against f66752ee, 4 pairs each, --src, both sides from worktrees, owner Pixi (renderer):\n- keyedPack 385 000: NEUTRAL (renderer 3.51 → 3.45 ms, under the floor; preRender 12.57 → 13.16 ms, +2.7 % worse 2/4, cv 6/11 %).\n- keyedPack 385 000, Pixi packing: KEPT (renderer 6.09 → 5.58 ms, -4.6 % worse 0/4; preRender -6.3 %; logic -8.5 %, cv 15/12 %).\n- Predator: NEUTRAL (every worker under the floor, within ±6 %).\n- bunnyMark 595 000: KEPT (renderer 7.91 → 7.51 ms, -3.7 % worse 1/4; preRender -4.7 %; logic -4.6 %). Run while the owner played a game; it is redone in the night queue and a note follows.\nNo worker 3 % worse in any scene (plan rule 3). Suites on main + F2 before the merge: lint 0, test:node 5123 pass / 0 fail, test:demos 227; the overlap with the shadow-edges merge (shader tests and F2's 30 test files) 205 of 205 on the merged tree."
+    },
+    {
+      "id": "R-2984",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-700 fixed: a body-less child and its parent always from one logic frame (logic composes the trees, the frame captured whole); turret offset 0 in every frame",
+      "verdict": "kept-hygiene",
+      "text": "Fixed on apc-child-camera by N-711 and N-701 together, not by a pass in pre-render as the row's next proposed. Logic now composes every entity tree itself, at the end of its frame (N-711: physics' walkChildren is gone, so a scene without physics composes its children too), and the last logic worker to end the frame copies every pose of that frame, children included, into the capture pre-render draws from (N-701). A child and its parent are always read from the same logic frame: the walk runs only in the wasm kernel, and there is no live column left for two paths to disagree on. With a logic frame held, pre-render re-places a child only when its parent is drawn apart from Transform's columns (a body's latched pose); a child under a body-less parent keeps the pose logic composed (1dae8056).\n\nNumbers: parentFollowScene's probe (queuePoseProbe, the published queue's rows of the hull and its turret, 600 frames) puts the turret's offset from its hull at 0 in every frame, with the plain art and the APC art, with and without the hull's body and without physics; before, 8 screen px in the frames where logic's tick landed between the two reads. With ?local=animated (the turret orbiting its hull, a new local pose each tick), physics off: 0 px error and 0 ticks off in 481 of 481 frames; before 1dae8056, 173 of 481 frames a tick ahead (up to 1.2 px). Under a body (body=1) the child's animated local pose is still 1-2 ticks ahead (up to 2.4 px), on both sides: filed as its own row. The film: see N-702's record.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2985",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-701 fixed: pre-render draws the logic frame of the vsync before, whole (poses, children, camera); no measurable lag (Predator 35.57 -> 35.33 ms); capture copy 20 us in Predator; second Fable review's B1, B2, C-F fixed",
+      "verdict": "kept-hygiene",
+      "text": "Fixed on apc-child-camera. Each worker draws or acts on the frame of the refresh before, whole:\n\n- Physics stamps each pose it publishes with its frame's start, and pre-render takes the pose of the vsync before (pickFrameByTime in poseSlots.js, the one picker for poses and captures), not the newest.\n- Logic marks each frame's start in the command ring, so physics takes all of one logic frame's commands in one step, never half a frame's (the mark is not counted as a command).\n- The last logic worker to end a frame copies x, y, rotC, rotS, z, life and active, children included, plus the camera's 17 floats, the sim time and the input stamp, into a 3-slot capture in the render queue's memory (logicCapture.js). x/y/rotC/rotS/z are copied only over each class's live span (setCaptureRanges). Pre-render draws the slot of the vsync before and lets it go at its frame's end (releaseCapture); logic0's pause() and afterManualStep() set an explicit PAUSED word, which each capture clears (no 200 ms stale time).\n- A light's halo, its pool pose and its flyer margin need its entity active in the drawn frame (47d72428, dc03e1a1).\n- The fourth point (a body-less follow eased once): the camera redesign, its own record.\n\nCosts. The span copy: the capture kernel -69 % (Predator 64.7 -> 20 us a frame); crowd 5 logic 5.50 -> 5.19 ms, 4 of 4 pairs, below the 6 ms floor (hygiene). Life copied only when a life ended since the slot was written (BunnyMark C 100 000: logic -13.5 %, preRender -40 % against the first capture). Pose times 30-bit: 0 to 3 B a frame allocated once warm. Latency, input to photon by the latency stamp, A (before the capture) vs B: Predator 35.57 vs 35.33 ms, parentFollow ?physics=0 33.63 vs 33.47 ms, about 2.0-2.1 frames both sides: the drawn-frame rule costs no measurable lag. Deopts: none steady from the statics swap; 186 warm-up deopts at preRenderWorker's _indexRows, filed as its own row. dropGoneEntities was left as it is (0.07 % of pre-render).\n\nSecond review by a Fable 5.2 agent before the merge. Probes on the APC scene, with and without a body and without physics: 0 stalls, turret offset 0, camera and hull from one logic frame. Tests: logicCapture.test.js (ring, pick by time, lives counter, wrap, pause through the logic worker), posePick, commandFrameMark, posePublish.wasm, partsDrawnWithSprite, flyerShadowCull, childDrawnOnParent.\n\nSecond review by the same Fable 5.2 agent (read-only, 4492352b..2d1697a4), each fix with its test: B1, captures starved with two or more logic workers whose frames overlap for good (no frame end left none busy, and the late path posed the trees without capturing): a late worker now captures at each frame end until another poses them (d523af9d). B2, pre-render binned the static scenery grid from the held frame's columns against the live counter, so a static entity spawned in the next logic frame stayed out of the grid: each slot carries the counter read before its copy (7de3fb7b). C, a follow held only the entity's slot: a despawn now ends it (f5d2fe37). F, a write under a zoom set racing a drawn frame started from where the follow began (f5d2fe37). D, the free camera jumped the pan's lag (60 px in the test) when a wheel zoom ended while panning: its follow resumes from where the zoom left the view (75b37efb). E, the first capture after a pause was passed over for the frame before it (9118b142). Not taken: reading the old followEntity order with a warning (one API; the owner's game pins 0.22.0 and changes its call when it moves); physics' child list dropping cos, sin and turn (its kinematic drive reads them). frameStillClaimed moved into the tests. The free camera's zoom as an anchor in the drawn ease: filed as its own row.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2986",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "Camera follow a mode eased once a drawn frame in pre-render: followEntity(index, smoothing, lookAheadSec), follow(x, y, smoothing), no dtRatio, a new follow starts on its target, with a body, without one or without physics",
+      "verdict": "kept-hygiene",
+      "text": "The camera's follow is now a mode the owner asked for (2026-12-19): Camera.followEntity(index, smoothing, lookAheadSec = 0) and Camera.follow(x, y, smoothing), one call, eased in pre-render's latchCamera toward the entity's drawn pose (Camera.stepDrawnCamera), k = 1 - (1 - smoothing)^(dtMs / 16.67), so the ease is the same at 60 and 144 Hz; smoothing 1 locks. No dtRatio on any camera API. It works the same with a RigidBody, without one, and without physics. The drawn camera lives at words 18..22 of the camera block (FLOAT_COUNT 24, a seqlock at 23); the getters and the screen helpers read it. A position set ends a follow; setZoom keeps the centre and the follow; hitstop freezes the ease. A new follow (another entity, a point after none, any follow after a position set) starts on its target, its first drawn frame there (look-ahead included, deadzone not), then eases; an entity not yet drawn is snapped to on its first drawn frame; calling it again each tick does not re-snap.\n\nProbe (parentFollowScene): follow=once without physics was off screen before (the hull drove out of view), now 672.0 px eased; with a body the smoothing shows; rigid 640; the turret's offset 0 in every frame. The demos moved to one follow call (carScene, destructibleTerrain, planetPhysics, planetScene, platformer, mamushkaDig, landing, predator), no setFreeTarget beside centerOn (21 demos), Bichos without its hand camera; the APC scene is a demo (demos/apcScene). Tests: cameraFollowDrawn.test.js (60 and 144 Hz, new follow, another entity, after a position set, an entity not yet drawn, a point), predatorSquadCamera.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2987",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-702 answered: filmed beside v0.22.0, no frame drops the turret; the vanish was the shake (N-700, N-701)",
+      "verdict": "answered",
+      "text": "Filmed as the row asked (filmScene --jumps --keep-frames, installed Chrome on the GTX 1650, 10 s at 60 fps a side): parentFollowScene ?art=apc&motion=steer (the demo's pictures and driving: the hull moved by this.x along its heading and its rotation set every tick, the turret its child aiming round), v0.22.0 (left) beside apc-child-camera at bc9c2266 (right).\n\n- With the hull's body (?body=1&follow=once, the owner's workaround): 599 frames a side, 2 one-frame jumps on v0.22.0 and 4 on the branch, at the same moments (frames 260, 318, 377, 436: one a second). Every strip (prev | frame | next) shows the hull turning to its next of 8 directions, the turret on it in all three frames: the detector counts a direction change, which the scene makes once a second on both sides.\n- Without physics (?physics=0&follow=ease, the demo before the workaround: followEntity every tick with 0.2): 598 and 600 frames, 3 and 4 jumps, the same direction changes at the same moments.\n- Without physics and one followEntity in onSpawned (?follow=once): the camera stays where it started on both sides (a body-less follow is one call's ease, N-701's fourth point), the hull drives out of the view: nothing to judge.\n\nNo frame on either side draws the hull without its turret. The vanish the handoff reported was not seen; what the owner described is the shake, N-700 (the turret a logic tick off its hull) and N-701 (the camera and the hull from different logic frames), which the probes count: 0 stalls and a turret offset of 0 in every frame on the branch. Closed into N-700.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2988",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-711: logic composes the entity trees after its ticks, physics' walkChildren gone; the walk in wasm (kernel 78.7 -> 52.7 us at 4 000 children; parentStress logic -24 %)",
+      "verdict": "kept-kernel",
+      "text": "Logic composes the entity trees, on apc-child-camera: 6223067b..c1d74301 (physics' walkChildren gone: a scene without physics composes its children, and a body-less child is posed by the same worker that moves its parent, in the same frame), then in WebAssembly (c1d74301, wasm/childCompose.c, four walks: u16 or u32 ids, with or without bodied entries in the list). The kernel's arithmetic is the JavaScript's in doubles, its sin and cos musl's (0 ulp against V8's Math.sin/cos over the test's angles); orphans and angles past 2^20 * pi/2 go back to the JavaScript caller, which alone writes the orphan ring; NaN does not loop. The list lives in a childWalk region of the engine block (26 B an entity) every logic worker shares: a worker that did not build it adopts it when its version matches.\n\nKernel (tests/bench/childComposeMicrobench.mjs through the shipped client, 4 000 children, 4 of 4 pairs each): pairs 78.7 -> 52.7 us, fan 76.3 -> 51.8, turning children 138.1 -> 64.9 and 132.9 -> 65.4. Found on the way: E-691 (columns a multiple of 4 KB apart at 1024 * k entities: 4K aliasing, the walk 3x slower in both languages).\n\nScene (parentStressScene ?children=8, so 3 000 parents and 24 000 children: the ABAB runner keeps the last --query only, so the ?parents=6000 asked for was not applied, in this sitting and the earlier one), 6ced2ed7 -> c1d74301, ABAB --early, quiet machine: logic 1.375 -> 1.040 ms (-24.4 %, 4 of 4); physics 1.222 -> 1.227, preRender 3.404 -> 3.369, spatial 1.317 -> 1.267, renderer 0.580 -> 0.576 (flat). Below the stress floor of 6 ms, so the runner reads NEUTRAL; the kernel's gain is the verdict (kept-kernel), the scene's -24 % on logic its evidence. An earlier sitting with commits made during it read 1.527 -> 1.216 (-20.4 %, 4 of 4).\n\nAllocation: the heap sampler (Chrome, 8 s and 40 s warmups) finds no site in the child walk, its kernel client or ChildLinks in logic, in parentStress, the APC scene with and without physics, and BunnyMark C. Tests: tests/node/childComposeWasm.test.js (7: shapes, kinematic, orphans and subtree, huge and NaN angles, u32 ids, two workers sharing the list, a column outside the memory). parentStressScene still overflows the Box2D command ring at its spawn burst on both sides (3 000 bodies at once; N-167's scene-side fix, not applied to this stress scene).",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2989",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-711: the child walk wasm only, SIMD four entries a group in floats, loads before stores, a SIMD sincos (4 000 children: JS 69.5 / scalar 46.0 / SIMD 19.0 us; turning 125.7 / 61.1 / 25.4)",
+      "verdict": "kept-kernel",
+      "text": "The child walk is now wasm only (logic's one walk); the JavaScript walk moved to tests/reference/childWalk.mjs, the reference the kernel's tests hold it to (0 ulp against walkInFloats). Floats throughout, no FMA (-ffp-contract=off), so a child comes out the same whichever path takes it. Four entries a group in SIMD when all four are plain (active, not queued, parent active in the life they were linked in, no parent among the group's own children): whole-vector loads and stores where the entities are consecutive, the parent's value spread for a fan, else lane by lane; every load before any store, so a store does not alias a later load in the 4 KB check (E-691). A changed localRotation's cos and sin are a SIMD sincos (Cephes' sinf and cosf on [-pi/4, pi/4], about an ulp), musl's in doubles past 8192 rad. Orphans and angles past 2^20 pi/2 still go back to the caller. Physics keeps a child list only with a kinematic child (LINK_KINEMATIC).\n\nKernel, 4 000 children, JS / scalar wasm / SIMD wasm (us): Node, pairs fixed 69.5 / 46.0 / 19.0, pairs turning 125.7 / 61.1 / 25.4; interleaved -11 % and mixed -45 % against the scalar wasm (Chrome: mixed -54 %, pairs fixed 4.9x and turning 9.9x the JS). engine.wasm 380 -> 393 KB. Tests: childComposeWasm (shapes, kinematic, orphans and subtree, huge and NaN angles, u32 ids, two workers sharing the list, a column outside the memory), parentTreeKinematic.wasm, transformParent, childDrawnOnParent.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2990",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "N-712 fixed: physics keeps its own copy of each body's pose, logic's teleports write no column, a resting body keeps its bits; stalls 22-23 -> 0 of 600 frames; Predator physics -4.5 %",
+      "verdict": "kept-hygiene",
+      "text": "Fixed on apc-child-camera with the Box2D fork's weed-pose-shadow (d48d9a6, 79cd35d, c6b6926, 3a45cd3) and WeedJS 6223067b, df02ee25.\n\nCause, two parts. (1) Logic's pose setters wrote Transform's x, y, rotC, rotS, the very columns Box2D publishes a body's pose from, so a body moved by this.x had its pose overwritten by physics' next publish with the pose of the step before: the hull jumped 0, 4 or 8 px a frame. Physics now keeps its own copy of every body's pose (g_pose, 16 B a body), a teleport commanded by logic (body_teleport) writes no column, and a velocity command exports only velocities and sleeping. A body born in the place of another in the same sync (bornOver) still writes its columns back (body_set_transform), or the newcomer kept the dead one's pose (spawnDuringStep). (2) Two leftovers the probes found after that: Box2D's finalize renormalized q and recomputed p from the center for a resting body, moving its float bits every step; and a teleported body fell asleep every 30 frames, and the fell-asleep export wrote the pose again. Finalize now keeps a body's pose bits when the step neither moved nor turned it, and the fell-asleep export writes the pose only when it differs from g_pose.\n\nNumbers (parentFollowScene, 600 frames, frames whose hull travelled under 2 px, a stall): plain hull with a body, ?motion=steer: 22 before, 8 after the finalize fix, 0 after both; the APC art with a body: 23, 11, 0. Drive, steps, velocity, no physics and steer rigid: 0 stalls, 0 jumps. tests/node/teleportedBodyExport.test.js fails on the old wasm (156 and 33 frames written) and passes.\n\nGates (d5384f76 against df02ee25, ABAB --early): liquidFunStress ?water=1.5 physics 6.708 -> 6.695 ms, NEUTRAL; liquidFunBodyCouple 6 pairs 6.024 -> 5.955 ms (-1.1 %, mixed pairs: noise; a first 4-pair run read +4.4 % with pairs +10.4, +10.1, -2.1, +3.3); Predator physics 2.433 -> 2.324 ms (-4.5 %, 4 of 4). Both Box2D builds (SIMD and not) shipped. Residual, by design: a body moved both by physics (its velocity, a contact) and by logic's setters in one frame takes the last writer's pose.",
+      "commits": [
+        "8edd8735"
+      ]
+    },
+    {
+      "id": "R-2991",
+      "date": "2026-12-20",
+      "time": "00:41",
+      "timeFrom": "recorded",
+      "title": "E-691 measured (Zen 2): collect -10 to -26 %, emit -7 to -12 %, the child walk ~3x at 1 024 x k entities; bunnyMark 65 535 preRender -9.5 %; physics, bullets, spatial, capture unaffected; fix on its own branch",
+      "verdict": "note",
+      "text": "Measured on the Ryzen 7 4800H (Zen 2), Node 24 / Chrome 159, 2026-12-19 (the alias lane). Columns of one structure laid back to back (schemaLayout.js laySchema, wasmMemoryMap layoutRegions, Box2D's state channels in wasm_wrapper.c, pose_publish.c pose_column, the weed pose payload, logicCapture slots, transformLayout's link region, liquidFunRender) start at the same address mod 4096 when their count is a multiple of 1024: L1 set conflicts (8-way: more than about 8 columns at one index thrash) and 4K aliasing (a load waits on an older store with the same low 12 bits).\n\nPacked vs columns skewed 64 B, 8192 entities:\n- probe, read 12 columns: 1.45x (Node) / 1.13x (Chrome); read 8 + write 4: 1.94x / 1.96x; store at i+4096 then load at i: 2.46x / 2.02x. 8 columns or fewer: no effect.\n- collect kernel (preRenderCollectWasm): wasm bunny -26 %, holes -12 %, sparse -11 %, all -5 % (5 of 5); JS -10 to -15 %. Same at 65536. No effect at 262144 (R-0585).\n- emit kernel: wasm -9 % (5 of 5).\n- child walk (childComposeMicrobench): about 3x; the SIMD walk now loads before it stores.\n- no effect: bullet tick (shipped wasm), the capture copy, Box2D step and export, pose publish and snapshot, spatial. At 65536, pose publish packed was faster (1.06 vs 1.13).\n- scene: bunnyMark 65535 vs 65551 bunnies, 3 alternated pairs, detailed stats: COLLECT_MS -14 %, EMIT_MS -7 %, preRender STEP -9.5 % (about 0.1 ms), 3 of 3. Predator (43 625) is not exposed.\n\nNext (owner 2026-12-19: on its own branch): one helper, nextColumnByte(end) = ((end + 63) & ~63) + 64 (renderQueueLayout's rule, E-113), in laySchema, layoutRegions (a line per region), Box2D's channel stride (both builds, LiquidFun gate), pose_column with its JS views, the capture slots, the link region and liquidFunRender; the benches with their own layouts too. Tests on renderQueueColumnSkew.test.js's pattern for each structure. Gate: the collect and emit kernels at 8192 and 65536, publishPose at 65536, bunnyMark at 65536 vs 65552. Bench knobs merged: bulletTickWasmMicrobench --pool, logicCaptureMicrobench --entities."
     }
   ],
   "leads": [

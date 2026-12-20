@@ -140,7 +140,6 @@ export class BurningBoxesScene extends WEED.Scene {
     // stacked on it; the middle of the world showed only the dark cave.
     const viewY = this.config.worldHeight * 0.72 - 250;
     Camera.setFree(true, { panSpeed: 10, zoomSensitivity: 0.001 });
-    Camera.setFreeTarget(cx, viewY);
     Camera.centerOn(cx, viewY);
   }
 

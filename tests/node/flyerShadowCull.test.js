@@ -236,3 +236,34 @@ test('every flyer whose lamp shadow falls in the view, within the lamp\'s reach,
     Query.queryActiveEntities = realQuery;
   }
 });
+
+test('N-701: a lamp whose entity the drawn frame has not got (spawned since logic captured it) widens no margin', async () => {
+  const columns = {};
+  for (const name of ['active', 'castShadows']) columns[name] = new Uint8Array(N);
+  for (const name of ['radius', 'shadowRange', 'elevation']) columns[name] = new Float32Array(N);
+  const before = Object.fromEntries(Object.keys(columns).map((name) => [name, LightEmitter[name]]));
+  const realFrame = Query.queryPublishedFrame;
+  const realQuery = Query.queryActiveEntities;
+  try {
+    const s = await scene();
+    Object.assign(LightEmitter, columns);
+    s.pre._queryLightEmitter = [LightEmitter];
+    Query.queryPublishedFrame = () => 1;
+    Query.queryActiveEntities = (q) => (q === s.pre._queryLightEmitter ? Uint16Array.of(0) : []);
+    Sun.enabled = false;
+    columns.active[0] = 1;
+    columns.castShadows[0] = 1;
+    columns.radius[0] = 800;
+    columns.elevation[0] = 100;
+    s.put(1, 100, 100, 50); // something in the air
+    s.pre._findFlyers();
+    assert.equal(s.pre._land[3], 800, 'in the drawn frame: its reach counts');
+    s.v.tActive[0] = 0; // the held frame's copy: the lamp's entity not in it
+    s.pre._findFlyers();
+    assert.equal(s.pre._land[3], 0, 'not in the drawn frame: nothing');
+  } finally {
+    Object.assign(LightEmitter, before);
+    Query.queryPublishedFrame = realFrame;
+    Query.queryActiveEntities = realQuery;
+  }
+});

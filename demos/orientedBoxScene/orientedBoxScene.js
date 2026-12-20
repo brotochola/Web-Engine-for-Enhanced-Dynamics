@@ -72,12 +72,9 @@ export class OrientedBoxScene extends WEED.Scene {
         const viewHeight = (Camera.canvasHeight || 640) / (Camera.zoom || 1);
         const cy = this.config.worldHeight - viewHeight / 2;
         Camera.setFree(true, { panSpeed: 10 });
-        Camera.setFreeTarget(cx, cy);
         Camera.centerOn(cx, cy);
 
     }
-
-    
 
     createNewGame() {
         for (let i = 0; i < this.numberOfBoxes; i++) {

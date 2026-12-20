@@ -10,7 +10,9 @@
 //
 // The step's export can also land between two setters of one logic frame (this.x = a; this.y = b). A pose command
 // sends only the axes its setter wrote (NaN for the rest, which physics takes from the body as it applies it), so the
-// export cannot slip its pose into the second command and undo the first.
+// export cannot slip its pose into the second command and undo the first. N-712: the export writes only a body Box2D
+// moved, and the pose physics publishes is the one Box2D exported, so a body at rest that logic moves keeps logic's write
+// in its columns and is drawn where the body is.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld } from '../helpers/saveWorld.mjs';
@@ -94,6 +96,8 @@ async function physicsOf(gravityY = 0) {
   logic.reportReady = () => {}; // this world has no page to load
   logic.handleCustomMessage(ready);
   const cmdI32 = new Int32Array(ready.commandSab);
+  const capacity = worker.fn('get_body_capacity')();
+  let poseOut = 0;
   let callsAt = 0;
   let stepId = 0;
   /** The entities whose body the last step made, or destroyed. */
@@ -112,6 +116,12 @@ async function physicsOf(gravityY = 0) {
       return (Atomics.load(cmdI32, RING_READ) - read) | 0;
     },
     made: () => bodies('create_body_circle'),
+    /** Entity i's x in the pose physics publishes (publish_pose: what pre-render draws a body at). */
+    publishedX(i) {
+      if (poseOut === 0) poseOut = malloc(capacity * 16);
+      worker.fn('publish_pose')(poseOut, 0);
+      return new Float32Array(worker.memory.buffer, poseOut, capacity)[i];
+    },
     destroyed: () => bodies('destroy_body'),
     /** Commands claimed that no drain has taken yet. */
     queued: () => (commandRingWritePosition(cmdI32) - Atomics.load(cmdI32, RING_READ)) | 0,
@@ -238,6 +248,9 @@ test('set x, then the step writes its pose over the columns, then set y: the bod
   try {
     const i = spawnBall(50, 0);
     const old = spawnBall(150, 0);
+    // Moving, 1 px a step: the step's export writes only a body that moved (N-712), and these move.
+    ballAt(i).setVelocity(60, 0);
+    ballAt(old).setVelocity(60, 0);
     physics.step();
 
     const drained = physics.step({
@@ -250,15 +263,45 @@ test('set x, then the step writes its pose over the columns, then set y: the bod
     });
     assert.equal(drained, 0);
     // Physics's step ended: its export wrote each body's pose over the columns logic wrote.
-    assert.deepEqual([Transform.x[i], Transform.x[old]], [50, 150], 'the export landed between the two setters');
+    assert.ok(near(Transform.x[i], 52) && near(Transform.x[old], 152), 'the export landed between the two setters');
     // Then set y.
     ballAt(i).y = 40;
     Transform.y[old] = 40;
     enqueuePoseOf(old);
 
     physics.step();
-    assert.deepEqual(wholeState(i).slice(0, 2), [80, 40], 'set x and set y both reach the body');
-    assert.deepEqual(wholeState(old).slice(0, 2), [150, 40], "the old second command carried the export's x: set x was lost");
+    const [ix, iy] = wholeState(i);
+    const [ox, oy] = wholeState(old);
+    assert.ok(near(ix, 81) && near(iy, 40), `set x and set y both reach the body: ${ix}, ${iy}`);
+    assert.ok(near(ox, 153) && near(oy, 40), `the old second command carried the export's x: set x was lost: ${ox}, ${oy}`);
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
+test("a body at rest that logic moves while the world steps keeps logic's write in its columns, and its teleport is drawn where the body is (N-712)", async () => {
+  const physics = await physicsOf();
+  try {
+    const i = spawnBall(50, 0);
+    physics.step();
+    for (let k = 1; k <= 5; k++) {
+      // Logic's frame, while Box2D steps (this step drained the frame before's commands): the next place, every frame
+      // (the APC demo's hull, moved by this.x).
+      physics.step({
+        world: () => {
+          ballAt(i).x = 50 + 4 * k;
+          ballAt(i).rotation = 0.1 * k;
+        },
+      });
+      // The step's export compares the body with the pose it last exported, not with the columns: it leaves logic's
+      // write, whose command the next step applies, and the pose it publishes is the body's.
+      assert.equal(Transform.x[i], 50 + 4 * k, `frame ${k}: logic's x stays`);
+      assert.ok(near(angleOf(i), 0.1 * k), `frame ${k}: and its rotation: ${angleOf(i)}`);
+      assert.equal(physics.publishedX(i), 50 + 4 * (k - 1), `frame ${k}: published at the body's x, a command behind`);
+    }
+    physics.step();
+    assert.equal(physics.publishedX(i), 70, 'the last command applied');
+    assert.ok(near(angleOf(i), 0.5), `and the last rotation: ${angleOf(i)}`);
   } finally {
     bindCommandRing(null);
   }
@@ -288,6 +331,39 @@ test('setPosition with the export landing right after it: the body goes there an
   }
 });
 
+test("the commands physics applies write no pose over logic's columns: logic's next value, written before the drain, stays (N-712)", async () => {
+  const physics = await physicsOf();
+  try {
+    const i = spawnBall(50, 0);
+    physics.step();
+    // Logic's frame: set x, its command sent. Then its next frame's set x writes the column, and physics drains the
+    // first command before that setter reads the column back for its own (an echo of 54 there sent 54 twice, and the
+    // body stood still a frame, then jumped two).
+    ballAt(i).x = 54;
+    Transform.x[i] = 58;
+    let drainedX = NaN;
+    physics.step({ world: () => (drainedX = Transform.x[i]) });
+    assert.equal(drainedX, 58, "the teleport's drain left logic's column alone");
+    assert.equal(Transform.x[i], 58, 'so did the step, the body at rest');
+    assert.equal(physics.publishedX(i), 54, 'the body is drawn where Box2D has it');
+    // A velocity command and a rotation command leave the position alone too.
+    ballAt(i).vx = 1;
+    ballAt(i).rotation = 0.5;
+    Transform.x[i] = 62;
+    let published = NaN;
+    physics.step({
+      world: () => {
+        drainedX = Transform.x[i];
+        published = physics.publishedX(i);
+      },
+    });
+    assert.equal(drainedX, 62, 'nor did a velocity or a rotation command write it');
+    assert.equal(published, 54);
+  } finally {
+    bindCommandRing(null);
+  }
+});
+
 test('set rotation then set x in one frame keeps the rotation, also when the export lands between them', async () => {
   const physics = await physicsOf();
   try {
@@ -303,7 +379,8 @@ test('set rotation then set x in one frame keeps the rotation, also when the exp
         ballAt(q).rotation = 1;
       },
     });
-    assert.ok(near(angleOf(q), 0) && Transform.x[p] === 50, 'the export put both poses back in the columns');
+    // N-712: the export writes a body only when Box2D moved it, so neither at rest is written back over logic.
+    assert.ok(near(angleOf(q), 1) && Transform.x[p] === 120, "the export left logic's writes in the columns");
     ballAt(q).x = 220;
 
     physics.step();

@@ -53,6 +53,16 @@ function bootCamera(rot = 0, zoom = 1) {
   globalThis.Camera = Camera;
 }
 
+/**
+ * A camera word written as the camera's own writes are, under its lock, so every reader's view of the camera sees it
+ * (the screen helpers and the ear cache the view on the lock's count), without a setter's clamp or centre-keeping.
+ */
+function writeCameraWord(index, value) {
+  Camera._followWriteBegin();
+  Camera._data[index] = value;
+  Camera._followWriteEnd();
+}
+
 /** SoundManager with voices, one channel, and a mixer on its buffers; `tone` (asset 'tone') is a constant 0.5. */
 function boot(slots = 8) {
   globalThis.sampleRate = RATE;
@@ -152,7 +162,7 @@ test('AU-5: a voice with a place follows the camera block by block, ramped', () 
     const near = run().L[BLOCK - 1];
     assert.ok(near > 0.3, `at the ear: ${near}`);
     // The camera moves 600 px away: half as loud, reached by the block's end, not at its start.
-    Camera._data[1] += 600;
+    writeCameraWord(1, Camera._data[1] + 600);
     SoundManager._writeEar();
     const { L } = run();
     assert.ok(Math.abs(L[0] - near) < 0.02, `the block starts where the last ended: ${L[0]} vs ${near}`);
@@ -191,7 +201,7 @@ test('AU-5: a loop out of earshot keeps its slot, silent and unmixed, and sounds
     assert.ok(run().L.every((s) => s === 0));
     const cursor = SoundManager._f64[cursorWord(voice)];
     assert.equal(cursor, BLOCK, 'its place in the recording goes on');
-    Camera._data[1] += 8000;
+    writeCameraWord(1, Camera._data[1] + 8000);
     SoundManager._writeEar();
     run();
     assert.ok(run().L[BLOCK - 1] > 0.3, 'heard once the camera is there');
@@ -291,11 +301,11 @@ test('AU-7: a channel\'s low-pass closes as the camera zooms out, and cutoffHz s
     const voice = playTone(sineId, SoundManager._resolveChannel('sfx'));
     const open = sinePeak(run);
     assert.ok(open > 0.3, `zoom 1: open (${open})`);
-    Camera._data[0] = 0.25;
+    writeCameraWord(0, 0.25);
     SoundManager._writeEar();
     const closed = sinePeak(run);
     assert.ok(closed < open * 0.05, `zoom 0.25: 12 kHz through a 500 Hz low-pass (${closed})`);
-    Camera._data[0] = 1;
+    writeCameraWord(0, 1);
     SoundManager._writeEar();
     SoundManager.channel('sfx').cutoffHz = 2000;
     assert.equal(SoundManager.channel('sfx').cutoffHz, 2000);

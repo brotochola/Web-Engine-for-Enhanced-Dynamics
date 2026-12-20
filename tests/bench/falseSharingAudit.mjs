@@ -212,7 +212,7 @@ export const WRITERS = {
   'sab.gamepadData': { w: [c('main', 'frame', 'src/core/scene.js:2833', 'only when connected')], r: [c('logic', 'frame')] },
   'sab.inputData': { w: [c('main', 'event', 'src/core/scene.js:2690')], r: [c('logic', 'frame')] },
   'sab.clockData': { what: 'time scale f32, seqlock, sim clock', w: [c('main', 'frame', 'src/core/timeScale.js:163')], r: [c('logic', 'frame')] },
-  'sab.cameraData': { what: '17 f32, seq at word 16', w: [c('main', 'frame', 'src/core/camera.js:233', 'Camera.follow every frame (cameraController.js:66), seqlock')], r: [c('preRender', 'frame'), c('pixi', 'frame'), c('logic', 'frame')] },
+  'sab.cameraData': { what: '24 f32: words 0..17 (seq at 16), the drawn camera 18..22 (seq at 23)', w: [c('main', 'frame', 'src/core/camera.js:919', 'Camera.follow every frame (cameraController.js:80), seqlock'), c('preRender', 'frame', 'src/core/camera.js:840', 'the drawn camera every frame, its own seqlock')], r: [c('preRender', 'frame'), c('pixi', 'frame'), c('logic', 'frame')] },
   'sab.sunData': { w: [c('main', 'event', 'src/core/sun.js:167')], r: [c('preRender', 'frame'), c('pixi', 'frame')] },
   'sab.typeListVersions': { w: [c('logic', 'event', 'src/core/gameObject.js:780', 'logic0, per type list change')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1545')] },
   'sab.queryVersion': { w: [c('logic', 'event', 'src/core/querySystem.js:928')], r: [c('logic', 'frame'), c('spatial', 'frame', 'src/workers/spatialWorker.js:835')] },

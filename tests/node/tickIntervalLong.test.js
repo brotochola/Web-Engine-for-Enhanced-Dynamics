@@ -35,7 +35,7 @@ test('tickInterval 300 on a type with CameraInOutListener: each entity ticks eve
       config: { ...scene.config, logic: { staggeredUpdates: true } }, globalEntityCount: N, gameObjects: new Array(N).fill(null),
       totalLogicWorkers: 1, workerIndex: 0, nonDecimatedTypes: [], decimatedTypes: [], tickAllTypes: [], tickAllBucketTypes: [],
       directionalTypes: [], previousScreenVisibility: new Uint8Array(N),
-      _drainSpawnCommandRing() {}, processListUpdates() {}, _latchDisplayPose() {}, checkScreenVisibility() {},
+      _drainSpawnCommandRing() {}, processListUpdates() {}, checkScreenVisibility() {},
     });
     globalThis.self.Lighthouse = Lighthouse;
     Lighthouse._activeList = new (EntityIdArray())(1 + N);

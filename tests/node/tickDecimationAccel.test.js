@@ -77,7 +77,6 @@ test('logicWorker replaces the accelerations on tick and does not scale them by 
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
-  w._latchDisplayPose = () => {};
   w.sendListUpdatesToLogic0 = () => {};
   const savedNextTick = GameObject.nextTick;
   try {

@@ -17,7 +17,7 @@
  *   wasm_lean     both
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/bulletTickWasmMicrobench.mjs --variants js,wasm,wasm_hoist,wasm_nostamp,wasm_lean --rounds 5
- *   node tests/bench/bulletTickWasmMicrobench.mjs --variant wasm [--output path]
+ *   node tests/bench/bulletTickWasmMicrobench.mjs --variant wasm [--pool 40000] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/bulletTickWasmMicrobench.mjs [--args '{"variants":["js","wasm","wasm_lean"]}']
  */
 import { mulberry32 } from './benchMath.js';
@@ -35,7 +35,12 @@ const KERNELS = {
 };
 const SIDES = ['js', ...Object.keys(KERNELS)];
 
-const POOL = 40000;
+/**
+ * The pool's slots: bulletStressScene's 40 000. `--pool N` (Chrome: `args.pool`) sets another, every case's live
+ * bullets with it (sparse a tenth): a multiple of 1 024 (Predator's 2 048, bulletStormScene's 8 192) puts the bullet
+ * columns a multiple of 4 KB apart.
+ */
+let POOL = 40000;
 const WORLD_W = 4000;
 const WORLD_H = 3000;
 const WALL = 48;
@@ -50,6 +55,16 @@ const CASES = {
   pieces: { live: POOL, pieces: true },
   crowd: { live: POOL, props: 8000 },
 };
+
+/** `--pool`: the pool's slots and each case's live bullets. */
+function usePool(slots) {
+  if (!(slots > 0 && slots <= 65535)) throw new Error(`--pool ${slots}: 1 to 65 535 slots`);
+  POOL = slots;
+  CASES.storm.live = slots;
+  CASES.sparse.live = Math.round(slots / 10);
+  CASES.pieces.live = slots;
+  CASES.crowd.live = slots;
+}
 
 export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_tick') {
   const c = CASES[caseName];
@@ -193,6 +208,7 @@ function medianOf(values) {
 
 /** chromeKernel.mjs entry. */
 export async function run(args = {}) {
+  if (args.pool !== undefined) usePool(Number(args.pool));
   const cases = args.cases || Object.keys(CASES);
   const sides = args.variants || SIDES;
   const rounds = Number(args.rounds ?? 7);
@@ -261,6 +277,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
     const args = parseArgs();
     const variant = String(args.variant || 'wasm_lean');
     if (variant !== 'js' && !KERNELS[variant]) throw new Error(`unknown variant ${variant}`);
+    if (args.pool !== undefined) usePool(Number(args.pool));
     const cases = {};
     let checksum = 2166136261;
     let tier = null;
