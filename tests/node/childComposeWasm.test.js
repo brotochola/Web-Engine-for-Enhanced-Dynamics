@@ -1,6 +1,7 @@
 // N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c through childComposeClient.js), the only
-// one, against the JavaScript walk it replaced (tests/reference/childWalk.mjs), on two copies of one world: the same poses
-// to the bit, the same orphans queued, the same children left alone. And two logic workers on the one list in the
+// one, against its arithmetic in JavaScript (tests/reference/childWalk.mjs walkInFloats), on two copies of one world: the
+// same poses to the bit, the same orphans queued, the same children left alone, whichever of its paths (four entries in
+// SIMD, one at a time) takes a child. And two logic workers on the one list in the
 // childWalk region: the one that did not build it takes it as it is, and builds it again when the links change.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -189,8 +190,8 @@ test("the cos and sin kept per entry are floats: a child turns by its parent's t
     for (const [c, r] of [[4, 0], [5, 1]]) {
       const lc = f(Math.cos(w.localRot[c]));
       const ls = f(Math.sin(w.localRot[c]));
-      assert.equal(w.rotC[c], f(w.rotC[r] * lc - w.rotS[r] * ls), `rotC[${c}]`);
-      assert.equal(w.rotS[c], f(w.rotS[r] * lc + w.rotC[r] * ls), `rotS[${c}]`);
+      assert.equal(w.rotC[c], f(f(w.rotC[r] * lc) - f(w.rotS[r] * ls)), `rotC[${c}]`);
+      assert.equal(w.rotS[c], f(f(w.rotS[r] * lc) + f(w.rotC[r] * ls)), `rotS[${c}]`);
     }
   }
   assert.equal(p.kernel.region.cos.BYTES_PER_ELEMENT, 4);

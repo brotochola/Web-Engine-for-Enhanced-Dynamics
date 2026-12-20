@@ -10,7 +10,8 @@
  *     [--check] [--output path]
  *
  * --wasm: the kernel alone; --both: the JavaScript and the kernel in one process, their reps in turn (A B A B).
- * --check: both walks on two copies, every pose compared (1 f32 ulp allowed: Math.cos against musl's cos).
+ * --check: the kernel and its arithmetic in JavaScript (tests/reference/childWalk.mjs walkInFloats) on two copies, every
+ *   pose compared (1 f32 ulp allowed: Math.cos against musl's cos).
  */
 import { readFileSync } from 'node:fs';
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';

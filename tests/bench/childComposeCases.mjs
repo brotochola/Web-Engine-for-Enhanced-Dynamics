@@ -20,7 +20,7 @@ import { ChildLinks } from '../../src/core/childLinks.js';
 import { LINK_ORPHAN_CAP, LINK_VERSION, LINK_WORDS } from '../../src/components/transformLayout.js';
 import { childWalkBytes, childWalkViews } from '../../src/core/childWalkLayout.js';
 import { connectChildKernel } from '../../src/core/childComposeClient.js';
-import { composeReference } from '../reference/childWalk.mjs';
+import { composeReference, walkAsShipped, walkInFloats } from '../reference/childWalk.mjs';
 
 const NONE = 0xffff;
 const TWO_PI = 6.283185307179586;
@@ -146,10 +146,10 @@ function linksOn(w, total) {
   return links;
 }
 
-/** The JavaScript walk the kernel replaced, on a ChildLinks' list (its compose as it was). */
-function jsWalker(w, total) {
+/** A JavaScript walk on a ChildLinks' list (its compose): the one the kernel replaced, or the kernel's arithmetic. */
+function jsWalker(w, total, walk = walkAsShipped) {
   const links = linksOn(w, total);
-  return { links, count: links.count, compose: () => composeReference(links) };
+  return { links, count: links.count, compose: () => composeReference(links, walk) };
 }
 
 /** The kernel on `w`, as logic binds it: a ChildLinks on the same columns, its list in a childWalk region after w's. */
@@ -192,7 +192,8 @@ export function checksumOf(w, tree) {
   return h;
 }
 
-/** The two walks on two copies of one world, every pose compared: the worst gap in f32 ulps, and where. */
+/** The kernel and its arithmetic in JavaScript (walkInFloats) on two copies of one world, every pose compared: the worst
+ * gap in f32 ulps (0: the same bits), and where. */
 export async function checkWalks(wasmBytes, { shape = 'pairs', children = 4096, order = 'blocks', layout = 'packed', frames = 200, turning = false } = {}) {
   const tree = treeShape(shape, children, order);
   const memory = benchMemory(tree.total);
@@ -200,7 +201,7 @@ export async function checkWalks(wasmBytes, { shape = 'pairs', children = 4096, 
   const b = worldIn(memory, a.end, tree.total, layout);
   fill(a, tree, 7);
   fill(b, tree, 7);
-  const js = jsWalker(a, tree.total);
+  const js = jsWalker(a, tree.total, walkInFloats);
   const wasm = await wasmWalker(memory, wasmBytes, b, tree.total);
   let worstUlp = 0;
   let where = '';

@@ -1,12 +1,16 @@
-// The child walk in JavaScript that logic ran before wasm/childCompose.c took every scene's (N-711): ChildLinks.walk, as
-// it was in src/core/childLinks.js. The kernel's tests compare it with the kernel (tests/node/childComposeWasm.test.js),
-// and the child walk bench times it against the kernel (tests/bench/childComposeCases.mjs). walkReference(links, n) walks
-// the first n entries of a ChildLinks' list (built by its refresh) over the columns it is bound to, and queues an orphan
-// with links.queueOrphan, as the kernel's caller does.
+// The child walk in JavaScript (N-711), two of them. walkAsShipped: the one logic ran before wasm/childCompose.c took every
+// scene's, ChildLinks.walk as it was in src/core/childLinks.js (in doubles, each result stored as a float), which the
+// child walk bench times against the kernel (tests/bench/childComposeCases.mjs). walkInFloats: the kernel's arithmetic,
+// every operation rounded to a float in its order, which the kernel's tests hold it to bit for bit
+// (tests/node/childComposeWasm.test.js). Each walks the first n entries of a ChildLinks' list (built by its refresh) over
+// the columns it is bound to, and queues an orphan with links.queueOrphan, as the kernel's caller does.
 import { CHILD_BODYLESS } from '../../src/core/childLinks.js';
 
 const PI = Math.PI;
 const TWO_PI = 2 * Math.PI;
+const f = Math.fround;
+const PI_F = f(Math.PI);
+const TWO_PI_F = f(2 * Math.PI);
 
 /**
  * Orphans found, every child's height, each body-less child written (a kinematic child is Box2D's). Returns the orphans
@@ -14,7 +18,7 @@ const TWO_PI = 2 * Math.PI;
  * @param {import('../../src/core/childLinks.js').ChildLinks} links
  * @param {number} n
  */
-export function walkReference(links, n) {
+export function walkAsShipped(links, n) {
   const list = links.list;
   const kind = links.kind;
   const parent = links.parent;
@@ -79,11 +83,80 @@ export function walkReference(links, n) {
   return orphans;
 }
 
-/** A ChildLinks' frame as its compose was, on the reference walk: the list again if a link changed, the walk, the publish. */
-export function composeReference(links) {
+/**
+ * The kernel's walk (wasm/childCompose.c): the same checks in the same order, its arithmetic in floats, each operation
+ * rounded in the kernel's order; a kinematic child gets its height alone. Returns the orphans queued.
+ * @param {import('../../src/core/childLinks.js').ChildLinks} links
+ * @param {number} n
+ */
+export function walkInFloats(links, n) {
+  const list = links.list;
+  const kind = links.kind;
+  const parent = links.parent;
+  const none = links.none;
+  const active = links.active;
+  const life = links.life;
+  const parentLife = links.parentLife;
+  const queued = links.queued;
+  const x = links.x;
+  const y = links.y;
+  const rotation = links.rotation;
+  const rotC = links.rotC;
+  const rotS = links.rotS;
+  const localX = links.localX;
+  const localY = links.localY;
+  const localRot = links.localRot;
+  const z = links.z;
+  const localZ = links.localZ;
+  const cosT = links.cos;
+  const sinT = links.sin;
+  const turn = links.turn;
+  let orphans = 0;
+  for (let k = 0; k < n; k++) {
+    const c = list[k];
+    if (active[c] !== 1 || queued[c] !== 0) continue;
+    const p = parent[c];
+    if (p === none) continue;
+    if (life[p] !== parentLife[c] || queued[p] !== 0) {
+      links.queueOrphan(c);
+      orphans++;
+      continue;
+    }
+    if (active[p] !== 1) continue;
+    z[c] = z[p] + localZ[c];
+    if (kind[k] !== CHILD_BODYLESS) continue;
+    const lr = localRot[c];
+    if (lr !== turn[k]) {
+      turn[k] = lr;
+      cosT[k] = Math.cos(lr);
+      sinT[k] = Math.sin(lr);
+    }
+    const pc = rotC[p];
+    const ps = rotS[p];
+    const lx = localX[c];
+    const ly = localY[c];
+    const lc = cosT[k];
+    const ls = sinT[k];
+    x[c] = f(x[p] + f(pc * lx)) - f(ps * ly);
+    y[c] = f(y[p] + f(ps * lx)) + f(pc * ly);
+    rotC[c] = f(pc * lc) - f(ps * ls);
+    rotS[c] = f(ps * lc) + f(pc * ls);
+    let r = f(rotation[p] + lr);
+    if (r > PI_F) r = f(r - TWO_PI_F);
+    if (r <= -PI_F) r = f(r + TWO_PI_F);
+    rotation[c] = r;
+  }
+  return orphans;
+}
+
+/**
+ * A ChildLinks' frame as its compose does it, on a walk of these (walkInFloats by default): the list again if a link
+ * changed, the walk, the publish.
+ */
+export function composeReference(links, walk = walkInFloats) {
   if (links.words.length === 0) return;
   links.refresh();
   const n = links.count;
-  if (n > 0) walkReference(links, n);
+  if (n > 0) walk(links, n);
   if (links.publishDue) links.publish();
 }
