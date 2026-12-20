@@ -20,10 +20,14 @@ export const CASES = {
   bunny: [['Bunny', 100000, 100000]],
 };
 
+/** E-699: what a mover writes before each capture (captureOnce). */
+export const MOTIONS = ['move', 'turn', 'both'];
+
 /**
  * A memory like the render-queue one with Transform's columns of `classes`' entities, live ones set, and the ring.
  * opts.moved (E-692): the fraction of each body-less class's live entities that moves before every capture, at random
- * or (opts.layout 'clustered') the top run of them.
+ * or (opts.layout 'clustered') the top run of them. opts.motion (E-699): what each mover writes, 'move' (x and y, as
+ * setPosition: the default), 'turn' (rotC and rotS, as setRotationCS) or 'both'.
  */
 export function setupCapture(classes, seed = 0x0701, opts = {}) {
   const rng = mulberry32(seed);
@@ -36,8 +40,9 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     return b;
   };
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(n) };
-  // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits.
-  const markBytes = { moved: take(n), pending: take(n) };
+  // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits;
+  // E-699's turned byte (rotation and z), which a tree that copies by column group reads.
+  const markBytes = { moved: take(n), pending: take(n), turned: take(n) };
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
@@ -55,6 +60,7 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     // Without --moved, no marks: captureSources is handed empty ones (a tree with marks then copies every live entity).
     _poseMoved: new Uint8Array(0),
     _posePending: new Uint8Array(0),
+    _poseTurned: new Uint8Array(0),
   };
   const ranges = [];
   let start = 0;
@@ -106,31 +112,70 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     if (opts.marks !== false) {
       T._poseMoved = new Uint8Array(buffer, markBytes.moved, n);
       T._posePending = new Uint8Array(buffer, markBytes.pending, n);
+      T._poseTurned = new Uint8Array(buffer, markBytes.turned, n);
     }
   }
   const sources = captureSources(capture, T);
   const marks = sources !== null && sources.length > 14;
-  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, marks, memory };
+  // E-699: a tree whose sources take the turned marks too (three mark columns); before it, a turn marks moved.
+  const turned = marks && sources.length > 18 ? T._poseTurned : T._poseMoved;
+  const motion = MOTIONS.includes(opts.motion) ? opts.motion : 'move';
+  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, turned, motion, marks, memory };
 }
 
 const clock = Float64Array.of(0);
 
 /**
- * One capture (the slot pre-render holds never in the way: it holds none), the movers moved first: x one more and the
- * mark, what Transform's pose methods do (a tree without marks only moves them).
+ * One capture (the slot pre-render holds never in the way: it holds none), the movers moved first, as Transform's pose
+ * methods move them: 'move' x and y one more and the moved mark (setPosition), 'turn' rotC and rotS and the turned mark
+ * (setRotationCS; the moved mark in a tree without it), 'both' all four and both marks (a tree without marks only
+ * writes the columns).
  */
 export function captureOnce(s) {
   const movers = s.movers;
-  const x = s.T.x;
+  const { x, y, rotC, rotS } = s.T;
   const moved = s.moved;
+  const turned = s.turned;
+  const move = s.motion !== 'turn';
+  const turn = s.motion !== 'move';
   if (s.marks) {
-    for (let k = 0; k < movers.length; k++) {
-      const i = movers[k];
-      x[i] += 1;
-      moved[i] = 1;
+    if (move && !turn) {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        x[i] += 1;
+        y[i] += 1;
+        moved[i] = 1;
+      }
+    } else if (turn && !move) {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        rotC[i] -= 1;
+        rotS[i] += 1;
+        turned[i] = 1;
+      }
+    } else {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        x[i] += 1;
+        y[i] += 1;
+        moved[i] = 1;
+        rotC[i] -= 1;
+        rotS[i] += 1;
+        turned[i] = 1;
+      }
     }
   } else {
-    for (let k = 0; k < movers.length; k++) x[movers[k]] += 1;
+    for (let k = 0; k < movers.length; k++) {
+      const i = movers[k];
+      if (move) {
+        x[i] += 1;
+        y[i] += 1;
+      }
+      if (turn) {
+        rotC[i] -= 1;
+        rotS[i] += 1;
+      }
+    }
   }
   writeCapture(s.capture, s.sources, 0, clock, null, null, 0, null, 0, 0, 0, false);
 }

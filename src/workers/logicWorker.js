@@ -4459,7 +4459,8 @@ class LogicWorker extends AbstractWorker {
     const x = Transform.x;
     // Physics' pose not bound yet (a scene with physics before Box2D is up): next frame.
     if (!x || x.length === 0) return;
-    links.bindPose(x, Transform.y, Transform.rotation, Transform.rotC, Transform.rotS, Transform.active, Transform._poseMoved);
+    links.bindPose(x, Transform.y, Transform.rotation, Transform.rotC, Transform.rotS, Transform.active, Transform._poseMoved,
+      Transform._poseTurned);
     if (this._childKernel !== null && this._childKernelX !== x) {
       this._childKernelX = x;
       connectChildKernel(links, this._childKernel);

@@ -237,9 +237,12 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
       assert.equal(Transform._poseMoved.length, n);
       assert.equal(Transform._posePending.byteOffset, lifeEndEnd + ((n + 7) & ~7), 'the pending slots after the marks');
       assert.equal(Transform._posePending.length, n);
-      const end = Transform._posePending.byteOffset + ((n + 7) & ~7);
+      // E-699: then the turned marks (rotation and z), a byte each on 8 bytes.
+      assert.equal(Transform._poseTurned.byteOffset, lifeEndEnd + 2 * ((n + 7) & ~7), 'the turned marks after the pending slots');
+      assert.equal(Transform._poseTurned.length, n);
+      const end = Transform._poseTurned.byteOffset + ((n + 7) & ~7);
       assert.equal(end, sab.byteLength, 'the region ends the block getBufferSize sized');
-      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4 + 2 * ((n + 7) & ~7));
+      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4 + 3 * ((n + 7) & ~7));
     }
   } finally {
     bindEntityIdWidth(16);
