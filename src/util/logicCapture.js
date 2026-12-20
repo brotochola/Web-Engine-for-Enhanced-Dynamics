@@ -263,10 +263,12 @@ export function wholeCaptures(capture) {
  * which may hold some of its writes.
  * E-692: with the marks in `sources`, past the ring's first frames and WHOLE's, the spans of classes without a body copy
  * only their entities whose pending bit for this slot is set, once the marks are taken into those bits (the kernel's).
- * Taking a mark clears its byte before the copy reads the pose, and a pose is written before its mark: a write the copy
- * missed leaves its mark for the next capture. That holds for plain stores on x86; on ARM a write by a thread outside
- * the frame claim (the page, a custom worker) may show its mark before its value, and a slot may keep the old pose until
- * the entity moves again (E-692, accepted: logic workers' writes are ordered by the claim). A copy dropped by the claim
+ * Taking a mark clears its byte, then a fence (E-697, Fable's review: on x86 a load may pass an earlier store, and a
+ * mark set again in between would be cleared after the pose was read), then the copy reads the pose; a pose is written
+ * before its mark: a write the copy missed leaves its mark for the next capture. The kernel fences a chunk of entities
+ * whose marks it took, takeMarks with one read-modify-write of WHOLE. On ARM a write by a thread outside the frame claim
+ * (the page, a custom worker) may show its mark before its value, and a slot may keep the old pose until the entity
+ * moves again (E-692, accepted: logic workers' writes are ordered by the claim). A copy dropped by the claim
  * cleared its bits too, and what it copied is no older than the marks it took: the next capture, into the same slot,
  * copies what moved since. `late` (a worker's frame may still be writing, logicWorker.js _endSharedFrame): every live
  * pose copied, marks and pending bits untouched.
@@ -313,6 +315,8 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
     // Whole, the marks taken first into every slot's pending bits, this one's too (takeMarks).
     const m = findSpans(capture, activeTo);
     takeMarks(capture, sources, m);
+    // The cleared marks seen before a pose is read (a read-modify-write is a full fence; WHOLE unchanged).
+    Atomics.add(sync, CAPTURE_SYNC.WHOLE, 0);
     if (frame <= CAPTURE_SLOTS) copyPoses(mem, sources, base, f);
     else copyPoseSpans(mem, sources, base, f, capture.spans, m);
   } else {
