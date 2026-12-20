@@ -18,6 +18,7 @@ window.game = game;
 const scenes = [
   { name: '🦴 Adobe Animate', url: '/demos/adobeAnimateScene/adobeAnimateScene.js' },
   { name: '🐜 Ants', url: '/demos/bichosScene/bichosScene.js' },
+  { name: '🛡️ APC', url: '/demos/apcScene/apcScene.js', export: 'ApcScene' },
   { name: '🐷 Bad Piggies', url: '/demos/badPiggiesScene/badPiggiesScene.js' },
   { name: '⚽ Balls', url: '/demos/ballsScene/ballsScene.js' },
   { name: '☄️ Big Blast', url: '/demos/bigBlastScene/bigBlastScene.js', export: 'BigBlastScene' },
