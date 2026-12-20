@@ -1384,7 +1384,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
 
   Camera.initialize(views.camera, config.canvasWidth, config.canvasHeight, cameraHeightScaleY(config));
   if (config.worldWidth && config.worldHeight) {
-    Camera.setWorldBounds(config.worldWidth, config.worldHeight);
+    Camera._setWorldBounds(config.worldWidth, config.worldHeight);
   }
 
   buffers.debugData = new SharedArrayBuffer(32);

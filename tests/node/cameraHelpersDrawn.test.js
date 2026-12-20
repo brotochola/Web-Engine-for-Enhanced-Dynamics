@@ -17,7 +17,7 @@ function boot() {
   data[3] = Number.NaN;
   data[4] = Number.NaN;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   data[0] = 1;
   data[5] = 1;
   data[1] = 1000 - W / 2;
@@ -83,7 +83,7 @@ test('worldToScreen lifts a point above the floor by its height times heightScal
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(data, W, H, 0.5);
   try {
-    Camera.setWorldBounds(Infinity, Infinity);
+    Camera._setWorldBounds(Infinity, Infinity);
     data[0] = 2;
     data[5] = 2;
     data[1] = 100;

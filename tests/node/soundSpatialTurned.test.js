@@ -14,7 +14,7 @@ const H = 720;
 function bootCamera(rot) {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   data[0] = 1;
   data[5] = 1;
   data[1] = 1000 - W / 2;

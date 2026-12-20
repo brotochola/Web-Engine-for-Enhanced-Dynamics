@@ -21,7 +21,7 @@ function setupCamera() {
   data[3] = Number.NaN;
   data[4] = Number.NaN;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(Infinity, Infinity);
+  Camera._setWorldBounds(Infinity, Infinity);
   data[0] = 1;
   data[5] = 1;
   return data;
@@ -63,7 +63,7 @@ test('pre-render packs the camera it eased, and publishes that one for the gette
 
 test('the drawn camera holds an unrotated view to the world and leaves a rotated one', async () => {
   const data = setupCamera();
-  Camera.setWorldBounds(4000, 3000);
+  Camera._setWorldBounds(4000, 3000);
   const pre = await preRender(data);
   // Words written past the world's edge (no setter clamps them), as a save from a bigger world could leave them.
   data[0] = 2;

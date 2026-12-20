@@ -16,8 +16,7 @@ function setupCamera({ zoom = 1, cx = 400, cy = 300, canvasW = 800, canvasH = 60
   data[4] = Number.NaN;
   data[5] = zoom;
   Camera.initialize(data, canvasW, canvasH);
-  Camera.worldWidth = Infinity;
-  Camera.worldHeight = Infinity;
+  Camera._setWorldBounds(Infinity, Infinity);
   return data;
 }
 

@@ -23,7 +23,7 @@ function freeCamera(cx, cy, rotation = 0) {
   data[Camera.IDX_FOLLOW_X] = Number.NaN;
   data[Camera.IDX_FOLLOW_Y] = Number.NaN;
   Camera.initialize(data, 800, 600);
-  Camera.setWorldBounds(4000, 4000);
+  Camera._setWorldBounds(4000, 4000);
   const held = new Int32Array(16);
   Keyboard.initialize(held, KEYS);
   Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
@@ -87,7 +87,7 @@ test('a free camera starts where the camera is, and centerOn moves it for good',
   data[Camera.IDX_FOLLOW_X] = Number.NaN;
   data[Camera.IDX_FOLLOW_Y] = Number.NaN;
   Camera.initialize(data, 800, 600);
-  Camera.setWorldBounds(4000, 4000);
+  Camera._setWorldBounds(4000, 4000);
   Keyboard.initialize(new Int32Array(16), KEYS);
   Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
   const centerAfter = (frames) => {

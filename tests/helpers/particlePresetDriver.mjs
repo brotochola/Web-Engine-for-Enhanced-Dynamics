@@ -91,7 +91,7 @@ SoundTable.build(
 );
 const cameraData = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
 Camera.initialize(cameraData, 1280, 720);
-Camera.setWorldBounds(Infinity, Infinity);
+Camera._setWorldBounds(Infinity, Infinity);
 cameraData[0] = 1;
 cameraData[5] = 1;
 cameraData[1] = 300;

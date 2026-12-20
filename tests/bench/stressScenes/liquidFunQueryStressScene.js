@@ -118,7 +118,6 @@ export class LiquidFunQueryStressScene extends WEED.Scene {
 
     CHURN.spawn({ x: 2000, y: 900 });
 
-    Camera.setWorldBounds(Infinity, Infinity);
     Camera.setZoom(0.25);
     Camera.centerOn(2000, 1750);
   }

@@ -18,7 +18,7 @@ async function built() {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   data[0] = 1;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(worldWidth, worldHeight);
+  Camera._setWorldBounds(worldWidth, worldHeight);
   const spawns = [];
   const restore = [];
   for (const [EntityClass] of SceneClass.entities) {

@@ -3389,12 +3389,9 @@ export declare class Camera {
   static get canvasHeight(): number;
   static set canvasHeight(value: number);
 
+  /** The scene's worldWidth and worldHeight (config), the bounds the camera is clamped to. */
   static get worldWidth(): number;
-  static set worldWidth(value: number);
   static get worldHeight(): number;
-  static set worldHeight(value: number);
-
-  static setWorldBounds(width: number, height: number): void;
 
   /** The smoothing follow and followEntity take when given none, 0 to 1 (0.1). Each thread has its own: set it where they are called. */
   static get smoothing(): number;

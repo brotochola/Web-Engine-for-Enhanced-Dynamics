@@ -45,7 +45,7 @@ test('create() starts the camera on the ship spawn, rolled to its local up', asy
   const { SHIP_SPAWN_X, SHIP_SPAWN_Y } = await import('../../demos/planetPhysicsScene/planetGravity.js');
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   Camera.initialize(data, 1280, 720);
-  Camera.setWorldBounds(9000, 9000);
+  Camera._setWorldBounds(9000, 9000);
   const { Floor } = await import('../../demos/ballsScene/gameObjects/floor.js');
   const walls = [];
   const own = Object.getOwnPropertyDescriptor(Floor, 'spawn');
