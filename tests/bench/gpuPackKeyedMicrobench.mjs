@@ -34,7 +34,7 @@
  * the held texture words (one u32 a key, after the rest), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--gbuf [bands]] [--evict 0] [--frames 61] [--moving] [--output path]
+ *     [--marked [texture]] [--gbuf [bands]] [--evict 0] [--frames 61] [--moving [shift]] [--output path]
  * `--order queue` draws the queue's order with no index list. The pack gets its results' words (keyed.extraByte) and the
  * held texture words as Pixi lays them out (two words a key).
  * `--change tint` makes each frame's changes flip a row's tint instead of its texture (keyedPackStressScene's churn: the
@@ -44,7 +44,9 @@
  * least); past it a send goes into the held words alone.
  * `--moving` (E-PACKSTILL) makes each frame draw the other of two near painter's orders (the first, and it with a tenth
  * of its rows swapped with one up to 64 places on): the row words move every frame, as under a moving camera; with
- * `--order queue` there is no index list to move, and it changes nothing.
+ * `--order queue` there is no index list to move, and it changes nothing. `--moving shift` (E-686) instead renumbers
+ * every drawn place's row by one more each frame (wrapping at the last row): every row word and slot differs from the
+ * frame before's, as when the set in view changes at the queue's front (bunnyMarkRoamStressScene's culled frames).
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -264,7 +266,13 @@ export async function run({
   const markBits = marked === 'texture' ? (KEY_CHANGED | KEY_TEX_ONLY) >>> 0 : KEY_CHANGED;
   const change = () => {
     if (evictWords > 0) evictCaches();
-    if (moving && order !== 'queue') s.order.set(orders[flips++ & 1]);
+    if (moving === 'shift' && order !== 'queue') {
+      const by = ++flips % rows;
+      for (let k = 0; k < rows; k++) {
+        const v = orders[0][k] + by;
+        s.order[k] = v >= rows ? v - rows : v;
+      }
+    } else if (moving && order !== 'queue') s.order.set(orders[flips++ & 1]);
     if (marked) for (let m = 0; m < changes; m++) if (s.q.key[marks[m]] !== KEY_NONE) s.q.key[marks[m]] = (s.q.key[marks[m]] & ~markBits) >>> 0;
     for (let m = 0; m < changes; m++) {
       const i = (s.rng() * rows) | 0;
@@ -372,7 +380,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    evict: +evict || 0, change: changeKind, recordLimit: recordLimit >>> 0, moving: Boolean(moving), cases,
+    evict: +evict || 0, change: changeKind, recordLimit: recordLimit >>> 0, moving: moving === 'shift' ? 'shift' : Boolean(moving), cases,
   };
 }
 
@@ -395,7 +403,7 @@ if (fromCli) {
     evict: Number(args.evict ?? 0),
     changeKind: args.change === 'tint' ? 'tint' : 'texture',
     recordLimit: args['record-limit'] !== undefined ? Number(args['record-limit']) : 4294967295,
-    moving: Boolean(args.moving),
+    moving: args.moving === 'shift' ? 'shift' : Boolean(args.moving),
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame`
