@@ -5,6 +5,7 @@ import { readEngineShader } from '../node/engineShaderSources.mjs';
 import { runGlsl } from './glslAsWgsl.mjs';
 import { runWgsl, wgslResources, wgslTexture } from './wgslRun.mjs';
 
+const NEAREST = { magFilter: 'nearest', minFilter: 'nearest' };
 const everywhere = (texel) => wgslTexture(4, 4, new Float32Array(Array(16).fill(texel).flat()));
 const PASS_VALUES = {
   uCameraPos: [0, 0], uZoom: 1, uViewport: [100, 100], uFullCanvasSize: [100, 100], uCameraRot: [1, 0],
@@ -31,7 +32,9 @@ export function lightPassPixel(flags, { face = [0, 0, 0, 0], ids = [0, 0, 0, 1],
 /**
  * lightPassPixel for the WebGL pass (lightingBasic.frag.glsl through lightingSource, run as glslAsWgsl.mjs reads it), with
  * the same pixel, maps and values; `uniforms` and `resources` alike are the program's uniforms by name (a sampler's
- * filter as `<name>Sampler`, linear unless given). `source` the pass's GLSL before lightingSource.
+ * filter as `<name>Sampler`: the face and ids maps' nearest, as the engine's targets are, the rest linear unless given).
+ * The GLSL reads the face and ids maps at gl_FragCoord over uViewport where the WGSL reads them at its pixel: a test of
+ * maps that differ texel by texel gives both passes a canvas their size. `source` the pass's GLSL before lightingSource.
  * @returns {number[]} the pixel's colour
  */
 export function lightPassGlslPixel(flags, { face = [0, 0, 0, 0], ids = [0, 0, 0, 1], alpha = 1, uniforms = {}, position = [2.5, 2.5],
@@ -41,7 +44,7 @@ export function lightPassGlslPixel(flags, { face = [0, 0, 0, 0], ids = [0, 0, 0,
     ...PASS_VALUES, uColor: [1, 1, 1, alpha],
     uFaceMap: faces ? wgslTexture(4, 4, new Float32Array(faces.flat())) : everywhere(face),
     uFaceIds: idTexels ? wgslTexture(4, 4, new Float32Array(idTexels.flat())) : everywhere(ids),
-    ...uniforms, ...resources,
+    uFaceMapSampler: NEAREST, uFaceIdsSampler: NEAREST, ...uniforms, ...resources,
   };
   return runGlsl(glsl, 'fragment', { gl_FragCoord: [...position, 0, 1] }, values, { pick: true }).out.finalColor;
 }
