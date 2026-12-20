@@ -3,6 +3,13 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.23.0):
+
+- **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
+  (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
+  bunnies, every one moving every frame: logic 7.3 → 6.0 ms a frame (−18 %), so the 15 % E-692's methods cost there is
+  gone (6.6 ms before E-692). 600 000 bunnies with 90 % standing still: logic 2.1 → 1.6 ms. No API change.
+
 In v0.23.0 (since v0.22.0):
 
 **In short.** Every frame is drawn from one logic frame, whole, and the camera follows what is drawn in one call: an
