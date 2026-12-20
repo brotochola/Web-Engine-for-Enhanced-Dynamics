@@ -104,8 +104,11 @@ test('physics off (no velocity columns): the follow and its look-ahead work', ()
 test('smoothing closes the same share of the way a second at 60 Hz and at 144 Hz', () => {
   const second = (hz) => {
     boot();
-    place(O + 1000, O);
+    // The follow's first frame is on the hull at (O, O); then it moves 1000 px.
+    place(O, O);
     Camera.followEntity(HULL, 0.1);
+    draw(1000 / hz);
+    place(O + 1000, O);
     let c = null;
     for (let f = 0; f < hz; f++) c = draw(1000 / hz);
     return c.x - O;
@@ -224,13 +227,52 @@ test('the getters and screen helpers read the drawn camera; a position set is se
   assert.equal(draw(FRAME_60).x, 5000 + W / 2);
 });
 
-test('centerOn then followEntity in one tick: the follow starts from the centred view', () => {
+test('a new follow starts on its entity (no pan from wherever the view was), then eases', () => {
   boot();
+  place(O + 1000, O + 300);
+  Camera.followEntity(HULL, 0.1);
+  let c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O + 1000, O + 300], 'the first drawn frame is on it');
+  place(O + 1100, O + 300);
+  c = draw(FRAME_60);
+  assert.ok(Math.abs(c.x - (O + 1010)) < 1e-3, `then a tenth of the way a 60 Hz frame: ${c.x}`);
+});
+
+test('a follow of another entity, or after a position set, starts on its entity again; one not drawn yet, when it is', () => {
+  boot();
+  const OTHER = 2;
   place(O + 1000, O);
+  Camera.followEntity(HULL, 0.1);
+  draw(FRAME_60);
+  Transform.x[OTHER] = O - 2000;
+  Transform.y[OTHER] = O + 700;
+  Camera.followEntity(OTHER, 0.1);
+  let c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O - 2000, O + 700], 'another entity: on it');
+  // centerOn and followEntity in one tick: the follow made after the set is new.
   Camera.centerOn(O + 500, O);
   Camera.followEntity(HULL, 0.1);
-  const c = draw(FRAME_60);
-  assert.ok(Math.abs(c.x - (O + 550)) < 1e-3, `centre ${c.x}`);
+  c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O + 1000, O], 'after a position set: on it');
+  // Not in the drawn frame yet (spawned this tick): the view holds, then is on it at its first drawn frame.
+  Camera.centerOn(O, O);
+  Transform.active[OTHER] = 0;
+  Camera.followEntity(OTHER, 0.1);
+  c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O, O], 'not drawn yet: the view holds');
+  Transform.active[OTHER] = 1;
+  c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O - 2000, O + 700], 'its first drawn frame: on it');
+});
+
+test('a point followed starts on it, then eases as it moves', () => {
+  boot();
+  Camera.follow(O + 400, O - 400, 0.5);
+  let c = draw(FRAME_60);
+  assert.deepEqual([c.x, c.y], [O + 400, O - 400]);
+  Camera.follow(O + 500, O - 400, 0.5);
+  c = draw(FRAME_60);
+  assert.ok(Math.abs(c.x - (O + 450)) < 1e-3, `half the way: ${c.x}`);
 });
 
 test('setZoom while following keeps the follow and zooms about the view\'s centre', () => {
@@ -262,6 +304,9 @@ test('a follow eases zoom toward targetZoom about the view\'s centre', () => {
 
 test('Camera.follow on a point eases there and stays; clearFollowTarget leaves the view where it is drawn', () => {
   const data = boot();
+  // The follow's first frame is on the point (O, O); then the point moves 1000 px on.
+  Camera.follow(O, O + 300, 0.2);
+  draw(FRAME_60);
   Camera.follow(O + 1000, O + 300, 0.2);
   let c = null;
   for (let f = 0; f < 30; f++) c = draw(FRAME_60);

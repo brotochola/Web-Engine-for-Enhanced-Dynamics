@@ -84,9 +84,8 @@ class Apc extends GameObject {
     // The turret stands on the hull's point on the floor: its picture already has the height.
     ApcTurret.spawn({ parent: this, localX: 0, localY: 0 });
 
-    // The view starts on the hull, then follows it until something else moves the camera. One call is enough: the
-    // follow is a mode, not a per-frame step.
-    Camera.centerOn(x, y);
+    // The view starts on the hull (a follow's first frame is on it), then follows it until something else moves the
+    // camera. One call is enough: the follow is a mode, not a per-frame step.
     Camera.followEntity(this.index, CAMERA_SMOOTHING);
   }
 

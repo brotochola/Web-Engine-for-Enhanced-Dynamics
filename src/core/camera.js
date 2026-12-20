@@ -23,7 +23,8 @@ const W_LOOK = 16;
 // Pre-render's drawn camera, a Float64Array in its realm (stepDrawnCamera): whether it holds a view yet, its zoom and
 // centre (world px), the position and zoom generations it took last, and the look-ahead's velocity: the followed slot it
 // tracks (0: none), that entity's last drawn pose and the time of its frame, which clock that time is on (1: the logic
-// frame's, 2: this realm's own), the velocity (px/s), and this realm's own clock (ms).
+// frame's, 2: this realm's own), the velocity (px/s), this realm's own clock (ms), and what the view followed last frame
+// (the entity's slot, -1 a point, 0 nothing: a follow of anything else starts on it).
 const D_VALID = 0;
 const D_ZOOM = 1;
 const D_CX = 2;
@@ -38,7 +39,8 @@ const D_TIME_KIND = 10;
 const D_VX = 11;
 const D_VY = 12;
 const D_CLOCK = 13;
-const DRAWN_STATE = 14;
+const D_FOLLOWED = 14;
+const DRAWN_STATE = 15;
 
 /**
  * What the worker that draws hands stepDrawnCamera about the followed entity, in a Float64Array of FOLLOW_INPUT_LENGTH:
@@ -673,7 +675,8 @@ export class Camera {
   }
 
   /**
-   * The worker that draws, once a drawn frame: the camera of the frame, from the words readDrawnWords copied. A follow
+   * The worker that draws, once a drawn frame: the camera of the frame, from the words readDrawnWords copied. A new
+   * follow (another entity, a point after none, or any follow after a position set) starts on its target; then it
    * eases from the last drawn frame toward the followed entity's drawn pose (`follow`) or the followed point, by its
    * smoothing on `dtMs`, the time since that frame: k = 1 − (1 − smoothing)^(dtMs / 16.67), so it closes the same share a
    * second at any frame rate, and smoothing 1 locks it. Its zoom eases toward targetZoom about the view's centre. A
@@ -702,6 +705,8 @@ export class Camera {
       d[D_CX] = w[this.IDX_X] + cw / (2 * wordZoom);
       d[D_CY] = w[this.IDX_Y] + ch / (2 * wordZoom);
       d[D_VALID] = 1;
+      // A follow made after the view was set is a new one.
+      d[D_FOLLOWED] = 0;
     } else if (w[this.IDX_ZOOM_GEN] !== d[D_ZOOM_GEN]) {
       d[D_ZOOM] = wordZoom;
     }
@@ -731,11 +736,16 @@ export class Camera {
     return out;
   }
 
-  /** stepDrawnCamera's follow: the drawn view one frame of `dt` ms closer to the followed entity or point. */
+  /**
+   * stepDrawnCamera's follow: the drawn view one frame of `dt` ms closer to the followed entity or point; on it at once
+   * on a new follow's first frame (the entity's first frame drawn), its look-ahead included, its deadzone not.
+   */
   static _easeDrawn(dt, slot, follow) {
     const w = this._words;
     const d = this._drawn;
     const s = w[this.IDX_FOLLOW_SMOOTHING] > 0 ? (w[this.IDX_FOLLOW_SMOOTHING] < 1 ? w[this.IDX_FOLLOW_SMOOTHING] : 1) : 0;
+    const followed = slot > 0 ? slot : -1;
+    const fresh = d[D_FOLLOWED] !== followed;
     let tx = 0;
     let ty = 0;
     if (slot > 0) {
@@ -754,12 +764,17 @@ export class Camera {
       } else {
         d[D_TRACK] = 0;
       }
-      const aim = this._deadzoneAim(
-        follow[FOLLOW_INPUT.X], follow[FOLLOW_INPUT.Y], d[D_CX], d[D_CY],
-        w[this.IDX_DEADZONE_X], w[this.IDX_DEADZONE_Y], w[this.IDX_ROTATION] || 0,
-      );
-      tx = aim.x + vx * look;
-      ty = aim.y + vy * look;
+      if (fresh) {
+        tx = follow[FOLLOW_INPUT.X] + vx * look;
+        ty = follow[FOLLOW_INPUT.Y] + vy * look;
+      } else {
+        const aim = this._deadzoneAim(
+          follow[FOLLOW_INPUT.X], follow[FOLLOW_INPUT.Y], d[D_CX], d[D_CY],
+          w[this.IDX_DEADZONE_X], w[this.IDX_DEADZONE_Y], w[this.IDX_ROTATION] || 0,
+        );
+        tx = aim.x + vx * look;
+        ty = aim.y + vy * look;
+      }
     } else {
       d[D_TRACK] = 0;
       tx = w[this.IDX_FOLLOW_X];
@@ -775,6 +790,12 @@ export class Camera {
       const z = z0 + (tz - z0) * kz;
       const minZoom = this.minZoom;
       d[D_ZOOM] = z < minZoom ? minZoom : z > this._maxZoom ? this._maxZoom : z;
+    }
+    d[D_FOLLOWED] = followed;
+    if (fresh) {
+      d[D_CX] = tx;
+      d[D_CY] = ty;
+      return;
     }
     const k = s >= 1 ? 1 : 1 - Math.pow(1 - s, frames);
     d[D_CX] += (tx - d[D_CX]) * k;
@@ -905,8 +926,9 @@ export class Camera {
   }
 
   /**
-   * Follow a point: from now on the view eases toward it (centred) every drawn frame, and its zoom toward targetZoom,
-   * until another follow, a position set or clearFollowTarget. Call it once, or every tick with a moving point.
+   * Follow a point: from now on the view is on it (centred) at the first drawn frame, then eases toward it every drawn
+   * frame, and its zoom toward targetZoom, until another follow, a position set or clearFollowTarget. Call it once, or
+   * every tick with a moving point.
    * @param {number} targetX - World x
    * @param {number} targetY - World y
    * @param {number} [smoothing] - The share of the way closed a 60 Hz frame (0-1; 1 locks; default Camera.smoothing)
@@ -925,10 +947,11 @@ export class Camera {
   }
 
   /**
-   * Follow an entity: from now on the view eases every drawn frame toward where the entity is drawn (with a body or
-   * without one, with physics or without), plus its velocity × lookAheadSec, kept inside the deadzone, its zoom toward
-   * targetZoom; until another follow, a position set or clearFollowTarget. Call it once (in onSpawned) or every tick:
-   * the same. While the entity is not in the drawn frame the view holds.
+   * Follow an entity: from now on the view is on it at the first drawn frame it is in (no pan from wherever the view
+   * was), then eases every drawn frame toward where the entity is drawn (with a body or without one, with physics or
+   * without), plus its velocity × lookAheadSec, kept inside the deadzone, its zoom toward targetZoom; until another
+   * follow, a position set or clearFollowTarget. Call it once (in onSpawned) or every tick: the same. While the entity
+   * is not in the drawn frame the view holds.
    * @param {number} index - Entity index
    * @param {number} [smoothing] - The share of the way closed a 60 Hz frame (0-1; 1 locks; default Camera.smoothing)
    * @param {number} [lookAheadSec=0] - How far ahead of the entity to look, in seconds of its velocity (a body's own;

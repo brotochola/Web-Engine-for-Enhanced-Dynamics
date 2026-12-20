@@ -3406,13 +3406,14 @@ export declare class Camera {
   static set maxZoom(value: number);
 
   /**
-   * Follow a point: from now on the view eases toward it every drawn frame, its zoom toward targetZoom; call again to
-   * move the point. smoothing: the share of the way closed in a 60 Hz frame (0 to 1, 1 locks; default Camera.smoothing),
+   * Follow a point: from now on the view is on it at the first drawn frame, then eases toward it every drawn frame, its
+   * zoom toward targetZoom; call again to move the point. smoothing: the share of the way closed in a 60 Hz frame (0 to 1, 1 locks; default Camera.smoothing),
    * the same share a second at any frame rate.
    */
   static follow(targetX: number, targetY: number, smoothing?: number): void;
   /**
-   * Follow an entity: from now on the view eases every drawn frame toward where the entity is drawn (with a body or
+   * Follow an entity: from now on the view is on it at the first drawn frame it is in, then eases every drawn frame
+   * toward where the entity is drawn (with a body or
    * without one, with physics or without), plus lookAheadSec × its velocity (a body's own, else its drawn motion), kept
    * inside the deadzone, its zoom toward targetZoom. Call it once (in onSpawned) or every tick: the same. It lasts until
    * another follow, a position set or clearFollowTarget; while the entity is not drawn the view holds.
