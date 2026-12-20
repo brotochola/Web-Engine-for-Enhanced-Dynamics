@@ -175,9 +175,12 @@ export class BatchOpaquePass {
     bits.set(new Uint32Array(rects.buffer, rects.byteOffset, rects.length));
     const textures = this._textures;
     if (rows !== this._rectRows || typeof textures.upload !== 'function') {
+      const old = this._rectSource;
       this._rectRows = rows;
       this._rectSource = textures.make(bits, width, rows, this._rectLabel);
       this.innerRowShader.resources.uOpRects = this._rectSource;
+      // The old texture let go of once the program holds the new one (N-475: one destroyed while bound empties the slot).
+      if (old !== null) old.destroy();
     } else {
       textures.upload(this._rectSource, bits, width, rows, 0, rows);
     }
@@ -268,6 +271,20 @@ export class BatchOpaquePass {
     tested.culling = false;
     this._depthState = tested;
     this.on = true;
+  }
+
+  /**
+   * The batch's destroy: the host with its mesh (off the stage), the two programs' shaders, each ring slot's geometry with
+   * its buffers (the rows', the quad's and the index's), the rectangles' buffer (WebGPU) or texture (WebGL). Nothing
+   * before the pass was made.
+   */
+  destroy() {
+    if (this.host !== null) this.host.destroy({ children: true });
+    if (this.rowShader !== null) this.rowShader.destroy();
+    if (this.innerRowShader !== null) this.innerRowShader.destroy();
+    if (this._geometries !== null) for (let r = 0; r < this._geometries.length; r++) this._geometries[r].destroy(true);
+    if (this._rectBuffer !== null) this._rectBuffer.destroy();
+    if (this._rectSource !== null) this._rectSource.destroy();
   }
 
   /**

@@ -153,7 +153,7 @@ export class PixiMeshLayers {
     const src = batch?._poseSource;
     const pose = batch?.poseTable;
     if (!src || !pose) return;
-    this.worker.uploadRgba32Float(src, pose, batch._poseWidth, batch._poseHeight, label);
+    this.worker.gpuRecording.uploadRgba32Float(src, pose, batch._poseWidth, batch._poseHeight, label);
   }
 
   /**

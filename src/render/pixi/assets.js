@@ -503,11 +503,11 @@ export class PixiAssets {
     if (!source || !data) return;
     const worker = this.worker;
     // WebGPU before its device: nothing goes up, and the flag stays for the next try.
-    if (!worker.uploadRgba32Float(source, data, this.texLutWidth, this.texLutHeight, 'weed-tex-lut')) return;
-    if (this.footSource) worker.uploadRgba32Float(this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows, 'weed-footprints');
-    if (this.latheSource) worker.uploadRgba32Float(this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight, 'weed-lathes');
+    if (!worker.gpuRecording.uploadRgba32Float(source, data, this.texLutWidth, this.texLutHeight, 'weed-tex-lut')) return;
+    if (this.footSource) worker.gpuRecording.uploadRgba32Float(this.footSource, this.footRgba, FOOTPRINT_TEXELS, this.footRows, 'weed-footprints');
+    if (this.latheSource) worker.gpuRecording.uploadRgba32Float(this.latheSource, this.latheRgba, this.latheWidth, this.latheHeight, 'weed-lathes');
     if (this.mapsTableSource) {
-      worker.uploadRgba32Float(this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight, 'weed-maps-table');
+      worker.gpuRecording.uploadRgba32Float(this.mapsTableSource, this.mapsTableRgba, this.mapsTableWidth, this.mapsTableHeight, 'weed-maps-table');
     }
     this.texLutNeedsGpuUpload = false;
   }
@@ -530,6 +530,6 @@ export class PixiAssets {
   _uploadGpuAnimStartLookup() {
     const source = this.gpuAnimStartSource;
     if (!source) return;
-    this.worker.uploadRgba32Float(source, this.gpuAnimStartRgba, this.gpuAnimStartWidth, this.gpuAnimStartHeight, 'weed-gpu-anim-start');
+    this.worker.gpuRecording.uploadRgba32Float(source, this.gpuAnimStartRgba, this.gpuAnimStartWidth, this.gpuAnimStartHeight, 'weed-gpu-anim-start');
   }
 }

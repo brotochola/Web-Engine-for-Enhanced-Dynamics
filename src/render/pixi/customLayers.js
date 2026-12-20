@@ -128,6 +128,8 @@ export class PixiCustomLayers {
     this.worker.particleLayers.destroyAll();
     for (let i = 0; i < prev.length; i++) {
       const old = prev[i];
+      // The layer's sprite batch: its streams and poses on the GPU (the entities' statics it reads stay).
+      if (old && old.batch) old.batch.destroy();
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
       if (old && old.worldPaintMesh) old.worldPaintMesh.destroy(false);
       // DX-FLOORNORMALS: its normals off the floor normal target (on the stage mesh's geometry, which that destroy takes).
@@ -161,7 +163,7 @@ export class PixiCustomLayers {
     this.destroyAllCompute();
     this.worker.screenLayers.destroyAll();
     // DX-ONEPATH step 2: the old layers' batches no longer follow the entities batch's statics.
-    this.worker._keyedFollowers = this.worker._keyedFollowers.filter((b) => b === this.worker.entitiesGlowBatch);
+    this.worker.layerBatches.followers = this.worker.layerBatches.followers.filter((b) => b === this.worker.entitiesGlowBatch);
     this.byId = {};
     if (!meshMemoryBound) await this.worker.meshLayers.bindMemory(data);
     if (!data.layerData) return;
@@ -271,7 +273,7 @@ export class PixiCustomLayers {
         // range). The two sides decide it from the same layout. Step 3: only so (the plain upload went): a layer that
         // cannot is an engine bug (an entity it held would come back to the entities with statics never sent).
         const keyedLayer = (lrq.keyBase ?? -1) >= 0;
-        const follower = keyedLayer && layerRows ? this.worker.keyedFollowerOptions(maxItems, lrq.keyBase) : null;
+        const follower = keyedLayer && layerRows ? this.worker.layerBatches.followerOptions(maxItems, lrq.keyBase) : null;
         if (follower === null) {
           throw new Error(`[PIXI WORKER] custom layer "${layerName}" draws keyed against the entities batch's statics, and `
             + (!keyedLayer ? 'the layout gave it no keyed slots'
@@ -292,7 +294,7 @@ export class PixiCustomLayers {
           arena: follower.arena,
           ...follower.batch,
         });
-        this.worker._keyedFollowers.push(batch);
+        this.worker.layerBatches.followers.push(batch);
         batch.mesh.blendMode = containerBlend;
       }
 
@@ -562,7 +564,7 @@ export class PixiCustomLayers {
 
     this.worker.screenLayers.finish();
     this.list = Object.values(this.byId);
-    this.worker._bindLutToBatches();
+    this.worker.layerBatches.bindLut();
     this.worker.particleLayers.initEntities();
     this.worker.sortedParticles.init();
     this.worker._collectSunLayers();
@@ -981,7 +983,7 @@ export class PixiCustomLayers {
   }
 
   /**
-   * A sprite layer's rows from its queue into its batch (Pixi's custom-layer path, _uploadSortedSprites): in painter order
+   * A sprite layer's rows from its queue into its batch (Pixi's custom-layer path, PixiLayerBatches.uploadSorted): in painter order
    * where it y-sorts. DX-ONEPATH step 2: the layer (keyed, step 3: always) reads the entities' marks of this queue frame
    * (their keyed header's SINCE) and packs world space wherever it draws: a render-target layer's mesh draws into its
    * target through the camera's transform (_rtCameraMatrix), as a MESH layer's does.
@@ -1007,7 +1009,7 @@ export class PixiCustomLayers {
     // DBG-4: the layer's flag can change at run time (Layer#ySort): unsorted, pre-render writes no sort keys and
     // the rows go in queue order.
     const painter = Layer._ySorting[cl.layerId] === 1 ? cl.painter : null;
-    this.worker._uploadSortedSprites(cl.batch, q, opts, painter, cl.sortKeyU32, null, count);
+    this.worker.layerBatches.uploadSorted(cl.batch, q, opts, painter, cl.sortKeyU32, null, count);
   }
 
   /**

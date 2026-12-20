@@ -102,12 +102,12 @@ async function initPixi(s, repeatPrograms = null) {
   px._renderQueueMemory = m.memory;
   // The statics' and poses' GPU writes, recorded (a device's compute pass and writeBuffer).
   const writes = [];
-  px._scatterStaticsGpu = (source, updates, count) => writes.push({ source, count });
-  px._writeRangeGpu = (source, data, byteOffset, bytes) => writes.push({ source, bytes });
-  px._writeBlocksGpu = (source) => writes.push({ source, poses: true });
-  px._scatterPosesGpu = () => {};
+  px.gpuRecording.scatterStaticsGpu = (source, updates, count) => writes.push({ source, count });
+  px.gpuRecording.writeRangeGpu = (source, data, byteOffset, bytes) => writes.push({ source, bytes });
+  px.gpuRecording.writeBlocksGpu = (source) => writes.push({ source, poses: true });
+  px.gpuRecording.scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),
@@ -162,7 +162,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
     assert.equal(cl.batch.keyedStatics.pack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
     assert.equal(cl.batch._rowShader.resources.uStatics, owner.keyedStatics.source);
-    assert.ok(px._keyedFollowers.includes(cl.batch), `${name}: a new clip table re-points it`);
+    assert.ok(px.layerBatches.followers.includes(cl.batch), `${name}: a new clip table re-points it`);
   }
 });
 
@@ -317,7 +317,7 @@ test('a decoration\'s owner reaches the statics a custom layer reads, written by
   px._decorationCopy();
   assert.ok(px._decoDraw !== null, 'every decoration is drawn from the copy');
   const words = new Map();
-  px._scatterStaticsGpu = (source, updates, count) => {
+  px.gpuRecording.scatterStaticsGpu = (source, updates, count) => {
     for (let u = 0; u < count; u++) {
       const at = u * GPU_KEYED_ROW_WORDS;
       // N-185: the statics word is a u32 (the word | its id's high part << 24, 0 under 65 535 entities).
@@ -374,5 +374,5 @@ test('each queue draws with the programs for repeated textures in the frames tha
   assert.ok(!/weedRead/.test(owner.opaque.innerRowShader.gpuProgram.fragment.source), 'not its inner draw, which leaves them out');
   assert.deepEqual(draw([0, 0, 1]), [false, false, true], 'one layer alone');
   assert.deepEqual(draw([0, 0, 0]), [false, false, false]);
-  assert.equal(px.keyedFollowerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
+  assert.equal(px.layerBatches.followerOptions(MAX, 0, true).batch.repeatPrograms, null, 'a glow row never repeats its texture');
 });

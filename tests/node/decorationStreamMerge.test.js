@@ -571,7 +571,7 @@ test('the parents\' rows go into the copy with the frame the entities draw: a he
   const batch = { keyed: false, poses: { lift: 0.5 }, keyedCounts: { framesHeld: 0 } };
   px.entitiesBatch = batch;
   let hold = false;
-  px.updateSpritesFromRenderQueue = () => {
+  px.keyedFrames.updateSpritesFromRenderQueue = () => {
     if (hold) batch.keyedCounts.framesHeld++;
   };
   const xOf = () => copy.parents[2 * 8];

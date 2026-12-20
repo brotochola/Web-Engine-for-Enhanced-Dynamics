@@ -142,7 +142,7 @@ async function bindPixi(px, scene, webgpu) {
     tex.scattered += tintCount | 0;
     tex.tinted += tintCount | 0;
   };
-  px._gpuRecordTexture = () => ({
+  px.gpuRecording.textureOps = () => ({
     maxSize: 16384,
     make(bits, width, height, label) {
       // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics. E-201: so
@@ -183,7 +183,7 @@ async function bindPixi(px, scene, webgpu) {
   if (webgpu) {
     // E-187: the storage buffer's compute pass, as the shader writes it (staticsScatterGpu.js), into a copy of the buffer.
     px.pixiApp = { renderer: { gpu: { device: { limits: { maxStorageBufferBindingSize: 1 << 27 } } } } };
-    px._scatterStaticsGpu = (source, updates, count, texUpdates, texCount, tintUpdates, tintCount) => {
+    px.gpuRecording.scatterStaticsGpu = (source, updates, count, texUpdates, texCount, tintUpdates, tintCount) => {
       tex.source = source;
       tex.texels ||= new Uint32Array(source.data.length);
       for (let u = 0; u < count; u++) {
@@ -196,7 +196,7 @@ async function bindPixi(px, scene, webgpu) {
     };
     // DX-ONEPATH: a dense rewrite of a range of a buffer (writeBuffer from the batch's copy): the statics' into the same
     // copy, a by-row batch's poses' counted.
-    px._writeRangeGpu = (source, from, byteOffset, bytes) => {
+    px.gpuRecording.writeRangeGpu = (source, from, byteOffset, bytes) => {
       if (source !== px.entitiesBatch.keyedStatics.source) {
         tex.poseUploads++;
         return;
@@ -209,10 +209,10 @@ async function bindPixi(px, scene, webgpu) {
   }
   await px._bindPixiGpuPack(data);
   await px._bindPainterRadix(data);
-  px.createEntitiesInstancedBatch(MAX);
+  px.layerBatches.createEntities(MAX);
   const batch = px.entitiesBatch;
   for (const buf of [...batch.ring.rows, ...batch.ring.slots]) buf.update = () => {};
-  px._bindPixiPackWriters();
+  px.layerBatches.bindPackWriters();
   return tex;
 }
 
@@ -318,7 +318,7 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     assert.equal(tex.made[0].height, layout.pixiKeyRows / 1024, 'a row for every key');
   }
   let order = null;
-  px._pixiEntityPack.afterSprites = (n, idx) => {
+  px.layerBatches.entityPack.afterSprites = (n, idx) => {
     order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
   };
   const r = rng(177);
@@ -334,7 +334,7 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     px.lastReadFrame = f;
     px._setReadBuffer(b);
     const before = tex.scattered;
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     scattered[f] = tex.scattered - before;
     const n = px.visibleEntityCount | 0;
     assert.equal(n, q.count[0], `frame ${f}: every row drawn`);
@@ -382,7 +382,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone chang
   const tex = await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
   const batch = px.entitiesBatch;
   let order = null;
-  px._pixiEntityPack.afterSprites = (n, idx) => {
+  px.layerBatches.entityPack.afterSprites = (n, idx) => {
     order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
   };
   const r = rng(521);
@@ -400,7 +400,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a sprite whose tint alone chang
     px.lastReadFrame = f;
     px._setReadBuffer(b);
     const before = tex.tinted;
-    px.updateSpritesFromRenderQueue();
+    px.keyedFrames.updateSpritesFromRenderQueue();
     if (f > 1) {
       assert.ok(tex.tinted - before > MAX / 4, `frame ${f}: ${tex.tinted - before} tint updates`);
     }
@@ -439,7 +439,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a keyed batch keeps the statics
   const b = emitFrame(px, scene.renderQueueMemory, world, changedAt, 1, MAX - 100, r);
   px.lastReadFrame = 1;
   px._setReadBuffer(b);
-  px.updateSpritesFromRenderQueue();
+  px.keyedFrames.updateSpritesFromRenderQueue();
   const q = px.renderQueueBuffers[b];
   const M = batch.staticsMirror;
   let checked = 0;
@@ -480,7 +480,7 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   const b = emitFrame(px, scene.renderQueueMemory, world, new Uint32Array(MAX).fill(1), 1, MAX - 100, r);
   px.lastReadFrame = 1;
   px._setReadBuffer(b);
-  px.updateSpritesFromRenderQueue();
+  px.keyedFrames.updateSpritesFromRenderQueue();
   assert.equal(px.visibleEntityCount, MAX - 100);
   assert.equal(batch.mesh.shader, batch._rowShader, 'drawn keyed by queue row');
   assert.deepEqual([batch.keyedCounts.posesDense, batch.keyedCounts.staticsDense], [1, 1]);

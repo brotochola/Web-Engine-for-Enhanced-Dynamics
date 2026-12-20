@@ -267,7 +267,7 @@ export function uploadLightTilesGl(renderer, source, t, unit, allocate) {
   if (rows < 1) return true;
   texSys.bind(source, unit);
   const glSource = texSys.getGlSource(source);
-  // N-94: the active unit's binding goes back after the upload (see pixiWorker's _uploadRgba32FloatGl).
+  // N-94: the active unit's binding goes back after the upload (see PixiGpuRecording.uploadRgba32FloatGl).
   const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
   gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);

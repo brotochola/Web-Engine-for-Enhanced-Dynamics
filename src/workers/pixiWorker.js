@@ -33,7 +33,6 @@ import { bindCommandRing } from '../box2d/box2dCommandRing.js';
 
 import { LightEmitter } from '../components/lightEmitter.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
-import { ShadowCaster } from '../components/shadowCaster.js';
 import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { MeshGeometry } from '../core/meshGeometry.js';
@@ -58,7 +57,7 @@ import { RepeatPrograms } from '../render/repeatPrograms.js';
 import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { registerTwinLevelsUpload } from '../render/twinLevels.js';
 import { applyParticleSnap, applyPixelSnap } from '../render/pixelSnap.js';
-import { gbufWanted, writeGbufWords } from '../render/gbufWord.js';
+import { gbufWanted } from '../render/gbufWord.js';
 import { unshadedQuadPositions } from '../render/unshadedComposite.js';
 import {
   RENDER_VIEW,
@@ -72,27 +71,13 @@ import {
   renderViewGpuProgram,
   renderViewTextures,
 } from '../render/renderViews.js';
-import { LIGHT_EDGES_DUAL_BLEND, wallEdgesWanted } from '../render/lightEdges.js';
+import { LIGHT_EDGES_DUAL_BLEND } from '../render/lightEdges.js';
 import { additiveFragGlsl } from '../render/shaderVariants.js';
 import {
   ENGINE_SHADERS_GLSL, ENGINE_SHADERS_WGSL, PARTICLE_SHADERS_GLSL, PARTICLE_SHADERS_WGSL,
 } from '../render/engineShaderFiles.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-  GPU_HDR_SPRITE,
-  GPU_HDR_GLOW,
-  GPU_HDR_FLAGS,
-  GPU_QUEUE_VERSION,
-  GPU_HDR_VERSION,
-  GPU_FLAG_SORTED,
-  GPU_FLAG_GBUF,
-  GPU_FLAG_KEYED,
-  GPU_FLAG_KEYED_DECLINED,
-  GPU_FLAG_GBUF_STATICS,
-  GPU_HDR_IXUP,
-  GPU_HDR_IXUP_TEX,
-  GPU_INDEXED_SLOT_FLOATS,
-  POSE_BLOCKS,
   createGpuQueueViews,
 } from '../render/gpuQueueLayout.js';
 import {
@@ -106,16 +91,14 @@ import { bindParentPoseList } from '../util/parentPoseList.js';
 import {
   InstancedSpriteBatch,
   INSTANCED_SPRITE_FLOATS,
-  SPLIT_POSE_FLOATS,
   BATCH_SPACE,
   BATCH_DEPTH,
-  batchArenaFloats,
   TEX_LUT_FLOATS,
   textureLutSolid,
   textureLutSolidRects,
   textureLutTexels,
 } from '../render/instancedSpriteBatch.js';
-import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
+import { bindPainterRadix, createWasmPainterState } from '../render/painterRadixClient.js';
 import { keyedColumnTextures } from '../render/sunShadowMap.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { releasePixiBindGroupsOnResource } from '../render/releasePixiBindGroups.js';
@@ -183,14 +166,10 @@ import {
   RENDERER_BACKEND_WEBGPU,
   ySortEnabled,
   resolveSpritePipeline,
-  PACK_GPU_SPRITES_PIXI,
   SORT_SPRITES_NONE,
-  WEBGPU_DEFAULT_STORAGE_BINDING,
-  keyedRowsDeviceError,
 } from '../render/rendererBackend.js';
 import { limitsOfRenderer } from '../render/gpuLimits.js';
 import { requestWeedGpu } from '../render/webgpu/requestGpuDevice.js';
-import { writeRgba32Float } from '../render/webgpu/pinGpuTexture.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { setTwinFormat } from '../render/twinTexel.js';
 import { PixiAssets } from '../render/pixi/assets.js';
@@ -214,18 +193,16 @@ import { PixiParticleLayers } from '../render/pixi/particleLayers.js';
 import { PixiSortedParticles } from '../render/pixi/sortedParticles.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { floorBringsMaps } from '../render/floorNormals.js';
-import { packSpriteLayer } from '../render/packSpriteLayer.js';
-import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
-import { createStaticsScatterGl, scatterPosesGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
-import { poseBlockFloats } from '../render/spriteIndexed.js';
+import { bindGpuPack } from '../render/gpuPackClient.js';
 import { AnimClipTable } from '../render/animClipTable.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { createStaticsScatterGpu, scatterPosesGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
-import { createPrivateArena } from '../render/sharedCopy.js';
+import { PixiGpuRecording } from '../render/pixi/gpuRecording.js';
+import { PixiLayerBatches } from '../render/pixi/layerBatches.js';
+import { PixiKeyedFrames } from '../render/pixi/keyedFrames.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept,
+  opaqueCanvasDepth16,
   opaquePassOn,
 } from '../render/opaquePass.js';
 import {
@@ -383,10 +360,9 @@ class PixiRenderer extends AbstractWorker {
     this.lampMap = new PixiLampMap(this);
     // DX-LATHE: the lathe casters' passes in both maps (src/render/pixi/latheCasters.js).
     this.latheCasters = new PixiLatheCasters(this);
-    // The statics scatter's GL objects (_scatterStaticsGl), made on its first call.
-    this._staticsScatterGl = null;
-    // E-187: the keyed statics scatter's pipelines and buffers on WebGPU (staticsScatterGpu.js), made on first use.
-    this._staticsScatterGpu = null;
+    // F2: the GPU recording (src/render/pixi/gpuRecording.js): the float data textures, the record textures, the keyed
+    // statics' and poses' scatters and writes.
+    this.gpuRecording = new PixiGpuRecording(this);
     // E-475: the WebGL programs made while the worker starts (GlProgram.weedMade), linked together before it reports
     // ready (_linkProgramsAhead).
     this._madePrograms = [];
@@ -400,7 +376,7 @@ class PixiRenderer extends AbstractWorker {
     // The glow batch's rows in the render-queue memory (pixi pack mode), or null.
     this._pixiGlowRows = null;
     // W30. The batches Pixi fills from the render-queue memory keep their arrays in private WebAssembly.Memories, copied
-    // into by memory.copy (_batchArena, sharedCopy.createPrivateArena); the memory they copy from.
+    // into by memory.copy (PixiLayerBatches.arena, sharedCopy.createPrivateArena); the memory they copy from.
     this._renderQueueMemory = null;
     // W10. With sortSprites 'pixi', the ENTITIES painter state and its slot lists live in the render-queue
     // memory and painterRadix.wasm sorts them there (painterRadixClient.bindPainterRadix).
@@ -421,8 +397,6 @@ class PixiRenderer extends AbstractWorker {
     this._gpuVendor = '';
     this._opaqueOn = true;
     this._lightGlowAdd = true;
-    // _refusePackedFrame said its reason.
-    this._refusedFrameWarned = false;
     // The pipeline's sorter (resolveSpritePipeline): 'none' when nobody orders the sprites.
     this._sortSpritesOn = SORT_SPRITES_NONE;
 
@@ -434,8 +408,6 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesGlowBatch = null;
     this.spriteMesh = null; // entitiesBatch.mesh alias for layer refs
     this.spriteGlowMesh = null; // entitiesGlowBatch.mesh
-    // WebGL: the integer textures made and filled here (E-157): the sprites' statics, the animations' clips. Null until the first.
-    this._gpuRecordTextureOps = null;
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
@@ -451,11 +423,11 @@ class PixiRenderer extends AbstractWorker {
     this._decoTerms = { keyBase: 0, frameStart: new Int32Array(0), faces: false, feet: false, ySort: false, gbuf: false, entities: 0 };
     this._decoTermsSig = -1;
     this._decoBounds = { zoom: 1, cameraOffsetX: 0, cameraOffsetY: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 };
-    // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
-    // layers': keyedFollowerOptions), which a new clip table re-points with it.
-    this._keyedFollowers = [];
-    this._rqIdxEntity = null;
-    this._rqIdxGlow = null;
+    // F2: the sprite batches' life (src/render/pixi/layerBatches.js): made, packed into, pointed at the LUT, let go of.
+    this.layerBatches = new PixiLayerBatches(this);
+    // F2: the entities' frame from pre-render's GPU queue header (src/render/pixi/keyedFrames.js): committed keyed, held,
+    // refused, or packed by Pixi.
+    this.keyedFrames = new PixiKeyedFrames(this);
     /** SST-0: true until the first frame drawn once the game runs posts this worker's load marks. */
     this._loadMarksOpen = true;
     // N-256 PW-5: the scenery layers (static, cover, tiling, tilemap) and their camera (src/render/pixi/scenery.js).
@@ -722,8 +694,6 @@ class PixiRenderer extends AbstractWorker {
     this._heightScaleY = NaN;
     /** lighting.shadowSamples: the shadow maps' taps a light pixel averages, 1 to 9 (shadowSamplesOf). */
     this._shadowSamples = LIGHTING_DEFAULTS.shadowSamples;
-    // E-259: each float data source's GL texture once allocated, and its size: later uploads are a texSubImage2D on it.
-    this._floatTexHeld = new WeakMap();
     // config.camera.floorScaleY and its inverse: light falloff measures the floor distance
     // sqrt(dx² + (dy / groundScaleY)²). Doubles from the start (NaN until the config is read).
     this._groundScaleY = NaN;
@@ -843,15 +813,6 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueuePieces = null;
     this._loggedSwapchainBind = false;
     this._renderQueueBindSrc = null;
-    this._pixiLayerPack = null;
-    this._pixiEntityPack = null;
-    this._addSortMs = null;
-    this._writeLayerSprites = null;
-    this._writeEntitySprites = null;
-    this._writeEntityGlow = null;
-    this._packBatch = null;
-    this._packGlowBatch = null;
-    this._packQ = null;
     this._painter = null;
     this._lastDt = 1 / 60;
     this._deferredRenderQueueRelease = 0;
@@ -1372,461 +1333,6 @@ class PixiRenderer extends AbstractWorker {
     opts.cameraRot = 0;
   }
 
-  _bindPixiPackWriters() {
-    if (this._pixiLayerPack) return;
-    this._addSortMs = (ms) => { this.sortTimeThisFrame += ms; };
-    this._writeLayerSprites = (packOpts) => this._packBatch.upload(this._packQ, packOpts);
-    this._writeEntitySprites = (packOpts) => {
-      // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
-      this.entitiesBatch.keyedFrame = this.lastReadFrame;
-      this.entitiesBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-      // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
-      if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
-        this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
-          this._painter !== null && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex : null);
-      }
-      this._prepareDecorations(this.entitiesBatch, Layer.entitiesId, this._painter !== null);
-      return this.entitiesBatch.upload(this._packQ, packOpts);
-    };
-    this._writeEntityGlow = (packOpts) => {
-      // DX-ONEPATH step 2: a keyed glow batch reads the entities' marks of this queue frame (their keyed header's SINCE).
-      this._packGlowBatch.keyedFrame = this.lastReadFrame;
-      this._packGlowBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-      return this._packGlowBatch.upload(this._packQ, packOpts);
-    };
-    this._pixiLayerPack = {
-      splitGlow: false,
-      depthMode: BATCH_DEPTH.INDEX,
-      writeSprites: this._writeLayerSprites,
-    };
-    this._pixiEntityPack = {
-      timeGlowSort: true,
-      writeSprites: this._writeEntitySprites,
-    };
-  }
-
-  /**
-   * One sprite batch: painter order when `painter` is set, then the mesh upload.
-   * Custom layers use this. The entities queue calls packSpriteLayer directly
-   * when it also splits the glow batch.
-   */
-  _uploadSortedSprites(batch, q, opts, painter, keysU32, idxE, ne) {
-    this._bindPixiPackWriters();
-    // DX-GPUDECO (design 9): the layer's decorations, merged into its keyed frame.
-    if (this._decoDraw !== null) this._prepareLayerDecorations(batch, !!painter);
-    this._packBatch = batch;
-    this._packQ = q;
-    const spec = this._pixiLayerPack;
-    spec.count = ne | 0;
-    spec.type = opts.type;
-    spec.opts = opts;
-    spec.dense = !idxE;
-    spec.presetIndices = idxE || null;
-    spec.painter = painter || null;
-    spec.keysU32 = keysU32 || null;
-    spec.addSortMs = this.collectDetailedStats ? this._addSortMs : null;
-    return packSpriteLayer(spec).sprite;
-  }
-
-  /**
-   * DX-ONEPATH step 2: pre-render pack mode's glows, keyed: the glow batch (a follower of the entity batch) packs the
-   * `count` queue rows pre-render listed in `rows` (its glow split, in draw order), as Pixi's own pack hands it its list.
-   */
-  _uploadListedGlow(rows, count) {
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
-    const opts = this._entityUploadOpts;
-    this._resetSpriteUploadOpts(opts);
-    opts.space = BATCH_SPACE.WORLD;
-    opts.depthDenom = this.renderQueueMaxItems;
-    opts.worldHeight = this.config?.worldHeight || 10000;
-    opts.type = this.renderQueueType;
-    opts.zoom = 1;
-    opts.cameraX = 0;
-    opts.cameraY = 0;
-    opts.resolution = 1;
-    opts.indices = rows;
-    opts.indexCount = count | 0;
-    const batch = this.entitiesGlowBatch;
-    batch.keyedFrame = this.lastReadFrame;
-    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    return batch.upload(q, opts);
-  }
-
-  /**
-   * DX-ONEPATH step 1(c): a keyed frame pre-render packed into the GPU queue buffer `gpu` (preRender.packGpuSprites
-   * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
-   * frame and buffer its marks count from and the queue's poses for its rows.
-   */
-  _commitPreRenderKeyed(batch, gpu, count) {
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
-    batch.keyedFrame = this.lastReadFrame;
-    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    this._prepareDecorations(batch, Layer.entitiesId, this._painter !== null);
-    return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
-      this.renderQueueMaxItems);
-  }
-
-  // ========================================
-  // RENDER QUEUE UPDATE (Optimized Path)
-  // ========================================
-  /**
-   * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
-   * ySort) + glow (add). Decorations, bullets, adobe pieces, and
-   * liquid share the entity list — same painter as a custom sprite layer.
-   * Type 3 = light glow (_lightGlow) — separate ADD batch avoids gray halos.
-   */
-  updateSpritesFromRenderQueue() {
-    if (!this.renderQueueEnabled || !this.entitiesBatch) return;
-    // DX-DEPTH: the floor span this frame's view covers, for the entities' floor depth.
-    this.entitiesBatch.setPixelDepthTerms(
-      this._groundScaleY || 1,
-      cameraHeightScaleY(this.config),
-      this._renderCameraY || 0,
-      this.canvasHeight / (this._renderZoom || 1),
-    );
-    const entitiesShown = layerIsVisible(Layer.entitiesId);
-    if (!entitiesShown) {
-      this.entitiesBatch.hide();
-      this.visibleEntityCount = 0;
-      const glowId = Layer.get('lightGlows')?.id;
-      const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
-      if (!glowOn) {
-        if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-        return;
-      }
-    }
-
-    // N-76. A frame with no new queue (before the first one, or a resume redrawing the last) reads its buffer outside
-    // the consume/release handshake, while pre-render may be writing it: a frame whose header already reads complete
-    // would be committed with two frames' rows. The batches keep what they last committed (nothing before the first
-    // frame). Without a sync there is no handshake, and every frame reads the queue.
-    if (this._newQueueThisFrame === 0 && this.renderQueueSync) {
-      if (this.lastReadFrame <= 0) {
-        this.entitiesBatch.hide();
-        if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-        this.visibleEntityCount = 0;
-      }
-      return;
-    }
-
-    // E-448: the opaque pass needs the canvas's depth: not through a SCREEN layer (the stage's target there has no depth
-    // on WebGL).
-    // E-502: nor on Intel's integrated or tile-based GPUs, unless debug.opaquePass forces it (_opaqueOn, set at GL init).
-    // DBG-3: nor while the layer fades: the pass draws solid pixels with blending off, so a layer alpha under 1 left them
-    // opaque (only the soft edges faded) until 0, where Pixi skips the container. The batch then blends every pixel.
-    const root = this._entitiesRoot;
-    this.entitiesBatch.opaque.setAllowed(
-      this._opaqueOn && !this.screenLayers.shown() && (root === null || root.alpha >= 1),
-    );
-    // And it draws when its rows cover enough of the canvas at the camera's zoom to pay for their second vertex pass.
-    this.entitiesBatch.opaque.setView(this._renderZoom || 1, this.canvasWidth * this.canvasHeight);
-
-    const gpu = this._gpuQueueRead;
-    const packedN = gpu && gpu.header ? (gpu.header[GPU_HDR_SPRITE] | 0) : 0;
-    const soaN = this.renderQueueCount ? (this.renderQueueCount[0] | 0) : 0;
-    const packedFlags = gpu && gpu.header ? (gpu.header[GPU_HDR_FLAGS] | 0) : 0;
-    // An order only where the pipeline keeps one (with Y-sort off nobody sorts: this frame's own pack would not
-    // either), so pre-render's unsorted rows are the frame's rows.
-    const needOrder = this._sortSpritesOn !== SORT_SPRITES_NONE && (this._entityYSort() || SpriteRenderer.zIndexUsers() > 0);
-    const packedOk = !!(
-      gpu &&
-      gpu.header &&
-      (gpu.header[GPU_HDR_VERSION] | 0) === GPU_QUEUE_VERSION &&
-      // Pre-render packed nothing of a queue with rows (a frame of glow rows only packs them all as glows), unless its
-      // keyed pack declined the frame (DX-ONEPATH step 3: the keyed batch keeps the frame before).
-      !(packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0 && soaN > 0 && (packedFlags & GPU_FLAG_KEYED_DECLINED) === 0) &&
-      (!needOrder || (packedFlags & GPU_FLAG_SORTED)) &&
-      ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_KEYED_DECLINED)) === 0 || this.entitiesBatch.keyed) &&
-      this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI
-    );
-    if (packedOk) {
-      this._syncEntityOrder();
-      if (layerIsVisible(Layer.entitiesId)) {
-        const batch = this.entitiesBatch;
-        if (packedFlags & GPU_FLAG_KEYED) {
-          // DX-ONEPATH step 1(c): a keyed frame pre-render packed: uploaded as it is (no pack here).
-          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN);
-        } else if (packedFlags & GPU_FLAG_KEYED_DECLINED) {
-          // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
-          this.visibleEntityCount = batch.keyedFrameDeclined();
-        } else if (packedN === 0 && this._decoDraw !== null) {
-          // E-203: no sprite rows, maybe decorations in view: a keyed frame of them alone.
-          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, 0);
-        } else if (packedN === 0) {
-          // No sprite rows: pre-render's pack wrote none. Nothing to draw; N-500: the keyed header's DRAWN still moves on
-          // to this queue frame (the custom layers' marks count from it).
-          batch.keyedFrame = this.lastReadFrame;
-          batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-          batch.keyedEmptyFrame();
-          batch.hide();
-          this.visibleEntityCount = 0;
-        } else {
-          // DX-ONEPATH step 3: pre-render packs keyed frames only.
-          this.visibleEntityCount = this._refusePackedFrame('sprite rows that are not a keyed frame');
-        }
-      } else {
-        this.entitiesBatch.hide();
-        this.visibleEntityCount = 0;
-      }
-      // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were). DX-ONEPATH step
-      // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
-      // frame kept from before keeps its words.
-      if (this.entitiesBatch.gbuf && this.visibleEntityCount > 0
-        && (packedFlags & GPU_FLAG_KEYED) !== 0 && this.entitiesBatch.pieceFrameRows >= 0) {
-        if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
-          this.entitiesBatch.commitGbufFromStatics(this.visibleEntityCount);
-        } else {
-          this.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, this.visibleEntityCount);
-        }
-      }
-      const glowId = Layer.get('lightGlows')?.id;
-      const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
-      if (this.entitiesGlowBatch) {
-        if (glowOn) {
-          // DX-ONEPATH step 3: the glow batch is a keyed follower: it packs the glow rows pre-render listed.
-          this._uploadListedGlow(gpu.glowU32, gpu.header[GPU_HDR_GLOW] | 0);
-        } else {
-          this.entitiesGlowBatch.mesh.visible = false;
-        }
-      }
-      return;
-    }
-
-    // In pre-render pack mode pre-render packs every frame (close-out group B: Pixi has no rows of its own there), so
-    // a frame its GPU queue does not describe is one _refusePackedFrame handles; with no rows nothing is lost.
-    if (this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI) {
-      const warn = soaN > 0 && this._newQueueThisFrame !== 0 && !this._refusedFrameWarned;
-      this.visibleEntityCount = this._refusePackedFrame(warn
-        ? `${soaN} rows that its GPU queue frame does not describe (${this._uncommittedFrameReason(gpu, packedN, packedFlags, needOrder)})`
-        : null);
-      if (this.entitiesGlowBatch) this.entitiesGlowBatch.mesh.visible = false;
-      return;
-    }
-
-    const count = this.renderQueueCount[0];
-    const q = this._entityUploadQ;
-    this._bindRenderQueueTo(q, count);
-
-    this._syncEntityOrder();
-    const opts = this._entityUploadOpts;
-    this._resetSpriteUploadOpts(opts);
-    opts.space = BATCH_SPACE.WORLD;
-    opts.depthDenom = this.renderQueueMaxItems;
-    opts.worldHeight = this.config?.worldHeight || 10000;
-    opts.type = this.renderQueueType;
-    opts.zoom = 1;
-    opts.cameraX = 0;
-    opts.cameraY = 0;
-    opts.resolution = 1;
-
-    const typeArr = this.renderQueueType;
-    const idxE = this._rqIdxEntity;
-    const idxG = this._rqIdxGlow;
-    const splitGlow = !!(this._lightGlowAdd && typeArr && idxE && (this._painter || this.lightingEnabled));
-    const glowBatch = splitGlow
-      ? this.entitiesGlowBatch
-      : (this._lightGlowAdd && this.lightingEnabled ? this.entitiesGlowBatch : null);
-    this._bindPixiPackWriters();
-    this._packQ = q;
-    this._packGlowBatch = glowBatch;
-    const spec = this._pixiEntityPack;
-    spec.count = count;
-    spec.type = typeArr;
-    spec.opts = opts;
-    spec.splitGlow = splitGlow;
-    spec.idxEntity = idxE;
-    spec.idxGlow = idxG;
-    spec.painter = this._painter;
-    spec.keysU32 = this._sortKeyU32;
-    spec.dense = !splitGlow;
-    spec.writeEmptyGlow = !!(splitGlow && this.entitiesGlowBatch);
-    spec.glowIncludeType = !splitGlow && glowBatch ? 3 : -1;
-    spec.addSortMs = this.collectDetailedStats ? this._addSortMs : null;
-    spec.writeGlow = glowBatch ? this._writeEntityGlow : null;
-    const packed = packSpriteLayer(spec);
-    this.visibleEntityCount = packed.sprite;
-    if (this.entitiesBatch.gbuf && packed.sprite > 0) this._commitPixiGbuf(packed.spriteIndices, packed.sprite);
-    if (!splitGlow && !glowBatch && this.spriteGlowMesh) this.spriteGlowMesh.visible = false;
-    // DBG-1: entities hidden with their glows shown come here for the glows: the pack wrote (and showed) the entities too.
-    if (!entitiesShown) {
-      this.entitiesBatch.hide();
-      this.visibleEntityCount = 0;
-    }
-  }
-
-  /**
-   * DX-GBUF: the G-buffer words of the `count` instances Pixi just packed (`order`: their queue rows, null: row k), from
-   * the queue's key column (a sprite row's entity, which the keyed emit writes; every scene with sprites keys its frames),
-   * SpriteRenderer.gbufFlags and ShadowCaster.selfShadow, with zIndex bands when the painter ordered them. E-387: a
-   * frame drawn keyed has them from its pack (the columns _writeEntitySprites hands the batch); the others, here.
-   */
-  _commitPixiGbuf(order, count) {
-    const batch = this.entitiesBatch;
-    // E-455 step 3: a keyed frame whose pack put the words in the slots' statics: the instances carry the mark alone.
-    if (batch.gbufInStatics) {
-      batch.commitGbufFromStatics(count);
-      return;
-    }
-    if (batch.gbufPacked) {
-      batch.commitGbuf(batch.packedGbuf, count);
-      return;
-    }
-    const flags = SpriteRenderer.gbufFlags;
-    const keys = this.renderQueueKey;
-    if (!flags || !keys || keys.length === 0) {
-      batch.commitGbuf(null, count);
-      return;
-    }
-    const n = count < batch.capacity ? count : batch.capacity;
-    const sorted = this._painter !== null && SpriteRenderer.zIndexUsers() > 0;
-    writeGbufWords(
-      batch.gbufData, n, order || null, keys, flags.length, flags, ShadowCaster.selfShadow || null,
-      sorted ? SpriteRenderer.zIndex : null,
-    );
-    batch.commitGbuf(batch.gbufData, n);
-  }
-
-  /** Which of updateSpritesFromRenderQueue's packedOk terms a GPU queue frame failed, in words. */
-  _uncommittedFrameReason(gpu, packedN, packedFlags, needOrder) {
-    if (!gpu || !gpu.header) return 'no GPU queue';
-    const version = gpu.header[GPU_HDR_VERSION] | 0;
-    if (version !== GPU_QUEUE_VERSION) return `GPU queue version ${version}, not ${GPU_QUEUE_VERSION}`;
-    if (packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0) return 'pre-render packed none of them';
-    if (needOrder && !(packedFlags & GPU_FLAG_SORTED)) return 'they need an order and pre-render did not sort them';
-    return 'a keyed frame for an entity batch that is not keyed';
-  }
-
-  /**
-   * A frame of pre-render's GPU queue Pixi cannot commit: drawn empty, `reason` said once (null: no rows were lost).
-   * Frames read outside the consume/release handshake never get here (N-76, updateSpritesFromRenderQueue).
-   * @returns {number} the entities drawn
-   */
-  _refusePackedFrame(reason) {
-    if (reason !== null && this._newQueueThisFrame !== 0 && !this._refusedFrameWarned) {
-      this._refusedFrameWarned = true;
-      console.error(`[PIXI WORKER] ${reason}: the entities are not drawn this frame`);
-    }
-    if (this.entitiesBatch) this.entitiesBatch.hide();
-    return 0;
-  }
-
-  /**
-   * An rgba32float data texture's texels up (dataTexture.js's rgba32FloatSource), on either backend.
-   * @param {string} label the GPUTexture's label on WebGPU
-   * @param {number} [columns] see _uploadRgba32FloatGl
-   * @param {number} [rows] see _uploadRgba32FloatGl
-   * @returns {boolean} false on WebGPU before it has a device (nothing went up)
-   */
-  uploadRgba32Float(source, data, width, height, label, columns = width, rows = height) {
-    if (this._useWebGpu) {
-      const renderer = this.pixiApp?.renderer;
-      if (!renderer?.gpu?.device) return false;
-      writeRgba32Float(renderer, source, data, width, height, label, columns, rows);
-      return true;
-    }
-    this._uploadRgba32FloatGl(source, data, width, height, columns, rows);
-    return true;
-  }
-
-  /**
-   * @param {number} [columns] E-511: only each row's first `columns` texels changed (the rows of `data` stay `width`
-   *   long); a texture this source already holds gets just those
-   * @param {number} [rows] OL-4: only the first `rows` rows changed
-   */
-  _uploadRgba32FloatGl(source, data, width, height, columns = width, rows = height) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    if (!gl || !source || !data || !renderer?.texture) return;
-
-    // E-259: the texture this source already has, at this size: write its texels in place. source.update() would have
-    // Pixi re-specify it (a texImage2D with no data) before ours, and ours re-specified it again: two reallocations a
-    // frame, with the sampling parameters set again each time.
-    const texSys0 = renderer.texture;
-    const held = this._floatTexHeld.get(source);
-    if (held !== undefined && held.width === width && held.height === height) {
-      const current = typeof texSys0.getGlSource === 'function' ? texSys0.getGlSource(source) : null;
-      if (current && current.texture === held.texture) {
-        const cols = columns < width ? (columns > 0 ? columns | 0 : 0) : width;
-        const high = rows < height ? (rows > 0 ? rows | 0 : 0) : height;
-        if (cols === 0 || high === 0) return;
-        const prevHeld = gl.getParameter(gl.TEXTURE_BINDING_2D);
-        gl.bindTexture(held.target, held.texture);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-        if (gl.UNPACK_FLIP_Y_WEBGL != null) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-        if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL != null) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-        if (cols < width) {
-          // E-511: the rows' first texels, read from rows `width` long.
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, width);
-          gl.texSubImage2D(held.target, 0, 0, 0, cols, high, gl.RGBA, gl.FLOAT, data);
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-        } else {
-          gl.texSubImage2D(held.target, 0, 0, 0, width, high, gl.RGBA, gl.FLOAT, data);
-        }
-        gl.bindTexture(held.target, prevHeld);
-        return;
-      }
-    }
-
-    source.update();
-
-    const texSys = renderer.texture;
-    if (typeof texSys.bind === 'function') {
-      texSys.bind(source, 0);
-    } else if (typeof texSys.bindSource === 'function') {
-      texSys.bindSource(source, 0);
-    }
-
-    const glSource = typeof texSys.getGlSource === 'function' ? texSys.getGlSource(source) : null;
-    const target = glSource?.target || gl.TEXTURE_2D;
-    // N-94: the active unit's binding goes back after the upload (texSys.bind leaves the active unit where it was when
-    // the source is bound on unit 0 already, and Pixi would draw that unit's texture as the one it last bound there).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    if (glSource?.texture) {
-      gl.bindTexture(target, glSource.texture);
-    }
-
-    const internalFormat = gl.RGBA32F != null ? gl.RGBA32F : gl.RGBA;
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    if (gl.UNPACK_FLIP_Y_WEBGL != null) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL != null) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-    }
-
-    gl.texImage2D(
-      target,
-      0,
-      internalFormat,
-      width,
-      height,
-      0,
-      gl.RGBA,
-      gl.FLOAT,
-      data
-    );
-    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(target, prev);
-    if (glSource?.texture) this._floatTexHeld.set(source, { texture: glSource.texture, target, width, height });
-  }
-
-  _bindLutToBatches() {
-    const lut = this.assets.texLutSource;
-    if (!lut) return;
-    if (this.entitiesBatch) this.entitiesBatch.setLutSource(lut);
-    if (this.entitiesGlowBatch) this.entitiesGlowBatch.setLutSource(lut);
-    if (this.gpuCasterBatch) this.gpuCasterBatch.setLutSource(lut);
-    for (let i = 0; i < this.customLayers.list.length; i++) {
-      const cl = this.customLayers.list[i];
-      if (cl.batch) cl.batch.setLutSource(lut);
-      if (cl.fillBatch) cl.fillBatch.setLutSource(lut);
-      if (cl.uvFillBatch) cl.uvFillBatch.setLutSource(lut);
-    }
-  }
-
   /** After the atlas loads: the texture tables rebuilt (assets.rebuildTextureLut), and every batch pointed at them. */
   rebuildInstancedTextureLut() {
     this.assets.rebuildTextureLut();
@@ -1854,13 +1360,9 @@ class PixiRenderer extends AbstractWorker {
     }
     this.particleLayers.setTextures(src);
     if (this.decalsEnabled) this.decalStamps.setTextures(src);
-    this._bindLutToBatches();
+    this.layerBatches.bindLut();
   }
 
-  /**
-   * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
-   * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
-   */
   /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets (told to pre-render). */
   _setAnimClips() {
     this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount, AdobeAnimRegistry.assetById);
@@ -1903,13 +1405,13 @@ class PixiRenderer extends AbstractWorker {
             buffer.autoGarbageCollect = false;
             return buffer;
           },
-          writeRange: (source, data, byteOffset, bytes) => this._writeRangeGpu(source, data, byteOffset, bytes),
+          writeRange: (source, data, byteOffset, bytes) => this.gpuRecording.writeRangeGpu(source, data, byteOffset, bytes),
         }
       : {
-          make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
-          upload: (source, bits, width, rows, y0, count) => this._gpuRecordRowsGl(source, bits, width, rows, y0, count),
+          make: (bits, width, rows, label) => this.gpuRecording.textureOps().make(bits, width, rows, label),
+          upload: (source, bits, width, rows, y0, count) => this.gpuRecording.rowsGl(source, bits, width, rows, y0, count),
           uploadSpan: (source, bits, width, rows, y, x0, texels) =>
-            this._gpuRecordSpanGl(source, bits, width, rows, y, x0, texels),
+            this.gpuRecording.spanGl(source, bits, width, rows, y, x0, texels),
         };
     const entities = this.globalEntityCount | 0;
     const limits = limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu);
@@ -1931,27 +1433,6 @@ class PixiRenderer extends AbstractWorker {
       this._decoDraw.takeAll();
     }
     return copy;
-  }
-
-  /**
-   * DX-GPUDECO: texels [x0, x0 + texels) of row y of a record texture (`width` texels wide, `rows` high) from `bits`:
-   * the decorations' copy sends its parents' rows so (DecorationCopy ops.uploadSpan).
-   */
-  _gpuRecordSpanGl(source, bits, width, rows, y, x0, texels) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || texels <= 0 || y < 0 || y >= rows) return;
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y, texels, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, (y * width + x0) * 4);
-    gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
   /**
@@ -2046,8 +1527,8 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * DX-GPUDECO (design 9): a custom sprite layer's decorations for its batch (_uploadSortedSprites): the layer found by
-   * its batch, none while it is hidden.
+   * DX-GPUDECO (design 9): a custom sprite layer's decorations for its batch (PixiLayerBatches.uploadSorted): the layer
+   * found by its batch, none while it is hidden.
    * @param {object} batch
    * @param {boolean} sorted
    */
@@ -2089,171 +1570,18 @@ class PixiRenderer extends AbstractWorker {
         }
       : {
           webgpu: false,
-          make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
-          upload: (source, bits, width, rows) => this._gpuRecordRowsGl(source, bits, width, rows, 0, -1),
+          make: (bits, width, rows, label) => this.gpuRecording.textureOps().make(bits, width, rows, label),
+          upload: (source, bits, width, rows) => this.gpuRecording.rowsGl(source, bits, width, rows, 0, -1),
           clock: new UniformGroup({ uAnimNowMs: { value: 0, type: 'i32' } }),
         };
     this._animClips = new AnimClipTable(ops, (source) => {
       if (this.entitiesBatch) this.entitiesBatch.setAnimClips(source);
       // DX-ONEPATH step 2: and the batches that read its statics.
-      for (let i = 0; i < this._keyedFollowers.length; i++) this._keyedFollowers[i].setAnimClips(source);
+      const followers = this.layerBatches.followers;
+      for (let i = 0; i < followers.length; i++) followers[i].setAnimClips(source);
     });
     if (this.assets.animationFrameStart) this._setAnimClips();
     return this._animClips;
-  }
-
-  _gpuRecordTexture() {
-    if (this._gpuRecordTextureOps !== null) return this._gpuRecordTextureOps;
-    const gl = this.pixiApp?.renderer?.gl;
-    this._gpuRecordTextureOps = {
-      maxSize: gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 0,
-      // N-109: the unit an upload binds them in, the last one, where the shader sync puts integer textures
-      // (scripts/pixi-stubs/shaderSyncPolyfill.mjs): Pixi's batcher checks units 0 to 15 and drops a draw that finds
-      // one there.
-      unit: gl ? gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1 : 0,
-      make: (bits, width, height, label) => {
-        const source = PIXI.TextureSource.from({
-          resource: bits,
-          width,
-          height,
-          format: 'rgba32uint',
-          scaleMode: 'nearest',
-          addressMode: 'clamp-to-edge',
-          autoGenerateMipmaps: false,
-          label,
-        });
-        source.uploadMethodId = 'unknown';
-        this._gpuRecordRowsGl(source, bits, width, height, 0, -1);
-        return source;
-      },
-      upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
-      // E-177: a keyed batch's changed statics into its texture.
-      // E-189: and its texture updates.
-      // N-521: and its tint updates.
-      scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
-        this._scatterStaticsGl(source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount),
-      // DX-ONEPATH: a by-row keyed batch's changed pose quads into its pose texture (four blocks of `block` floats).
-      scatterPoses: (source, records, count, block) => this._scatterPosesGl(source, records, count, block),
-    };
-    return this._gpuRecordTextureOps;
-  }
-
-  /** Rows [y0, y0 + rows) of a record texture from `bits`; rows < 0 allocates it with all of `bits`. */
-  _gpuRecordRowsGl(source, bits, width, height, y0, rows) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys) return;
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    // N-94: the active unit's binding goes back after the upload (see _uploadRgba32FloatGl).
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    if (rows < 0) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, width, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, y0 * width * 4);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, prev);
-  }
-
-  /**
-   * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
-   * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
-   */
-  _scatterStaticsGl(source, updates, count, width, height, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
-    if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
-    const texture = texSys.getGlSource(source).texture;
-    scatterStaticsGl(this._staticsScatterGl, renderer, texture, updates, count, width, height, texUpdates, texCount,
-      tintUpdates, tintCount);
-  }
-
-  /**
-   * DX-ONEPATH: `count` pose records (GPU_KEYED_POSE_RECORD_WORDS u32 each: a quad of queue rows and its four rows' words
-   * of each pose block) of a by-row keyed batch into its pose texture, four blocks of `block` floats (spriteIndexed.js
-   * POSE_TEX_TEXELS wide), by staticsScatterGl.js scatterPosesGl, its GL objects made with the statics scatter's.
-   */
-  _scatterPosesGl(source, records, count, block) {
-    const renderer = this.pixiApp?.renderer;
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    if (!gl || !texSys || count <= 0) return;
-    if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
-    const texture = texSys.getGlSource(source).texture;
-    scatterPosesGl(this._staticsScatterGl, renderer, texture, records, count, block);
-  }
-
-  /**
-   * DX-ONEPATH: `count` pose records of a by-row keyed batch into its pose buffer on WebGPU (four blocks of `block` floats):
-   * staticsScatterGpu.js scatterPosesGpu, a compute pass in the frame's encoder ahead of the passes that read the poses.
-   */
-  _scatterPosesGpu(source, records, count, block) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || count <= 0) return;
-    if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
-      this._staticsScatterGpu = createStaticsScatterGpu(device);
-    }
-    scatterPosesGpu(this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), records, count, block, this._frameEncoder);
-  }
-
-  /**
-   * DX-ONEPATH: bytes [byteOffset, byteOffset + bytes) of a storage buffer `source` from the same bytes of `data` (its CPU
-   * copy), on the device's queue now, ahead of the frame's passes: a keyed batch's dense rewrite of its statics or poses
-   * (Pixi's Buffer.update sends one range from the start).
-   */
-  _writeRangeGpu(source, data, byteOffset, bytes) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || bytes <= 0) return;
-    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
-    device.queue.writeBuffer(gpuBuffer, byteOffset, data.buffer, data.byteOffset + byteOffset, bytes);
-  }
-
-  /**
-   * E-187: `count` updates and `texCount` texture updates of a keyed batch's statics into its storage buffer on WebGPU
-   * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
-   * pipelines made on the first call.
-   */
-  _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0, tintUpdates = null, tintCount = 0) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || (count <= 0 && texCount <= 0 && tintCount <= 0)) return;
-    if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
-      this._staticsScatterGpu = createStaticsScatterGpu(device);
-    }
-    scatterStaticsGpu(
-      this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this._frameEncoder,
-      tintUpdates, tintCount,
-    );
-  }
-
-  /**
-   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the POSE_BLOCKS blocks of
-   * `block` floats in `data` into the same places of its storage buffer `source`, written on the device's queue now, ahead
-   * of the frame's passes (Pixi's Buffer.update sends one range).
-   */
-  _writeBlocksGpu(source, data, block, rows) {
-    const renderer = this.pixiApp?.renderer;
-    const device = renderer?.gpu?.device;
-    if (!device || !renderer.buffer || rows <= 0) return;
-    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
-    const bytes = rows * 4;
-    for (let b = 0; b < POSE_BLOCKS; b++) {
-      const at = b * block * 4;
-      device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
-    }
   }
 
   _entityYSort() {
@@ -2271,14 +1599,6 @@ class PixiRenderer extends AbstractWorker {
   /** The ENTITIES queue's painter state: on the render-queue memory, sorted by its kernel (W10); null when Pixi does not sort. */
   _newEntityPainter() {
     return this._painterWasm ? createWasmPainterState(this._painterWasm) : null;
-  }
-
-  /**
-   * W30: a private memory for a batch's arrays (`floats` of them), which copies from the render-queue memory fill by
-   * memory.copy; null without that memory or without multi-memory (the batch keeps arrays of its own).
-   */
-  _batchArena(floats) {
-    return createPrivateArena(this._renderQueueMemory, floats * 4 + 4096);
   }
 
   /** W10: painterRadix.wasm on Pixi's painter regions of the render-queue memory, laid out when Pixi sorts. */
@@ -2349,209 +1669,6 @@ class PixiRenderer extends AbstractWorker {
           extraByte: layout.pixiKeyExtraByte ?? -1,
         }
       : null;
-  }
-
-  /**
-   * DX-ONEPATH step 2: what makes a batch of `capacity` rows draw keyed against the entity batch's statics
-   * (InstancedSpriteBatch's keyShare): `batch`, its options (the owner's statics helper, the clip table and its clock),
-   * and `arena`, the batch's private memory for a keyed frame's streams. `keyBase`: the keyed table's slot
-   * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
-   * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
-   * keyed frames.
-   * @returns {{ batch: object, arena: object|null }|null}
-   */
-  keyedFollowerOptions(capacity, keyBase, tail = false) {
-    const owner = this.entitiesBatch;
-    if (!owner || !owner.keyed) return null;
-    const n = Math.max(1, capacity | 0);
-    const poses = tail;
-    const clips = this._animClipTable();
-    return {
-      batch: {
-        split: true,
-        statics: owner._statics,
-        // DX-WORLD3D 1b: a follower with poses of its own (a custom layer's) lifts its rows as the owner does.
-        heightScaleY: cameraHeightScaleY(this.config),
-        animClips: clips.source,
-        animClock: clips.clock,
-        decorationCopy: this._decorationCopy().source,
-        // N-563: a glow row never repeats its texture.
-        repeatPrograms: tail ? null : this._repeatPrograms,
-        keyShare: {
-          owner,
-          keyBase: keyBase | 0,
-          tail,
-          poses,
-          // Pre-render packs the entities' keyed frames: no held words are kept, so a follower sends every marked row.
-          sendAll: this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI,
-          gbufFlags: owner.gbuf && SpriteRenderer.gbufFlags ? SpriteRenderer.gbufFlags : null,
-          gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
-        },
-      },
-      arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
-        + (poses ? 0 : poseBlockFloats(n) * POSE_BLOCKS)),
-    };
-  }
-
-  createEntitiesInstancedBatch(maxItems) {
-    // DX-ONEPATH step 2: the batches made to share this one's keyed statics (keyedFollowerOptions), made after it.
-    this._keyedFollowers = [];
-    const painterWasm = this._painterWasm;
-    this._rqIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
-    this._rqIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
-    this._painter = this._ySort ? this._newEntityPainter() : null;
-    const gpuCaps = this.gpuQueueBuffers && this.gpuQueueBuffers[0] ? this.gpuQueueBuffers[0].caps : null;
-    // E-177: keyed frames where Pixi packs into the render-queue memory and the scene laid out their regions (on WebGPU
-    // too since E-187: the scatter a compute pass).
-    const keyed = this._pixiKeyed !== null && this._pixiInstanceRows !== null ? this._pixiKeyed : null;
-    // The page sized the table from its read of the GPU; the device this renderer drew with must hold it too.
-    const keyedFit = keyed !== null ? keyedRowsDeviceError(this._useWebGpu, keyed.keyRows, limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu)) : null;
-    if (keyedFit !== null) throw new Error(keyedFit);
-    const indexed = !!(gpuCaps && gpuCaps.indexedSprites) || keyed !== null;
-    // DX-DEPTH (F5): an oblique camera with a maps page, faces or walls: each pixel's floor depth corrects the painter, on WebGL and
-    // WebGPU (renderer.pixelDepth true or false forces it). WebGPU tests it in the canvas's depth, or the SCREEN passes'
-    // frame's (_ensureTargetDepth).
-    const wantDepth = this.config?.renderer?.pixelDepth;
-    const oblique = cameraFloorScaleY(this.config) < 1 && cameraHeightScaleY(this.config) > 0;
-    // DX-FACEDEPTH: faces turn it on too, without a map sheet (an empty twin page: no frame has a window in it), and the
-    // depth programs then read them: a face's plane depth, its innerZ in the ties, the opaque pass in two programs.
-    const facesDepth = this.lighting.faceDepthWanted();
-    // OL-14: so do walls whose light is drawn under the canvas's size: the light's edges need the entities' depth.
-    const wallsDepth = wallEdgesWanted(this.config?.lighting);
-    const pixelDepth = (this.assets.atlasMapsSource !== null || facesDepth || wallsDepth)
-      && (wantDepth === true || (wantDepth !== false && oblique))
-      ? {
-        maps: this.assets.atlasMapsSource ?? this.lighting.emptyMapsSource(),
-        // E-378: a nearest atlas without mipmaps samples texels whole, so the edge pass can leave plain frames out.
-        plainEdge: this.atlasScaleMode === 'nearest' && this.autoGenerateMipmaps !== true,
-      }
-      : null;
-    // E-578: on WebGPU a canvas depth of 16 bits where the batch's rows fit and nothing needs its stencil or a floor place
-    // in it (the GPU particles among the entities test one).
-    const depth16 = opaqueCanvasDepth16({
-      webgpu: this._useWebGpu, rows: maxItems, lighting: this.config?.lighting?.enabled === true,
-      floorDepth: pixelDepth !== null || GpuParticles.sortsWithEntities(this.config),
-    });
-    this.entitiesBatch = new InstancedSpriteBatch({
-      capacity: maxItems,
-      label: 'entities-instanced',
-      atlasSource: this.assets.resolveAtlasSource(),
-      lutSource: this.assets.texLutSource,
-      depthTest: false,
-      depthMask: false,
-      premultiplyAlpha: true,
-      useWebGpu: this._useWebGpu,
-      shaders: this._engineShaders,
-      data: this._pixiInstanceRows,
-      gpuPack: this._pixiGpuPack,
-      // E-82b: the plain sprites in two streams, the statics uploaded when they change. E-513: a nearest atlas too (its
-      // pixel snap is in the sprite vertex shaders: N-271, pixelSnap.js).
-      split: true,
-      // DX-WORLD3D 1b: a row raised by z px of height draws z times the camera's heightScaleY higher.
-      heightScaleY: cameraHeightScaleY(this.config),
-      // E-162: with the queue's indexed frames, where their statics go: a texture through the
-      // record texture helper (WebGL), or a storage buffer within the device's binding size (WebGPU), which a keyed
-      // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
-      statics: !indexed
-        ? null
-        : this._useWebGpu
-          ? {
-              maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
-              scatter: (source, updates, count, width, height, texUpdates, texCount, tintUpdates, tintCount) =>
-                this._scatterStaticsGpu(source, updates, count, texUpdates, texCount, tintUpdates, tintCount),
-              writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
-              // DX-ONEPATH: a by-row batch's changed pose quads into its pose buffer, and a range of a buffer from its data
-              // (a dense rewrite of the statics or the poses).
-              scatterPoses: (source, records, count, block) => this._scatterPosesGpu(source, records, count, block),
-              writeRange: (source, data, byteOffset, bytes) => this._writeRangeGpu(source, data, byteOffset, bytes),
-            }
-          : this._gpuRecordTexture(),
-      keyed,
-      pixelDepth,
-      depthFaces: facesDepth,
-      // E-496: each frame's window in the twin page, for every program of the batch that reads it.
-      mapsTable: this.assets.mapsTableSourceOrEmpty(),
-      // DX-GPUANIM phase 4: the clip table, for every program of the batch that reads the statics.
-      animClips: indexed ? this._animClipTable().source : null,
-      animClock: indexed ? this._animClipTable().clock : null,
-      // E-203: the decorations' copy, which its by-row programs read a decoration row from.
-      decorationCopy: keyed !== null ? this._decorationCopy().source : null,
-      repeatPrograms: this._repeatPrograms,
-      // E-500: whether some frame of that table has heights (after it, which builds the table).
-      heightFrames: this.assets.mapsTableHeights,
-      // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
-      // mark the stencil in a draw of their own instead, for the light's edges (lightEdges.js).
-      stencilMark: wallsDepth && pixelDepth === null,
-      // N-482: with pixel depth and the light's edges (lighting.js lightEdgesOn, as it will decide it), the rows lit as the
-      // floor mark the stencil as the floor's (pixelDepth.js FLOOR_MARK_BIAS), so the edges light them as the floor.
-      floorMark: pixelDepth !== null && this.config?.lighting?.enabled === true && this.config.lighting.lightEdges !== false
-        && (Number(this.config.lighting.resolution) || 1) < 1,
-      // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
-      // with maps, a shadow map: gbufWanted, as pre-render decides it).
-      gbuf: gbufWanted(this.config, this.assets.atlas),
-      // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
-      // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
-      // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
-      opaquePass: pixelDepth !== null
-        ? null
-        : this._useWebGpu
-          ? {
-            maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
-            depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
-          }
-          : this._gpuRecordTexture(),
-      // W30: room for every copy it takes out of the render-queue memory (batchArenaFloats).
-      arena: this._batchArena(batchArenaFloats(maxItems, keyed, indexed)),
-    });
-    // N-472: the opaque pass pays by this GPU's costs.
-    this.entitiesBatch.opaque.setKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
-    if (depth16 && this.entitiesBatch.opaque.on) this._canvasDepth16();
-    this.spriteMesh = this.entitiesBatch.mesh;
-    // DX-ONEPATH step 2: the piece clips the table took as the batch's options made it, told now that the batch is here,
-    // and with shadows (their casters' batch made before this one) the keyed caster rows the maps draw.
-    this._tellPieceClips();
-    if (this.shadowsEnabled) this.shadowMaps.registerKeyedCasters();
-
-    if (!this._lightGlowAdd) {
-      this.entitiesGlowBatch = null;
-      this.spriteGlowMesh = null;
-      if (this.assets.atlas !== null) this.rebuildInstancedTextureLut();
-      debugWorkerLog(`PIXI WORKER: ENTITIES instanced batch ready (capacity ${maxItems}, one blend)`);
-      return;
-    }
-
-    // DX-ONEPATH step 2: the glow rows draw keyed against the entities' statics, by the entities' queue rows and poses
-    // (keyedFollowerOptions: their keyless slots at the end of the entities' range), in either pack mode (pre-render pack
-    // mode: the glow rows pre-render listed, every row sent). Step 3: only so (the plain upload went), into the glow rows
-    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows).
-    const glowKeyed = this._pixiGlowRows !== null ? this.keyedFollowerOptions(maxItems, 0, true) : null;
-    if (glowKeyed === null) {
-      throw new Error('[PIXI WORKER] the added halos draw keyed against the entities batch\'s statics, and '
-        + (this._pixiGlowRows === null ? 'the render-queue memory has no glow rows' : 'the entities batch draws no keyed frames')
-        + ': an engine bug, report it.');
-    }
-    this.entitiesGlowBatch = new InstancedSpriteBatch({
-      capacity: maxItems,
-      label: 'entities-glow-instanced',
-      atlasSource: this.assets.resolveAtlasSource(),
-      lutSource: this.assets.texLutSource,
-      depthTest: false,
-      depthMask: false,
-      premultiplyAlpha: false,
-      blendMode: 'add',
-      useWebGpu: this._useWebGpu,
-      shaders: this._engineShaders,
-      // Its keyed pack runs through gpuPack.wasm into its rows of the memory.
-      data: this._pixiGlowRows,
-      gpuPack: this._pixiGpuPack,
-      arena: glowKeyed.arena,
-      ...glowKeyed.batch,
-    });
-    this._keyedFollowers.push(this.entitiesGlowBatch);
-    this.spriteGlowMesh = this.entitiesGlowBatch.mesh;
-
-    if (this.assets.atlas !== null) this.rebuildInstancedTextureLut();
-    debugWorkerLog(`PIXI WORKER: ENTITIES instanced batch ready (capacity ${maxItems}, one blend + glow ADD)`);
   }
 
   /**
@@ -2920,7 +2037,7 @@ class PixiRenderer extends AbstractWorker {
     this._flushDecorationStatics();
     const batch = this.entitiesBatch;
     const heldBefore = batch !== null ? batch.keyedCounts.framesHeld : 0;
-    this.updateSpritesFromRenderQueue();
+    this.keyedFrames.updateSpritesFromRenderQueue();
     this._writeDecorationParents(batch !== null && batch.keyedCounts.framesHeld !== heldBefore);
     if (started) {
       this.spritesTimeThisFrame = performance.now() - started - (this.sortTimeThisFrame - sortBefore);
@@ -4237,14 +3354,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   _makeFirstUsePrograms() {
     const renderer = this.pixiApp.renderer;
     const batch = this.entitiesBatch;
-    if (this._useWebGpu) {
-      // E-187: the keyed statics scatter's compute pipelines (_scatterStaticsGpu).
-      if (batch !== null && batch.keyed && renderer.gpu?.device) this._staticsScatterGpu = createStaticsScatterGpu(renderer.gpu.device);
-      return;
-    }
+    // E-177, E-187: the keyed statics scatter's program (WebGL) or compute pipelines (WebGPU), as on its first call.
+    if (batch !== null && batch.keyed) this.gpuRecording.makeScatters();
+    if (this._useWebGpu) return;
     const shaders = this._engineShaders;
-    // E-177: the keyed statics scatter's program (_scatterStaticsGl; compiled and linked here, as on its first call).
-    if (batch !== null && batch.keyed && renderer.gl) this._staticsScatterGl = createStaticsScatterGl(renderer.gl);
     // DX-GPUDECALS: the landings' programs (gpuParticleLandings.js), which the first call that stays on the floor made:
     // Predator's renderer waited for their link in play.
     if (this.decalsEnabled && this.particleLayers.batches.length > 0) {
@@ -4699,7 +3812,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   _initEntitiesLayer() {
     // ENTITIES always render through the instanced Mesh (no ParticleContainer path)
     if (this.renderQueueEnabled) {
-      this.createEntitiesInstancedBatch(this.renderQueueMaxItems);
+      this.layerBatches.createEntities(this.renderQueueMaxItems);
       this._entitiesRoot = new Container();
       this._entitiesRoot.label = 'entities-root';
       // E-448: the batch's opaque pass right before it.
@@ -4948,6 +4061,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.decalLandings.destroy();
     this.decalStamps.destroy();
     this.decalPages.destroy();
+    this.layerBatches.destroy();
     if (app !== null) app.destroy(false, { children: true });
   }
 

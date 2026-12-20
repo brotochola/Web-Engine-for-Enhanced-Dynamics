@@ -533,7 +533,7 @@ export class InstancedSpriteBatch {
    *   rows (INSTANCED_SPRITE_FLOATS) with the plain program, written into
    *   `data` and committed (commitInstances): it packs no frame
    * @param {object|null} [opts.statics] - E-162, a split batch: what it keeps the keyed frames' statics in. WebGL: Pixi's
-   *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`,
+   *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: PixiGpuRecording.textureOps); WebGPU: `{ maxStorageBytes }`,
    *   the device's storage binding size. E-201, DX-ONEPATH step 3: a split batch draws its frames by queue row, each
    *   instance carrying its queue row and the programs fetching its pose from the queue's own pose columns, which go up
    *   through the same helper (`make` and `upload` into a texture on WebGL; E-567, on WebGPU `writeBlocks` into a storage
@@ -554,7 +554,7 @@ export class InstancedSpriteBatch {
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
    *   nearest first, unblended, writing depth (opaque.host, which the caller puts right before the batch's own mesh), and
    *   the batch's own mesh testing it: on WebGL the record texture helper its rectangles' texture is made with
-   *   (pixiWorker._gpuRecordTexture: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
+   *   (PixiGpuRecording.textureOps: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
    *   storage binding size, which the row and slot streams it reads as storage must fit, and (E-578) the inner draw's depth
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
    *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaque.on), on its keyed frames (drawn
@@ -902,6 +902,8 @@ export class InstancedSpriteBatch {
     this.pieceFrameRows = 0;
     const labelName = label || 'instanced-sprites';
     this._label = labelName;
+    /** Whether destroy let go of the batch's GPU resources (it draws no more). */
+    this.destroyed = false;
     // _packRefused said its reason.
     this._packRefusedWarned = false;
     // DX-GBUF: a gbuf buffer a ring slot, each row geometry over that slot's.
@@ -2933,6 +2935,38 @@ export class InstancedSpriteBatch {
     const out = this.shader !== null ? [{ shader: this.shader, geometry: this.ring.geometries[0] }] : [];
     if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this.ring.rowGeometries[0] });
     return out;
+  }
+
+  /**
+   * The batch let go of (the scene or its layer gone), once: its meshes and hosts off the stage, the shaders of its
+   * programs (the colour ones, their twins, the light's passes', the casters' keyed rows'), the opaque pass, the ring's
+   * buffers and geometries, the G-buffer words' buffers, the casters' records, its own statics and poses on the GPU. What
+   * it was given stays (the atlas, the LUT, the maps and clip tables, the decorations' copy, the programs Pixi caches),
+   * and so does what a follower reads of its owner's (the statics; the glows' poses). The batch draws no more.
+   */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.mesh.destroy();
+    if (this.edgeMesh !== null) this.edgeMesh.destroy();
+    if (this.vdepthMesh !== null) this.vdepthMesh.destroy();
+    if (this.markHost !== null) this.markHost.destroy({ children: true });
+    if (this.placeMark !== null) this.placeMark.destroy();
+    for (let k = 0; k < this._aux.length; k++) {
+      const meshes = this._aux[k].meshes;
+      for (let i = 0; i < meshes.length; i++) meshes[i].destroy();
+    }
+    for (let i = 0; i < this._gbufHosts.length; i++) this._gbufHosts[i].host.destroy({ children: true });
+    for (let i = 0; i < this._unshadedPasses.length; i++) this._unshadedPasses[i].host.destroy({ children: true });
+    const shaders = [this.shader, this._rowShader, this._edgeRowShader, this._vdepthRowShader, this._markRowShader,
+      ...this._keyedRowsShaders, ...this._auxShaders()];
+    for (let i = 0; i < shaders.length; i++) if (shaders[i] !== null) shaders[i].destroy();
+    this.opaque.destroy();
+    this.ring.destroy();
+    if (this._gbufBuffers !== null) for (let r = 0; r < this._gbufBuffers.length; r++) this._gbufBuffers[r].destroy();
+    if (this._casterWaysSource !== null) this._casterWaysSource.destroy();
+    this.keyedStatics.destroy();
+    if (!this._keyPosesShared) this.poses.destroy();
   }
 
   /**

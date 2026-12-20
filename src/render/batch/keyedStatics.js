@@ -216,6 +216,11 @@ export class KeyedStatics {
     }
   }
 
+  /** The statics on the GPU let go of (the batch's destroy): its own; a follower's are its owner's, which stay. */
+  destroy() {
+    if (this._owner === null && this.source !== null) this.source.destroy();
+  }
+
   /** The keys the statics hold a row of (the texture's rows on WebGL, the storage buffer's on WebGPU). */
   keyCount() {
     return this.height > 0 ? this.height * STATICS_TEX_ROW : (this._rows.length / GPU_INDEXED_STATIC_FLOATS) | 0;

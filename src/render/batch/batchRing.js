@@ -102,6 +102,20 @@ export class BatchRing {
   }
 
   /**
+   * The batch's destroy: each geometry with every buffer it holds (the quad's and the index's it made from arrays, the
+   * ring's, the G-buffer words' the batch made: Buffer.destroy may run twice), then the ring's own.
+   */
+  destroy() {
+    const lists = [this.geometries, this.rowGeometries];
+    for (let l = 0; l < lists.length; l++) {
+      const geometries = lists[l];
+      for (let r = 0; r < geometries.length; r++) geometries[r].destroy(true);
+    }
+    for (let r = 0; r < this.rows.length; r++) this.rows[r].destroy();
+    if (this.slots !== null) for (let r = 0; r < this.slots.length; r++) this.slots[r].destroy();
+  }
+
+  /**
    * DX-GBUF: `geometry` with ring slot `ring`'s G-buffer words (aInstGbuf) when the batch carries them. Pixi files a
    * geometry's buffers as its attributes name them, so the words' stream is one more buffer; a WebGPU program that does
    * not read it still declares it (gbufAttributeWgsl), and a WebGL one leaves it unbound.

@@ -105,7 +105,7 @@ async function pixiWithRows() {
   px._useWebGpu = false;
   px.renderQueueSync = new Int32Array(new SharedArrayBuffer(8));
   const calls = { uploads: 0 };
-  px._uploadRgba32FloatGl = () => { calls.uploads++; };
+  px.gpuRecording.uploadRgba32FloatGl = () => { calls.uploads++; };
   Transform.x = new Float32Array(32);
   return { px, buffers, layout, calls };
 }
@@ -213,7 +213,7 @@ test('OL-13: rows of every length are copied whole, each within its own width', 
   px.lighting.wallRowsSource = {};
   px._useWebGpu = false;
   px.renderQueueSync = new Int32Array(new SharedArrayBuffer(8));
-  px._uploadRgba32FloatGl = () => {};
+  px.gpuRecording.uploadRgba32FloatGl = () => {};
   Transform.x = new Float32Array(32);
   // Five rows of 3, 40, 100, 300 and 512 vertices: every float in use is its own index in the buffer.
   const sizes = [3, 40, 100, 300, 512];
