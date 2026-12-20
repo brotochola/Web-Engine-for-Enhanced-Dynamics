@@ -2111,6 +2111,13 @@ WEED.Camera.follow(x, y, 0.1);   // a point (x, y, smoothing?): call again to mo
 WEED.Camera.clearFollowTarget(); // ends a follow; so does a position set (centerOn, setPosition, Camera.x / y)
 WEED.Camera.setDeadzone(80, 60); // world-pixel half box; the view holds while the entity stays inside
 WEED.Camera.shake(12, 180);      // punch added to the drawn camera; decays on sim time
+// The free camera, from the scene (Scene.create / update: it runs on the main thread): WASD and the arrows pan, the wheel
+// zooms toward the pointer. It is a follow of its own point, made again every frame: while it is on, a follow,
+// followEntity or clearFollowTarget of the game's lasts one frame.
+WEED.Camera.setFree(true, { panSpeed: 12, maxZoom: 4 }); // starts where the view is; panSpeed: screen px a 60 Hz frame
+WEED.Camera.centerOn(x, y);      // jumps there and pans on from there (so do setPosition and Camera.x / y)
+WEED.Camera.setFreeTarget(x, y); // eases there (keep a vehicle in view, drag the view); the keys still pan
+WEED.Camera.setFree(false);      // its last point stays followed until the game's next follow, set or clear
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
 // Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):

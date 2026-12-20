@@ -32990,10 +32990,11 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2996"
+        "R-2996",
+        "R-3020"
       ],
       "result": "",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-716",
       "kind": "dx",
       "area": "demos",
@@ -33222,11 +33223,13 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3019"
+      ],
       "result": "",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept-kernel",
       "id": "N-722",
       "title": "Pre-render pays 3-5 % for the keyed header's POSE word (E-687/E-688, 30c1fe0a): bunnyMark 700 000 7.020 -> 7.372 ms, worse 4/4",
       "aliases": [
@@ -61317,6 +61320,30 @@
       "text": "**note.** measure:all v0.22.0 (c8a2a990) against v0.23.0 (fd33fe9f) on GitHub, 2026-12-20, saved as docs/internal/measures/2026-12-20-measure-v0-22-0-v0-23-0.json (64 VMs, 116 kernels, 18 scenes).\n- Exact: the production bundles 1683.2 -> 1649.1 KB (-2.0 %), engine.wasm 355.7 -> 388.8 KB (+9.3 %), engine test cases 4 601 -> 4 872.\n- Health of v0.23.0: test:node 5 297 pass 0 fail and test:demos 228 on Linux x64, Linux ARM, Windows x64 and Windows ARM; every engine race case 0 bad.\n- Kernels: the median of 108 is -0.0 % (Linux x64), -0.2 % (ARM), -0.0 % (Windows). Faster on two machines or more: gpuPackKeyed +83 to +192 % (median), gpuPackKeyedCrossCore +68 to +195 %, opaqueKeyedRows +8 to +18 %, spawnCommandRing +9 to +11 %. Slower: spinLock -17 to -21 % (the wait that spins 2 048 turns and then sleeps), particleShot -8 to -9 %.\n- Scenes without drawing, from the bundle (Linux x64 / ARM): logic slower in every scene with entities, the price of drawing each frame from one logic frame (N-701, with E-692's marks): bunnyMark 0.56 -> 1.23 / 0.41 -> 0.94 ms (+111 / +129 %), predator +96 / +60 %, predatorCrowd 1.54 -> 2.40 / 0.96 -> 1.25 ms (+52 / +32 %), balls +46 / +40 %, boids +29 / +57 %; littleCity flat. bunnyMark's renderer 1.13 -> 0.44 / 0.93 -> 0.30 ms (-63 / -66 %). Pre-render, E-693's question, still moves, though no move passes the VMs' limit: predatorCrowd +6.3 / +8.1 %, boids +13.9 / +17.1 %, balls +7.1 / +9.0 %, littleCity +12.0 / -17.2 %.\nE-697 (logic's capture by marks as a wasm SIMD kernel, merged after the tag) is the next answer to logic's cost; E-693 stays open for pre-render.",
       "commits": [
         "fd33fe9f"
+      ]
+    },
+    {
+      "id": "R-3019",
+      "date": "2026-12-20",
+      "time": "18:04",
+      "timeFrom": "recorded",
+      "title": "N-722 kept: z and turn words in one register (collect −5 to −8 %, scenes neutral)",
+      "verdict": "kept-kernel",
+      "text": "Kept as a kernel change: the POSE word's collect and emit writers hold a row's z and turn words in one register, not two.\n\nThe cause (E-687/E-688, 30c1fe0a): each z word and turn word went into its own accumulator. The collect's run of four then held a\nthird vector, which V8 kept on the stack (a store and a load each run). The fix narrows the four rows' z words and turns\ninto one vector (i16x8.narrow_i32x4_s), and the scalar walks, the emit and the persist walks or a row's two words into one\n64-bit word. RESULTS[3] and R_COUNTS[7] still say what they said; the edge tests pass on both.\n\nKernels against main (Node, 700 000 sprites, final round on the branch merged with main), ms:\n- preRenderCollectWasmMicrobench: bunny 3.202 → 3.026, holes 4.233 → 3.976, sparse 4.570 → 4.203.\n- preRenderEmitWasmMicrobench wasmKeyedSkip: 0.416 → 0.379.\n\nScenes (runPredatorAbab, 4+4 pairs, --early, both sides from worktrees, headed Chrome on the GTX 1650): all NEUTRAL.\n- bunnyMark 700 000, preRender: 7.117 → 7.115 ms (paired +2.8 %, 3/4, cv 3/8 %).\n- bunnyMark 595 000, preRender: −2.2 % (0/4 worse); its Pixi worker is below the 6 ms floor.\n- keyedPack 385 000, preRender: −1.3 %.\n- parentStress and Predator: every worker below the 6 ms floor.\n\nSuites on the branch merged with main: lint 0, test:node 5308 (one failure: startPage pinned the version, gone with main's version files, 7/7), test:demos 228/228.\nWhy kept: the kernels gain 5-8 % with no scene worse; the scene workers it touches are bound by other work.",
+      "commits": [
+        "33d34a92"
+      ]
+    },
+    {
+      "id": "R-3020",
+      "date": "2026-12-20",
+      "time": "18:18",
+      "timeFrom": "recorded",
+      "title": "N-716 item 6: the free camera's docs, and its point moves with every position set",
+      "verdict": "kept-hygiene",
+      "text": "Item 6 done (branch n716-lane: 12bbb007, f996af43; merged 60eaf550), and with it the row: items 1-6 are all done.\n\ncamera.js, weed.d.ts and the guide's camera block now say the free camera is a follow of its own point, made again every\nframe on the main thread: a game's follow, followEntity or clearFollowTarget lasts one frame while it is on;\nsetFreeTarget eases to a point while the keys still pan, centerOn jumps. The stale \"create() seed\" idiom is gone.\n\nFixed on the way: with the free camera on, setPosition and Camera.x / y were undone at the next frame (a probe:\nsetPosition(500, 600) back at (1500, 2000) one frame later); only centerOn moved the free point. Camera._placed now\nmoves it for every position set, after the world clamp (cameraFreePan: 3 new tests). setFreeTarget stays public\n(badPiggies, buenosAires use it). Left as written in the docs: a centerOn from a logic worker's tick while the main\nthread's free camera is on is still undone next frame (drive the free camera from the scene).\n\nSuites on the branch: lint 0, test:node 5306/5310 (4 skipped), test:demos 228/228; camera*.test.js 67/67,\ncheckGuideExamples 262 fragments, checkTypesDrift 0.",
+      "commits": [
+        "60eaf550"
       ]
     }
   ],

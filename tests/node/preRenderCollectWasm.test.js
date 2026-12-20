@@ -142,10 +142,10 @@ function snapshot(pre, m, fx) {
 }
 
 const CASES = [
-  { name: 'cull, a straight camera', skipCull: false, rot: 0 },
-  { name: 'skipCull (BunnyMark)', skipCull: true, rot: 0 },
-  { name: 'a turned camera', skipCull: false, rot: 0.6 },
-  { name: 'masked sprites through collectRenderable', skipCull: false, rot: 0, masked: true },
+  { name: 'cull, a straight camera', skipCull: false, rot: 0, edges: true },
+  { name: 'skipCull (BunnyMark)', skipCull: true, rot: 0, edges: true },
+  { name: 'a turned camera', skipCull: false, rot: 0.6, edges: true },
+  { name: 'masked sprites through collectRenderable', skipCull: false, rot: 0, masked: true, edges: true },
   { name: 'a full collector', skipCull: true, rot: 0, maxItems: 1000 },
   { name: 'the sprite query\'s list', skipCull: false, rot: 0.3, masked: true, list: true },
   { name: 'no layer mask and no visual range columns', skipCull: false, rot: 0, bare: true },
@@ -154,7 +154,7 @@ const CASES = [
   { name: 'shadows from the air, Y-sort and bodies, lamps alone', skipCull: false, rot: 0, sortY: true, bodies: {}, land: [0, 0, 0.7, 500] },
   { name: 'shadows from the air, Y-sort and bodies, a turned camera', skipCull: false, rot: -1.1, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, land: [1.2, 0.4, 0, 0] },
   { name: 'bodies, the latched pose', skipCull: false, rot: 0, bodies: {} },
-  { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 } },
+  { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 }, edges: true },
   { name: 'bodies, the first publish', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.6, prev: false } },
   { name: 'Y-sort, with frames handed back', skipCull: false, rot: 0, sortY: true },
   { name: 'Y-sort and bodies, a turned camera', skipCull: false, rot: 0.6, sortY: true, bodies: { interpolate: true, alpha: 0.81 } },
@@ -164,12 +164,12 @@ const CASES = [
   { name: 'Y-sort before the emit kernel\'s texture tables (no frame sizes)', skipCull: false, rot: 0, sortY: true, noTables: true },
   // E-609: nothing culled and a list in order, so the kernel takes four consecutive ids at a time where it can.
   { name: 'runs of ids', skipCull: true, rot: 0, runs: 0.93 },
-  { name: 'runs of ids, every sprite alike', skipCull: true, rot: 0, runs: 1, plain: true },
+  { name: 'runs of ids, every sprite alike', skipCull: true, rot: 0, runs: 1, plain: true, edges: true },
   { name: 'runs of ids, masked sprites through collectRenderable', skipCull: true, rot: 0, masked: true, runs: 0.93 },
   { name: 'runs of ids, a full collector', skipCull: true, rot: 0, maxItems: 1002, runs: 0.93 },
   { name: 'runs of ids, no layer mask column', skipCull: true, rot: 0, bare: true, runs: 0.93 },
   { name: 'few runs of ids', skipCull: true, rot: 0, runs: 0.4 },
-  { name: 'runs of ids under a cull', skipCull: false, rot: 0, runs: 0.93 },
+  { name: 'runs of ids under a cull', skipCull: false, rot: 0, runs: 0.93, edges: true },
   // E-618: the cull's screen before the walk, whose stops are places in the ids it kept.
   { name: 'runs of ids under a cull, masked, Y-sort and bodies', skipCull: false, rot: 0, runs: 0.93, masked: true, sortY: true, bodies: {} },
   { name: 'runs of ids, a turned camera, shadows from the air', skipCull: false, rot: 0.6, runs: 0.93, masked: true, land: [-0.3, 1.4, 2.5, 320] },
@@ -212,6 +212,55 @@ function poseSeenOf(s) {
     if (s.rc[r] !== 0x3f800000 || s.rs[r] !== 0) seen |= 4;
   }
   return seen;
+}
+
+// N-722: the collect keeps the words it or-s in fewer registers (a run of four narrows its rows' z and turn words into one
+// vector, a row's go into one 64-bit word): the word must say what the rows hold whichever bits they hold, at every lane of
+// a run of four (rows 0 .. 3) and alone. z: -0, the least denormal, denormals with bits in one 16-bit half alone, the
+// largest, 2 and -2, the infinities, NaN, 1 and +0. Turns: a rotS of -0 or NaN (written +0), a rotC a bit off 1, a quarter,
+// NaN, a rotS of a denormal (its lowest bit, a high-half bit, negative), the half turn, the quarter turn from -0, (1, +0).
+const EDGE_F32 = new Float32Array(1);
+const EDGE_U32 = new Uint32Array(EDGE_F32.buffer);
+const edgeOf = (bits) => {
+  EDGE_U32[0] = bits;
+  return EDGE_F32[0];
+};
+const edgeWord = (x) => {
+  EDGE_F32[0] = x;
+  return EDGE_U32[0];
+};
+const Z_EDGES = [-0, edgeOf(1), edgeOf(0x8000), edgeOf(0x10000), edgeOf(0x7fffff), 2, -2, Infinity, -Infinity, NaN, 1, 0];
+const TURN_EDGES = [
+  [1, -0], [1, NaN], [edgeOf(0x3f800001), 0], [edgeOf(0x3f810000), 0], [0.25, 0], [NaN, 0], [1, edgeOf(1)],
+  [1, edgeOf(0x10000)], [1, edgeOf(0x80000001)], [-1, -0], [-1, 0], [-0, 1], [1, 0],
+];
+
+/**
+ * Each edge word in one sprite's pose at a time, at rows 0 .. 3, the middle and the last: `seen` checks the worker's bits
+ * against the rows; without bodies (the pose is the transform's, its rotS through or0) they are what the value says.
+ */
+function edgeWords(c, pre, v, flat, seen) {
+  const rows = [0, 1, 2, 3, flat.n >> 1, flat.n - 1].filter((r) => r < flat.n);
+  for (const r of rows) {
+    const i = flat.index[r];
+    for (const z of Z_EDGES) {
+      v.z[i] = z;
+      const queued = seen().index.includes(i);
+      if (!c.bodies) {
+        assert.equal(pre._poseSeen, queued && edgeWord(z) !== 0 ? 2 : 0, `row ${r}: z ${Object.is(z, -0) ? '-0' : z}`);
+      }
+    }
+    v.z[i] = 0;
+    for (const [rc, rs] of TURN_EDGES) {
+      v.rotC[i] = v.pc[i] = v.qc[i] = rc;
+      v.rotS[i] = v.ps[i] = v.qs[i] = rs;
+      const queued = seen().index.includes(i);
+      const written = (edgeWord(rc) ^ 0x3f800000) | edgeWord(rs === 0 || rs !== rs ? 0 : rs);
+      if (!c.bodies) assert.equal(pre._poseSeen, queued && written !== 0 ? 4 : 0, `row ${r}: the turn (${rc}, ${rs})`);
+    }
+    v.rotC[i] = v.pc[i] = v.qc[i] = 1;
+    v.rotS[i] = v.ps[i] = v.qs[i] = 0;
+  }
 }
 
 /** Every pose upright and on the floor: no z, rotation (1, 0) on the transforms and on both body generations. */
@@ -327,6 +376,7 @@ for (const c of CASES) {
         v.rotC[i] = v.pc[i] = v.qc[i] = 1;
         v.rotS[i] = v.ps[i] = v.qs[i] = 0;
       }
+      if (c.edges) edgeWords(c, pre, v, flat, seen);
     } finally {
       Query.queryActiveEntities = realQuery;
       Layer.reset();
