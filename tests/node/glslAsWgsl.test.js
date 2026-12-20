@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { glslAsWgsl, glslFunction, wgslType } from '../helpers/glslAsWgsl.mjs';
+import { glslAsWgsl, glslFunction, glslProgramWgsl, runGlsl, wgslType } from '../helpers/glslAsWgsl.mjs';
 import { f32Bits, wgslCall } from '../helpers/spriteRun.mjs';
-import { wgslTexture } from '../helpers/wgslRun.mjs';
+import { wgslEntry, wgslResources, wgslTexture } from '../helpers/wgslRun.mjs';
 
 const GLSL = `#version 300 es
 in vec2 aQuad;
@@ -89,4 +89,69 @@ test('a counted loop with break and continue, and mod: the loop as WGSL runs it,
   assert.equal(sum(20, 3), 0 + 3 + 6 + 9 + 3);
   assert.throws(() => glslAsWgsl('float weedLoop() {\n  float x = 0.0;\n  while (x < 1.0) {\n    x += 1.0;\n  }\n  return x;\n}\n',
     { functions: ['weedLoop'] }), /while/);
+});
+
+// A whole program, as glslProgramWgsl reads it: inputs and outputs, uniforms (a matrix), a sampler, gl_InstanceID, a call
+// with out arguments, mix by a bool vector, a vector's ==, a bare block, a constant in a body, discard.
+const VERTEX = `#version 300 es
+in vec2 aQuad;
+in float aShift;
+uniform mat3 uTurn;
+uniform highp usampler2D uWords;
+out vec2 vPlace;
+flat out uint vWord;
+const float HALF = 0.5;
+void weedSplit(vec2 p, out float lo, out float hi) {
+  lo = min(p.x, p.y);
+  hi = max(p.x, p.y);
+}
+void main() {
+  float lo;
+  float hi;
+  weedSplit(aQuad, lo, hi);
+  vec2 picked = mix(vec2(lo), vec2(hi), greaterThan(aQuad, vec2(HALF)));
+  {
+    const float k = 2.0;
+    picked *= k;
+  }
+  vec3 turned = uTurn * vec3(picked, 1.0);
+  vWord = texelFetch(uWords, ivec2(gl_InstanceID, 0), 0).x;
+  vPlace = aQuad == vec2(0.0) ? vec2(-1.0) : turned.xy + aShift;
+  gl_Position = vec4(turned.xy, 0.0, 1.0);
+}
+`;
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vPlace;
+uniform lowp sampler2DArray uTexture;
+out vec4 finalColor;
+void main() {
+  vec4 t = texture(uTexture, vec3(vPlace, 1.0));
+  if (t.a < 0.5) discard;
+  finalColor = t * vPlace.x;
+}
+`;
+
+test('a whole WebGL program runs: its main over its inputs, uniforms and samplers, its outputs by name', () => {
+  const words = wgslTexture(2, 1, new Uint32Array([7, 0, 0, 0, 0xfffffff0, 0, 0, 0]));
+  // A quarter turn: (x, y) to (-y, x).
+  const run = (aQuad, instance) => runGlsl(VERTEX, 'vertex', { aQuad, aShift: 0.25, gl_InstanceID: instance },
+    { uTurn: [0, 1, 0, -1, 0, 0, 0, 0, 1], uWords: words }).out;
+  // (0.2, 0.9): lo 0.2, hi 0.9; x not past half picks lo, y picks hi; doubled (0.4, 1.8); turned (-1.8, 0.4).
+  const out = run([0.2, 0.9], 1);
+  assert.deepEqual(out.gl_Position.map((v) => Math.round(v * 1e5) / 1e5), [-1.8, 0.4, 0, 1]);
+  assert.deepEqual(out.vPlace.map((v) => Math.round(v * 1e5) / 1e5), [-1.55, 0.65]);
+  assert.equal(out.vWord, 0xfffffff0, 'the second instance\'s word, every bit');
+  assert.deepEqual(run([0, 0], 0).vPlace, [-1, -1], 'a vector\'s == is all its components\'');
+  assert.equal(run([0, 0], 0).vWord, 7);
+  // The fragment: layer 1 of the array; a texel under half alpha discards.
+  const layers = (a) => wgslTexture(1, 1, new Float32Array([0, 0, 0, 0, 0.5, 0.25, 1, a]), { layers: 2 });
+  const pixel = runGlsl(FRAGMENT, 'fragment', { vPlace: [0.5, 0.5] }, { uTexture: layers(1) });
+  assert.deepEqual(pixel, { out: { finalColor: [0.25, 0.125, 0.5, 0.5] }, discarded: false });
+  assert.equal(runGlsl(FRAGMENT, 'fragment', { vPlace: [0.5, 0.5] }, { uTexture: layers(0.25) }).discarded, true);
+  // What the program reads is all it is: the module's entry and bindings.
+  const wgsl = glslProgramWgsl(VERTEX, 'vertex');
+  assert.deepEqual(Object.keys(wgslEntry(wgsl, 'weedGlslMain').inputs).sort(), ['instance_index', 'weedIn_aQuad', 'weedIn_aShift']);
+  assert.deepEqual(Object.keys(wgslEntry(wgsl, 'weedGlslMain').outputs), ['gl_Position', 'vPlace', 'vWord']);
+  assert.deepEqual(Object.keys(wgslResources(wgsl)).sort(), ['uTurn', 'uWords', 'uWordsSampler']);
 });

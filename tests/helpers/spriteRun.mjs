@@ -1,9 +1,10 @@
 // N-699: the runs the shader tests share, over wgslRun.mjs: a sprite program's vertex for one instance (plain or indexed,
-// its statics then from the storage buffer), one of its pixels, a WGSL function or expression called through a fragment
+// its statics then from the storage buffer; the WebGL program's too, through glslAsWgsl.mjs), one of its pixels, a WGSL function or expression called through a fragment
 // entry added for it, and the CPU's stand-in for fwidth. faceMap.test.js, gbufDepth.test.js, sunShadowMap.test.js and
 // pixelDepth.test.js each had a copy of one of these.
 import assert from 'node:assert/strict';
 
+import { runGlsl } from './glslAsWgsl.mjs';
 import { floatBits, runWgsl, wgslEntry, wgslResources, wgslTexture } from './wgslRun.mjs';
 
 /** A mat3x3 identity, column by column (the matrices' uniforms). */
@@ -76,6 +77,37 @@ export function spriteVertexRun(source, instance = {}, { entry = 'mainVert', uni
   if (declared.aInstSlot) all.uStatics ??= new Uint32Array(statics ?? staticsRow(i));
   const inputs = { ...i, aInstTintBits: floatBits(i.tint), aInstSlot: i.aInstSlot ?? 0 };
   return runWgsl(source, entry, pick(inputs, declared), pick(all, resourcesOf(source))).out;
+}
+
+/**
+ * The pose texture of the by-row forms (spriteIndexed.js weedPose: a float's bits a channel, 1024 texels a row, `poseBlock`
+ * floats a column) with queue row `row`'s place, facing and lift, the rest zero.
+ */
+export function poseTexture(row, { xy = [0, 0], rotCS = [1, 0], lift = 0, poseBlock = 4096 } = {}) {
+  const rows = ((row + 4 * poseBlock) >> 12) + 1;
+  const words = new Uint32Array(1024 * rows * 4);
+  for (const [k, v] of [xy[0], xy[1], rotCS[0], rotCS[1], lift].entries()) words[row + k * poseBlock] = f32Bits(v);
+  return wgslTexture(1024, rows, words);
+}
+
+/**
+ * A WebGL sprite program's vertex (instancedSprite.vert.glsl, or a form made from it) for one corner of one instance, as
+ * spriteVertexRun runs the WGSL's: the plain form takes the instance as inputs, the indexed form (aInstSlot) from statics
+ * row 0 (`statics` replaces its texels), the by-row form (aInstRow) its place, facing and lift from the pose texture at
+ * `row` (`poseBlock` as spriteIndexedVertex was given it); `inputs` over those (gl_InstanceID too). `resources` by
+ * name over a 10 x 20 frame's table, a maps table with no marks, identity matrices, a white uColor and `uniforms`; those
+ * the program lacks are left out.
+ * @returns {Record<string, number|number[]>} its outputs by name (gl_Position, each varying)
+ */
+export function spriteGlslVertexRun(source, instance = {}, { uniforms = {}, resources = {}, statics = null, row = 0, lift = 0, poseBlock = 4096, inputs = {} } = {}) {
+  const i = { ...SPRITE_INSTANCE, ...instance };
+  const all = {
+    uProjectionMatrix: IDENTITY, uWorldTransformMatrix: IDENTITY, uTransformMatrix: IDENTITY, uColor: [1, 1, 1, 1],
+    uTexLut: frameTable(10, 20), uMapsLut: mapsTable(0), uStatics: wgslTexture(3, 1, new Uint32Array(statics ?? staticsRow(i))),
+    uPoses: poseTexture(row, { xy: i.aInstXY, rotCS: i.aInstRotCS, lift, poseBlock }), ...uniforms, ...resources,
+  };
+  const given = { ...i, aInstTintBits: floatBits(i.tint), aInstSlot: 0, aInstRow: row, ...inputs };
+  return runGlsl(source, 'vertex', given, all, { pick: true }).out;
 }
 
 /** The plain sprite's varyings, for a pixel of a whole 1 x 1 frame. */
