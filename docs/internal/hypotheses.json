@@ -32729,12 +32729,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2995"
+      ],
       "result": "",
       "id": "N-705",
       "kind": "dx",
       "area": "demos",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "buenosAiresScene's Prop pool is sized to all 32 285 placed objects while only ~3 207 become entities; the idle slots grow the engine's block",
       "aliases": [
         "barrio prop pool",
@@ -32959,7 +32961,9 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2996"
+      ],
       "result": "",
       "status": "open",
       "id": "N-716",
@@ -33030,6 +33034,24 @@
       ],
       "statusText": "Found 2026-12-20 by measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic +28 % to +86 % in every scene with entities, on every machine; profiled on this PC (sceneAb --profile).",
       "next": "Fewer bytes, each with a parity test against the whole copy: z only once a scene has an entity off z 0 (a counter in Transform's z setter); rotC and rotS only over the spans of classes whose entities turn; life over the spans when the spans did not grow; or the columns of an entity that did not move since the slot's frame left alone (a moved bit set by the pose setters, logic's own writes). Primary: logic's STEP_MS − WAIT_MS in bunnyMark 60 000 and predatorCrowd; below the 6 ms floor, a hygiene change unless it reaches it."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "id": "N-719",
+      "title": "pixiInstances, now Pixi's largest region (960 B a piece character, 15 floats an instance): the opaque pass's frame tables sized by atlas frames, the G-buffer words over the opaque rows",
+      "aliases": [
+        "pixiInstances 15 floats",
+        "opaque tables by atlas frames",
+        "gbuf over opaque rows"
+      ],
+      "statusText": "Read by the glow-rows lane (2026-12-20, branch glow-rows 23fb7a04) after N-713: an instance holds a row word, a slot, 3 opaque-row floats (WebGL row/slot/painter, WebGPU 1), 3 G-buffer words (keyed gbuf forms only) and 7 floats of the opaque pass's frame tables, which scale with atlas frames (~1.25 floats a frame), not instances. G-buffer words and the opaque pass never share a batch (opaqueWanted requires !gbuf). At lpcCrowd ?variety=8, 179 000 characters (2 864 000 instances, 163.9 MB): (a) tables by atlas frames, 15 -> 8 floats, -76.5 MB; (b) G-buffer words over the opaque rows, 8 -> 5 floats, -32.8 MB more. At least 2 floats stay (the kernels write row words and slots there). Side finding: a small queue with a big atlas (7 x capacity < 1.25 x frames) fails opaqueKeyedRowsWasm's tables.length check today, so the opaque pass is off there; (a) fixes it.",
+      "next": "(a) needs the tables placed once the atlas exists (like placeEmitTextures) or capped by texture ids, re-placed on atlas rebuilds; otherwise the kernel returns -1 and the frame is drawn blended. (b) needs a layout assertion that gbuf and the opaque pass stay exclusive. engineBlockSizes on lpcCrowd ?variety=8, suites, a guard ABAB on lpcCrowd and keyedPack 385 000 (owner pixi)."
     }
   ],
   "records": [
@@ -60713,6 +60735,37 @@
       "title": "measure:all v0.22.0 against dfc7b2dd (the v0.23.0 release check): logic slower by N-701's capture, bunnyMark's renderer -50 %, tests green but two that waited too little (fixed)",
       "verdict": "note",
       "text": "**measure:all v0.22.0 (c8a2a990) against dfc7b2dd (0.22.156), the v0.23.0 release check, on GitHub: 74 jobs, 64\nVMs.** Saved as docs/internal/measures/2026-12-20-measure-v0-22-0-vs-dfc7b2dd.json (117 kernels, 18 scenes). The B\nside's bundles are not on npm yet, so its @bundle rows ran B's bundles built on the VMs.\n\n- **Scenes** (STEP_MS − WAIT_MS, nothing drawn, 4 VMs a machine): logic slower in every scene with entities, on every\n  machine (bunnyMark +66/+78 %, predator +86/+62 %, predatorCrowd +43/+37 %, boids +79/+36 %, balls +29/+28 %, Linux\n  x64/ARM, sources; the bundles alike): N-701's capture copy, profiled and recorded on its own (R-2993, E-692).\n  bunnyMark's renderer −47/−55 % (the keyed pack, gpuPackKeyed +120 to +202 % as a kernel). Pre-render +4 to +17 % in\n  most scenes, inside its limits but for predatorCrowd Linux x64 (+8.0 %, limit 7.6) and balls Linux x64 (+6.7 %, limit\n  6.3): not looked into yet.\n- **Kernels** (109 on both): 3 faster and 5 slower on two machines or more. spinLock −17 to −21 %: its new case, the\n  sim clock's seqlock write uncontended, costs twice v0.22.0's since F13's claim (58664599; spins, then sleeps on the\n  generation); written once a main frame, nanoseconds. particleShot −9 to −10 %, spawnPath −3 to −5 %, auditFix −3 %\n  (its textureUnion case −23.5 % on Windows), ray −3 % (hasLineOfSight −5.2 %): not looked into yet.\n- **Tests:** node 5 188 to 5 191 of 5 195 on the four systems; demos 227/227 on each. physicsWorkerEntry.test.js failed\n  its three tests on both Linux machines (the host and the glue imported later than its 50 turns of the loop): the\n  test waits for them now (9c7ba06e), not reproduced here. spatialOwnership.test.js failed once on Windows x64, as in\n  measure:all v0.20.0 against v0.21.0. Race stress: no engine case bad but the camera case, 1 or 2 a run on each machine: the case's own\n  first read, before its writer's first write (the words as Camera.initialize leaves them; the case compares the\n  target zoom since this release). Fixed in the case (8cc2cb53): 9 of 10 runs bad 1 before, 0 of 10 after; with the\n  reader's second sequence check removed it finds 2 711 to 12 884 a run.\n- **Demos on SwiftShader:** every scene booted. predatorScene's log: ParticleEmitter's warning that more particles are\n  alive in view than its ring draws (65 536), with the renderer at 0.5 fps on SwiftShader."
+    },
+    {
+      "id": "R-2995",
+      "date": "2026-12-20",
+      "time": "02:54",
+      "timeFrom": "recorded",
+      "title": "N-705: the barrio's Prop pool by its solid objects (-159 MB at 100 000 people), Box2D 4 KB a body",
+      "verdict": "kept",
+      "text": "Merged in 237c4cd4 (branch demos-idioms, 99dbd908 and f1b85c10). buenosAiresScene's Prop pool is SOLID_PROPS + 64 =\n3 271 slots (meta.js nPropsSolidos, 3 207), not every object placed (32 285 + 64); the baked shadows' maxItems keeps\nOBJECTS_PLACED. engineBlockSizes (E-678's tool) at ?people=100000: entities 145 856 -> 116 778, render-queue part\n689.4 -> 611.6 MB, spatial 145.2 -> 122.0 MB, Box2D's memory with the block 1 127.6 -> 968.6 MB of 2 048 (-159 MB);\nat the default 5 000 people 688.7 -> 598.8 MB. Guard: demos/tests/barrioPropPool.test.js runs the real loader on the\nreal barrio package. Found on the way: at ?people=100000 Box2D ran out of its 292 MB during the run on main 7771e44b\nas well (the scene's note that 100 000 booted was stale); f1b85c10 gives 4 KB a body (467 MB), which runs: physics\n42 ms a step, logic0 37 ms (headless Chrome, 2026-12-20). Why in one sentence: only the solid objects become entities,\nso the other 29 000 slots held nothing but memory.",
+      "commits": [
+        "237c4cd4",
+        "99dbd908",
+        "f1b85c10"
+      ]
+    },
+    {
+      "id": "R-2996",
+      "date": "2026-12-20",
+      "time": "02:54",
+      "timeFrom": "recorded",
+      "title": "N-716 items 1, 2, 4, 5: flowfield handles per thread, emit presets, spawns out of preload, LiquidFun bounds from the scene",
+      "verdict": "kept",
+      "text": "Items 1, 2, 4 and 5 merged in 237c4cd4 (branch demos-idioms). (1) 7df4d39f: static flowfields sampled by handle in\nbuenosAires, carScene, littleCity and the guide's Walker; the guide's idiom (handle stored in onSpawned) was wrong\nwith 2+ logic workers, since onSpawned runs on the spawning worker's copy only: a class-field initializer gives every\nthread's copy its handle (Little City had the bug); fbdd1f40 says so in NavGrid's JSDoc and weed.d.ts. (2) 46b3fe5f:\nrepeated emits from ParticleEmitter.define presets or one reused config in 11 demos (run-time-data blasts stay\nliteral). (4) 95549b86: spawns out of preload in carScene, littleCity (objects JSON in static assets.files) and\nbuenosAires (spawnBarrio awaited by create). (5) 8aa6c418: liquidFunDemoScene's world sized to the tank from the\nscene, no page-side setWorldBounds. Suites on the merge: lint 0, test:node 5198/5198, test:demos 228/228; 13 demos\ndrawn in motion headless, no new console errors. Still open: (3) the Keyboard.w-style getters (asked the owner,\n2026-12-20), (6) camera.js / weed.d.ts docs (camera session). Seen, not done: bichosScene and predatorScene fetch\ntrees_and_rocks.json in create() without await (static assets.files would do); tests/bench liquidFun stress scenes\nstill call Camera.setWorldBounds(Infinity, Infinity); carPart.js is used by no demo.",
+      "commits": [
+        "237c4cd4",
+        "7df4d39f",
+        "46b3fe5f",
+        "95549b86",
+        "8aa6c418",
+        "fbdd1f40"
+      ]
     }
   ],
   "leads": [
