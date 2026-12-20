@@ -163,6 +163,10 @@ function bindChildren(capture, T, n, count, rng, writes) {
     cols.localZ[k] = rng() * 4;
   }
   cols.links[LINK_LIST_COUNT] = c;
+  // A tree that keeps them in a buffer of their own (the scene's buffers.captureLocals): one for the ring.
+  if (typeof LogicCapture.bindCaptureLocals === 'function') {
+    LogicCapture.bindCaptureLocals(capture, new SharedArrayBuffer(LogicCapture.captureLocalBytes(n)));
+  }
   const bound = typeof LogicCapture.bindCaptureChildren === 'function';
   if (bound) LogicCapture.bindCaptureChildren(capture, cols, body);
   const word = TransformLayout.LINK_LOCAL_WRITES;
