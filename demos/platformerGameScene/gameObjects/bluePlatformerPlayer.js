@@ -1,7 +1,7 @@
 import { Platform } from './platform.js';
 import { PlatformerCharacterComponent } from '../components/platformerCharacterComponent.js';
 
-const { LightEmitter, GameObject, AdobeAnimComponent, ParticleEmitter, AdobeAnimRegistry, RigidBody, Collider, Keyboard, Gamepad, CollisionListener, Transform } = WEED;
+const { LightEmitter, GameObject, AdobeAnimComponent, ParticleEmitter, AdobeAnimRegistry, RigidBody, Collider, Keyboard, Gamepad, CollisionListener, Transform, Camera } = WEED;
 
 export class BluePlatformerPlayer extends GameObject {
   static serializable = true;
@@ -94,6 +94,10 @@ export class BluePlatformerPlayer extends GameObject {
       alpha: 1,
       tint: 0xffffff,
     });
+
+    // The camera follows the player from its first drawn frame on, in a new game and in a loaded one: one call, since a
+    // follow is a mode the engine keeps and eases every drawn frame.
+    Camera.followEntity(this.index, 0.15);
   }
 
   _resolveClipName(...candidates) {
