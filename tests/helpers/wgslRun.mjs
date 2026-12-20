@@ -22,8 +22,10 @@ assert.equal(shipped.split(VECTOR_FLOATS).length, 2, 'wgsl_reflect builds an unn
 const patched = shipped.split(VECTOR_FLOATS).join(
   "'vec2'===t||'vec3'===t||'vec4'===t?this.data=new({u32:Uint32Array,i32:Int32Array}[this.typeInfo.format?.name]??Float32Array)(e)",
 );
-const { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } =
-  await import(`data:text/javascript;base64,${Buffer.from(patched).toString('base64')}`);
+// Its stack frames carry the library's own name (sourceURL), not the data: URL of the whole module.
+const { MatrixData, ScalarData, TypedData, VectorData, WgslDebug, WgslExec, WgslReflect } = await import(
+  `data:text/javascript;base64,${Buffer.from(`${patched}\n//# sourceURL=${LIBRARY.href}?patched`).toString('base64')}`,
+);
 
 // N-699: wgsl_reflect 1.6.0 gives a bool no size in a struct (bool is not host-shareable, and its size table has none), so a
 // struct with a bool member (spriteIndexed.js WeedCast) laid its next member over it; and a scalar member it reads stays a
