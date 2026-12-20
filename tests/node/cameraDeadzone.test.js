@@ -10,8 +10,7 @@ function setupCamera({ zoom = 1, cx = 400, cy = 300, canvasW = 800, canvasH = 60
   data[2] = cy - canvasH / (2 * zoom);
   data[5] = zoom;
   Camera.initialize(data, canvasW, canvasH);
-  Camera.worldWidth = Infinity;
-  Camera.worldHeight = Infinity;
+  Camera._setWorldBounds(Infinity, Infinity);
   Camera.setDeadzone(0, 0);
   return data;
 }

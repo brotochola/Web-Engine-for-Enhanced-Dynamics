@@ -128,7 +128,6 @@ export class LiquidFunStressScene extends WEED.Scene {
 
     // Lift the world-fit zoom-out floor first so setZoom below isn't clamped
     // back up to a "cover" fit that crops the world (see LiquidFunDemoScene).
-    Camera.setWorldBounds(Infinity, Infinity);
 
     Camera.setZoom(0.25);
     Camera.centerOn(2000, 1750);

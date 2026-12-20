@@ -33163,11 +33163,13 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3006"
+      ],
+      "result": "fixed: the bounds are the scene's on every thread; Camera._setWorldBounds is internal",
       "kind": "bug",
       "area": "tools",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-721",
       "title": "Four LiquidFun stress scenes unbound the page's camera with Camera.setWorldBounds(Infinity, Infinity), which the workers never see",
       "aliases": [
@@ -60998,6 +61000,18 @@
       "title": "F3's Pixi patch families measured: frame-encoder costs (heavy Predator WebGPU Radeon renderer -15 % and -10 % without it) and dual-source is neutral, both go; pass-garbage helps, draw-garbage and webgpu-pass-garbage neutral and stay",
       "verdict": "note",
       "text": "**note.** F3 round 1 (day, noisy: the owner was playing) and its night redos (-r2), `runPredatorAbab --vs 861c40a7 --hyp-rev <variant>`: side B = Pixi built WITHOUT the family (R-2971's variant branches), 4 pairs, so a lower B means the family costs. Primary worker in brackets.\n\n- frame-encoder (E-464b), WebGPU. Heavy Predator, Radeon (renderer): −15.0 % without it, worse 0/4, vs the other workers −7.8 % (lower 4/4), drawn +3.3 %, cpu/frame −9.0 % (day); r2 −10.3 %, worse 1/4, vs the others −4.9 % (lower 4/4), drawn +1.0 %. bunnyMark 595 000 (renderer): day −0.7 % 2/4 (pre-render +3.9 % 4/4, cv 1/1 %, a worker the family does not run), r2 −0.8 % 0/4, cpu/frame −2.5 %. **Costs: goes.** A GTX 1650 heavy Predator sitting is still queued.\n- dual-source (E-575), heavy Predator lightingRes 0.5, Radeon (drawn): every worker under the floor, drawn −0.5 %, cpu/frame −1.1 %. **Neutral: goes** (five draws instead of the twin's, as on GPUs without the feature).\n- pass-garbage, bunnyMark 595 000 WebGL (renderer): day +4.2 % without it (3/4); r2 +1.4 % (3/4, cv 2/2 %), cpu/frame +7.4 % more 4/4. **Helps: stays.**\n- draw-garbage, the same scene: day +6.3 % without it (3/4, cv 18/15 %, cpu/frame +14.1 %); r2 −3.5 % (1/4) with logic, which no Pixi patch reaches, −3.5 % as well (vs the others −0.4 %). **Neutral to helping, and it cuts garbage: stays.**\n- webgpu-pass-garbage, bunnyMark 595 000 WebGPU (renderer): day −3.4 % without it (1/4, cv 10/5 %); r2 +1.4 % (2/4), cpu/frame −2.5 %. **Neutral, cuts garbage: stays.**\n- parallel-links and sent-range are judged by their own probes (R-2971), not here.\n\nThe two that go are removed from buildPixi.mjs and the engine (frame-encoder's FrameEncoder binding, dual-source's twin light-edge programs and its device feature), not left as skippable families."
+    },
+    {
+      "id": "R-3006",
+      "date": "2026-12-20",
+      "time": "05:50",
+      "timeFrom": "recorded",
+      "title": "Camera.setWorldBounds and the world-size setters leave the public API (owner: games do not need them); the four LiquidFun stress scenes stop calling it",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The owner, 2026-12-20: games do not need to set the camera's bounds. 6f876f46: `Camera.setWorldBounds` and the `worldWidth` / `worldHeight` setters leave the public API (weed.d.ts keeps the getters); the engine sets the bounds from the scene's `worldWidth` and `worldHeight` on every thread at boot through the internal `Camera._setWorldBounds`. The four LiquidFun stress scenes (liquidFunStress, BodyCouple, ManyShapes, Query) no longer call it: their workers never took the page's call, so what they draw and measure does not change (the Box2D gate's baseline stays). Tests moved to `_setWorldBounds`. Suites: lint 0, test:node 5239 pass 0 fail, test:demos 228. Release note in NEXT_RELEASE.md.",
+      "commits": [
+        "6f876f46"
+      ]
     }
   ],
   "leads": [

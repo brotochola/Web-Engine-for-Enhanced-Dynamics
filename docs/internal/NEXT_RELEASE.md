@@ -5,7 +5,9 @@ empties it.
 
 In the next release (since v0.23.0):
 
-- Nothing yet.
+- **`Camera.setWorldBounds` and the `Camera.worldWidth` / `worldHeight` setters are gone** (N-721). The camera's bounds
+  are the scene's `worldWidth` and `worldHeight`, on every thread; a call on the page changed only the page's camera,
+  so the drawn view and the page's disagreed. The getters stay.
 
 In v0.23.0 (since v0.22.0):
 

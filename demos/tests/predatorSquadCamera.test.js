@@ -20,7 +20,7 @@ async function setup() {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   data[0] = 1;
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(10000, 5000);
+  Camera._setWorldBounds(10000, 5000);
   Camera.centerOn(1000, 1000); // where create() left the view, far from the squad
   const saved = { x: Transform.x, y: Transform.y };
   Transform.x = new Float32Array(SQUAD.map((p) => p[0]));

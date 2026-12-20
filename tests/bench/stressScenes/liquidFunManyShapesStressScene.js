@@ -61,7 +61,6 @@ export class LiquidFunManyShapesStressScene extends WEED.Scene {
       texture: '_whiteCircle',
     });
 
-    Camera.setWorldBounds(Infinity, Infinity);
     Camera.setZoom(0.22);
     Camera.centerOn(2500, 1400);
   }

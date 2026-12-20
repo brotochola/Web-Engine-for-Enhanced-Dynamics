@@ -572,26 +572,17 @@ export class Camera {
     return this._worldWidth;
   }
 
-  static set worldWidth(value) {
-    this._worldWidth = value;
-    this._reclamp();
-  }
-
   static get worldHeight() {
     return this._worldHeight;
   }
 
-  static set worldHeight(value) {
-    this._worldHeight = value;
-    this._reclamp();
-  }
-
   /**
-   * Set world bounds for camera clamping
-   * @param {number} width - World width in pixels
-   * @param {number} height - World height in pixels
+   * The bounds the camera is clamped to: the scene's worldWidth and worldHeight, set on every thread at boot. Not for
+   * games: a call on one thread would leave the others' bounds as they were.
+   * @param {number} width - World width in pixels (Infinity: unbounded)
+   * @param {number} height - World height in pixels (Infinity: unbounded)
    */
-  static setWorldBounds(width, height) {
+  static _setWorldBounds(width, height) {
     this._worldWidth = width;
     this._worldHeight = height;
     this._reclamp();

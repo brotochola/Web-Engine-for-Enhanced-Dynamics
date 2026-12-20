@@ -26,7 +26,7 @@ async function firstView(demo) {
   const data = new Float32Array(new SharedArrayBuffer(Camera.FLOAT_COUNT * 4));
   data[0] = 1; // zoom 1, as the demos start (a zeroed buffer reads as the minimum zoom)
   Camera.initialize(data, W, H);
-  Camera.setWorldBounds(worldWidth, worldHeight);
+  Camera._setWorldBounds(worldWidth, worldHeight);
   const spawns = [];
   const own = Object.getOwnPropertyDescriptor(FloorClass, 'spawn');
   Object.defineProperty(FloorClass, 'spawn', { value: (config) => spawns.push(config), configurable: true, writable: true });
