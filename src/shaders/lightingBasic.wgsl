@@ -439,11 +439,12 @@ fn selfShadowToward(p: vec3<f32>, l: vec3<f32>, reach: f32, selfId: f32) -> f32 
     if (t >= reach) { break; }
     let fc = fcStart + fcStep * f32(i);
     let qz = p.z + l.z * t;
-    if (any(fc < vec2<f32>(0.0)) || any(fc >= vec2<f32>(1.0))) { continue; }
-    let f = textureLoad(uFaceMap, vec2<i32>(fc * size), 0);
+    // N-708: a step past the map reads its edge texel, as WebGL's clamp-to-edge sampler does (N-272 keeps that ring empty).
+    let tc = vec2<i32>(clamp(fc * size, vec2<f32>(0.0), size - 1.0));
+    let f = textureLoad(uFaceMap, tc, 0);
 // #if IDS
     if (selfId > 0.5) {
-      let g = textureLoad(uFaceIds, vec2<i32>(fc * size), 0);
+      let g = textureLoad(uFaceIds, tc, 0);
       // #if WIDEIDS
       if (abs(floor(g.r * 255.0 + 0.5) * 256.0 + floor(g.g * 255.0 + 0.5) + floor(floor(g.b * 255.0 + 0.5) / 2.0) * 65536.0 - selfId) > 0.5) { continue; }
       // #endif WIDEIDS
