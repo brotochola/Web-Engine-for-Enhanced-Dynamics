@@ -62,7 +62,7 @@ test('logic copies a frame into the next slot, with the camera and the clock, th
   logicFrame(T, 1);
   camera[0] = 2;
   camera[1] = 111;
-  assert.equal(writeCapture(capture, sources, ms(0), clock(1234.5), camera, null), true);
+  assert.equal(writeCapture(capture, sources, ms(0), clock(1234.5), camera, null, 0, null, 0), true);
   assert.equal(capture.sync[CAPTURE_SYNC.READY], 1);
   const slot = capture.slots[captureSlotOf(1)];
   assert.deepEqual([...slot.x], [10, 11, 12, 13, 14]);
@@ -83,7 +83,7 @@ test('pre-render draws the frame of the vsync before, whichever ended since, and
   const gap = 1000 / 60;
   for (let k = 1; k <= 3; k++) {
     logicFrame(T, k);
-    writeCapture(capture, sources, ms(k * gap), clock(0), camera, null);
+    writeCapture(capture, sources, ms(k * gap), clock(0), camera, null, 0, null, 0);
   }
   // Pre-render's frame at the vsync of logic frame 3: frame 3 began at its own vsync (too new), frame 2 the one before.
   const now = 1e6 + 3 * gap;
@@ -99,30 +99,30 @@ test('pre-render draws the frame of the vsync before, whichever ended since, and
 test('logic skips the slot pre-render holds, and takes it once it is let go', () => {
   const { T, capture, sources } = makeMemory();
   logicFrame(T, 1);
-  writeCapture(capture, sources, ms(0), clock(0), camera, null);
+  writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0);
   const held = holdCapture(capture, ms(100), 0, ms(-200));
   assert.equal(held, 1);
   logicFrame(T, 2);
-  assert.equal(writeCapture(capture, sources, ms(17), clock(0), camera, null), true);
+  assert.equal(writeCapture(capture, sources, ms(17), clock(0), camera, null, 0, null, 0), true);
   logicFrame(T, 3);
-  assert.equal(writeCapture(capture, sources, ms(33), clock(0), camera, null), true);
+  assert.equal(writeCapture(capture, sources, ms(33), clock(0), camera, null, 0, null, 0), true);
   // Frame 4 goes in frame 1's slot, which pre-render draws from.
   logicFrame(T, 4);
-  assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null), false);
+  assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null, 0, null, 0), false);
   assert.equal(capture.sync[CAPTURE_SYNC.READY], 3);
   assert.equal(capture.slots[captureSlotOf(1)].x[0], 10);
   assert.equal(holdCapture(capture, ms(100), held, ms(-200)), 3);
-  assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null), true);
+  assert.equal(writeCapture(capture, sources, ms(50), clock(0), camera, null, 0, null, 0), true);
   assert.equal(capture.slots[captureSlotOf(4)].x[0], 40);
 });
 
 test('a lockstep frame (no time) is drawn as it comes; a capture older than the stale time is not drawn', () => {
   const { T, capture, sources } = makeMemory();
   logicFrame(T, 1);
-  writeCapture(capture, sources, 0, clock(0), camera, null);
+  writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0);
   assert.equal(holdCapture(capture, ms(0), 0, ms(-200)), 1);
   logicFrame(T, 2);
-  writeCapture(capture, sources, ms(0), clock(0), camera, null);
+  writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0);
   // 300 ms later, nothing new: logic stopped (paused), pre-render draws the live columns.
   assert.equal(holdCapture(capture, ms(300), 1, ms(300 - 200)), 0);
   assert.equal(capture.sync[CAPTURE_SYNC.HELD], 0);
@@ -133,7 +133,7 @@ test('nothing is held before the first capture; a scene without heights captures
   assert.equal(holdCapture(capture, ms(0), 0, ms(-200)), 0);
   assert.ok(sources);
   logicFrame(T, 1);
-  assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null), true);
+  assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0), true);
   assert.equal(capture.slots[0].x[4], 14);
 });
 
@@ -148,7 +148,7 @@ test('an entity gone since the held frame (despawned, or its slot taken by anoth
   const { T, capture, sources } = makeMemory();
   T.life.set([1, 1, 1, 1, 1]);
   logicFrame(T, 1);
-  writeCapture(capture, sources, ms(0), clock(0), camera, null);
+  writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0);
   const slot = capture.slots[0];
   T.active[1] = 0; // despawned
   T.life[2] = 3; // despawned, its slot spawned again
@@ -167,7 +167,7 @@ test('pre-render looks for gone entities only when a life ended since the frame 
   Transform.lifeEnd = new Int32Array(N);
   T.life.set([1, 1, 1, 1, 1]);
   logicFrame(T, 1);
-  writeCapture(capture, sources, ms(0), clock(0), camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED));
+  writeCapture(capture, sources, ms(0), clock(0), camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED), null, 0);
   assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), false);
   Transform.endLife(2);
   assert.equal(T.life[2], 2);
@@ -175,7 +175,7 @@ test('pre-render looks for gone entities only when a life ended since the frame 
   assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), true);
   // The next frame, in the next slot, has the count of its own copy; the first keeps its.
   logicFrame(T, 2);
-  writeCapture(capture, sources, ms(17), clock(0), camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED));
+  writeCapture(capture, sources, ms(17), clock(0), camera, null, Atomics.load(Transform.links, LINK_LIVES_ENDED), null, 0);
   assert.equal(livesEndedSince(capture, 2, Atomics.load(Transform.links, LINK_LIVES_ENDED)), false);
   assert.equal(livesEndedSince(capture, 1, Atomics.load(Transform.links, LINK_LIVES_ENDED)), true);
   Transform.clearArrays();
@@ -188,14 +188,14 @@ test('a slot keeps its copy of life while no life ended since it was taken, afte
   for (const s of capture.slots) s.life.fill(7);
   for (let k = 1; k <= CAPTURE_SLOTS; k++) {
     logicFrame(T, k);
-    writeCapture(capture, sources, ms(k * 17), clock(0), camera, null, 0);
+    writeCapture(capture, sources, ms(k * 17), clock(0), camera, null, 0, null, 0);
   }
   for (const s of capture.slots) assert.deepEqual([...s.life], [1, 1, 1, 1, 1]);
   // Not copied again with the same count (a life written without endLife shows it), copied once the count moved.
   T.life[3] = 9;
-  writeCapture(capture, sources, ms(4 * 17), clock(0), camera, null, 0);
+  writeCapture(capture, sources, ms(4 * 17), clock(0), camera, null, 0, null, 0);
   assert.deepEqual([...capture.slots[0].life], [1, 1, 1, 1, 1]);
-  writeCapture(capture, sources, ms(5 * 17), clock(0), camera, null, 1);
+  writeCapture(capture, sources, ms(5 * 17), clock(0), camera, null, 1, null, 0);
   assert.deepEqual([...capture.slots[1].life], [1, 1, 1, 9, 1]);
   assert.equal(livesEndedSince(capture, 5, 1), false);
   assert.equal(livesEndedSince(capture, 4, 1), true);
@@ -206,11 +206,24 @@ test('the camera is copied as one set while logic is not writing it', () => {
   const seq = new Int32Array(new SharedArrayBuffer(4));
   camera[1] = 5;
   logicFrame(T, 1);
-  writeCapture(capture, sources, ms(0), clock(0), camera, seq);
+  writeCapture(capture, sources, ms(0), clock(0), camera, seq, 0, null, 0);
   assert.equal(capture.slots[0].camera[1], 5);
   // A write left open (odd) still copies after its tries, rather than never.
   Atomics.store(seq, 0, 1);
   camera[1] = 6;
-  writeCapture(capture, sources, ms(17), clock(0), camera, seq);
+  writeCapture(capture, sources, ms(17), clock(0), camera, seq, 0, null, 0);
   assert.equal(capture.slots[1].camera[1], 6);
+});
+
+test('with more than one logic worker, a frame another worker began during the copy is not published', () => {
+  const { T, capture, sources } = makeMemory();
+  const claim = new Int32Array(new SharedArrayBuffer(4));
+  logicFrame(T, 1);
+  claim[0] = 1 << 24; // logicFrameClaim.js: one frame begun, none busy, as the claimer's frame end left it
+  assert.equal(writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, claim, 1 << 24), true, 'the claim held');
+  assert.equal(capture.sync[CAPTURE_SYNC.READY], 1);
+  logicFrame(T, 2);
+  claim[0] = (2 << 24) | 2; // another worker began its frame while this one copied
+  assert.equal(writeCapture(capture, sources, ms(17), clock(0), camera, null, 0, claim, 1 << 24), false, 'dropped');
+  assert.equal(capture.sync[CAPTURE_SYNC.READY], 1, 'READY unmoved: pre-render never sees the torn copy');
 });

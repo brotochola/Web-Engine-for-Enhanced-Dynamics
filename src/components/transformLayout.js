@@ -39,18 +39,18 @@ export const LINK_ORPHAN_TAIL = 5;
  */
 export const LINK_DRAW_FRAME = 6;
 /**
- * N-711: logic frames whose ticks have ended, ever (each logic worker adds one): the worker whose add makes it a
- * multiple of the logic workers is the last of its frame, and poses the children (LogicWorker._composeChildren).
+ * N-711: the poses of the entity trees, in twos: odd while a logic worker poses them (logicFrameClaim.js beginCompose),
+ * so one worker at a time does.
  */
-export const LINK_TICKS_DONE = 7;
+export const LINK_COMPOSE_SEQ = 7;
 /**
  * N-701: lives ended, ever (Transform.endLife adds one after it moves the life): pre-render looks for entities gone since
  * the logic frame it draws only when this moved since that frame was captured (logicCapture.js).
  */
 export const LINK_LIVES_ENDED = 8;
 /**
- * N-701: the logic frame whose ticks every logic worker has ended, claimed by the one that ends it last (it poses the
- * children and captures the frame): the frame's vsync and the count of workers done, in one word.
+ * N-701: the logic workers busy in a frame's work (one bit each, the low 24) and the frames begun (the top byte): the
+ * worker whose frame end leaves no bit set poses the children and captures the frame (logicFrameClaim.js).
  */
 export const LINK_FRAME_CLAIM = 9;
 /**

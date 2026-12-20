@@ -38,11 +38,20 @@ import {
   LINK_ORPHAN_CAP,
   LINK_ORPHAN_HEAD,
   LINK_ORPHAN_TAIL,
-  LINK_TICKS_DONE,
   LINK_LIVES_ENDED,
+  LINK_COMPOSE_SEQ,
+  LINK_FRAME_CLAIM,
 } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ChildLinks } from '../core/childLinks.js';
+import {
+  COMPOSE_LATE,
+  beginCompose,
+  beginLogicFrame,
+  claimBitOf,
+  endCompose,
+  endLogicFrame,
+} from '../core/logicFrameClaim.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
@@ -319,6 +328,14 @@ class LogicWorker extends AbstractWorker {
     // walk kernel (childComposeClient.js; null without the engine block: the walk in JavaScript), and the x column its
     // table was written for (written again when Transform's pose moves).
     this._childLinks = new ChildLinks();
+    // N-701: this worker's busy bit in LINK_FRAME_CLAIM (logicFrameClaim.js; set with workerIndex), the count of the
+    // trees' poses it last saw, and its frames since then.
+    this._claimBit = 1;
+    // The claim's word alone (writeCapture checks it after its copy), and the link words it was taken from.
+    this._claimWord = new Int32Array(0);
+    this._claimWords = new Int32Array(0);
+    this._composeSeen = 0;
+    this._framesUncomposed = 0;
     this._childKernel = null;
     this._childKernelX = new Float32Array(0);
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
@@ -580,6 +597,7 @@ class LogicWorker extends AbstractWorker {
   async initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;
+    this._claimBit = claimBitOf(this.workerIndex);
     // DX-MESSAGES: send()'s ports (the page's and the other logic workers'), when some type defines onMessage.
     Messages.bindPorts(data.messagePorts || null, this.workerIndex);
     // This worker's ring in every layer that has particles.
@@ -1436,12 +1454,13 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
-    // N-711: the children where their parents are, by the last logic worker to finish this frame's ticks, before the
-    // frame is out (the chain's add below: spatial and the frame's readers find them written). N-701: then the frame's
-    // poses and camera into the capture pre-render draws from.
-    if (this.totalLogicWorkers === 1 || this._lastToFinishTicks()) {
+    // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
+    // frame's readers find them written). N-701: then the frame's poses and camera into the capture pre-render draws from.
+    if (this.totalLogicWorkers === 1) {
       this._composeChildren();
-      this._captureFrame();
+      this._captureFrame(null, 0);
+    } else {
+      this._endSharedFrame();
     }
     if (this._latency !== null) {
       if (this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
@@ -1462,6 +1481,8 @@ class LogicWorker extends AbstractWorker {
   }
 
   update(deltaTime, dtRatio, resuming) {
+    // N-701: busy before this frame's first write, so no other logic worker captures while it ticks.
+    if (this.totalLogicWorkers > 1) beginLogicFrame(Transform.links, this._claimBit);
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
     // N-684: the clock this frame runs at (afterUpdate publishes it once the frame is out).
@@ -4385,13 +4406,37 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * N-711: whether this worker's frame is the last of its logic frame to end its ticks (the link words' count of frames
-   * ended, one add per worker per frame). Two such workers never compose at once: the next frame's last add waits for
-   * every worker's next frame, this one's too, which composes first.
+   * N-711, N-701, with more than one logic worker: this worker's frame end (logicFrameClaim.js). The one whose end leaves
+   * no logic worker busy poses the children and captures the frame, a capture that holds unless a worker began a frame
+   * while it copied; one worker at a time poses them. A worker that sees no pose for COMPOSE_LATE of its frames (every
+   * frame ended with another busy) poses them itself, uncaptured.
    */
-  _lastToFinishTicks() {
+  _endSharedFrame() {
     const words = Transform.links;
-    return (Atomics.add(words, LINK_TICKS_DONE, 1) + 1) % this.totalLogicWorkers === 0;
+    const claimed = endLogicFrame(words, this._claimBit);
+    const seq = Atomics.load(words, LINK_COMPOSE_SEQ);
+    if (seq !== this._composeSeen) {
+      this._composeSeen = seq;
+      this._framesUncomposed = 0;
+    }
+    // Another worker still busy: its frame end poses them. Unless nobody has for COMPOSE_LATE of this worker's frames.
+    if (claimed === -1 && ++this._framesUncomposed < COMPOSE_LATE) return;
+    const c = beginCompose(words);
+    if (c === -1) return;
+    try {
+      this._composeChildren();
+      if (claimed !== -1) {
+        if (this._claimWords !== words) {
+          this._claimWords = words;
+          this._claimWord = words.subarray(LINK_FRAME_CLAIM, LINK_FRAME_CLAIM + 1);
+        }
+        this._captureFrame(this._claimWord, claimed);
+      }
+    } finally {
+      endCompose(words, c);
+    }
+    this._composeSeen = (c + 2) | 0;
+    this._framesUncomposed = 0;
   }
 
   /**
@@ -4428,11 +4473,14 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * N-701: this frame's poses and camera into the capture pre-render draws from (logicCapture.js writeCapture), by the
-   * last logic worker to finish the frame's ticks, once the trees are composed. Stamped with the frame's vsync
-   * (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes).
+   * N-701: this frame's poses and camera into the capture pre-render draws from (logicCapture.js writeCapture), once the
+   * trees are composed: by the only logic worker (`claim` null), or by the one whose frame end left none busy, the
+   * capture dropped if one began a frame while it copied (`claim`, the word, no longer `claimed`). Stamped with the
+   * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes).
+   * @param {Int32Array|null} claim
+   * @param {number} claimed
    */
-  _captureFrame() {
+  _captureFrame(claim, claimed) {
     const capture = this._capture;
     if (capture === null) return;
     if (this._captureX !== Transform.x || this._captureLife !== Transform.life) this._bindCaptureSources();
@@ -4441,7 +4489,7 @@ class LogicWorker extends AbstractWorker {
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
-    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded);
+    writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed);
   }
 
   /** N-701: where Transform's columns the capture copies are (bound again when Transform's columns are). */

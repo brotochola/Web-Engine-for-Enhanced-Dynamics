@@ -25,6 +25,7 @@ import { popFreeIndex } from '../helpers/freeList.mjs';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { COMPOSE_LATE, beginLogicFrame, claimBitOf, endLogicFrame } from '../../src/core/logicFrameClaim.js';
 import { Messages } from '../../src/core/messages.js';
 import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
@@ -1140,4 +1141,33 @@ test('at a time scale of 0 the children of a body-less parent still follow it, a
   assert.equal(Transform.active[lamp.index], 0);
   physics.pausedStep();
   assert.equal(Transform.links[LINK_LIST_COUNT], 0, 'pre-render has no child to compose');
+});
+
+test('two logic workers: the trees are posed by the one whose frame end leaves none busy, or after COMPOSE_LATE frames by any', () => {
+  const { physics } = world();
+  const sign = Sign.spawn({ x: 100, y: 100 });
+  const lamp = Light.spawn({ parent: sign, localX: 10 });
+  physics.step();
+  near(lamp.x, 110, 'posed by the only logic worker');
+  const words = Transform.links;
+  const other = claimBitOf(1);
+  logic.totalLogicWorkers = 2;
+  try {
+    // Logic worker 1 ticks through every frame end of this one (logic0): the trees are its to pose.
+    beginLogicFrame(words, other);
+    sign.x = 200;
+    for (let f = 1; f < COMPOSE_LATE; f++) {
+      logic.afterUpdate();
+      near(lamp.x, 110, `frame ${f}: worker 1 still busy, so not posed here`);
+    }
+    logic.afterUpdate();
+    near(lamp.x, 210, `nobody posed them for ${COMPOSE_LATE} frames: this worker did`);
+    // Worker 1 ends; this worker's next frame ends with none busy: it poses them at once.
+    endLogicFrame(words, other);
+    sign.x = 300;
+    logic.afterUpdate();
+    near(lamp.x, 310, 'the last to end poses them');
+  } finally {
+    logic.totalLogicWorkers = 1;
+  }
 });

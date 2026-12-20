@@ -116,7 +116,9 @@ export function captureSources(capture, cols) {
  * against 360 for 100 000 entities in Chrome, the memory's speed). Life moves only in Transform.endLife, which counts
  * it: the slot's copy of life is kept while no life ended since it was taken (a sixth of the bytes), and taken in the
  * ring's first frames (the memory may hold another scene's). False, nothing written, while pre-render holds that slot
- * (its frame is not drawn: the next capture takes the slot when it is free).
+ * (its frame is not drawn: the next capture takes the slot when it is free), and when `claim` (with more than one logic
+ * worker: the word LINK_FRAME_CLAIM, logicFrameClaim.js) is no longer `claimed`: a worker began a frame during the copy,
+ * which may hold some of its writes.
  * @param {ReturnType<typeof bindCapture>} capture
  * @param {Int32Array} sources captureSources'
  * @param {number} time
@@ -124,8 +126,10 @@ export function captureSources(capture, cols) {
  * @param {Float32Array|null} camera Camera._data
  * @param {Int32Array|null} cameraSeq Camera._followSeq
  * @param {number} livesEnded Transform's count of lives ended, read before the copy (livesEndedSince)
+ * @param {Int32Array|null} claim one word, the frame claim's (null: one logic worker, nobody else writes)
+ * @param {number} claimed what it held when this worker's frame end claimed the frame
  */
-export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded) {
+export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed) {
   const sync = capture.sync;
   const frame = (Atomics.load(sync, CAPTURE_SYNC.READY) + 1) | 0;
   const s = captureSlotOf(frame);
@@ -147,6 +151,7 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   const slot = capture.slots[s];
   if (camera !== null) copyCamera(slot.camera, camera, cameraSeq);
   slot.sim[0] = sim[0];
+  if (claim !== null && Atomics.load(claim, 0) !== claimed) return false;
   Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);
   Atomics.store(sync, CAPTURE_SYNC.READY, frame);
