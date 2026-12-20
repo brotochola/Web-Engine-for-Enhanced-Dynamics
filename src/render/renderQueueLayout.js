@@ -74,12 +74,17 @@ const FIELDS = [
 /**
  * Sibling SAB: Float32 zoom/x/y/rotation + Int32 poseReady (not stuffed in a float) + Int32 E-197 latency stamp + Uint32
  * DX-GPUANIM phase 4 animation clock (the clock time the frame's sprite frames were picked at: the GPU picks a keyed
- * sprite's frame at the same one), then (LW-6) the light pass's inputs in doubles (QUEUE_LIGHT), then (N-684) the frame's
- * particle clock, a double.
+ * sprite's frame at the same one), an Int32 (N-718) the logic frame it draws (logicCapture.js; 0: the live columns), then
+ * (LW-6) the light pass's inputs in doubles (QUEUE_LIGHT), then (N-684) the frame's particle clock, a double.
  */
 export const RENDER_QUEUE_POSE_READY_OFFSET = 16;
 const RENDER_QUEUE_STAMP_OFFSET = 20;
 export const RENDER_QUEUE_ANIM_CLOCK_OFFSET = 24;
+/**
+ * N-718: the logic frame the slot draws (preRenderWorker.js _latchCapture's held frame; 0: Transform's live columns), so
+ * the debug overlay draws entities where the frame Pixi shows has them, not where logic's newest frame has them.
+ */
+export const RENDER_QUEUE_CAPTURE_FRAME_OFFSET = 28;
 /** LW-6: where the light pass's inputs start (a double's place: 32). */
 export const RENDER_QUEUE_LIGHT_INPUTS_OFFSET = 32;
 /**
@@ -124,6 +129,9 @@ export function createRenderQueueCameraViews(sab) {
         poseReady: new Int32Array(sab, RENDER_QUEUE_POSE_READY_OFFSET, 1),
         stamp: sab.byteLength >= RENDER_QUEUE_STAMP_OFFSET + 4 ? new Int32Array(sab, RENDER_QUEUE_STAMP_OFFSET, 1) : null,
         animClock: sab.byteLength >= RENDER_QUEUE_ANIM_CLOCK_OFFSET + 4 ? new Uint32Array(sab, RENDER_QUEUE_ANIM_CLOCK_OFFSET, 1) : null,
+        captureFrame: sab.byteLength >= RENDER_QUEUE_CAPTURE_FRAME_OFFSET + 4
+            ? new Int32Array(sab, RENDER_QUEUE_CAPTURE_FRAME_OFFSET, 1)
+            : null,
         lightInputs: sab.byteLength >= lightEnd
             ? new Float64Array(sab, RENDER_QUEUE_LIGHT_INPUTS_OFFSET, RENDER_QUEUE_LIGHT_INPUT_DOUBLES)
             : null,

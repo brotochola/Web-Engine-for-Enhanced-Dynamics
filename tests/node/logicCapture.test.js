@@ -296,8 +296,10 @@ test('E-197: a captured frame carries the input logic acted on in it, and pre-re
     const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
     Object.assign(pre, { _capture: capture, _latency: latency, poseSync: null, _poseReadyFrame: 0 });
     pre.renderQueueStamp = new Int32Array(1);
+    pre.renderQueueCaptureFrame = new Int32Array(1);
     pre._latchCapture();
     assert.equal(pre._heldFrame, 1);
+    assert.equal(pre.renderQueueCaptureFrame[0], 1, 'N-718: the queue slot names the frame it draws (the debug overlay draws it)');
     pre._stampQueue();
     assert.equal(pre.renderQueueStamp[0], 500, 'the held frame\'s input, not logic\'s newest');
     pre._releaseCapture();
@@ -305,6 +307,7 @@ test('E-197: a captured frame carries the input logic acted on in it, and pre-re
     setCapturePaused(capture, true);
     pre._latchCapture();
     assert.equal(pre._heldFrame, 0);
+    assert.equal(pre.renderQueueCaptureFrame[0], 0, 'N-718: the live columns drawn');
     pre._stampQueue();
     assert.equal(pre.renderQueueStamp[0], 600, 'live columns: logic\'s newest');
   } finally {

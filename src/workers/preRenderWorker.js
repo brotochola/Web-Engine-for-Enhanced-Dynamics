@@ -269,6 +269,9 @@ class PreRenderWorker extends AbstractWorker {
         // E-197: each queue buffer's latency stamp, and the one being written.
         this.renderQueueStampBuffers = [null, null];
         this.renderQueueStamp = null;
+        // N-718: each queue slot's word for the logic frame it draws (_latchCapture's held frame), and the one being written.
+        this.renderQueueCaptureFrameBuffers = [new Int32Array(1), new Int32Array(1)];
+        this.renderQueueCaptureFrame = new Int32Array(1);
         // DX-GPUANIM phase 4: each queue slot's animation clock (renderQueueLayout's RENDER_QUEUE_ANIM_CLOCK_OFFSET).
         this.renderQueueAnimClockBuffers = [null, null];
         this.renderQueueAnimClock = null;
@@ -858,6 +861,7 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
                 this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
+                this.renderQueueCaptureFrameBuffers[bufIdx] = camViews && camViews.captureFrame ? camViews.captureFrame : new Int32Array(1);
                 this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
                 this.renderQueueLightInputBuffers[bufIdx] = camViews && camViews.lightInputs ? camViews.lightInputs : EMPTY_F64;
                 this.renderQueueParticleClockBuffers[bufIdx] = camViews && camViews.particleClock ? camViews.particleClock : EMPTY_F64;
@@ -1158,6 +1162,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCamera = this.renderQueueCameraBuffers[bufferIdx];
         this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
         this.renderQueueStamp = this.renderQueueStampBuffers[bufferIdx];
+        this.renderQueueCaptureFrame = this.renderQueueCaptureFrameBuffers[bufferIdx];
         this.renderQueueAnimClock = this.renderQueueAnimClockBuffers[bufferIdx];
         this.renderQueueParticleClock = this.renderQueueParticleClockBuffers[bufferIdx];
 
@@ -2473,6 +2478,7 @@ class PreRenderWorker extends AbstractWorker {
         const limit = poseTimeOf(TIME_ORIGIN + this.frameVsyncStart() - this._pickGap[FRAME_GAP.HALF]);
         const f = holdCapture(capture, limit, this._heldFrame);
         this._heldFrame = f;
+        this.renderQueueCaptureFrame[0] = f;
         if (f === 0) return;
         const slot = capture.slots[captureSlotOf(f)];
         this._liveX = Transform.x;

@@ -11,6 +11,8 @@ import { newestWallRows, wallRowsLayout } from '../../../render/visibility/lampW
 import { cameraFloorScaleY } from '../../../util/cameraView.js';
 import { Mouse } from '../../mouse.js';
 import { POSE_SLOTS, poseSlotOf } from '../../../util/poseSlots.js';
+import { Transform, LINK_LIVES_ENDED } from '../../../components/transform.js';
+import { bindCapture, captureSlotOf, CAPTURE_SLOTS, CAPTURE_SYNC, livesEndedSince } from '../../../util/logicCapture.js';
 
 /** With no frame published for this long (a scene that publishes none, or a slow frame), the overlay draws anyway. */
 const WAKE_FALLBACK_MS = 34;
@@ -45,6 +47,13 @@ export class DebugCanvas {
     this._poseRotC = null;
     this._poseRotS = null;
     this._colliderPose = { x: null, y: null, rotC: null, rotS: null };
+    // N-718: the logic frames' capture (logicCapture.js) and the logic frame the drawn queue slot was built from: the
+    // overlay draws entities without a body where that frame has them, as Pixi shows them, not where logic's newest frame
+    // has them (a frame or two later: a selected entity's box shook on the screen around its sprite).
+    this._capture = null;
+    this._queueCaptureFrame = 0;
+    // The drawn frame's entities without those gone since (as pre-render's dropGoneEntities, on a copy: the slot is not ours).
+    this._drawnActive = new Uint8Array(0);
 
     this.nav = new NavDebugRenderer();
     this.physics = new PhysicsDebugRenderer();
@@ -109,6 +118,7 @@ export class DebugCanvas {
     this.physics.attach(scene);
     this._bindRenderQueueCamera(scene);
     this._bindDisplayPose(scene);
+    this._bindCapture(scene);
     this._bindVisPoly(scene);
   }
 
@@ -121,6 +131,8 @@ export class DebugCanvas {
     this._rqB = null;
     this._queueFrame = 0;
     this._queuePoseReady = 0;
+    this._capture = null;
+    this._queueCaptureFrame = 0;
     this._poseBuffers.fill(null);
     this._poseX = null;
     this._poseY = null;
@@ -195,6 +207,51 @@ export class DebugCanvas {
     pose.rotS = buf.rotS;
   }
 
+  /** N-718: the capture's views on the render-queue memory (as pre-render binds them), or null: none in this scene. */
+  _bindCapture(scene) {
+    const memory = scene?.renderQueueMemory;
+    const collect = memory?.layout?.collect;
+    this._capture = collect
+      ? bindCapture(memory.buffer, collect.logicPoseHeaderByte | 0, collect.logicPoseBytes, collect.entities | 0)
+      : null;
+  }
+
+  /**
+   * N-718: the capture slot of the logic frame the drawn queue slot was built from, or null: the live columns (no
+   * capture, the live columns drawn in that frame, or logic past it by a whole ring: its slot is rewritten). The overlay
+   * holds nothing (pre-render's hold is its own frame's): logic rewrites the slot a vsync after Pixi's draw of it, so an
+   * overlay drawn that late is a frame off, as the pose slots it pins.
+   */
+  _drawnCaptureSlot() {
+    const capture = this._capture;
+    const f = this._queueCaptureFrame;
+    if (capture === null || !(f > 0)) return null;
+    const age = (Atomics.load(capture.sync, CAPTURE_SYNC.READY) - f) | 0;
+    if (age < 0 || age >= CAPTURE_SLOTS) return null;
+    const slot = capture.slots[captureSlotOf(f)];
+    if (slot.x.length !== Transform.x.length) return null;
+    return slot;
+  }
+
+  /** N-718: the slot's entities, without those whose life ended since logic captured it (Pixi does not draw them). */
+  _drawnActiveOf(slot) {
+    const capture = this._capture;
+    if (!livesEndedSince(capture, this._queueCaptureFrame, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
+      return slot.active;
+    }
+    const n = slot.active.length;
+    if (this._drawnActive.length !== n) this._drawnActive = new Uint8Array(n);
+    const out = this._drawnActive;
+    const active = slot.active;
+    const life = slot.life;
+    const liveActive = Transform.active;
+    const liveLife = Transform.life;
+    for (let i = 0; i < n; i++) {
+      out[i] = active[i] !== 0 && liveActive[i] !== 0 && life[i] === liveLife[i] ? 1 : 0;
+    }
+    return out;
+  }
+
   _bindVisPoly(scene) {
     // The lamps' pools and cones are drawn on the floor with or without wall rows: the floor's scale is the camera's.
     this._vpFloorScaleY = cameraFloorScaleY(scene?.config);
@@ -226,11 +283,14 @@ export class DebugCanvas {
     const cam = this._cam;
     this._queueFrame = 0;
     this._queuePoseReady = 0;
+    this._queueCaptureFrame = 0;
     if (this._rqSync && this._rqA && this._rqB) {
       const frame = readDrawnQueueCamera(this._rqSync, this._rqA, this._rqB, cam);
       if (frame > 0) {
+        const views = ((frame - 1) & 1) === 0 ? this._rqA : this._rqB;
         this._queueFrame = frame;
-        this._queuePoseReady = (((frame - 1) & 1) === 0 ? this._rqA : this._rqB).poseReady[0];
+        this._queuePoseReady = views.poseReady[0];
+        this._queueCaptureFrame = views.captureFrame ? views.captureFrame[0] : 0;
         return cam;
       }
     }
@@ -365,7 +425,42 @@ export class DebugCanvas {
     this._ensureBox2dHotFields(scene);
     if (!this._rqSync && scene) this._bindRenderQueueCamera(scene);
     if (!this._poseBuffers[0] && scene) this._bindDisplayPose(scene);
+    if (this._capture === null && scene) this._bindCapture(scene);
     const camera = this._latchRenderCamera(scene);
+    const slot = this._drawnCaptureSlot();
+    if (slot === null) {
+      this._drawFrame(ctx, canvas, scene, flags, camera);
+      return;
+    }
+    // N-718: Transform's columns on the drawn frame's copy while the overlay draws (as pre-render's _latchCapture), then
+    // the live ones back.
+    const liveX = Transform.x;
+    const liveY = Transform.y;
+    const liveRotC = Transform.rotC;
+    const liveRotS = Transform.rotS;
+    const liveZ = Transform.z;
+    const liveActive = Transform.active;
+    const active = this._drawnActiveOf(slot);
+    Transform.x = slot.x;
+    Transform.y = slot.y;
+    Transform.rotC = slot.rotC;
+    Transform.rotS = slot.rotS;
+    Transform.z = slot.z;
+    Transform.active = active;
+    try {
+      this._drawFrame(ctx, canvas, scene, flags, camera);
+    } finally {
+      Transform.x = liveX;
+      Transform.y = liveY;
+      Transform.rotC = liveRotC;
+      Transform.rotS = liveRotS;
+      Transform.z = liveZ;
+      Transform.active = liveActive;
+    }
+  }
+
+  /** The overlay's draws, on the camera of the frame Pixi draws. */
+  _drawFrame(ctx, canvas, scene, flags, camera) {
     const zoom = camera.zoom;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
