@@ -104,9 +104,32 @@ function selects(expr) {
   throw new Error(`glslAsWgsl: a ternary with no ':' in ${expr}`);
 }
 
-/** The width of a GLSL expression's value, for a bitcast: a swizzle's, a known name's, or weedClipTexel's (a uvec4). */
+/** The operands of a GLSL expression's top-level + - * / (one: none there). A sign after an operator or a bracket is no operator. */
+function operands(e) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < e.length; i++) {
+    const c = e[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && '+-*/'.includes(c) && i > 0 && !/[-+*/(,e]$/.test(e.slice(0, i).trimEnd())) {
+      parts.push(e.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(e.slice(from));
+  return parts.map((p) => p.trim());
+}
+
+/** The width of a GLSL expression's value, for a bitcast: a swizzle's, a known name's, or weedClipTexel's (a uvec4); a
+ * number's 1; an arithmetic expression's, its widest operand's. */
 function valueWidth(expr, types) {
   const e = expr.trim();
+  if (/^-?[\d.]+(?:e[-+]?\d+)?[uf]?$/.test(e)) return 1;
+  const parts = operands(e);
+  if (parts.length > 1) return Math.max(...parts.map((p) => valueWidth(p, types)));
+  if (e.startsWith('(') && closing(e, 0) === e.length - 1) return valueWidth(e.slice(1, -1), types);
   const swizzle = /\.([xyzw]{1,4}|[rgba]{1,4})$/.exec(e);
   if (swizzle) return swizzle[1].length;
   if (types[e]) return widthOf(types[e]);
@@ -192,7 +215,7 @@ function expression(expr, types) {
     const [a, b] = splitTop(e.slice(at + 4, end), ',').map((x) => x.trim());
     e = `${e.slice(0, at)}((${a}) - (${b}) * floor((${a}) / (${b})))${e.slice(end + 1)}`;
   }
-  // GLSL's clamp of a vector between two scalar literals: WGSL's takes three of one type, so the bounds become vectors.
+  // GLSL's clamp of a vector between two scalars: WGSL's takes three of one type, so the bounds become vectors.
   for (const at of [...e.matchAll(/\bclamp\(/g)].map((m) => m.index).reverse()) {
     const end = closing(e, at + 5);
     const args = splitTop(e.slice(at + 6, end), ',').map((x) => x.trim());
@@ -203,7 +226,14 @@ function expression(expr, types) {
       n = 1;
     }
     if (args.length !== 3 || n === 1) continue;
-    const widen = (x) => (/^-?[\d.]+$/.test(x) ? `vec${n}<f32>(${x})` : x);
+    const scalar = (x) => {
+      try {
+        return valueWidth(x, types) === 1;
+      } catch {
+        return /^-?[\d.]+$/.test(x);
+      }
+    };
+    const widen = (x) => (scalar(x) ? `vec${n}<f32>(${x})` : x);
     e = `${e.slice(0, at)}clamp(${args[0]}, ${widen(args[1])}, ${widen(args[2])})${e.slice(end + 1)}`;
   }
   // mix by a bool vector picks (WGSL's select); then the relational functions as operators.
