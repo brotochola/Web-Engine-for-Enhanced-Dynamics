@@ -122,8 +122,7 @@ export class WaterDrop extends GameObject {
 
     for (let k = 0; k < n; k++) {
       const i = list[k];
-      xs[i] = sx[i];
-      ys[i] = sy[i];
+      Transform.setPosition(i, sx[i], sy[i]);
     }
   }
 

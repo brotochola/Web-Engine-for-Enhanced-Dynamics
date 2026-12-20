@@ -170,8 +170,7 @@ export class ConstraintBoxScene extends WEED.Scene {
             RigidBody.sleeping[partIdx] = 0;
         });
 
-        Transform.x[this._dragIdx] = targetX;
-        Transform.y[this._dragIdx] = targetY;
+        Transform.setPosition(this._dragIdx, targetX, targetY);
     }
 
     spawnFloorAndWalls() {

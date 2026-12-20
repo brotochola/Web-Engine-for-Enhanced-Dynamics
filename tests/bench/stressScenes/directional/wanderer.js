@@ -38,8 +38,7 @@ function wander(i, vx, vy) {
   else if (x >= WORLD.w) x -= WORLD.w;
   if (y < 0) y += WORLD.h;
   else if (y >= WORLD.h) y -= WORLD.h;
-  WEED.Transform.x[i] = x;
-  WEED.Transform.y[i] = y;
+  WEED.Transform.setPosition(i, x, y);
 }
 
 /** Walks a slow curve across the world and wraps at its edges. The hand selector picks its frame in its tick. */

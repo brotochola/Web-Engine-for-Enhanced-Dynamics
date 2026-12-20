@@ -1669,6 +1669,9 @@ export class GameObject {
     return Transform.active[this.index];
   }
   set active(value) {
+    // E-692: marked moved first, as a spawn is: an entity shown again is copied into every capture slot (no slot copied
+    // it while it was hidden).
+    Transform._poseMoved[this.index] = 1;
     Transform.active[this.index] = value;
   }
 
@@ -3755,6 +3758,8 @@ export class GameObject {
     // generation, so the body is created once (B19).
     const hasBody = has.RigidBody || has.Collider;
     if (hasBody) advanceBodyGeneration(i);
+    // E-692: its pose for logic's capture (written by the spawn's keys, onSpawned, a save), marked before it is active.
+    Transform._poseMoved[i] = 1;
     Transform.active[i] = 1;
     // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
     // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).

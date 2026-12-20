@@ -150,9 +150,7 @@ export class ConstraintBox extends GameObject {
 
         const centerX = (Transform.x[p0] + Transform.x[p1] + Transform.x[p2] + Transform.x[p3]) * 0.25;
         const centerY = (Transform.y[p0] + Transform.y[p1] + Transform.y[p2] + Transform.y[p3]) * 0.25;
-        const self = this.index;
-        Transform.x[self] = centerX;
-        Transform.y[self] = centerY;
+        this.setPosition(centerX, centerY);
 
         // Left edge midpoint (0,2) → right edge midpoint (1,3) → unit CS (no atan2→cos/sin)
         const dx = (Transform.x[p1] + Transform.x[p3]) * 0.5 - (Transform.x[p0] + Transform.x[p2]) * 0.5;
@@ -162,8 +160,7 @@ export class ConstraintBox extends GameObject {
             const inv = 1 / Math.sqrt(lenSq);
             const c = dx * inv;
             const s = dy * inv;
-            if (Transform.rotC) Transform.rotC[self] = c;
-            if (Transform.rotS) Transform.rotS[self] = s;
+            this.setRotationCS(c, s);
             this.constraintBoxComponent.angle = Math.atan2(s, c);
         }
 
