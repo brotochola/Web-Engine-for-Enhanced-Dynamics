@@ -12,7 +12,7 @@
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
  *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--moved F]
- *     [--layout scattered|clustered] [--motion move|turn|both] [--output path]
+ *     [--layout scattered|clustered] [--motion move|turn|both] [--sample-ms 3] [--reps 5] [--output path]
  *
  * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
  * the columns and the slots a multiple of 4 KB apart.
@@ -29,7 +29,11 @@
  * copies the marked entities, one without copies every live one.
  * E-697: on a tree with engine.wasm's capture_marked_span (wasm/captureMarks.c), the capture copies by marks with it,
  * on a shared WebAssembly.Memory (without it, every live pose).
+ * E-700: the mark columns lie where the engine lays them (Transform's link region, the block on a cache line); the report
+ * gives each one's first byte past a line (marksAt: moved, pending, turned).
  * No life ended between captures (life kept).
+ * --sample-ms (E-700): each of the --reps samples lasts at least that long (3 ms, the kernels' floor): a still world's
+ * capture takes microseconds, and a difference of a few per cent needs longer samples.
  */
 import { CASES, LogicCapture, bindWasm, captureOnce, setupCapture } from './logicCaptureCases.mjs';
 import { checksumFloats, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -44,10 +48,12 @@ async function main() {
   const small = setupCapture([['Warm', 64, 48]], 0x0701, opts);
   const wasm = (await bindWasm(s)) && (await bindWasm(small));
   warmNormalCompile(() => captureOnce(small));
+  // E-700: each mark column's first byte past a cache line (moved, pending, turned), as the engine lays them.
+  const marksAt = s.marks ? [s.T._poseMoved, s.T._posePending, s.T._poseTurned].map((c) => c.byteOffset % 64) : null;
   const movedNote = opts.moved !== undefined
-    ? `, ${s.movers.length} ${s.motion} ${opts.layout}${s.marks ? '' : ', no marks in this tree'}${wasm ? ', wasm' : ''}` : '';
+    ? `, ${s.movers.length} ${s.motion} ${opts.layout}${s.marks ? `, marks at line+${marksAt.join('/')}` : ', no marks in this tree'}${wasm ? ', wasm' : ''}` : '';
   const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote})`, () => captureOnce(s),
-    { iterations: 50, warmup: 20 });
+    { iterations: 50, warmup: 20, minMs: args['sample-ms'], reps: args.reps });
   // The checksum: every slot's pose columns as the last captures left them.
   let sum = 0;
   for (const slot of s.capture.slots) {
@@ -57,7 +63,7 @@ async function main() {
     case: name, entities: s.n, live: s.live, ranges: typeof LogicCapture.setCaptureRanges === 'function',
     moved: opts.moved !== undefined ? Number(opts.moved) : null, layout: opts.moved !== undefined ? opts.layout : null,
     motion: opts.moved !== undefined ? s.motion : null,
-    movers: s.movers.length, marks: s.marks, wasm,
+    movers: s.movers.length, marks: s.marks, marksAt, wasm,
     msPerCapture: t.ms / t.iterations, capturesPerSec: t.opsPerSec, checksum: sum,
   };
   console.log(`  ${(report.msPerCapture * 1000).toFixed(1)} µs a capture | checksum ${sum}`);
