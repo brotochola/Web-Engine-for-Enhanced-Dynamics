@@ -1343,9 +1343,9 @@ export class InstancedSpriteBatch {
     this._pixelDepth = { maps };
     this.pixelDepthOn = true;
     this._depthFaces = faces === true;
+    // The opaque pass of E-448 goes (N-703: its meshes, programs, rows' buffers and geometries with it).
     this.opaque.drop();
-    this.opaque.wanted = false;
-    this.opaque.on = false;
+    this.opaque.release();
     this._blendState.depthTest = true;
     this._blendState.depthMask = true;
     this._rebuildDepthPrograms();

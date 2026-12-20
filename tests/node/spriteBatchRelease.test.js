@@ -278,6 +278,34 @@ for (const webgpu of [false, true]) {
     assertAllDestroyed(r.glow, 'the glows');
   });
 
+  test(`${backend}: pixel depth turned on lets the opaque pass go whole; the next frames draw by queue row without it (N-703)`, async () => {
+    const s = await setup({ webgpu });
+    const { owner } = s;
+    const rects = { rects: new Float32Array(7 * 4).fill(0.25), area: new Float32Array(7).fill(9) };
+    owner.opaque.setFrameTexels(new Uint8Array(7), new Float32Array(7).fill(1 << 20), rects);
+    s.draw();
+    s.draw();
+    assert.ok(owner.opaque.on && owner.opaque.innerRowShader !== null, 'the opaque pass and its inner draw');
+    const pass = pixiObjects(owner.opaque, s.given);
+    assert.ok([...pass].some((o) => o instanceof Buffer) && [...pass].some((o) => o instanceof Geometry), 'its rows\' buffers');
+    const before = pixiObjects(owner, s.given);
+    assert.equal(owner.enablePixelDepth(s.maps, true), true);
+    for (let f = 0; f < 2; f++) {
+      s.draw();
+      owner.opaque.setFrameTexels(new Uint8Array(7), new Float32Array(7).fill(1 << 20), rects);
+    }
+    assertAllDestroyed(pass, 'the opaque pass');
+    const after = pixiObjects(owner, s.given);
+    assertAllDestroyed(new Set([...before].filter((o) => !after.has(o))), 'what pixel depth replaced');
+    assertNoneDestroyed(after, 'what the entities\' batch draws with now');
+    assertNoneDestroyed(new Set([...pixiObjects(s.layer, []), ...pixiObjects(s.glow, [])]), 'what its followers draw with');
+    assert.ok(!owner.opaque.on && !owner.opaque.wanted && owner.opaque.host === null, 'no pass');
+    assert.deepEqual(owner.opaque.variants(), []);
+    assert.equal(owner.mesh.shader, owner._rowShader);
+    assert.equal(owner.mesh.state, owner._blendState, 'the batch\'s own state, testing and writing the depth');
+    assert.ok(owner._blendState.depthTest && owner._blendState.depthMask);
+  });
+
   test(`${backend}: depth programs made again let the programs, meshes and hosts they replaced go; the next frame makes the light's passes again (N-703)`, async () => {
     const s = await setup({ webgpu, gbuf: true });
     const { owner } = s;
