@@ -325,7 +325,7 @@ class LogicWorker extends AbstractWorker {
     // Multi-worker coordination
     this.totalLogicWorkers = 1; // Total number of logic workers
     // N-711: the entity trees this worker poses when it is the last to finish a frame's ticks (_composeChildren); the
-    // walk kernel (childComposeClient.js; null without the engine block: the walk in JavaScript), and the x column its
+    // walk kernel (childComposeClient.js; null without the engine block: no walk, said once), and the x column its
     // table was written for (written again when Transform's pose moves).
     this._childLinks = new ChildLinks();
     // N-701: this worker's busy bit in LINK_FRAME_CLAIM (logicFrameClaim.js; set with workerIndex), the count of the

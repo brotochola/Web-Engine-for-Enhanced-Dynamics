@@ -1,8 +1,8 @@
-// N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c), for the logic workers. The kernel reads
-// and writes Transform's columns where the scene keeps them, the engine block, and walks the child list in the block's
-// childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
-// offsets, written by each worker with the same values. A scene without the engine block, or with one of the columns
-// outside it, keeps ChildLinks' walk in JavaScript (childLinks.js walk, the kernel's twin; said once beside the block).
+// N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c), the logic workers' only one. The kernel
+// reads and writes Transform's columns where every scene keeps them, the engine block, and walks the child list in the
+// block's childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
+// offsets, written by each worker with the same values. Without the block, or with one of the columns outside it,
+// nothing walks (ChildLinks says so once).
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -13,13 +13,23 @@ const WALKS = ['compose_children', 'compose_children_mixed', 'compose_children_u
 
 /**
  * The kernel on the engine block's memory and the childWalk region's views, at the end of a logic worker's init; null
- * when the scene has no engine block (its walk stays JavaScript's).
+ * when the scene has no engine block (a load that failed).
  * @param {WebAssembly.Memory | null} memory
  * @param {{ childWalkByte: number, entities: number } | null} collect its layout (renderQueueMemory.js collectLayout)
  */
 export async function loadChildComposeKernel(memory, collect) {
   if (!memory || !collect || !(collect.childWalkByte > 0)) return null;
-  const k = await loadWasmKernel('childCompose', engineWasmUrl, memory, WALKS);
+  return childComposeKernelOf(await loadWasmKernel('childCompose', engineWasmUrl, memory, WALKS), memory, collect);
+}
+
+/**
+ * The kernel on an instance's walks in `memory` (its exports, by name: loadChildComposeKernel's, or one a harness makes
+ * at once), its list in collect's childWalk region.
+ * @param {Record<string, Function>} k
+ * @param {WebAssembly.Memory} memory
+ * @param {{ childWalkByte: number, entities: number }} collect
+ */
+export function childComposeKernelOf(k, memory, collect) {
   const region = childWalkViews(memory.buffer, collect.childWalkByte, collect.entities | 0);
   // No list built yet in this scene (a memory kept from another scene must not lend it one of the same link version):
   // at worst a logic worker already composing builds its list once more.
@@ -36,7 +46,7 @@ export async function loadChildComposeKernel(memory, collect) {
 
 /**
  * `links` on the kernel: its list in the shared region and the kernel's table written for the columns it is bound to
- * now (bind, bindPose); the JavaScript walk when one of those columns is not in the kernel's memory. Again whenever a
+ * now (bind, bindPose); no walk when one of those columns is not in the kernel's memory. Again whenever a
  * column moves (logic binds Transform's pose on Box2D's memory at box2dReady).
  * @param {import('./childLinks.js').ChildLinks} links
  * @param {NonNullable<Awaited<ReturnType<typeof loadChildComposeKernel>>>} kernel

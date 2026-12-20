@@ -29,6 +29,7 @@ import { COMPOSE_LATE, beginLogicFrame, claimBitOf, endLogicFrame } from '../../
 import { Messages } from '../../src/core/messages.js';
 import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { useChildKernelOnPhysics } from '../helpers/childKernel.mjs';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
 // any depth, with a body or without one, with physics or without. N-711: logic writes each body-less child's pose at the
@@ -108,6 +109,8 @@ function world() {
     physics: { gravity: { x: 0, y: 0 }, sleeping: false },
     buffers: { clockData },
   });
+  // Logic's child walk on its kernel, in Box2D's memory with Transform's columns, as a scene's logic worker has it.
+  useChildKernelOnPhysics(logic, booted, N);
   GameObject.nextTick = null;
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.classByType = [];
