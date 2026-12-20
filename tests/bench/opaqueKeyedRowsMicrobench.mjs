@@ -6,13 +6,18 @@
  *   wasm  opaqueKeyedRowsWasm (gpuPack.c opaque_keyed_rows) into the memory, then the copy of its rows into the array the
  *         upload reads (E-123), as the batch does
  *   wasm-cover  the same with the rows' cover worked out (one frame in OPAQUE_RECHECK_FRAMES)
+ *   wasm-slice  E-690: a frame of the cover's recheck spread over the frames whose stream moved: the rows of every slot
+ *         and the cover of one slice of the slots (COVER_SLICE of COVER_SLICES, blocks of four from the top). Until
+ *         E-690, the rows without the cover, then the kernel again over that slice's slots with it (rows into scratch).
+ *   wasm-cover-slice  E-690: a frame of the spread recheck whose stream is the last frame's: the cover of that slice alone.
+ *         Until E-690, the kernel over the slice's slots with their cover (rows into scratch).
  *   js    the loop it replaced (tests/reference/opaqueKeyedRowsJs.mjs), from the batch's own copies into that array
  *   wasm-slots  E-569: opaqueKeyedSlotsWasm (gpuPack.c opaque_keyed_slots), the rows of a keyed frame on WebGPU: each a
  *         draw slot, its queue row from its row word (the same words as wasm's), then the copy of its rows; js-slots its
  *         reference loop
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/opaqueKeyedRowsMicrobench.mjs --variants js,wasm --rounds 5
- *   node tests/bench/opaqueKeyedRowsMicrobench.mjs [--variant wasm|wasm-cover|js|wasm-slots|js-slots] [--n 250000] [--case bunny|mixed|none] [--output path]
+ *   node tests/bench/opaqueKeyedRowsMicrobench.mjs [--variant wasm|wasm-cover|wasm-slice|wasm-cover-slice|js|wasm-slots|js-slots] [--n 250000] [--case bunny|mixed|none] [--output path]
  *
  * bunny: every row opaque, in queue order, 8 frames. mixed: the rows in a painter's order (near sorted), a third of them
  * with an alpha under 1 or a frame with soft texels (Predator's crowd). none: no row opaque.
@@ -24,6 +29,10 @@ import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, warmNormalCompile
 import { warmWasm } from './wasmKernelHelpers.mjs';
 
 const FRAMES = 64;
+/** E-690: the slices the cover is worked out in, one a frame (the recheck's frame and the OPAQUE_RECHECK_FRAMES after it). */
+export const COVER_SLICES = 16;
+/** The slice the slice variants measure: one from the middle. */
+const COVER_SLICE = 7;
 const F32_COLUMNS = ['x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'z', 'alpha', 'anchorX', 'anchorY', 'tileMulX', 'tileMulY', 'shadowH',
   'shadowOffX', 'shadowOffY'];
 
@@ -101,6 +110,21 @@ export function runOpaqueRowsWasm(s, n = s.n, cover = null) {
   return m;
 }
 
+/** E-690: slice `j` of `slices` of n slots: blocks of four from the top, the last one also the n % 4 slots under them. */
+export function coverSlice(n, j, slices = COVER_SLICES) {
+  const blocks = n >> 2;
+  const hi = n - 4 * Math.floor((j * blocks) / slices);
+  const lo = j === slices - 1 ? 0 : n - 4 * Math.floor(((j + 1) * blocks) / slices);
+  return { lo, hi };
+}
+
+/** E-690 until the kernels take slices: the kernel over slice `j`'s slots alone with their cover, its rows into scratch. */
+function runSliceAlone(s, n, j) {
+  const { lo, hi } = coverSlice(n, j);
+  return opaqueKeyedRowsWasm(s.pack, s.q, s.rows.subarray(lo, hi), s.slots.subarray(lo, hi), hi - lo, s.texels, s.area,
+    OPAQUE_FRAME_MASK, s.tables, s.slotsShared, s.cover);
+}
+
 export function runOpaqueSlotsJs(s, n = s.n) {
   const q = s.q;
   return buildOpaqueKeyedSlots(s.ownRows, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
@@ -120,6 +144,16 @@ async function main() {
     js: runOpaqueRowsJs,
     wasm: runOpaqueRowsWasm,
     'wasm-cover': (s, k) => runOpaqueRowsWasm(s, k, s.cover),
+    'wasm-slice': (s, k = s.n) => {
+      const m = runOpaqueRowsWasm(s, k);
+      runSliceAlone(s, k, COVER_SLICE);
+      return m;
+    },
+    // No rows of its own: its checksum is the empty one.
+    'wasm-cover-slice': (s, k = s.n) => {
+      runSliceAlone(s, k, COVER_SLICE);
+      return 0;
+    },
     'js-slots': runOpaqueSlotsJs,
     'wasm-slots': runOpaqueSlotsWasm,
   };
