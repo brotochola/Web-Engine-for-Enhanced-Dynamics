@@ -12,7 +12,7 @@
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
  *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--moved F]
- *     [--layout scattered|clustered] [--motion move|turn|both] [--children N] [--output path]
+ *     [--layout scattered|clustered] [--motion move|turn|both] [--children N [--local-writes]] [--output path]
  *
  * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
  * the columns and the slots a multiple of 4 KB apart.
@@ -31,7 +31,9 @@
  * on a shared WebAssembly.Memory (without it, every live pose).
  * --children N (N-714): N body-less children, entities 0..N-1, four under each parent with a body (the entities after
  * them), in the published child list with a local pose each (parentStressScene's links): a tree whose capture takes
- * them (bindCaptureChildren) copies each one's local pose into the slot; one without copies none.
+ * them (bindCaptureChildren) copies each one's local pose into the slot; one without copies none. --local-writes: a local
+ * pose is written before every capture (Transform's local setters' word, LINK_LOCAL_WRITES), so a tree that copies only
+ * after such a write copies at every capture; without it, only in its first captures (the spawn's writes).
  * No life ended between captures (life kept).
  */
 import { CASES, LogicCapture, bindWasm, captureOnce, setupCapture } from './logicCaptureCases.mjs';
@@ -43,14 +45,14 @@ async function main() {
   const classes = name === 'entities' ? [['Entity', Number(args.entities), Number(args.entities)]] : CASES[name];
   if (!classes) throw new Error(`--case ${name}: predator or bunny`);
   const opts = { moved: args.moved, layout: args.layout === 'clustered' ? 'clustered' : 'scattered', motion: args.motion,
-    children: args.children };
+    children: args.children, localWrites: args['local-writes'] === true };
   const s = setupCapture(classes, 0x0701, opts);
   const small = setupCapture([['Warm', 64, 48]], 0x0701, opts);
   const wasm = (await bindWasm(s)) && (await bindWasm(small));
   warmNormalCompile(() => captureOnce(small));
   const movedNote = opts.moved !== undefined
     ? `, ${s.movers.length} ${s.motion} ${opts.layout}${s.marks ? '' : ', no marks in this tree'}${wasm ? ', wasm' : ''}` : '';
-  const childNote = s.children > 0 ? `, ${s.children} children under bodies${s.childLocals ? '' : ', no child locals in this tree'}` : '';
+  const childNote = s.children > 0 ? `, ${s.children} children under bodies${s.childLocals ? '' : ', no child locals in this tree'}${s.localWrites !== null ? ', local writes' : ''}` : '';
   const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote}${childNote})`, () => captureOnce(s),
     { iterations: 50, warmup: 20 });
   // The checksum: every slot's pose columns as the last captures left them.
@@ -62,7 +64,7 @@ async function main() {
     case: name, entities: s.n, live: s.live, ranges: typeof LogicCapture.setCaptureRanges === 'function',
     moved: opts.moved !== undefined ? Number(opts.moved) : null, layout: opts.moved !== undefined ? opts.layout : null,
     motion: opts.moved !== undefined ? s.motion : null,
-    movers: s.movers.length, marks: s.marks, wasm, children: s.children, childLocals: s.childLocals,
+    movers: s.movers.length, marks: s.marks, wasm, children: s.children, childLocals: s.childLocals, localWrites: s.localWrites !== null,
     msPerCapture: t.ms / t.iterations, capturesPerSec: t.opsPerSec, checksum: sum,
   };
   console.log(`  ${(report.msPerCapture * 1000).toFixed(1)} µs a capture | checksum ${sum}`);

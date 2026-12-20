@@ -1,10 +1,11 @@
 // logicCaptureMicrobench.mjs's scenes, browser-safe (no node: imports): the Node bench and tests/bench/chrome/logicCapture.mjs
 // time the same captures.
 import * as LogicCapture from '../../src/util/logicCapture.js';
-import { LINK_LIST_COUNT, LINK_WORDS } from '../../src/components/transformLayout.js';
+import * as TransformLayout from '../../src/components/transformLayout.js';
 import { mulberry32 } from './benchMath.js';
 
 const { CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, captureSlotBytes, captureSources, writeCapture } = LogicCapture;
+const { LINK_LIST_COUNT, LINK_WORDS } = TransformLayout;
 export { LogicCapture };
 
 /** Predator crowd 1 (logic0, 15 s into the battle): [class, range, live]. */
@@ -32,6 +33,9 @@ export const MOTIONS = ['move', 'turn', 'both'];
  * opts.children (N-714): that many body-less children, entities 0, 1, ..., four under each parent with a body (the
  * entities after them), in the published child list with a local pose each, as parentStressScene links them: a tree
  * whose capture takes the children (bindCaptureChildren) copies the local pose of each child under a body.
+ * opts.localWrites (N-714): a local pose is written before every capture (the word LINK_LOCAL_WRITES set, as
+ * Transform's local setters set it), so a tree that copies the children's local poses only after such a write copies
+ * them at every capture; without it, only in the first captures (the spawn's writes). A tree without the word: no-op.
  */
 export function setupCapture(classes, seed = 0x0701, opts = {}) {
   const rng = mulberry32(seed);
@@ -120,7 +124,7 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     }
   }
   const sources = captureSources(capture, T);
-  const children = bindChildren(capture, T, n, opts.children, rng);
+  const children = bindChildren(capture, T, n, opts.children, rng, opts.localWrites === true);
   const marks = sources !== null && sources.length > 14;
   // E-699: a tree whose sources take the turned marks too (three mark columns); before it, a turn marks moved.
   const turned = marks && sources.length > 18 ? T._poseTurned : T._poseMoved;
@@ -131,12 +135,13 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
 /**
  * N-714, opts.children: `count` body-less children (entities 0..count-1), four under each parent with a body (count,
  * count + 1, ...), every one live, in the published list (Transform.childList, LINK_LIST_COUNT) with a random local pose.
- * Handed to bindCaptureChildren when the tree has it. Returns { children, childLocals } (childLocals: it had it).
+ * Handed to bindCaptureChildren when the tree has it. Returns { children, childLocals, localWrites } (childLocals: it had
+ * it; localWrites: the link words, whose LINK_LOCAL_WRITES captureOnce sets before each capture, or null).
  */
-function bindChildren(capture, T, n, count, rng) {
+function bindChildren(capture, T, n, count, rng, writes) {
   const want = Math.floor(Number(count) || 0);
   const c = Math.max(0, Math.min(want, Math.floor((n * 4) / 5)));
-  if (c === 0) return { children: 0, childLocals: false };
+  if (c === 0) return { children: 0, childLocals: false, localWrites: null };
   const parent = n > 65535 ? new Uint32Array(n).fill(0xffffffff) : new Uint16Array(n).fill(0xffff);
   const body = new Uint8Array(n);
   const list = new Int32Array(n);
@@ -160,7 +165,10 @@ function bindChildren(capture, T, n, count, rng) {
   cols.links[LINK_LIST_COUNT] = c;
   const bound = typeof LogicCapture.bindCaptureChildren === 'function';
   if (bound) LogicCapture.bindCaptureChildren(capture, cols, body);
-  return { children: c, childLocals: bound };
+  const word = TransformLayout.LINK_LOCAL_WRITES;
+  // The spawn's writes (the spawn keys localX, ...), as a scene's children are linked.
+  if (word !== undefined) cols.links[word] = TransformLayout.LOCAL_WRITE_CAPTURES;
+  return { children: c, childLocals: bound, localWrites: writes && word !== undefined ? cols.links : null };
 }
 
 const clock = Float64Array.of(0);
@@ -217,6 +225,8 @@ export function captureOnce(s) {
       }
     }
   }
+  // N-714: a local pose written in the frame (Transform's local setters set the word).
+  if (s.localWrites !== null) s.localWrites[TransformLayout.LINK_LOCAL_WRITES] = TransformLayout.LOCAL_WRITE_CAPTURES;
   writeCapture(s.capture, s.sources, 0, clock, null, null, 0, null, 0, 0, 0, false);
 }
 
