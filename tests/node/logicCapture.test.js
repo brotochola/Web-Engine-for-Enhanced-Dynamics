@@ -477,3 +477,18 @@ test('with a logic frame held, the static grid is binned against that frame\'s s
     Transform.clearArrays();
   }
 });
+
+test('the first frame after a pause is drawn as it comes, not passed over for the frame before the pause', () => {
+  const { T, capture, sources } = makeMemory();
+  logicFrame(T, 1);
+  writeCapture(capture, sources, ms(0), clock(0), camera, null, 0, null, 0, 0, 0);
+  assert.equal(holdCapture(capture, ms(20), 0), 1);
+  releaseCapture(capture);
+  // Paused (an editor moves entities meanwhile), then running: the first capture's frame began after the limit.
+  setCapturePaused(capture, true);
+  assert.equal(holdCapture(capture, ms(40), 1), 0, 'paused: the live columns');
+  logicFrame(T, 7);
+  writeCapture(capture, sources, ms(100), clock(0), camera, null, 0, null, 0, 0, 0);
+  assert.equal(holdCapture(capture, ms(90), 0), 2, 'the frame after the pause, not frame 1');
+  assert.equal(capture.slots[captureSlotOf(2)].x[0], 70);
+});

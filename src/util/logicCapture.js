@@ -219,7 +219,9 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   slot.stamp[0] = inputStamp | 0;
   slot.staticGen[0] = staticGen | 0;
   if (claim !== null && Atomics.load(claim, 0) !== claimed) return false;
-  Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, time | 0);
+  // The first frame after a pause (PAUSED still set) has no time: drawn as it comes, not passed over for the frame
+  // before the pause (pre-render's last taken frame is none after a paused spell).
+  Atomics.store(sync, CAPTURE_SYNC.TIME_0 + s, Atomics.load(sync, CAPTURE_SYNC.PAUSED) !== 0 ? 0 : time | 0);
   Atomics.store(sync, CAPTURE_SYNC.LIVES_0 + s, livesEnded | 0);
   Atomics.store(sync, CAPTURE_SYNC.READY, frame);
   Atomics.store(sync, CAPTURE_SYNC.PAUSED, 0);
