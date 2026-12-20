@@ -208,6 +208,8 @@ export class Camera {
   static _freeFollowX = 0;
   static _freeFollowY = 0;
   static _freeZoomPaused = false;
+  /** The free camera's zoom toward the pointer set the view on its last frame (its follow then resumes from there). */
+  static _freeZoomSetView = false;
   /** World point under the pointer at the last free-cam wheel. Null = zoom around center. */
   static _freeZoomAnchorX = null;
   static _freeZoomAnchorY = null;
@@ -1219,6 +1221,7 @@ export class Camera {
   static _updateFree(frameMs) {
     if (!this._free || !this._data) {
       this._freeZoomPaused = false;
+      this._freeZoomSetView = false;
       this._freeZoomAnchorX = null;
       this._freeZoomAnchorY = null;
       return;
@@ -1273,10 +1276,23 @@ export class Camera {
       this._freeZoomAnchorY = null;
     }
     if (!zooming || this._freeZoomAnchorX == null || !(this._canvasWidth > 0)) {
+      if (this._freeZoomSetView && this._canvasWidth > 0) {
+        // The zoom toward the pointer set the view (a position set: the follow after it is a new one, which starts on
+        // its point). Its point is where the zoom left the view, so it does not jump the pan's lag; the pan's point from
+        // the next frame on, eased.
+        this._freeZoomSetView = false;
+        const data = this._data;
+        const z = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
+        this.follow(data[this.IDX_X] + this._canvasWidth / (2 * z), data[this.IDX_Y] + this._canvasHeight / (2 * z),
+          this._freeSmoothing);
+        return;
+      }
+      this._freeZoomSetView = false;
       this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing);
       return;
     }
 
+    this._freeZoomSetView = true;
     this._zoomFreeTowardPointer(frames);
   }
 

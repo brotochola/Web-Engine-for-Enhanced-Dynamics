@@ -139,3 +139,32 @@ test('updateFree takes its frame time from its own calls (no argument)', () => {
   assert.ok(seen[1] >= 40 && seen[1] < 60, `then the time since the last call (${seen[1]})`);
   assert.equal(seen[2], 100, 'at most 100 ms (a tab back from the background)');
 });
+
+test('a wheel zoom that ends while the free camera pans does not jump the pan\'s lag', async () => {
+  const { Keyboard } = await import('../../src/core/keyboard.js');
+  const KEYS = { w: 0, a: 1, s: 2, d: 3 };
+  setupCamera({ zoom: 1, cx: 1000, cy: 1000 });
+  const held = new Int32Array(16);
+  Keyboard.initialize(held, KEYS);
+  Mouse.initialize(new Float32Array(Mouse.BUFFER_SIZE / 4));
+  Mouse.isPresent = true;
+  Mouse.x = 1100;
+  Mouse.y = 1000;
+  Camera.setFree(true, { panSpeed: 10, smoothing: 0.15, zoomSensitivity: 0.001 });
+  Camera.setFreeTarget(1000, 1000);
+  held[KEYS.d] = 1;
+  const centres = [];
+  for (let f = 0; f < 240; f++) {
+    Mouse.wheel = f === 60 ? -100 : 0; // one notch, a second into the pan
+    Camera._updateFree(FRAME_60);
+    const [zoom, x] = drawCameraFrame(FRAME_60);
+    centres.push(x + 800 / (2 * zoom));
+  }
+  let worst = 0;
+  for (let f = 61; f < centres.length; f++) worst = Math.max(worst, Math.abs(centres[f] - centres[f - 1]));
+  // The pan moves 10 screen px a frame (9 to 10 world px at these zooms); its lag behind the pan's point is ~57 px.
+  assert.ok(worst < 15, `the largest step of the view, from the zoom on: ${worst.toFixed(1)} px`);
+  Camera.setFree(false);
+  Mouse.wheel = 0;
+  held[KEYS.d] = 0;
+});
