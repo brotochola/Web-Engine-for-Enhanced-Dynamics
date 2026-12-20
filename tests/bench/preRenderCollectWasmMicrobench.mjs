@@ -28,7 +28,8 @@
  *   wasm  the shipped collectVisibleEntities, the kernel bound (_collectVisibleEntitiesWasm)
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderCollectWasmMicrobench.mjs --variants js,wasm --rounds 5
- *   node tests/bench/preRenderCollectWasmMicrobench.mjs --variant wasm [--scale 0.1] [--cases bunny,sparse] [--output path]
+ *   node tests/bench/preRenderCollectWasmMicrobench.mjs --variant wasm [--scale 0.1] [--sprites n] [--skew 1]
+ *     [--layout engine] [--cases bunny,holes] [--output path]
  *
  * --cases times those cases alone (all of them by default).
  */
@@ -45,6 +46,9 @@ const SCALE = Number(ARGS.scale ?? 1);
 // column a cache line past its boundary (E-113).
 const N = ARGS.sprites ? Number(ARGS.sprites) : Math.max(1024, Math.round(250000 * SCALE));
 const SKEW = Number(ARGS.skew ?? 0) === 1;
+// --layout engine (E-691): each column where a scene keeps it, by this tree's layouts (preRenderCollectKernel.mjs
+// engineOffsets), so the same command in two trees times their layouts. --cases runs only the cases named.
+const ENGINE = ARGS.layout === 'engine';
 
 const CASES = {
   bunny: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true },
@@ -72,7 +76,7 @@ const ANCHORS = [[0.5, 0.5], [0.5, 0.5], [0.5, 0.98], [0.5, 0.66], [0.5, 1]];
 export async function setupCollectKernel(caseName, seed = 0xb0b) {
   const c = CASES[caseName];
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const m = collectMemory(pre, N, N, { skew: SKEW });
+  const m = collectMemory(pre, N, N, { skew: SKEW, engine: ENGINE });
   const v = m.views;
   const rng = mulberry32(seed);
   const w = 1920 * c.world;
@@ -210,6 +214,7 @@ async function main() {
     variant,
     functions: ['collectVisibleEntitiesJs', 'PreRenderWorker.collectVisibleEntities', 'preRenderCollect.collect_sprites', 'preRenderCollect.collect_sprites_turned'],
     n: N,
+    layout: ENGINE ? 'engine' : SKEW ? 'skew' : 'lines',
     seed: 0xb0b,
     checksum,
     wasmTier: tier,

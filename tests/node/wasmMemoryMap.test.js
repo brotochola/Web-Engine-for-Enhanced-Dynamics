@@ -19,7 +19,7 @@ function assertLaidOut(layout) {
   assert.ok(layout.pages * 65536 >= layout.bytes, 'the pages hold the memory');
 }
 
-test('layoutRegions puts each region on its own line, in order', () => {
+test('layoutRegions puts each region on its own line, a line after the one before (E-691), in order', () => {
   const layout = layoutRegions([
     { name: 'a', owner: 'w0', bytes: 3 },
     { name: 'b', owner: 'w1', bytes: 0 },
@@ -27,9 +27,9 @@ test('layoutRegions puts each region on its own line, in order', () => {
   ]);
   assert.deepEqual(
     Object.fromEntries(Object.entries(layout.regions).map(([k, r]) => [k, r.byte])),
-    { a: 0, b: 64, c: 64 },
+    { a: 0, b: 64, c: 128 },
   );
-  assert.equal(layout.bytes, 192);
+  assert.equal(layout.bytes, 256);
   assertLaidOut(layout);
   assert.throws(() => layoutRegions([{ name: 'a', owner: '', bytes: 1 }, { name: 'a', owner: '', bytes: 1 }]), /twice/);
   assert.throws(() => layoutRegions([{ name: 'a', owner: '', bytes: 1.5 }]), /bytes/);

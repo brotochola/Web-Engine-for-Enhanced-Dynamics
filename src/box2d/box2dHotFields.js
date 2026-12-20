@@ -8,6 +8,7 @@ import { Transform } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { STATE_CHANNELS } from './box2dConstants.js';
 import { setRotCSFromAngle } from '../util/utils.js';
+import { layChannels } from '../util/schemaLayout.js';
 
 export { STATE_CHANNELS };
 
@@ -55,7 +56,10 @@ export function isBox2dHotFieldsBound(payload) {
   return !!(payload?.sab && Transform.x?.buffer === payload.sab);
 }
 
-/** Weed pose SAB layout when physics.enabled === false: x, y, rotation, rotC, rotS. */
+/**
+ * Weed pose SAB layout when physics.enabled === false: x, y, rotation, rotC, rotS, each a line past the line after the
+ * one before (E-691: layChannels; wasmMemoryMap's transformPose region holds the same five).
+ */
 const WEED_POSE_CHANNEL_COUNT = 5;
 
 /**
@@ -68,10 +72,10 @@ export function createWeedPosePayload(entityCount, sab = null, byte = 0) {
   if (!(n > 0)) {
     throw new Error('createWeedPosePayload: entityCount must be > 0');
   }
-  const base = byte >> 2;
+  const layout = layChannels(n, WEED_POSE_CHANNEL_COUNT, 4);
   return {
-    sab: sab || new SharedArrayBuffer(n * WEED_POSE_CHANNEL_COUNT * 4),
-    channelOffsets: [base, base + n, base + n * 2, base + n * 3, base + n * 4],
+    sab: sab || new SharedArrayBuffer(layout.bytes),
+    channelOffsets: layout.offsets.map((at) => (byte + at) / 4),
     bodyCapacity: n,
   };
 }
