@@ -1,6 +1,6 @@
 // N-248: with the page's ?zoom= pinned, Predator followed its squad at the squad camera's own fitted zoom and then set
 // the pinned zoom, which kept the view's top-left corner: every frame re-zoomed around the corner and the two zooms
-// fought. The squad camera now takes the pinned zoom itself, and its first frame puts the view on the squad. These run
+// fought. The squad camera now takes the pinned zoom itself, and its follow's first drawn frame is on the squad. These run
 // the real updateSquadCamera and PredatorScene.update (the demo loads through the web-root hook) on a stand-in squad,
 // and the engine's drawn-frame follow (tests/helpers/drawnCamera.mjs) between ticks.
 import test from 'node:test';
@@ -41,6 +41,7 @@ test('a pinned zoom: the first frame is on the squad at that zoom, and it stays 
   const { Camera, camera, restore } = await setup();
   try {
     camera.updateSquadCamera(280, 1);
+    drawCameraFrame(1000 / 60);
     assert.equal(Camera.zoom, 1);
     assert.ok(Math.abs(Camera.centerX - 5000) < 1 && Math.abs(Camera.centerY - 2500) < 1, `centre ${Camera.centerX},${Camera.centerY}`);
     for (let f = 0; f < 30; f++) {
@@ -59,6 +60,7 @@ test("PredatorScene.update gives the squad camera the page's pinned zoom; unpinn
   const { Camera, restore } = await setup();
   try {
     PredatorScene.prototype.update.call({ _freeCam: false, _pinZoom: 1 }, 280, 280 * 16.67, 0, 1);
+    drawCameraFrame(1000 / 60);
     assert.equal(Camera.zoom, 1);
     assert.ok(Math.abs(Camera.centerX - 5000) < 1 && Math.abs(Camera.centerY - 2500) < 1, `pinned: centre ${Camera.centerX},${Camera.centerY}`);
   } finally {
@@ -67,6 +69,7 @@ test("PredatorScene.update gives the squad camera the page's pinned zoom; unpinn
   const again = await setup();
   try {
     PredatorScene.prototype.update.call({ _freeCam: false, _pinZoom: 0 }, 280, 280 * 16.67, 0, 1);
+    drawCameraFrame(1000 / 60);
     assert.ok(again.Camera.zoom < 1, `unpinned: the squad's fit, ${again.Camera.zoom}`);
     assert.ok(Math.abs(again.Camera.centerX - 5000) < 1, `unpinned: centre x ${again.Camera.centerX}`);
   } finally {
