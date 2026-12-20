@@ -31,7 +31,7 @@ import {
 } from '../core/entityHooks.js';
 import { Joint } from '../core/joint.js';
 import { FSM } from '../core/fsm.js';
-import { noteEntityType } from '../core/entityTypes.js';
+import { HAS_BODY, HAS_COLLIDER, noteEntityType, typeBitsOf } from '../core/entityTypes.js';
 import { Mouse } from '../core/mouse.js';
 import {
   Transform,
@@ -126,7 +126,14 @@ import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
-import { bindCapture, captureSources, setCapturePaused, setCaptureRanges, writeCapture } from '../util/logicCapture.js';
+import {
+  bindCapture,
+  captureSources,
+  setCapturePaused,
+  setCaptureRanges,
+  wholeCaptures,
+  writeCapture,
+} from '../util/logicCapture.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
@@ -345,6 +352,8 @@ class LogicWorker extends AbstractWorker {
     this._captureSources = new Int32Array(0);
     this._captureX = new Float32Array(0);
     this._captureLife = new Int32Array(0);
+    // E-692: the marks it was bound with (Transform._poseMoved): bound again with the columns.
+    this._captureMoved = new Uint8Array(0);
 
     // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
     // reading stopped (a published count), and whether it said it fell behind.
@@ -1449,7 +1458,7 @@ class LogicWorker extends AbstractWorker {
     // frame's readers find them written). N-701: then the frame's poses and camera into the capture pre-render draws from.
     if (this.totalLogicWorkers === 1) {
       this._composeChildren();
-      this._captureFrame(null, 0);
+      this._captureFrame(null, 0, false);
     } else {
       this._endSharedFrame();
     }
@@ -4421,9 +4430,10 @@ class LogicWorker extends AbstractWorker {
           this._claimWords = words;
           this._claimWord = words.subarray(LINK_FRAME_CLAIM, LINK_FRAME_CLAIM + 1);
         }
-        this._captureFrame(this._claimWord, claimed);
+        this._captureFrame(this._claimWord, claimed, false);
       } else {
-        this._captureFrame(null, 0);
+        // Late: another worker's frame may still be writing (E-692: every live pose copied, its marks left alone).
+        this._captureFrame(null, 0, true);
       }
     } finally {
       endCompose(words, c);
@@ -4472,13 +4482,22 @@ class LogicWorker extends AbstractWorker {
    * capture dropped if one began a frame while it copied (`claim`, the word, no longer `claimed`). Stamped with the
    * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes). E-197: with the input
    * logic0 acted on in the frame (STAMP_LOGIC, stored before its frame end: a worker's frame begun since drops the copy).
+   * E-692: it copies the poses of the entities marked moved (and of the classes with a body, whole); `late` (another
+   * worker may still be writing its frame) copies every live one.
    * @param {Int32Array|null} claim
    * @param {number} claimed
+   * @param {boolean} late
    */
-  _captureFrame(claim, claimed) {
+  _captureFrame(claim, claimed, late) {
     const capture = this._capture;
     if (capture === null) return;
-    if (this._captureX !== Transform.x || this._captureLife !== Transform.life) this._bindCaptureSources();
+    if (
+      this._captureX !== Transform.x ||
+      this._captureLife !== Transform.life ||
+      this._captureMoved !== Transform._poseMoved
+    ) {
+      this._bindCaptureSources();
+    }
     const sources = this._captureSources;
     if (sources.length === 0) return;
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
@@ -4488,7 +4507,7 @@ class LogicWorker extends AbstractWorker {
     // Before the copy, as livesEnded: a static entity counted is in it, one moved during it is binned on a later frame.
     const staticGen = staticSceneryGen();
     writeCapture(capture, sources, time, this._frameSimMs, Camera._data, Camera._followSeq, livesEnded, claim, claimed, stamp,
-      staticGen);
+      staticGen, late);
   }
 
   /** N-701: paused, pre-render draws Transform's live columns (logicCapture.js setCapturePaused; logic0 says it). */
@@ -4505,14 +4524,23 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * N-701: where Transform's columns the capture copies are (bound again when Transform's columns are), and the
-   * scene's class ranges it looks for live entities in (setCaptureRanges).
+   * scene's class ranges it looks for live entities in (setCaptureRanges). E-692: with its marks; a class with a body
+   * (physics moves it, unmarked) or of no known type is copied whole, and the next captures copy every live pose (the
+   * columns bound again may hold moves no mark tells of).
    */
   _bindCaptureSources() {
     this._captureX = Transform.x;
     this._captureLife = Transform.life;
+    this._captureMoved = Transform._poseMoved;
     const sources = captureSources(this._capture, Transform);
     this._captureSources = sources !== null ? sources : new Int32Array(0);
-    if (sources !== null) setCaptureRanges(this._capture, this.registeredClasses);
+    if (sources === null) return;
+    const classes = this.registeredClasses.map((c) => {
+      const bits = typeBitsOf(c.entityType);
+      return { startIndex: c.startIndex, endIndex: c.endIndex, copyWhole: bits === 0 || (bits & (HAS_BODY | HAS_COLLIDER)) !== 0 };
+    });
+    setCaptureRanges(this._capture, classes);
+    wholeCaptures(this._capture);
   }
 
   /** N-711: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */
