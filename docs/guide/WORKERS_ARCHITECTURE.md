@@ -285,8 +285,9 @@ publishes.
    more before this frame): every sprite, shadow and attached decoration of the frame is drawn from that snapshot (live
    `Transform` before physics' first publish). `preRender.interpolation: true` takes the newest and blends the last two
    physics poses (the display then lags by up to one physics frame; it does not guess ahead).
-3. Latch the drawn camera (`Camera.resolveDrawnCamera`: a follow snapped to the latched pose, plus the shake) and write
-   it beside the queue, so the renderer draws the queue with the camera it was built for.
+3. Step the drawn camera (`Camera.stepDrawnCamera`: a follow eased toward the followed entity's drawn pose, by its
+   smoothing on the time since the last drawn frame), publish it for every thread's getters, add the shake and write it
+   beside the queue, so the renderer draws the queue with the camera it was built for.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
    `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
    changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and

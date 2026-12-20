@@ -23,6 +23,16 @@ function bootCamera(rot) {
   globalThis.Camera = Camera;
 }
 
+/**
+ * A camera word written as the camera's own writes are, under its lock, so every reader's view of the camera sees it
+ * (the screen helpers and the ear cache the view on the lock's count), without a setter's clamp or centre-keeping.
+ */
+function writeCameraWord(index, value) {
+  Camera._followWriteBegin();
+  Camera._data[index] = value;
+  Camera._followWriteEnd();
+}
+
 /** SoundManager._computeSpatial at a world point (E-542: it reads PLAY_F[6], [7], [9], [11] and writes gain and pan). */
 function spatialAt(x, y, { z = Number.NaN, radius = 3000 } = {}) {
   const f = SoundManager._playArgs;
@@ -80,7 +90,7 @@ test('AU-4: the sound radius, its height and the zoom move the ear', () => {
   try {
     assert.ok(Math.abs(spatialAt(1000 + 100, 500, { radius: 500 }).gain - falloff(100, 500)) < 1e-9, 'its own radius');
     assert.ok(Math.abs(spatialAt(1000, 500, { z: 300 }).gain - falloff(300)) < 1e-9, 'its height counts');
-    Camera._data[0] = 0.5; // zoomed out: the ear rises (1 / 0.5 - 1) * H / 2
+    writeCameraWord(0, 0.5); // zoomed out: the ear rises (1 / 0.5 - 1) * H / 2
     const ear = H / 2;
     const centreX = Camera.centerX;
     const centreY = Camera.centerY;

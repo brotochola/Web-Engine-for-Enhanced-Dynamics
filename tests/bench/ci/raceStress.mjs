@@ -80,6 +80,8 @@ function shippedPublishChildList(words, published, entries) {
   };
 }
 
+/** The camera's words a drawn frame reads (every one but the deadzone and the shake, which no camera write sets). */
+const CAMERA_WORDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15];
 const LIST_N = 2000;
 const SEQ_F64 = 128;
 
@@ -123,43 +125,81 @@ export const CASES = {
     kind: 'engine',
     writers: 1,
     setup: () => ({ sab: new SharedArrayBuffer(256) }),
+    // What a drawn frame reads of the camera's words (readDrawnWords: under the camera's lock).
     write({ sab }, stop) {
-      const data = new Float32Array(sab, 0, 17);
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
       Camera.initialize(data, 100, 100);
       return loop(stop, (k) => {
         const v = k & 0xfffff;
         Camera._followWriteBegin();
-        data[Camera.IDX_ZOOM] = v;
-        data[Camera.IDX_X] = v;
-        data[Camera.IDX_Y] = v;
-        data[Camera.IDX_FOLLOW_X] = v + 1;
-        data[Camera.IDX_FOLLOW_Y] = v + 1;
-        data[Camera.IDX_FOLLOW_ENTITY] = v;
-        data[Camera.IDX_FOLLOW_USED_X] = v;
-        data[Camera.IDX_FOLLOW_USED_Y] = v;
+        for (const i of CAMERA_WORDS) data[i] = v;
         Camera._followWriteEnd();
         pause(60);
       });
     },
     read({ sab }, until) {
-      const data = new Float32Array(sab, 0, 17);
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
       Camera.initialize(data, 100, 100);
-      // initialize() fills the snapshot from a buffer the writer may be writing: start from a whole one.
-      Object.assign(Camera._followSnap, { slot: 0, usedX: 0, usedY: 0, leadX: 1, leadY: 1, zoom: 0, camX: 0, camY: 0 });
+      const words = new Float64Array(Camera._words.length);
       let reads = 0;
       let accepted = 0;
       let bad = 0;
       let last = -1;
       while (performance.now() < until) {
         for (let i = 0; i < 1024; i++) {
-          const s = Camera._readFollowSnapshot();
+          Camera._readWords(data, words);
           reads++;
-          if (s.zoom === last) continue;
-          last = s.zoom;
-          if (s.slot === 0 && s.zoom !== 0) continue; // the writer was busy: the last whole set, its slot dropped
+          const v = words[CAMERA_WORDS[0]];
+          if (v === last) continue; // nothing new, or the writer was busy: the last whole set
+          last = v;
           accepted++;
-          if (s.camX !== s.zoom || s.camY !== s.zoom || s.slot !== s.zoom || s.usedX !== s.zoom || s.usedY !== s.zoom ||
-            (s.zoom !== 0 && (s.leadX !== 1 || s.leadY !== 1))) bad++;
+          for (const w of CAMERA_WORDS) {
+            if (words[w] !== v) {
+              bad++;
+              break;
+            }
+          }
+        }
+      }
+      return { reads, accepted, bad };
+    },
+  },
+  cameraDrawn: {
+    kind: 'engine',
+    writers: 1,
+    setup: () => ({ sab: new SharedArrayBuffer(256) }),
+    // The drawn camera pre-render publishes (stepDrawnCamera's _publishDrawn) as the getters read it (_readDrawn).
+    write({ sab }, stop) {
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
+      Camera.initialize(data, 100, 100);
+      const out = new Float64Array(4);
+      return loop(stop, (k) => {
+        const v = (k & 0xfffff) + 1;
+        out[0] = v;
+        out[1] = v;
+        out[2] = v;
+        Camera._drawn[4] = v;
+        Camera._drawn[5] = v;
+        Camera._publishDrawn(out);
+        pause(60);
+      });
+    },
+    read({ sab }, until) {
+      const data = new Float32Array(sab, 0, Camera.FLOAT_COUNT);
+      Camera.initialize(data, 100, 100);
+      const r = Camera._drawnRead;
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      let last = -1;
+      while (performance.now() < until) {
+        for (let i = 0; i < 1024; i++) {
+          const whole = Camera._readDrawn();
+          reads++;
+          if (!whole || r[0] === last) continue;
+          last = r[0];
+          accepted++;
+          if (r[1] !== r[0] || r[2] !== r[0] || r[3] !== r[0] || r[4] !== r[0]) bad++;
         }
       }
       return { reads, accepted, bad };

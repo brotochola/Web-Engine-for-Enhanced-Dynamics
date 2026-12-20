@@ -1391,18 +1391,6 @@ class LogicWorker extends AbstractWorker {
     despawns.length = dn;
   }
 
-  /** Read-only pose latch for Camera.followEntity. Pre_render owns sync[1]. */
-  _latchDisplayPose() {
-    this._latchPose(false);
-    Camera.bindDisplayPose(
-      this._poseX,
-      this._poseY,
-      this._poseRotC,
-      this._poseRotS,
-      this._poseReadyFrame
-    );
-  }
-
   /**
    * E-197 (logic0): the input this frame read is now in what logic published (Transform, the bodies' forces): its
    * stamp goes to the word physics and pre-render read. At the frame's end, so a stage that runs after logic in the
@@ -1490,7 +1478,6 @@ class LogicWorker extends AbstractWorker {
     // N-701: this frame's commands to physics follow its start mark.
     this._markFrameStart();
     Tween.tick(deltaTime, this.workerIndex, this.totalLogicWorkers);
-    this._latchDisplayPose();
 
     // Reset stats for this frame
     this.entitiesProcessedThisFrame = 0;

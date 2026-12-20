@@ -227,7 +227,7 @@ export class LandingScene extends Scene {
   }
 
   update(dtRatio, deltaTimeMs) {
-    this.tour.update(dtRatio, deltaTimeMs);
+    this.tour.update(deltaTimeMs);
     const day = this.tour.day();
     Sun.intensity = this.tour.ambient();
     this.landscape.setUniform('uDay', day);

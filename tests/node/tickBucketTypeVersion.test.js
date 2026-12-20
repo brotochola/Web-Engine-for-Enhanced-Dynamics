@@ -34,7 +34,6 @@ async function worker() {
   w.config = { logic: {} };
   w._drainSpawnCommandRing = () => {};
   w.processListUpdates = () => {};
-  w._latchDisplayPose = () => {};
   w.sendListUpdatesToLogic0 = () => {};
   w.queryVersionData = new Int32Array(new SharedArrayBuffer(4));
   return w;

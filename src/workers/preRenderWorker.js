@@ -20,7 +20,7 @@ import { FlashComponent as FlashComponentImport } from '../components/flashCompo
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { gbufWanted } from '../render/gbufWord.js';
-import { Camera } from '../core/camera.js';
+import { Camera, FOLLOW_INPUT, FOLLOW_INPUT_LENGTH } from '../core/camera.js';
 import { Sun } from '../core/sun.js';
 import { Query as QueryImport } from '../core/query.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
@@ -435,8 +435,12 @@ class PreRenderWorker extends AbstractWorker {
         this._frameCameraX = 0;
         this._frameCameraY = 0;
         this._frameCameraRot = 0;
-        /** Camera.resolveDrawnCamera scratch. */
-        this._drawnCam = { zoom: 1, x: 0, y: 0, rotation: 0 };
+        /** The camera this frame draws, before shake (Camera.stepDrawnCamera): [zoom, x, y, rotation]. */
+        this._drawnCam = Float64Array.of(1, 0, 0, 0);
+        /** The followed entity as this frame draws it, for the camera's follow (camera.js FOLLOW_INPUT). */
+        this._cameraFollow = new Float64Array(FOLLOW_INPUT_LENGTH);
+        /** The followed entity's drawn pose ([x, y, rotC, rotS], _displayPose). */
+        this._cameraPose = Float64Array.of(0, 0, 1, 0);
 
         // Entity texture lookup buffer
         this.entityLastTextureId = null;
@@ -1193,16 +1197,25 @@ class PreRenderWorker extends AbstractWorker {
         this._setWriteBuffer(writeBufferIndex);
     }
 
+    /**
+     * The camera this frame draws: the one place a follow eases (Camera.stepDrawnCamera), once a drawn frame, over the
+     * frame's simulation ms, toward where the followed entity is drawn this frame (_followedPose), so the camera and the
+     * entity come from the same frame (N-701), then the shake.
+     * @param {number} [simMs]
+     */
     latchCamera(simMs = 0) {
         if (!this.cameraData) return;
-        // N-701: the camera of the logic frame drawn (its zoom is never 0: a capture with no camera has none).
+        // N-701: the camera words of the logic frame drawn (its zoom is never 0: a capture with no camera has none).
         const held = this._heldFrame !== 0 && this._captureCamera[0] > 0;
-        const cam = Camera.resolveDrawnCamera(this._poseX, this._poseY, this._drawnCam, held ? this._captureCamera : Camera._data);
+        const followed = Camera.readDrawnWords(held ? this._captureCamera : Camera._data);
+        this._cameraFollow[FOLLOW_INPUT.ACTIVE] = 0;
+        if (followed >= 0) this._followedPose(followed, held);
+        const cam = Camera.stepDrawnCamera(simMs, this._cameraFollow, this._drawnCam);
         const shake = Camera.advanceShake(simMs);
-        this._frameCameraZoom = cam.zoom;
-        this._frameCameraX = cam.x + shake.x;
-        this._frameCameraY = cam.y + shake.y;
-        this._frameCameraRot = cam.rotation;
+        this._frameCameraZoom = cam[0];
+        this._frameCameraX = cam[1] + shake.x;
+        this._frameCameraY = cam[2] + shake.y;
+        this._frameCameraRot = cam[3];
         if (this.renderQueueCamera) {
             this.renderQueueCamera[0] = this._frameCameraZoom;
             this.renderQueueCamera[1] = this._frameCameraX;
@@ -1211,6 +1224,34 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueCamera[3] = this._frameCameraRot || 0;
             }
         }
+    }
+
+    /**
+     * The followed entity as this frame draws it, into _cameraFollow: its drawn pose (_displayPose: a body's latched
+     * pose, a child's composed one, else the logic frame's), a body's velocity, and the clock of the logic frame drawn
+     * (NaN without one). Nothing when the entity is not in the frame.
+     * @param {number} e
+     * @param {boolean} held whether a logic frame is held (_latchCapture)
+     */
+    _followedPose(e, held) {
+        const active = Transform.active;
+        if (e >= active.length || active[e] !== 1) return;
+        const follow = this._cameraFollow;
+        const pose = this._cameraPose;
+        this._displayPose(e, pose);
+        follow[FOLLOW_INPUT.ACTIVE] = 1;
+        follow[FOLLOW_INPUT.X] = pose[0];
+        follow[FOLLOW_INPUT.Y] = pose[1];
+        const vx = RigidBody.vx;
+        const rb = this._rbActive;
+        if (vx && rb && rb[e]) {
+            follow[FOLLOW_INPUT.VX] = vx[e];
+            follow[FOLLOW_INPUT.VY] = RigidBody.vy[e];
+            follow[FOLLOW_INPUT.HAS_VELOCITY] = 1;
+        } else {
+            follow[FOLLOW_INPUT.HAS_VELOCITY] = 0;
+        }
+        follow[FOLLOW_INPUT.TIME] = held ? this._captureSim : NaN;
     }
 
     resetFrameCounters() {

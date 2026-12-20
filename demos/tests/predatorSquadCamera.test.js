@@ -1,11 +1,12 @@
 // N-248: with the page's ?zoom= pinned, Predator followed its squad at the squad camera's own fitted zoom and then set
-// the pinned zoom, which keeps the view's top-left corner: every frame re-zoomed around the corner. The first frame (a
-// dtRatio in the hundreds: the follow at full strength) threw the view thousands of pixels off the squad, and the next
-// ones crawled back while the two zooms fought. The squad camera now takes the pinned zoom itself. These run the real
-// updateSquadCamera and PredatorScene.update (the demo loads through the web-root hook) on a stand-in squad.
+// the pinned zoom, which kept the view's top-left corner: every frame re-zoomed around the corner and the two zooms
+// fought. The squad camera now takes the pinned zoom itself, and its first frame puts the view on the squad. These run
+// the real updateSquadCamera and PredatorScene.update (the demo loads through the web-root hook) on a stand-in squad,
+// and the engine's drawn-frame follow (tests/helpers/drawnCamera.mjs) between ticks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../tests/helpers/registerWebRoot.mjs';
+import { drawCameraFrame } from '../../tests/helpers/drawnCamera.mjs';
 
 const W = 1280;
 const H = 720;
@@ -42,7 +43,10 @@ test('a pinned zoom: the first frame is on the squad at that zoom, and it stays 
     camera.updateSquadCamera(280, 1);
     assert.equal(Camera.zoom, 1);
     assert.ok(Math.abs(Camera.centerX - 5000) < 1 && Math.abs(Camera.centerY - 2500) < 1, `centre ${Camera.centerX},${Camera.centerY}`);
-    for (let f = 0; f < 30; f++) camera.updateSquadCamera(1, 1);
+    for (let f = 0; f < 30; f++) {
+      camera.updateSquadCamera(1, 1);
+      drawCameraFrame(1000 / 60);
+    }
     assert.equal(Camera.zoom, 1);
     assert.ok(Math.abs(Camera.centerX - 5000) < 1 && Math.abs(Camera.centerY - 2500) < 1, `centre ${Camera.centerX},${Camera.centerY} after 30 frames`);
   } finally {

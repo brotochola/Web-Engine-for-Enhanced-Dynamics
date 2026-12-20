@@ -21,9 +21,9 @@
  *                         directions change, as when the demo is driven); steer: the same circle as the demo drives,
  *                         from where the hull is (this.x = this.x + a step along its heading, read back each tick) and
  *                         its rotation set every tick
- *   ?follow=rigid|ease|center|once  the camera: Camera.followEntity every tick with no smoothing (rigid, default) or with
- *                         the demo's 0.2 (ease); Camera.centerOn on the hull every tick (center); one followEntity in
- *                         onSpawned and none after (once: the demo since its workaround)
+ *   ?follow=rigid|ease|center|once  the camera: Camera.followEntity every tick with smoothing 1 (rigid, default) or with
+ *                         the demo's 0.2 (ease); Camera.centerOn on the hull every tick (center); one followEntity with
+ *                         0.2 in onSpawned and none after (once: the demo's way)
  *   ?body=1               the hull has a RigidBody and a Collider (the owner's workaround), moved by its pose setters all
  *                         the same (a teleport of its body every tick); default 0
  *   ?move=velocity        with ?body=1 and ?motion=steps: the hull is moved by its body's velocity (STEP px a 60 Hz
@@ -132,11 +132,11 @@ class Hull extends GameObject {
       this.setScale(4);
       this.setTint(HULL_COLOR);
     }
-    if (FOLLOW === 'once') Camera.followEntity(this.index, 0, EASE, 1);
+    if (FOLLOW === 'once') Camera.followEntity(this.index, EASE);
     this.turret = Turret.spawn({ parent: this, localX: LOCAL_ANIMATED ? LOCAL_RADIUS : 0, localY: 0 });
   }
 
-  tick(dtRatio, deltaTime) {
+  tick(_dtRatio, deltaTime) {
     if (MOTION === 'steps') {
       this.ticks = (this.ticks + 1) % TICKS_A_LANE;
       if (!VELOCITY) {
@@ -176,8 +176,8 @@ class Hull extends GameObject {
       local.localY = LOCAL_RADIUS * Math.sin(turn);
       local.localRotation = turn;
     }
-    if (FOLLOW === 'rigid') Camera.followEntity(this.index, 0, 1);
-    else if (FOLLOW === 'ease') Camera.followEntity(this.index, 0, EASE, dtRatio);
+    if (FOLLOW === 'rigid') Camera.followEntity(this.index, 1);
+    else if (FOLLOW === 'ease') Camera.followEntity(this.index, EASE);
     else if (FOLLOW === 'center') Camera.centerOn(this.x, this.y);
   }
 }

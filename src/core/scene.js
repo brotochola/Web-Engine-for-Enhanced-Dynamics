@@ -2902,11 +2902,10 @@ class Scene extends SceneCore {
   }
 
   updateInternal(deltaTime) {
-    // Sim dt for scene gameplay and the sun. Free-cam stays on the wall step
+    // Sim dt for scene gameplay and the sun. Free-cam keeps the wall clock
     // (input). mainStepMs / mainFPS are measured around this call, unscaled.
     const simMs = Time.scaleSimMs(deltaTime);
     const dtRatio = simMs / 16.67;
-    const wallRatio = deltaTime / 16.67;
 
     // E-248: this.audioMetrics is filled by the debug panels that show it (SoundManager.getMetrics scans every audio
     // slot: 2048 Atomics loads a frame in Predator, for metrics nothing read without the panels).
@@ -2937,8 +2936,8 @@ class Scene extends SceneCore {
 
     GrabSystem.update(this, deltaTime);
 
-    // Free-cam after scene.update so scenes can setFreeTarget / pauseFreeZoom first
-    Camera.updateFree(wallRatio);
+    // Free-cam after scene.update so scenes can setFreeTarget / pauseFreeZoom first (its own frame time: wall ms)
+    Camera.updateFree();
 
     Sun.publish();
 

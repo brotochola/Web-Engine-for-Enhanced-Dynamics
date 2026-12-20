@@ -170,7 +170,7 @@ class LineMover extends Mover {
     const travelled = STILL ? 0 : (SPEED * accumulatedTime) / 1000;
     const along = travelled % (2 * LINE_LENGTH);
     this.placeAt(LINE_X, LINE_TOP + (along <= LINE_LENGTH ? along : 2 * LINE_LENGTH - along));
-    if (FOLLOW === 'line') Camera.followEntity(this.index, 0, 1);
+    if (FOLLOW === 'line') Camera.followEntity(this.index, 1);
   }
 }
 
@@ -179,7 +179,7 @@ class CircleMover extends Mover {
   tick(dtRatio, deltaTime, accumulatedTime) {
     const angle = STILL ? 0 : (SPEED * accumulatedTime) / 1000 / CIRCLE_RADIUS;
     this.placeAt(CIRCLE_X + CIRCLE_RADIUS * Math.cos(angle), CIRCLE_Y + CIRCLE_RADIUS * Math.sin(angle));
-    if (FOLLOW === 'circle') Camera.followEntity(this.index, 0, 1);
+    if (FOLLOW === 'circle') Camera.followEntity(this.index, 1);
   }
 }
 

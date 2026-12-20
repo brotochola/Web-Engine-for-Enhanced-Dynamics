@@ -210,7 +210,7 @@ Live HEAP `Transform` mutates during solver substeps. Async readers must not sam
 | `poseSync`                | `Int32[16]` (`POSE_SYNC`): ready, consumed, each slot's input stamp and step time, the renderer's frame | Writer stamps a slot and stores ready; pre_render picks a frame by its step time and stores it as consumed |
 
 - **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc). It copies the pose Box2D last exported for each body (`b2WeedExportedPose`, 16 bytes a slot that only the exports write), not the `Transform` columns: logic's setters write those before their command reaches physics, so a copy of them could show a teleport a step before Box2D applied it (N-712). The step's export compares a body with that pose too, so it writes a body's columns only when Box2D moved it, and a value logic wrote into a resting body's columns stays there until its command applies it. A command's axis that logic did not write (NaN: `set x` leaves y) is the body's own. The pose commands logic sends (its setters: `body_teleport`) move the body and that pose and write no column, as logic may have written its next value since; a body the step neither moved nor turned keeps its pose's bits (Box2D does not normalize its rotation again), and one that falls asleep has its pose written only if it changed. So a body moved by `this.x = this.x + …` every tick reads back what logic wrote. A body physics moves (by velocity or a contact) that logic also writes is written by both: the last to write wins.
-- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes the newest frame whose step began half a frame or more before its own frame, the step of the refresh before (N-701; the newest under `preRender.interpolation`); physics skips a publish only into a slot pre-render or the renderer still holds; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Logic binds the same latch for `Camera.followEntity`. Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
+- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes the newest frame whose step began half a frame or more before its own frame, the step of the refresh before (N-701; the newest under `preRender.interpolation`); physics skips a publish only into a slot pre-render or the renderer still holds; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
 - **Boot:** `readyFrame === 0` → fall back to live `Transform`.
 - **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
 
@@ -224,27 +224,44 @@ Two independent `requestAnimationFrame` loops (physics vs pre_render/pixi) drift
 
 `pre_render` queue backpressure (`renderQueueFrame > consumedFrame + 1`) is a _separate_ pixi lock. Do not tighten it to `> consumed` as a substitute for pose gating — that stalls packing, delays consume, and reintroduces hitch storms.
 
-#### Camera look-ahead must share the sprite clock
+#### The camera follows the drawn pose
 
-Sprites use latched pose xy. `Camera.followEntity` used to add **live HEAP** `RigidBody.vx/vy * lookAheadSec`. Velocity keeps changing between pose publishes → look-ahead target hunts while the car sprite sits still (world vibrates around the car). High speed × `0.33s` look-ahead makes ~10px jumps.
+A follow is eased in one place: pre-render's `latchCamera`, once a drawn frame, after it latched the pose it draws. It
+reads the follow words (from the logic frame it holds, N-701), takes the followed entity's drawn pose (`_displayPose`: a
+body's latched pose, else the logic frame's `Transform`) and moves the view's centre toward it, past the deadzone, plus
+the look-ahead, by `k = 1 − (1 − smoothing)^(dt / 16.67 ms)` (`dt`: sim ms since the last drawn frame, at most 100), so
+a smoothing closes the same share of the way a second at 60 Hz and at 144 Hz and 1 locks the view on the entity. A
+skipped publish holds the sprite and the view together: both read the same latched pose. The same step eases zoom toward
+`targetZoom` about the view's centre, and holds an unturned view to the world bounds.
 
-**Correct:** resample HEAP vx/vy only when that entity's **pose xy** changes (first sample copy, later EMA). Hold until the next pose publish. Same clock as sprites.
+The look-ahead's velocity shares the sprite clock too: a body's `RigidBody` velocity through a 50 ms filter on the drawn
+frames (its live value changes between pose publishes, and a raw one shook the lead while the sprite sat still); an
+entity without a body (or a scene without physics), its drawn motion over the logic frames' sim clock.
+`lookAheadSec` is seconds of that velocity: `1` at fall speed (`vy` ~ gravity) is thousands of pixels of lead, not a
+"bit of padding".
 
-#### Camera pan must hold when the pose generation is unchanged
+Pre-render publishes the view it drew into `cameraData[18..22]` under its own seqlock (`cameraData[23]`); the getters
+(`Camera.x/y/zoom/centerX…`), the screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`,
+`getViewportBounds`, through a per-realm cache keyed on both locks' counters, so `CameraInOutListener` enter/exit match
+what is drawn) and the misc worker's culls read it on every thread. A position set (`centerOn`, `setPosition`, the
+`x`/`y` setters, `clearFollowTarget`) or a zoom snap (`setZoom`, the `zoom` setter) bumps a generation in the words: the
+getters read the words until pre-render has drawn that generation, so a set is read back at once, and pre-render snaps to
+it. A set starts from the drawn view (`_adoptDrawn`), so a `setZoom` during a follow keeps the drawn centre.
 
-A skipped publish freezes the sprite. If `followEntity` still eases the SAB camera toward that frozen xy, the tilemap (or MESH fill) slides under the car. Logic passes `poseReady` into `Camera.bindDisplayPose`. When that generation matches the last follow, `followEntity` stamps `followUsed` and **does not** call `_applyFollow`. Next publish, both move together. Tests: `followEntity holds pan when pose generation is unchanged` in `tests/node/cameraFreeZoom.test.js`.
+Every write of the words (zoom, x/y, the follow fields, the generations) takes the seqlock in `cameraData[16]`
+(`follow*`, the setters, `centerOn`, `setPosition`, `clearFollowTarget`, size re-clamps, free-cam zoom, save load);
+nested writes only count depth. A reader that meets a write keeps the last whole set it read. Nothing stores to a lock
+slot directly: a store landing during another thread's write would leave it odd for good.
 
-Logic and pre_render still latch `poseSync` independently. `followEntity` stamps the pose xy it used (`followUsed`) and writes look-ahead into `followTarget` (`pose + vel * lookAheadSec`). Pre_render **snaps** `renderQueueCamera` to `packedPose + (followTarget - followUsed) - halfViewport`. It does **not** add `(packed - followUsed)` onto the eased SAB cam - that double-hit (ease + slide) made MESH terrain hitch in Y when falling. `Camera.x/y` on the SAB may still ease; the drawn camera is the queue. `Camera.resolveDrawnCamera(poseX, poseY, out)` computes it (follow snap + world clamp, no shake): pre-render packs it and the misc worker culls decorations and bullets with it, so a fast follow does not cull its leading edge. The screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`, `getViewportBounds`) answer for the same camera through a per-realm cache keyed on the camera lock counter, so `CameraInOutListener` enter/exit match what is drawn. `Camera.follow(x,y)` clears the stamp (HEAP follow stays a demo clock split). MESH fill in pixi uses the queue-stamped pose latch, not live HEAP.
+Speed zoom: write `Camera.targetZoom` (every tick if it changes) with the follow on. `setZoom` every tick snaps zoom and
+fights the ease.
 
-The follow snapshot (`followEntity`, `followUsed`, `followTarget`, plus the zoom and x/y of the same write) is guarded by a seqlock in `cameraData[16]`. Pre_render retries a torn read and otherwise reuses the last coherent snapshot; the lead is pose-relative, so pairing an older lead with a newer packed pose is safe. Without the lock, a read between the `followUsed` and `followTarget` writes stole exactly one pose frame from the lead - the periodic high-speed "ship a few pixels ahead" camera shift. Zoom is in the snapshot because the drawn camera both centers and packs with it: a zoom from one write centered with another moves the view by `cw/2·(1/z1 − 1/z2)` for a frame during a zoom ease. Every write of zoom, x/y or the follow fields takes the lock (`follow*`, the `zoom`/`x`/`y` setters, `centerOn`, `setPosition`, `clearFollowTarget`, size re-clamps, free-cam zoom, save load); nested writes only count depth. Nothing stores to the lock slot directly: a store landing during another thread's write would leave it odd for good.
+Debug colliders and the pixi compute pack follow **stamped `poseReady`** on the render-queue camera SAB (same generation
+sprites packed), not live HEAP / latest pose.
 
-`lookAheadSec` is seconds of held velocity. `1` at fall speed (`vy` ~ gravity) is thousands of pixels of lead — not a “bit of padding”.
-
-Speed zoom: write `Camera.targetZoom` **then** `followEntity`. `follow()` lerps zoom and keeps screen-center. `setZoom` every tick snaps zoom without that pan and fights the lerp.
-
-Debug colliders and the pixi compute pack follow **stamped `poseReady`** on the render-queue camera SAB (same generation sprites packed), not live HEAP / latest pose. Overlay clock, not the gameplay hitch above.
-
-Tests: `tests/node/pipelineBackpressure.test.js`, `tests/node/cameraFreeZoom.test.js` (`followEntity look-ahead ignores live vx…`, `alignFollowCameraToLatchedPose snaps queue cam…`, `alignFollowCameraToLatchedPose ignores ease lag on SAB cam`, `alignFollowCameraToLatchedPose reuses coherent lead during a follow write`, `followEntity holds pan when pose generation is unchanged`).
+Tests: `tests/node/pipelineBackpressure.test.js`, `tests/node/cameraFollowDrawn.test.js` (the follow on pre-render's
+real `latchCamera`: with and without a body or physics, 60 vs 144 Hz, smoothing 1, look-ahead, sets, zoom, deadzone),
+`tests/node/cameraFollowSeqlock.test.js`, `tests/node/drawnCameraCull.test.js`.
 
 ### Soft contact knobs
 

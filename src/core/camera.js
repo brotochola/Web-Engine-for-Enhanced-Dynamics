@@ -3,12 +3,50 @@
 // Pattern follows Mouse and Keyboard static classes
 
 import { Transform } from '../components/transform.js';
-import { RigidBody } from '../components/rigidBody.js';
 import Keyboard from './keyboard.js';
 import { Mouse } from './mouse.js';
 import { rotatedHalfExtents, viewScreenToWorld, viewWorldToScreen } from '../util/viewBounds.js';
 import { memoryFence } from '../util/memoryFence.js';
 import { onSceneResetStatics } from '../util/sceneReset.js';
+
+const INF = Infinity;
+/** A 60 Hz frame (ms): a follow's smoothing is the share of the way it closes in one, whatever the frame rate. */
+const FRAME_MS_60 = 1000 / 60;
+/** The look-ahead's velocity settles over this many ms, so a drawn frame that repeats or skips a tick does not jolt it. */
+const LOOK_VELOCITY_MS = 50;
+/** The generations count in a float32 word, exact below 2^24. */
+const GEN_WRAP = 16777216;
+/** The words a drawn frame reads (0..15: everything but the lock), and where the look-ahead goes in that copy. */
+const WORDS = 16;
+const W_LOOK = 16;
+
+// Pre-render's drawn camera, a Float64Array in its realm (stepDrawnCamera): whether it holds a view yet, its zoom and
+// centre (world px), the position and zoom generations it took last, and the look-ahead's velocity: the followed slot it
+// tracks (0: none), that entity's last drawn pose and the time of its frame, which clock that time is on (1: the logic
+// frame's, 2: this realm's own), the velocity (px/s), and this realm's own clock (ms).
+const D_VALID = 0;
+const D_ZOOM = 1;
+const D_CX = 2;
+const D_CY = 3;
+const D_POSITION_GEN = 4;
+const D_ZOOM_GEN = 5;
+const D_TRACK = 6;
+const D_LAST_X = 7;
+const D_LAST_Y = 8;
+const D_LAST_T = 9;
+const D_TIME_KIND = 10;
+const D_VX = 11;
+const D_VY = 12;
+const D_CLOCK = 13;
+const DRAWN_STATE = 14;
+
+/**
+ * What the worker that draws hands stepDrawnCamera about the followed entity, in a Float64Array of FOLLOW_INPUT_LENGTH:
+ * ACTIVE 1 when the entity is in the drawn frame, X/Y its drawn pose (world px), VX/VY its velocity (px/s) when
+ * HAS_VELOCITY is 1 (a body), TIME the simulation clock (ms) of the logic frame its pose comes from (NaN: none).
+ */
+export const FOLLOW_INPUT = Object.freeze({ ACTIVE: 0, X: 1, Y: 2, VX: 3, VY: 4, HAS_VELOCITY: 5, TIME: 6 });
+export const FOLLOW_INPUT_LENGTH = 7;
 
 /**
  * Camera center that keeps the entity inside a world-pixel box.
@@ -44,29 +82,35 @@ export function deadzoneCenter(entityX, entityY, centerX, centerY, halfW, halfH,
 }
 
 /**
- * Static Camera class for managing viewport state
- * Camera data is stored in a SharedArrayBuffer Float32Array[17]:
- * [zoom, x, y, followTargetX, followTargetY, targetZoom,
- *  followEntityIndex, followUsedX, followUsedY, rotation,
- *  deadzoneHalfW, deadzoneHalfH, shakeAmp, shakeDur, shakeGen, (unused),
- *  followSeq (Int32 seqlock, not a float)]
+ * The camera, one for the scene, its words in a SharedArrayBuffer Float32Array of FLOAT_COUNT.
  *
- * followEntityIndex is 0 = none, else entityIndex+1 (0 is a valid entity).
- * followUsedX/Y are the entity pose xy followEntity read (not look-ahead).
- * followTarget is pose + look-ahead. Pre_render snaps the queue camera to
- * packed pose + (followTarget - followUsed) so MESH/tilemap do not get
- * ease-on-SAB plus a pose-delta slide (double Y hitch when falling).
- * followEntity holds SAB pan when the latched pose generation is unchanged
- * (physics skipped a publish). Otherwise the tilemap eases under a frozen car.
+ * What the game sets (any thread that drives the camera writes these, under the seqlock at IDX_FOLLOW_SEQ; a logic
+ * frame's capture copies words 0..16 with the entities' poses, logicCapture.js):
+ *   0 zoom, 1 x, 2 y   the view's zoom and top-left as last set (setZoom, centerOn, setPosition, the setters)
+ *   3, 4               the point Camera.follow follows (NaN: none)
+ *   5                  targetZoom: a follow eases the zoom toward it
+ *   6                  the entity Camera.followEntity follows, + 1 (0: none)
+ *   7, 8               the position and zoom generations: every write of x/y, of zoom, counts one
+ *   9                  rotation (radians)
+ *   10, 11             the deadzone's half width and height (world px)
+ *   12, 13, 14         the shake: amplitude, duration (ms), generation
+ *   15                 the follow's smoothing (0..1)
+ *   16                 Int32 seqlock
+ * Read live by the worker that draws (not in the capture):
+ *   17                 the look-ahead (s)
+ * The drawn camera: the worker that draws (pre-render) eases the follow once a drawn frame (stepDrawnCamera) and writes
+ * what it drew here, under its own seqlock at 23, for every other thread's x, y, zoom and screen helpers:
+ *   18 zoom, 19 x, 20 y, 21 and 22 the position and zoom generations it has taken
  *
- * Recommended threading model:
- * - Single writer for Camera.follow/centerOn/setPosition/setZoom
- * - Multiple readers in pre_render, pixi, main thread UI/debug
+ * A follow is a mode: followEntity or follow once and the camera keeps following, every drawn frame, toward the entity
+ * where it is drawn (a body or not) or toward the point, with its smoothing on the time between drawn frames. Calling
+ * them every tick does the same. A position set (centerOn, setPosition, x, y) moves the view there and ends the follow; a
+ * zoom set keeps the view's centre and the follow.
  */
 export class Camera {
-  // SharedArrayBuffer view: Float32Array[17]
+  // SharedArrayBuffer view: Float32Array[FLOAT_COUNT]
   static _data = null;
-  static FLOAT_COUNT = 17;
+  static FLOAT_COUNT = 24;
   static IDX_ZOOM = 0;
   static IDX_X = 1;
   static IDX_Y = 2;
@@ -74,8 +118,8 @@ export class Camera {
   static IDX_FOLLOW_Y = 4;
   static IDX_TARGET_ZOOM = 5;
   static IDX_FOLLOW_ENTITY = 6;
-  static IDX_FOLLOW_USED_X = 7;
-  static IDX_FOLLOW_USED_Y = 8;
+  static IDX_POSITION_GEN = 7;
+  static IDX_ZOOM_GEN = 8;
   static IDX_ROTATION = 9;
   static IDX_DEADZONE_X = 10;
   static IDX_DEADZONE_Y = 11;
@@ -83,10 +127,17 @@ export class Camera {
   static IDX_SHAKE_DUR = 13;
   /** Bumped by shake(), after amp and dur. Was the elapsed time before N-14. */
   static IDX_SHAKE_GEN = 14;
-  /** Unused since N-14 (was the phase); kept so the layout does not move. */
-  static IDX_SHAKE_PHASE = 15;
-  /** Int32 seqlock guarding followEntity/followTarget/followUsed writes. */
+  static IDX_FOLLOW_SMOOTHING = 15;
+  /** Int32 seqlock guarding every write of the words above. */
   static IDX_FOLLOW_SEQ = 16;
+  static IDX_LOOK_AHEAD = 17;
+  static IDX_DRAWN_ZOOM = 18;
+  static IDX_DRAWN_X = 19;
+  static IDX_DRAWN_Y = 20;
+  static IDX_DRAWN_POSITION_GEN = 21;
+  static IDX_DRAWN_ZOOM_GEN = 22;
+  /** Int32 seqlock guarding the drawn camera's words (its only writer: the worker that draws). */
+  static IDX_DRAWN_SEQ = 23;
 
   // Canvas dimensions (needed for centering calculations)
   static _canvasWidth = 0;
@@ -108,7 +159,6 @@ export class Camera {
     height: 0,
   };
   static _followTargetScratch = { x: 0, y: 0 };
-  static _alignCamScratch = { x: 0, y: 0 };
   static _deadzoneScratch = { x: 0, y: 0 };
   static _shakeScratch = { x: 0, y: 0 };
   // N-14: the reader's own clock for the current shake (advanceShake's worker).
@@ -123,39 +173,28 @@ export class Camera {
   // Zoom limits
   static _maxZoom = 50;
 
-  // Smoothing factor for camera follow (0-1, lower = smoother)
+  /** The smoothing follow and followEntity take when given none (0-1, lower = smoother). */
   static _smoothing = 0.1;
 
-  /** Published physics pose (logic worker latch). Null until a pose frame exists. */
-  static _poseX = null;
-  static _poseY = null;
-  static _poseRotC = null;
-  static _poseRotS = null;
-  /** poseSync readyFrame from the last bindDisplayPose (0 = unknown). */
-  static _poseReadyFrame = 0;
-  /** readyFrame followEntity last eased against. */
-  static _followPoseReady = 0;
   /** Int32 seqlock view of IDX_FOLLOW_SEQ, or null for non-shared test buffers. */
   static _followSeq = null;
+  /** Int32 seqlock view of IDX_DRAWN_SEQ, or null for non-shared test buffers. */
+  static _drawnSeq = null;
   /** Nesting depth of camera writes in this realm; only the outermost moves the seqlock. */
   static _writeDepth = 0;
-  /**
-   * Last coherent snapshot: follow stamp and lead, plus the zoom and x/y of the
-   * same write. Lead is pose-relative, so it stays valid for a newer pose.
-   */
-  static _followSnap = { slot: 0, usedX: 0, usedY: 0, leadX: 0, leadY: 0, zoom: 1, camX: 0, camY: 0 };
-  /** Drawn camera for the screen helpers, and what it was resolved from (see _drawnView). */
+  /** A drawn frame's copy of the words (readDrawnWords: 0..15, then the look-ahead), and one being read. */
+  static _words = new Float64Array(WORDS + 1);
+  static _wordsTry = new Float64Array(WORDS + 1);
+  /** The screen helpers' copy of the words, when no drawn camera has taken the newest write. */
+  static _viewWords = new Float64Array(WORDS + 1);
+  /** The drawn camera as read: zoom, x, y, its position and zoom generations. */
+  static _drawnRead = new Float64Array(5);
+  /** This realm's drawn camera, when it is the worker that draws (D_* above). */
+  static _drawn = new Float64Array(DRAWN_STATE);
+  /** Drawn camera for the screen helpers, and the two lock counters it was resolved at (see _drawnView). */
   static _view = { zoom: 1, x: 0, y: 0, rotation: 0 };
   static _viewSeq = -1;
-
-  // Look-ahead vel frozen to pose-xy publishes (live HEAP vx wanders between publishes).
-  static _lookHoldIdx = -1;
-  static _lookHoldX = 0;
-  static _lookHoldY = 0;
-  static _lookHoldVx = 0;
-  static _lookHoldVy = 0;
-  static _lookHoldHasVel = false;
-  static _LOOK_HOLD_EMA = 0.5;
+  static _viewDrawnSeq = -1;
 
   // Free-cam (WASD/arrows pan + wheel zoom). Ticked by Scene via updateFree().
   static _free = false;
@@ -170,6 +209,8 @@ export class Camera {
   /** World point under the pointer at the last free-cam wheel. Null = zoom around center. */
   static _freeZoomAnchorX = null;
   static _freeZoomAnchorY = null;
+  /** performance.now() at the last updateFree (NaN: none yet): its frame time. */
+  static _freeLastNow = NaN;
 
   // ============================================
   // INITIALIZATION
@@ -187,19 +228,12 @@ export class Camera {
     this._canvasWidth = canvasWidth;
     this._canvasHeight = canvasHeight;
     this._heightScaleY = +heightScaleY || 0;
-    this._poseReadyFrame = 0;
-    this._followPoseReady = 0;
-    this._followSeq = this._bindFollowSeq(data);
+    this._followSeq = this._bindSeq(data, this.IDX_FOLLOW_SEQ);
+    this._drawnSeq = this._bindSeq(data, this.IDX_DRAWN_SEQ);
     this._writeDepth = 0;
     this._viewSeq = -1;
-    this._followSnap.slot = 0;
-    this._followSnap.usedX = 0;
-    this._followSnap.usedY = 0;
-    this._followSnap.leadX = 0;
-    this._followSnap.leadY = 0;
-    this._followSnap.zoom = (data && data[this.IDX_ZOOM]) || 1;
-    this._followSnap.camX = data ? data[this.IDX_X] || 0 : 0;
-    this._followSnap.camY = data ? data[this.IDX_Y] || 0 : 0;
+    this._viewDrawnSeq = -1;
+    this._drawn.fill(0);
     // A shake already in the buffer is not this reader's to play (it may have
     // ended long ago: nothing zeroes it any more).
     this._shakeSeenGen = data && data.length > this.IDX_SHAKE_GEN ? data[this.IDX_SHAKE_GEN] : 0;
@@ -210,22 +244,20 @@ export class Camera {
       this._data[this.IDX_TARGET_ZOOM] = this._data[this.IDX_TARGET_ZOOM] > 0
         ? this._data[this.IDX_TARGET_ZOOM]
         : (this._data[this.IDX_ZOOM] || 1);
-      if (Number.isNaN(this._data[this.IDX_FOLLOW_X])) this._data[this.IDX_FOLLOW_X] = this._data[this.IDX_X] || 0;
-      if (Number.isNaN(this._data[this.IDX_FOLLOW_Y])) this._data[this.IDX_FOLLOW_Y] = this._data[this.IDX_Y] || 0;
     }
   }
 
   /**
-   * Bind the Int32 seqlock at the tail of the camera SAB.
-   * Plain ArrayBuffers (Node tests) run single-threaded and need no lock.
+   * Bind an Int32 seqlock word of the camera SAB. Plain ArrayBuffers (Node tests) run single-threaded and need no lock.
    * @param {Float32Array|null} data
+   * @param {number} index
    * @returns {Int32Array|null}
    */
-  static _bindFollowSeq(data) {
+  static _bindSeq(data, index) {
     if (!data || !data.buffer) return null;
     if (typeof SharedArrayBuffer === 'undefined') return null;
     if (!(data.buffer instanceof SharedArrayBuffer)) return null;
-    const byteOffset = data.byteOffset + this.IDX_FOLLOW_SEQ * 4;
+    const byteOffset = data.byteOffset + index * 4;
     if (byteOffset + 4 > data.buffer.byteLength) return null;
     return new Int32Array(data.buffer, byteOffset, 1);
   }
@@ -248,64 +280,91 @@ export class Camera {
   }
 
   /**
-   * Read the follow slot and lead (followTarget - followUsed), with the zoom
-   * and x/y of the same write, coherently. A torn set shifts the queue camera
-   * (a zoom from one write centered with another moves the view by
-   * cw/2·(1/z1 − 1/z2)), so retry on the seqlock and otherwise reuse the last
-   * coherent snapshot. The lead is relative to the followed pose, so an older
-   * lead still applies to a newer latched pose.
-   * @param {Float32Array|null} [data] the words to read: the camera's own (default), or a copy no one writes (N-701:
-   *   logicCapture.js, a logic frame's), read without the lock
-   * @returns {{slot: number, usedX: number, usedY: number, leadX: number, leadY: number, zoom: number, camX: number, camY: number}}
+   * Copy words 0..15 of `data` and the live look-ahead into `out`, as one set: under the seqlock when `data` is the
+   * camera's own (four tries; then `out` keeps the last whole set), as they are when it is a copy no one writes (N-701:
+   * logicCapture.js, a logic frame's).
+   * @param {Float32Array} data
+   * @param {Float64Array} out
    */
-  static _readFollowSnapshot(data = this._data) {
-    const snap = this._followSnap;
-    if (!data) {
-      snap.slot = 0;
-      return snap;
-    }
-    const seq = data === this._data ? this._followSeq : null;
+  static _readWords(data, out) {
+    const own = this._data;
+    out[W_LOOK] = own && own.length > this.IDX_LOOK_AHEAD ? own[this.IDX_LOOK_AHEAD] : 0;
+    const seq = data === own ? this._followSeq : null;
     if (!seq) {
-      const slot = data[this.IDX_FOLLOW_ENTITY] | 0;
-      const usedX = data[this.IDX_FOLLOW_USED_X];
-      const usedY = data[this.IDX_FOLLOW_USED_Y];
-      snap.slot = slot;
-      snap.usedX = usedX;
-      snap.usedY = usedY;
-      snap.leadX = data[this.IDX_FOLLOW_X] - usedX;
-      snap.leadY = data[this.IDX_FOLLOW_Y] - usedY;
-      snap.zoom = data[this.IDX_ZOOM];
-      snap.camX = data[this.IDX_X];
-      snap.camY = data[this.IDX_Y];
-      return snap;
+      for (let i = 0; i < WORDS; i++) out[i] = data[i];
+      return;
+    }
+    const tmp = this._wordsTry;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const s0 = Atomics.load(seq, 0);
+      if (s0 & 1) continue;
+      for (let i = 0; i < WORDS; i++) tmp[i] = data[i];
+      memoryFence();
+      if (Atomics.load(seq, 0) !== s0) continue;
+      for (let i = 0; i < WORDS; i++) out[i] = tmp[i];
+      return;
+    }
+  }
+
+  /**
+   * Read the drawn camera's words into _drawnRead, as one set (under their seqlock).
+   * @returns {boolean} whether a drawn camera has been published and was read whole
+   */
+  static _readDrawn() {
+    const data = this._data;
+    const r = this._drawnRead;
+    if (!data || data.length <= this.IDX_DRAWN_SEQ) return false;
+    const seq = this._drawnSeq;
+    if (!seq) {
+      for (let i = 0; i < 5; i++) r[i] = data[this.IDX_DRAWN_ZOOM + i];
+      return r[0] > 0;
     }
     for (let attempt = 0; attempt < 4; attempt++) {
       const s0 = Atomics.load(seq, 0);
       if (s0 & 1) continue;
-      const slot = data[this.IDX_FOLLOW_ENTITY] | 0;
-      const usedX = data[this.IDX_FOLLOW_USED_X];
-      const usedY = data[this.IDX_FOLLOW_USED_Y];
-      const leadX = data[this.IDX_FOLLOW_X] - usedX;
-      const leadY = data[this.IDX_FOLLOW_Y] - usedY;
-      const zoom = data[this.IDX_ZOOM];
-      const camX = data[this.IDX_X];
-      const camY = data[this.IDX_Y];
+      for (let i = 0; i < 5; i++) r[i] = data[this.IDX_DRAWN_ZOOM + i];
       memoryFence();
-      if (Atomics.load(seq, 0) !== s0) continue;
-      snap.slot = slot;
-      snap.usedX = usedX;
-      snap.usedY = usedY;
-      snap.leadX = leadX;
-      snap.leadY = leadY;
-      snap.zoom = zoom;
-      snap.camX = camX;
-      snap.camY = camY;
-      return snap;
+      if (Atomics.load(seq, 0) === s0) return r[0] > 0;
     }
-    // Writer busy/torn. Only reuse the cached lead for the same follow entity.
-    const slotNow = data[this.IDX_FOLLOW_ENTITY] | 0;
-    if (snap.slot <= 0 || snap.slot !== slotNow) snap.slot = 0;
-    return snap;
+    return false;
+  }
+
+  /** Whether the drawn camera just read (_readDrawn) has taken every position and zoom write. */
+  static _drawnIsCurrent() {
+    const data = this._data;
+    const r = this._drawnRead;
+    return r[3] === data[this.IDX_POSITION_GEN] && r[4] === data[this.IDX_ZOOM_GEN];
+  }
+
+  /**
+   * Before a write: the words' zoom and x/y become the drawn camera's, when it has taken every write so far (a follow
+   * moved it; the words still hold where it started). A write then starts from what is on the screen. Inside the lock.
+   */
+  static _adoptDrawn() {
+    if (!this._readDrawn() || !this._drawnIsCurrent()) return;
+    const data = this._data;
+    const r = this._drawnRead;
+    data[this.IDX_ZOOM] = r[0];
+    data[this.IDX_X] = r[1];
+    data[this.IDX_Y] = r[2];
+  }
+
+  static _bumpPositionGen() {
+    const data = this._data;
+    data[this.IDX_POSITION_GEN] = (data[this.IDX_POSITION_GEN] + 1) % GEN_WRAP;
+  }
+
+  static _bumpZoomGen() {
+    const data = this._data;
+    data[this.IDX_ZOOM_GEN] = (data[this.IDX_ZOOM_GEN] + 1) % GEN_WRAP;
+  }
+
+  /** Stop following (no entity, no point). Inside the lock. */
+  static _endFollow() {
+    const data = this._data;
+    data[this.IDX_FOLLOW_ENTITY] = 0;
+    data[this.IDX_FOLLOW_X] = Number.NaN;
+    data[this.IDX_FOLLOW_Y] = Number.NaN;
   }
 
   /**
@@ -319,27 +378,38 @@ export class Camera {
   // ============================================
   // POSITION & ZOOM - getters and setters
   // ============================================
-  // These read and write the logic camera (the shared buffer). The drawn
-  // frame can differ: with followEntity, x/y ease toward the target while the
-  // drawn camera snaps to its packed pose, trailing the screen by about
-  // v·(1 − s)/s (v: target speed per follow call, s: smoothing). For what is
-  // on screen use worldToScreen, screenToWorld, isOnScreen, getViewportBounds.
+  // The getters read the drawn camera: the view on the screen, eased by a follow (stepDrawnCamera), or, until the
+  // worker that draws has taken a write made since, the view that write set. A position set (x, y, centerOn,
+  // setPosition) ends a follow; a zoom set keeps the view's centre and the follow.
 
-  /** Zoom of the logic camera. Setting it clamps to [minZoom, maxZoom]. */
+  /** Zoom of the drawn camera. Setting it clamps to [minZoom, maxZoom] and keeps the view's centre. */
   static get zoom() {
-    return this._data ? this._data[0] : 1;
+    return this._data ? this._drawnView().zoom : 1;
   }
 
   static set zoom(value) {
-    if (this._data) {
-      this._followWriteBegin();
-      try {
-        this._data[0] = Math.max(this.minZoom, Math.min(this._maxZoom, value));
-        this._clampToWorldBounds();
-      } finally {
-        this._followWriteEnd();
-      }
+    if (!this._data) return;
+    this._followWriteBegin();
+    try {
+      this._adoptDrawn();
+      this._setZoomKeepCenter(value);
+    } finally {
+      this._followWriteEnd();
     }
+  }
+
+  /** Zoom set about the view's centre, clamped to the world. Inside the lock. */
+  static _setZoomKeepCenter(value) {
+    const data = this._data;
+    const z0 = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
+    const z1 = Math.max(this.minZoom, Math.min(this._maxZoom, value));
+    const cx = data[this.IDX_X] + this._canvasWidth / (2 * z0);
+    const cy = data[this.IDX_Y] + this._canvasHeight / (2 * z0);
+    data[this.IDX_ZOOM] = z1;
+    data[this.IDX_X] = cx - this._canvasWidth / (2 * z1);
+    data[this.IDX_Y] = cy - this._canvasHeight / (2 * z1);
+    this._clampToWorldBounds();
+    this._bumpZoomGen();
   }
 
   static get targetZoom() {
@@ -352,84 +422,88 @@ export class Camera {
     }
   }
 
-  /** Left of the logic camera's unturned view, world pixels. */
+  /** Left of the drawn camera's unturned view, world pixels. Setting it ends a follow. */
   static get x() {
-    return this._data ? this._data[1] : 0;
+    return this._data ? this._drawnView().x : 0;
   }
 
   static set x(value) {
     if (this._data) {
       this._followWriteBegin();
       try {
+        this._adoptDrawn();
         this._data[1] = value;
-        this._clampToWorldBounds();
+        this._placed();
       } finally {
         this._followWriteEnd();
       }
     }
   }
 
-  /** Top of the logic camera's unturned view, world pixels. */
+  /** Top of the drawn camera's unturned view, world pixels. Setting it ends a follow. */
   static get y() {
-    return this._data ? this._data[2] : 0;
+    return this._data ? this._drawnView().y : 0;
   }
 
   static set y(value) {
     if (this._data) {
       this._followWriteBegin();
       try {
+        this._adoptDrawn();
         this._data[2] = value;
-        this._clampToWorldBounds();
+        this._placed();
       } finally {
         this._followWriteEnd();
       }
     }
   }
 
+  /** After x/y were written: clamped to the world, the follow ended, the position counted. Inside the lock. */
+  static _placed() {
+    this._clampToWorldBounds();
+    this._endFollow();
+    this._bumpPositionGen();
+  }
+
   // ============================================
   // VIEWPORT BOUNDS (read-only getters)
   // ============================================
-  // Edges and center of the logic camera's unturned view, from x, y and zoom.
-  // Under followEntity they can trail the drawn frame, and with a turned
-  // camera they are not the screen's edges: getViewportBounds() is the world
-  // box around what is drawn.
+  // Edges and center of the drawn camera's unturned view, from x, y and zoom.
+  // With a turned camera they are not the screen's edges: getViewportBounds()
+  // is the world box around what is drawn.
 
-  /** Left edge of the logic view (same as x), world pixels. */
+  /** Left edge of the view (same as x), world pixels. */
   static get minX() {
-    return this._data ? this._data[1] : 0;
+    return this.x;
   }
 
-  /** Right edge of the logic view, world pixels. */
+  /** Right edge of the view, world pixels. */
   static get maxX() {
-    const zoom = this._data ? this._data[0] : 1;
-    const cameraX = this._data ? this._data[1] : 0;
-    return cameraX + this._canvasWidth / zoom;
+    const v = this._drawnView();
+    return v.x + this._canvasWidth / v.zoom;
   }
 
-  /** Top edge of the logic view (same as y), world pixels. */
+  /** Top edge of the view (same as y), world pixels. */
   static get minY() {
-    return this._data ? this._data[2] : 0;
+    return this.y;
   }
 
-  /** Bottom edge of the logic view, world pixels. */
+  /** Bottom edge of the view, world pixels. */
   static get maxY() {
-    const zoom = this._data ? this._data[0] : 1;
-    const cameraY = this._data ? this._data[2] : 0;
-    return cameraY + this._canvasHeight / zoom;
+    const v = this._drawnView();
+    return v.y + this._canvasHeight / v.zoom;
   }
 
-  /** Center X of the logic view, world pixels. The view turns about this point. */
+  /** Center X of the view, world pixels. The view turns about this point. */
   static get centerX() {
-    const zoom = this._data ? this._data[0] : 1;
-    const cameraX = this._data ? this._data[1] : 0;
-    return cameraX + this._canvasWidth / (2 * zoom);
+    const v = this._drawnView();
+    return v.x + this._canvasWidth / (2 * v.zoom);
   }
 
-  /** Center Y of the logic view, world pixels. */
+  /** Center Y of the view, world pixels. */
   static get centerY() {
-    const zoom = this._data ? this._data[0] : 1;
-    const cameraY = this._data ? this._data[2] : 0;
-    return cameraY + this._canvasHeight / (2 * zoom);
+    const v = this._drawnView();
+    return v.y + this._canvasHeight / (2 * v.zoom);
   }
 
   // ============================================
@@ -492,7 +566,13 @@ export class Camera {
     if (!this._data) return;
     this._followWriteBegin();
     try {
-      this._data[0] = Math.max(this.minZoom, Math.min(this._maxZoom, this._data[0]));
+      this._adoptDrawn();
+      const z0 = this._data[0];
+      const z1 = Math.max(this.minZoom, Math.min(this._maxZoom, z0));
+      if (z1 !== z0) {
+        this._data[0] = z1;
+        this._bumpZoomGen();
+      }
       if (this._data[5] > 0) {
         this._data[5] = Math.max(this.minZoom, Math.min(this._maxZoom, this._data[5]));
       }
@@ -506,12 +586,19 @@ export class Camera {
   // SMOOTHING
   // ============================================
 
+  /** The smoothing follow and followEntity take when given none. */
   static get smoothing() {
     return this._smoothing;
   }
 
   static set smoothing(value) {
     this._smoothing = Math.max(0, Math.min(1, value));
+  }
+
+  /** A follow's smoothing: the one given, else this realm's default, in [0, 1]. */
+  static _followSmoothing(smoothing) {
+    const s = smoothing == null || smoothing !== smoothing ? this._smoothing : +smoothing;
+    return s < 0 ? 0 : s > 1 ? 1 : s;
   }
 
   // ============================================
@@ -568,322 +655,297 @@ export class Camera {
     this._data[2] = Math.max(0, Math.min(this._data[2], maxY));
   }
 
-  static _hasFollowEntityStamp() {
-    return !!(this._data && this._data.length > this.IDX_FOLLOW_USED_Y);
-  }
-
-  static _clearFollowEntityStamp() {
-    if (!this._hasFollowEntityStamp()) return;
-    this._data[this.IDX_FOLLOW_ENTITY] = 0;
-  }
-
-  static _stampFollowEntity(index, x, y) {
-    if (!this._hasFollowEntityStamp()) return;
-    this._data[this.IDX_FOLLOW_ENTITY] = (index | 0) + 1;
-    this._data[this.IDX_FOLLOW_USED_X] = x;
-    this._data[this.IDX_FOLLOW_USED_Y] = y;
+  /**
+   * The worker that draws, once a drawn frame, before stepDrawnCamera: copy the camera's words to draw with, from
+   * `data` (the camera's own, read under its lock, or N-701's copy of the logic frame drawn: logicCapture.js), and say
+   * which entity the camera follows, so the worker can hand its drawn pose to stepDrawnCamera.
+   * @param {Float32Array} data
+   * @returns {number} the followed entity's index, or -1 when the camera follows none
+   */
+  static readDrawnWords(data) {
+    const words = this._words;
+    if (!data || data.length < WORDS) {
+      words[this.IDX_FOLLOW_ENTITY] = 0;
+      return -1;
+    }
+    this._readWords(data, words);
+    return (words[this.IDX_FOLLOW_ENTITY] | 0) - 1;
   }
 
   /**
-   * Queue camera top-left for the packed followEntity pose.
-   * Snaps to packed + look-ahead lead. Ignores eased SAB cam so a newer
-   * pack does not add a pose-delta on top of an in-flight ease.
-   * No-op if follow() wrote last (slot 0) or pose missing.
-   * @param {number} camX
-   * @param {number} camY
-   * @param {Float32Array|null} poseX
-   * @param {Float32Array|null} poseY
-   * @param {{x?: number, y?: number}|null} [out]
-   * @returns {{x: number, y: number}}
+   * The worker that draws, once a drawn frame: the camera of the frame, from the words readDrawnWords copied. A follow
+   * eases from the last drawn frame toward the followed entity's drawn pose (`follow`) or the followed point, by its
+   * smoothing on `dtMs`, the time since that frame: k = 1 − (1 − smoothing)^(dtMs / 16.67), so it closes the same share a
+   * second at any frame rate, and smoothing 1 locks it. Its zoom eases toward targetZoom about the view's centre. A
+   * position set since the last frame is taken as it is, a zoom set about the centre; without a follow the view is the
+   * one set. An unturned view is held to the world. The result goes to `out` and, for the other threads' getters and
+   * screen helpers, to the drawn camera's words. Shake is not in it (advanceShake).
+   * @param {number} dtMs simulation ms since the last drawn frame
+   * @param {Float64Array} follow FOLLOW_INPUT: the followed entity as drawn
+   * @param {Float64Array} out [zoom, x, y, rotation]
+   * @returns {Float64Array} out
    */
-  static alignFollowCameraToLatchedPose(camX, camY, poseX, poseY, out) {
-    const dest = out || this._alignCamScratch;
-    dest.x = camX;
-    dest.y = camY;
-    if (!this._hasFollowEntityStamp() || !poseX || !poseY) return dest;
-    return this._alignToSnapshot(this._readFollowSnapshot(), poseX, poseY, dest);
-  }
-
-  /**
-   * Snap `dest` (a camera top-left) to a follow snapshot. Centers with the
-   * snapshot's zoom, the one packed next to it. No-op without a stamp.
-   */
-  static _alignToSnapshot(snap, poseX, poseY, dest) {
-    if (snap.slot <= 0) return dest;
-    const i = snap.slot - 1;
-    if (i < 0 || i >= poseX.length) return dest;
-    // The latched pose holds bodies only. An entity without one is drawn from
-    // Transform, which followEntity already put into the SAB camera: reading its
-    // (never published) pose slot centered the view on the world origin.
-    if (!(RigidBody.active && RigidBody.active[i])) return dest;
-    const zoom = snap.zoom || 1;
+  static stepDrawnCamera(dtMs, follow, out) {
+    const w = this._words;
+    const d = this._drawn;
     const cw = this._canvasWidth;
     const ch = this._canvasHeight;
-    if (!(cw > 0 && ch > 0 && zoom > 0)) {
-      dest.x += poseX[i] - snap.usedX;
-      dest.y += poseY[i] - snap.usedY;
-      return dest;
+    const dt = dtMs > 0 ? dtMs : 0;
+    const wordZoom = w[this.IDX_ZOOM] > 0 ? w[this.IDX_ZOOM] : 1;
+    const slot = w[this.IDX_FOLLOW_ENTITY] | 0;
+    const pointX = w[this.IDX_FOLLOW_X];
+    const pointY = w[this.IDX_FOLLOW_Y];
+    const following = slot > 0 || (pointX === pointX && pointY === pointY);
+    d[D_CLOCK] += dt;
+    if (!following || d[D_VALID] === 0 || w[this.IDX_POSITION_GEN] !== d[D_POSITION_GEN]) {
+      d[D_ZOOM] = wordZoom;
+      d[D_CX] = w[this.IDX_X] + cw / (2 * wordZoom);
+      d[D_CY] = w[this.IDX_Y] + ch / (2 * wordZoom);
+      d[D_VALID] = 1;
+    } else if (w[this.IDX_ZOOM_GEN] !== d[D_ZOOM_GEN]) {
+      d[D_ZOOM] = wordZoom;
     }
-    dest.x = poseX[i] + snap.leadX - cw / (2 * zoom);
-    dest.y = poseY[i] + snap.leadY - ch / (2 * zoom);
-    return dest;
-  }
+    d[D_POSITION_GEN] = w[this.IDX_POSITION_GEN];
+    d[D_ZOOM_GEN] = w[this.IDX_ZOOM_GEN];
+    if (following) this._easeDrawn(dt, slot, follow);
+    else d[D_TRACK] = 0;
 
-  /**
-   * The camera pre-render packs into the render queue, before shake: the SAB
-   * camera with followEntity snapped to the latched pose, then an unrotated
-   * view clamped to the world. Cull with this, not the SAB x/y, which can
-   * trail it by the follow ease.
-   * @param {Float32Array|null} poseX latched pose; null before the first publish
-   * @param {Float32Array|null} poseY
-   * @param {{zoom: number, x: number, y: number, rotation: number}} out
-   * @param {Float32Array|null} [data] the camera's words: its own (default), or N-701's copy of the logic frame pre-render
-   *   draws (logicCapture.js)
-   * @returns {{zoom: number, x: number, y: number, rotation: number}} out
-   */
-  static resolveDrawnCamera(poseX, poseY, out, data = this._data) {
-    if (!data) {
-      out.zoom = 1;
-      out.x = 0;
-      out.y = 0;
-      out.rotation = 0;
-      return out;
+    const zoom = d[D_ZOOM];
+    const rot = w[this.IDX_ROTATION] || 0;
+    if (!rot && this._worldWidth !== INF && this._worldHeight !== INF && cw > 0 && ch > 0) {
+      // The old top-left clamp, x in [0, max(0, worldWidth − viewWidth)], on the centre.
+      const halfW = cw / (2 * zoom);
+      const halfH = ch / (2 * zoom);
+      const maxCx = this._worldWidth - halfW > halfW ? this._worldWidth - halfW : halfW;
+      const maxCy = this._worldHeight - halfH > halfH ? this._worldHeight - halfH : halfH;
+      const cx = d[D_CX];
+      const cy = d[D_CY];
+      d[D_CX] = cx < halfW ? halfW : cx > maxCx ? maxCx : cx;
+      d[D_CY] = cy < halfH ? halfH : cy > maxCy ? maxCy : cy;
     }
-    // One snapshot for everything: x/y, zoom and the follow lead of one write.
-    const snap = this._readFollowSnapshot(data);
-    const zoom = snap.zoom;
-    const rot = data.length > this.IDX_ROTATION ? (data[this.IDX_ROTATION] || 0) : 0;
-    const aligned = this._alignCamScratch;
-    aligned.x = snap.camX;
-    aligned.y = snap.camY;
-    if (poseX && poseY && this._hasFollowEntityStamp()) this._alignToSnapshot(snap, poseX, poseY, aligned);
-    let x = aligned.x;
-    let y = aligned.y;
-    const worldWidth = this._worldWidth;
-    const worldHeight = this._worldHeight;
-    if (!rot && worldWidth !== Infinity && worldHeight !== Infinity && zoom > 0) {
-      const maxX = Math.max(0, worldWidth - this._canvasWidth / zoom);
-      const maxY = Math.max(0, worldHeight - this._canvasHeight / zoom);
-      x = Math.max(0, Math.min(x, maxX));
-      y = Math.max(0, Math.min(y, maxY));
-    }
-    out.zoom = zoom;
-    out.x = x;
-    out.y = y;
-    out.rotation = rot;
+    out[0] = zoom;
+    out[1] = d[D_CX] - cw / (2 * zoom);
+    out[2] = d[D_CY] - ch / (2 * zoom);
+    out[3] = rot;
+    this._publishDrawn(out);
     return out;
   }
 
+  /** stepDrawnCamera's follow: the drawn view one frame of `dt` ms closer to the followed entity or point. */
+  static _easeDrawn(dt, slot, follow) {
+    const w = this._words;
+    const d = this._drawn;
+    const s = w[this.IDX_FOLLOW_SMOOTHING] > 0 ? (w[this.IDX_FOLLOW_SMOOTHING] < 1 ? w[this.IDX_FOLLOW_SMOOTHING] : 1) : 0;
+    let tx = 0;
+    let ty = 0;
+    if (slot > 0) {
+      // Not in the drawn frame (despawned, not yet spawned): the view holds.
+      if (follow[FOLLOW_INPUT.ACTIVE] !== 1) {
+        d[D_TRACK] = 0;
+        return;
+      }
+      const look = w[W_LOOK];
+      let vx = 0;
+      let vy = 0;
+      if (look !== 0 && look === look) {
+        this._trackVelocity(slot, follow, dt);
+        vx = d[D_VX];
+        vy = d[D_VY];
+      } else {
+        d[D_TRACK] = 0;
+      }
+      const aim = this._deadzoneAim(
+        follow[FOLLOW_INPUT.X], follow[FOLLOW_INPUT.Y], d[D_CX], d[D_CY],
+        w[this.IDX_DEADZONE_X], w[this.IDX_DEADZONE_Y], w[this.IDX_ROTATION] || 0,
+      );
+      tx = aim.x + vx * look;
+      ty = aim.y + vy * look;
+    } else {
+      d[D_TRACK] = 0;
+      tx = w[this.IDX_FOLLOW_X];
+      ty = w[this.IDX_FOLLOW_Y];
+    }
+    const frames = dt / FRAME_MS_60;
+    const z0 = d[D_ZOOM];
+    const tz = w[this.IDX_TARGET_ZOOM];
+    if (tz > 0 && Math.abs(tz - z0) > 0.0001) {
+      // A softer approach for the zoom: smoothstep of the smoothing a 60 Hz frame.
+      const sz = s * s * (3 - 2 * s);
+      const kz = sz >= 1 ? 1 : 1 - Math.pow(1 - sz, frames);
+      const z = z0 + (tz - z0) * kz;
+      const minZoom = this.minZoom;
+      d[D_ZOOM] = z < minZoom ? minZoom : z > this._maxZoom ? this._maxZoom : z;
+    }
+    const k = s >= 1 ? 1 : 1 - Math.pow(1 - s, frames);
+    d[D_CX] += (tx - d[D_CX]) * k;
+    d[D_CY] += (ty - d[D_CY]) * k;
+  }
+
   /**
-   * The drawn camera for the screen helpers (isOnScreen, worldToScreen,
-   * screenToWorld, getViewportBounds), cached per realm. Every write of zoom,
-   * x/y, angle or the follow fields moves the lock counter, and
-   * bindDisplayPose drops the cache, so it is never stale. One compare on the
-   * hot path: isOnScreen runs per listener entity per frame. A plain test
-   * buffer has no lock and recomputes every call.
+   * The followed entity's velocity for the look-ahead, into the drawn state (px/s): a body's own, settled over
+   * LOOK_VELOCITY_MS; else its drawn motion over the clock of the logic frames it was drawn from (a frame drawn twice
+   * moves nothing and adds nothing), or this realm's own clock without one.
+   */
+  static _trackVelocity(slot, follow, dt) {
+    const d = this._drawn;
+    if (follow[FOLLOW_INPUT.HAS_VELOCITY] === 1) {
+      const vx = follow[FOLLOW_INPUT.VX];
+      const vy = follow[FOLLOW_INPUT.VY];
+      if (d[D_TRACK] !== slot || d[D_TIME_KIND] !== 0) {
+        d[D_TRACK] = slot;
+        d[D_TIME_KIND] = 0;
+        d[D_VX] = vx;
+        d[D_VY] = vy;
+        return;
+      }
+      const a = 1 - Math.exp(-dt / LOOK_VELOCITY_MS);
+      d[D_VX] += (vx - d[D_VX]) * a;
+      d[D_VY] += (vy - d[D_VY]) * a;
+      return;
+    }
+    const frameTime = follow[FOLLOW_INPUT.TIME];
+    const kind = frameTime === frameTime ? 1 : 2;
+    const t = kind === 1 ? frameTime : d[D_CLOCK];
+    const x = follow[FOLLOW_INPUT.X];
+    const y = follow[FOLLOW_INPUT.Y];
+    if (d[D_TRACK] !== slot || d[D_TIME_KIND] !== kind) {
+      d[D_TRACK] = slot;
+      d[D_TIME_KIND] = kind;
+      d[D_LAST_X] = x;
+      d[D_LAST_Y] = y;
+      d[D_LAST_T] = t;
+      d[D_VX] = 0;
+      d[D_VY] = 0;
+      return;
+    }
+    const gap = t - d[D_LAST_T];
+    if (!(gap > 0)) return;
+    const a = 1 - Math.exp(-gap / LOOK_VELOCITY_MS);
+    d[D_VX] += (((x - d[D_LAST_X]) * 1000) / gap - d[D_VX]) * a;
+    d[D_VY] += (((y - d[D_LAST_Y]) * 1000) / gap - d[D_VY]) * a;
+    d[D_LAST_X] = x;
+    d[D_LAST_Y] = y;
+    d[D_LAST_T] = t;
+  }
+
+  /** The drawn view (`out`: zoom, x, y) and the generations it took, into the drawn camera's words. */
+  static _publishDrawn(out) {
+    const data = this._data;
+    if (!data || data.length <= this.IDX_DRAWN_SEQ) return;
+    const seq = this._drawnSeq;
+    if (seq) {
+      Atomics.add(seq, 0, 1);
+      memoryFence();
+    }
+    data[this.IDX_DRAWN_ZOOM] = out[0];
+    data[this.IDX_DRAWN_X] = out[1];
+    data[this.IDX_DRAWN_Y] = out[2];
+    data[this.IDX_DRAWN_POSITION_GEN] = this._drawn[D_POSITION_GEN];
+    data[this.IDX_DRAWN_ZOOM_GEN] = this._drawn[D_ZOOM_GEN];
+    if (seq) Atomics.add(seq, 0, 1);
+  }
+
+  /**
+   * The drawn camera for the getters and the screen helpers (isOnScreen, worldToScreen, screenToWorld,
+   * getViewportBounds), cached per realm: the camera the worker that draws published, once it has taken every write
+   * made; until then the view those writes set. Every write moves the camera's lock counter and every drawn frame the
+   * drawn camera's, so the cache is never stale: two compares on the hot path (isOnScreen runs per listener entity per
+   * frame). A plain test buffer has no locks and resolves every call.
    * @returns {{zoom: number, x: number, y: number, rotation: number}}
    */
   static _drawnView() {
     const v = this._view;
     const seq = this._followSeq;
-    if (seq) {
-      // A plain read is enough for a staleness key; the recompute reads under the lock.
+    const drawnSeq = this._drawnSeq;
+    if (seq && drawnSeq) {
+      // Plain reads are enough for a staleness key; the resolve reads under the locks.
       const key = seq[0];
-      if (key === this._viewSeq) return v;
+      const drawnKey = drawnSeq[0];
+      if (key === this._viewSeq && drawnKey === this._viewDrawnSeq) return v;
       this._viewSeq = key;
+      this._viewDrawnSeq = drawnKey;
     }
-    return this.resolveDrawnCamera(this._poseX, this._poseY, v);
+    return this._resolveView(v);
+  }
+
+  /** _drawnView's resolve. */
+  static _resolveView(v) {
+    const data = this._data;
+    if (!data) {
+      v.zoom = 1;
+      v.x = 0;
+      v.y = 0;
+      v.rotation = 0;
+      return v;
+    }
+    const rot = data.length > this.IDX_ROTATION ? (data[this.IDX_ROTATION] || 0) : 0;
+    v.rotation = rot;
+    if (this._readDrawn() && this._drawnIsCurrent()) {
+      const r = this._drawnRead;
+      v.zoom = r[0];
+      v.x = r[1];
+      v.y = r[2];
+      return v;
+    }
+    const words = this._viewWords;
+    this._readWords(data, words);
+    const zoom = words[this.IDX_ZOOM] > 0 ? words[this.IDX_ZOOM] : 1;
+    let x = words[this.IDX_X];
+    let y = words[this.IDX_Y];
+    if (!rot && this._worldWidth !== INF && this._worldHeight !== INF) {
+      const maxX = Math.max(0, this._worldWidth - this._canvasWidth / zoom);
+      const maxY = Math.max(0, this._worldHeight - this._canvasHeight / zoom);
+      x = Math.max(0, Math.min(x, maxX));
+      y = Math.max(0, Math.min(y, maxY));
+    }
+    v.zoom = zoom;
+    v.x = x;
+    v.y = y;
+    return v;
   }
 
   /**
-   * Smoothly follow a target position (centers target on screen)
-   * Also lerps zoom toward targetZoom if set
-   * @param {number} targetX - Target X position in world coordinates
-   * @param {number} targetY - Target Y position in world coordinates
-   * @param {number} [smoothing] - Optional smoothing override (0-1)
-   * @param {number} [dtRatio] - Delta time ratio for frame-rate-independent smoothing
+   * Follow a point: from now on the view eases toward it (centred) every drawn frame, and its zoom toward targetZoom,
+   * until another follow, a position set or clearFollowTarget. Call it once, or every tick with a moving point.
+   * @param {number} targetX - World x
+   * @param {number} targetY - World y
+   * @param {number} [smoothing] - The share of the way closed a 60 Hz frame (0-1; 1 locks; default Camera.smoothing)
    */
-  static follow(targetX, targetY, smoothing, dtRatio) {
+  static follow(targetX, targetY, smoothing) {
+    if (!this._data) return;
     this._followWriteBegin();
     try {
-      this._clearFollowEntityStamp();
-      this._applyFollow(targetX, targetY, smoothing, dtRatio);
+      this._data[this.IDX_FOLLOW_ENTITY] = 0;
+      this._data[this.IDX_FOLLOW_X] = targetX;
+      this._data[this.IDX_FOLLOW_Y] = targetY;
+      this._data[this.IDX_FOLLOW_SMOOTHING] = this._followSmoothing(smoothing);
     } finally {
       this._followWriteEnd();
     }
   }
 
-  static _applyFollow(targetX, targetY, smoothing, dtRatio) {
-    if (!this._data) return;
-
-    this._data[3] = targetX;
-    this._data[4] = targetY;
-
-    const s = smoothing ?? this._smoothing;
-    const es = (dtRatio != null && dtRatio > 0) ? Math.min(s * dtRatio, 1.0) : s;
-
-    // Compute new zoom without writing to the shared buffer yet
-    const currentZoom = this._data[0];
-    let newZoom = currentZoom;
-    const tgtZoom = this._data[5];
-    if (tgtZoom > 0 && Math.abs(tgtZoom - currentZoom) > 0.0001) {
-      // smoothstep(es): softer zoom approach than linear blend
-      const esZoom = es * es * (3 - 2 * es);
-      newZoom = currentZoom + (tgtZoom - currentZoom) * esZoom;
-      newZoom = Math.max(this.minZoom, Math.min(this._maxZoom, newZoom));
-    }
-
-    // Keep world point under screen center fixed across the zoom change, then
-    // lerp only the remaining pan error toward the follow target.
-    const halfW0 = this._canvasWidth / (2 * currentZoom);
-    const halfH0 = this._canvasHeight / (2 * currentZoom);
-    const halfW1 = this._canvasWidth / (2 * newZoom);
-    const halfH1 = this._canvasHeight / (2 * newZoom);
-    const cx = this._data[1] + halfW0;
-    const cy = this._data[2] + halfH0;
-    const keepCenterX = cx - halfW1;
-    const keepCenterY = cy - halfH1;
-    const followX = targetX - halfW1;
-    const followY = targetY - halfH1;
-
-    const newX = keepCenterX + (followX - keepCenterX) * es;
-    const newY = keepCenterY + (followY - keepCenterY) * es;
-
-    // Clamp using the LOWER of old/new zoom so the position is valid for
-    // whichever zoom a cross-thread reader might observe (SAB race window).
-    const clampZoom = Math.min(currentZoom, newZoom);
-    const vpW = this._canvasWidth / clampZoom;
-    const vpH = this._canvasHeight / clampZoom;
-    const maxX = Math.max(0, this._worldWidth - vpW);
-    const maxY = Math.max(0, this._worldHeight - vpH);
-
-    // Write position BEFORE zoom so a reader that still sees the old zoom
-    // will never pair it with a position that exceeds its viewport bounds.
-    const rot = this._data.length > this.IDX_ROTATION ? this._data[this.IDX_ROTATION] : 0;
-    if (rot) {
-      this._data[1] = newX;
-      this._data[2] = newY;
-    } else {
-      this._data[1] = Math.max(0, Math.min(newX, maxX));
-      this._data[2] = Math.max(0, Math.min(newY, maxY));
-    }
-    this._data[0] = newZoom;
-  }
-
   /**
-   * Bind latched pose SoA from logic_worker (read-only). Pass nulls to clear.
-   * @param {Float32Array|null} x
-   * @param {Float32Array|null} y
-   * @param {Float32Array|null} rotC
-   * @param {Float32Array|null} rotS
-   * @param {number} [readyFrame=0] - poseSync readyFrame for this latch
-   */
-  static bindDisplayPose(x, y, rotC, rotS, readyFrame) {
-    this._poseX = x || null;
-    this._poseY = y || null;
-    this._poseRotC = rotC || null;
-    this._poseRotS = rotS || null;
-    this._poseReadyFrame = this._poseX ? (readyFrame | 0) : 0;
-    // A new pose moves a followed view; the screen helpers resolve it again.
-    this._viewSeq = -1;
-    if (!this._poseX) {
-      this._clearLookHold();
-      this._followPoseReady = 0;
-    }
-  }
-
-  static _clearLookHold() {
-    this._lookHoldIdx = -1;
-    this._lookHoldX = 0;
-    this._lookHoldY = 0;
-    this._lookHoldVx = 0;
-    this._lookHoldVy = 0;
-    this._lookHoldHasVel = false;
-  }
-
-  /**
-   * Resample HEAP vx/vy only when this entity's published pose xy changes.
-   * First sample copies; later publishes EMA so one noisy step does not spike look-ahead.
-   * Writes Camera._lookHoldVx/Vy.
-   */
-  static _poseLookVelocity(i, x, y) {
-    const poseChanged =
-      i !== this._lookHoldIdx || x !== this._lookHoldX || y !== this._lookHoldY;
-    if (poseChanged) {
-      const liveVx = RigidBody.vx ? RigidBody.vx[i] : 0;
-      const liveVy = RigidBody.vy ? RigidBody.vy[i] : 0;
-      if (!this._lookHoldHasVel || this._lookHoldIdx !== i) {
-        this._lookHoldVx = liveVx;
-        this._lookHoldVy = liveVy;
-        this._lookHoldHasVel = true;
-      } else {
-        const a = this._LOOK_HOLD_EMA;
-        this._lookHoldVx += (liveVx - this._lookHoldVx) * a;
-        this._lookHoldVy += (liveVy - this._lookHoldVy) * a;
-      }
-      this._lookHoldIdx = i;
-      this._lookHoldX = x;
-      this._lookHoldY = y;
-    }
-  }
-
-  /**
-   * Follow an entity using published pose xy when available, plus velocity look-ahead.
-   * Look-ahead vel is frozen to pose-xy publishes so it shares the sprite clock.
+   * Follow an entity: from now on the view eases every drawn frame toward where the entity is drawn (with a body or
+   * without one, with physics or without), plus its velocity × lookAheadSec, kept inside the deadzone, its zoom toward
+   * targetZoom; until another follow, a position set or clearFollowTarget. Call it once (in onSpawned) or every tick:
+   * the same. While the entity is not in the drawn frame the view holds.
    * @param {number} index - Entity index
-   * @param {number} [lookAheadSec=0]
-   * @param {number} [smoothing]
-   * @param {number} [dtRatio]
+   * @param {number} [smoothing] - The share of the way closed a 60 Hz frame (0-1; 1 locks; default Camera.smoothing)
+   * @param {number} [lookAheadSec=0] - How far ahead of the entity to look, in seconds of its velocity (a body's own;
+   *   without a body, its drawn motion)
    */
-  static followEntity(index, lookAheadSec, smoothing, dtRatio) {
-    if (index == null) return;
+  static followEntity(index, smoothing, lookAheadSec = 0) {
+    if (!this._data || index == null) return;
     const i = index | 0;
-    const poseX = this._poseX;
-    const look = lookAheadSec || 0;
-    let x;
-    let y;
-    let vx;
-    let vy;
-    const followsBody = !!(poseX && RigidBody.active && RigidBody.active[i]);
-    if (followsBody) {
-      x = poseX[i];
-      y = this._poseY[i];
-      if (look !== 0) {
-        this._poseLookVelocity(i, x, y);
-        vx = this._lookHoldVx;
-        vy = this._lookHoldVy;
-      } else {
-        vx = 0;
-        vy = 0;
-      }
-    } else {
-      x = Transform.x[i];
-      y = Transform.y[i];
-      vx = RigidBody.vx ? RigidBody.vx[i] : 0;
-      vy = RigidBody.vy ? RigidBody.vy[i] : 0;
-    }
-    const ready = this._poseReadyFrame | 0;
-    // Same pose snapshot as last follow: sprite is frozen. Do not ease the
-    // camera or the tilemap slides under the car (high-speed rAF lap hitch).
-    // Only a body's sprite waits for a physics publish: an entity without one
-    // moves with Transform every logic tick, and with nothing awake in the world
-    // the publish frame never changes, which held the camera where it was.
-    const publishFrozen = followsBody && ready > 0 && ready === this._followPoseReady;
-    this._followPoseReady = ready;
-    if (publishFrozen) {
-      this._followWriteBegin();
-      try {
-        this._stampFollowEntity(i, x, y);
-      } finally {
-        this._followWriteEnd();
-      }
-      return;
-    }
-    const aim = this._deadzoneAim(x, y);
+    if (i < 0) return;
+    const data = this._data;
     this._followWriteBegin();
     try {
-      this._stampFollowEntity(i, x, y);
-      this._applyFollow(aim.x + vx * look, aim.y + vy * look, smoothing, dtRatio);
+      data[this.IDX_FOLLOW_X] = Number.NaN;
+      data[this.IDX_FOLLOW_Y] = Number.NaN;
+      data[this.IDX_FOLLOW_ENTITY] = i + 1;
+      data[this.IDX_FOLLOW_SMOOTHING] = this._followSmoothing(smoothing);
+      if (data.length > this.IDX_LOOK_AHEAD) data[this.IDX_LOOK_AHEAD] = +lookAheadSec || 0;
     } finally {
       this._followWriteEnd();
     }
@@ -901,21 +963,18 @@ export class Camera {
     this._data[this.IDX_DEADZONE_Y] = halfHeight > 0 ? halfHeight : 0;
   }
 
-  /** @returns {{x: number, y: number}} */
-  static _deadzoneAim(entityX, entityY) {
+  /**
+   * Where the view's centre goes for an entity at (entityX, entityY): the centre (cx, cy) held while the entity is inside
+   * the deadzone (halfW × halfH about it, in the view's turned axes), else moved just enough to put it on the edge.
+   * @returns {{x: number, y: number}} a shared scratch
+   */
+  static _deadzoneAim(entityX, entityY, cx, cy, halfW, halfH, rot) {
     const dest = this._deadzoneScratch;
-    const data = this._data;
-    const halfW = data && data.length > this.IDX_DEADZONE_X ? data[this.IDX_DEADZONE_X] : 0;
-    const halfH = data && data.length > this.IDX_DEADZONE_Y ? data[this.IDX_DEADZONE_Y] : 0;
-    if (!(halfW > 0) && !(halfH > 0) || !data) {
+    if (!(halfW > 0) && !(halfH > 0)) {
       dest.x = entityX;
       dest.y = entityY;
       return dest;
     }
-    const zoom = data[this.IDX_ZOOM] || 1;
-    const cx = data[this.IDX_X] + this._canvasWidth / (2 * zoom);
-    const cy = data[this.IDX_Y] + this._canvasHeight / (2 * zoom);
-    const rot = this.rotation;
     if (!rot) {
       return deadzoneCenter(entityX, entityY, cx, cy, halfW, halfH, dest);
     }
@@ -947,7 +1006,7 @@ export class Camera {
     data[this.IDX_SHAKE_DUR] = durationMs > 0 ? durationMs : 0;
     // N-14: the only writer. The generation goes last (exact in a float32 up
     // to 2^24); the reader restarts its clock when it changes.
-    data[this.IDX_SHAKE_GEN] = (data[this.IDX_SHAKE_GEN] + 1) % 16777216;
+    data[this.IDX_SHAKE_GEN] = (data[this.IDX_SHAKE_GEN] + 1) % GEN_WRAP;
   }
 
   /**
@@ -989,29 +1048,19 @@ export class Camera {
   }
 
   /**
-   * Set zoom immediately and sync targetZoom so follow() does not lerp back.
+   * Set zoom immediately, about the view's centre, and targetZoom with it so a follow does not ease it back.
    * @param {number} targetZoom - Zoom level
    */
   static setZoom(targetZoom) {
     if (!this._data) return;
-    this.zoom = targetZoom;
-    this._data[this.IDX_TARGET_ZOOM] = this._data[this.IDX_ZOOM];
-  }
-
-  /** Pose generation followEntity last read. 0 until a pose is bound. */
-  static get poseReadyFrame() {
-    return this._poseReadyFrame | 0;
-  }
-
-  /** Pose xy the last followEntity accepted. Not the look-ahead point. */
-  static get followUsedX() {
-    if (!this._data || this._data.length <= this.IDX_FOLLOW_USED_X) return 0;
-    return this._data[this.IDX_FOLLOW_USED_X];
-  }
-
-  static get followUsedY() {
-    if (!this._data || this._data.length <= this.IDX_FOLLOW_USED_Y) return 0;
-    return this._data[this.IDX_FOLLOW_USED_Y];
+    this._followWriteBegin();
+    try {
+      this._adoptDrawn();
+      this._setZoomKeepCenter(targetZoom);
+      this._data[this.IDX_TARGET_ZOOM] = this._data[this.IDX_ZOOM];
+    } finally {
+      this._followWriteEnd();
+    }
   }
 
   /**
@@ -1096,10 +1145,22 @@ export class Camera {
   }
 
   /**
-   * Tick free-cam. Called by Scene after scene.update(), before Mouse.wheel reset.
-   * @param {number} [dtRatio]
+   * Tick free-cam. Called by Scene after scene.update(), before Mouse.wheel reset, every frame: its frame time is the
+   * time since the last call (wall ms, at most 100).
    */
-  static updateFree(dtRatio) {
+  static updateFree() {
+    const now = performance.now();
+    const last = this._freeLastNow;
+    this._freeLastNow = now;
+    const ms = now - last;
+    this._updateFree(ms === ms ? (ms > 100 ? 100 : ms > 0 ? ms : 0) : FRAME_MS_60);
+  }
+
+  /**
+   * updateFree for a frame of `frameMs` wall ms.
+   * @param {number} frameMs
+   */
+  static _updateFree(frameMs) {
     if (!this._free || !this._data) {
       this._freeZoomPaused = false;
       this._freeZoomAnchorX = null;
@@ -1109,7 +1170,8 @@ export class Camera {
 
     // panSpeed is px of screen per 60 Hz frame: a display of 144 Hz takes smaller steps, not a faster pan. The first
     // frame back from a hidden tab is long: 0.1 s of pan at most.
-    const panStep = (this._freePanSpeed / this.zoom) * (dtRatio > 0 ? Math.min(dtRatio, 6) : 1);
+    const frames = frameMs > 0 ? frameMs / FRAME_MS_60 : 0;
+    const panStep = (this._freePanSpeed / this.zoom) * (frames < 6 ? frames : 6);
     const arrows = this._freeArrows;
     let panX = 0;
     let panY = 0;
@@ -1147,7 +1209,7 @@ export class Camera {
     }
     this._freeZoomPaused = false;
 
-    const z0 = this._data[this.IDX_ZOOM];
+    const z0 = this.zoom;
     const zT = this._data[this.IDX_TARGET_ZOOM];
     const zooming = zT > 0 && z0 > 0 && Math.abs(zT - z0) > 0.0001;
     if (!zooming) {
@@ -1155,115 +1217,117 @@ export class Camera {
       this._freeZoomAnchorY = null;
     }
     if (!zooming || this._freeZoomAnchorX == null || !(this._canvasWidth > 0)) {
-      this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing, dtRatio);
+      this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing);
       return;
     }
 
-    this._zoomFreeTowardPointer(dtRatio, z0);
+    this._zoomFreeTowardPointer(frames);
   }
 
   /**
-   * Ease free-cam zoom while keeping _freeZoomAnchor under the same screen pixel.
-   * Shifts _freeFollow so WASD pan still eases in the zoomed frame.
-   * Zoom ease matches _applyFollow (smoothstep of the follow ease).
-   * @param {number} dtRatio
-   * @param {number} z0
+   * Ease free-cam zoom a frame (`frames` 60 Hz frames long) while keeping _freeZoomAnchor under the same screen pixel,
+   * here: the view is set (a position and a zoom write, no follow), so the worker that draws shows it as it is. Shifts
+   * _freeFollow so WASD pan still eases in the zoomed frame. The eases are a follow's: the smoothing a 60 Hz frame, its
+   * smoothstep for the zoom.
+   * @param {number} frames
    */
-  static _zoomFreeTowardPointer(dtRatio, z0) {
-    const s = this._freeSmoothing;
-    const es = (dtRatio != null && dtRatio > 0) ? Math.min(s * dtRatio, 1.0) : s;
-    const esZoom = es * es * (3 - 2 * es);
-    let z1 = z0 + (this._data[this.IDX_TARGET_ZOOM] - z0) * esZoom;
-    z1 = Math.max(this.minZoom, Math.min(this._maxZoom, z1));
-    if (!(z1 > 0) || z1 === z0) {
-      this.follow(this._freeFollowX, this._freeFollowY, this._freeSmoothing, dtRatio);
-      return;
-    }
-
-    const camX = this._data[1];
-    const camY = this._data[2];
-    const cw = this._canvasWidth;
-    const ch = this._canvasHeight;
-    const sx = (this._freeZoomAnchorX - camX) * z0;
-    const sy = (this._freeZoomAnchorY - camY) * z0;
-
-    this._freeFollowX += (sx - cw * 0.5) * (1 / z0 - 1 / z1);
-    this._freeFollowY += (sy - ch * 0.5) * (1 / z0 - 1 / z1);
-    if (this._worldWidth !== Infinity) {
-      this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
-    }
-    if (this._worldHeight !== Infinity) {
-      this._freeFollowY = Math.max(0, Math.min(this._freeFollowY, this._worldHeight));
-    }
-
-    const keepX = this._freeZoomAnchorX - sx / z1;
-    const keepY = this._freeZoomAnchorY - sy / z1;
-    const halfW1 = cw / (2 * z1);
-    const halfH1 = ch / (2 * z1);
-    const newX = keepX + (this._freeFollowX - halfW1 - keepX) * es;
-    const newY = keepY + (this._freeFollowY - halfH1 - keepY) * es;
-
-    const clampZoom = Math.min(z0, z1);
-    const maxX = Math.max(0, this._worldWidth - cw / clampZoom);
-    const maxY = Math.max(0, this._worldHeight - ch / clampZoom);
-
+  static _zoomFreeTowardPointer(frames) {
+    const s = this._freeSmoothing > 0 ? (this._freeSmoothing < 1 ? this._freeSmoothing : 1) : 0;
+    const es = s >= 1 ? 1 : 1 - Math.pow(1 - s, frames);
+    const sz = s * s * (3 - 2 * s);
+    const esZoom = sz >= 1 ? 1 : 1 - Math.pow(1 - sz, frames);
+    const data = this._data;
     this._followWriteBegin();
     try {
-      this._clearFollowEntityStamp();
-      this._data[3] = this._freeFollowX;
-      this._data[4] = this._freeFollowY;
-      // A turned view is not held to the world's edges, as in _applyFollow.
+      this._adoptDrawn();
+      const z0 = data[this.IDX_ZOOM] > 0 ? data[this.IDX_ZOOM] : 1;
+      let z1 = z0 + (data[this.IDX_TARGET_ZOOM] - z0) * esZoom;
+      z1 = Math.max(this.minZoom, Math.min(this._maxZoom, z1));
+      if (!(z1 > 0)) z1 = z0;
+
+      const camX = data[this.IDX_X];
+      const camY = data[this.IDX_Y];
+      const cw = this._canvasWidth;
+      const ch = this._canvasHeight;
+      const sx = (this._freeZoomAnchorX - camX) * z0;
+      const sy = (this._freeZoomAnchorY - camY) * z0;
+
+      this._freeFollowX += (sx - cw * 0.5) * (1 / z0 - 1 / z1);
+      this._freeFollowY += (sy - ch * 0.5) * (1 / z0 - 1 / z1);
+      if (this._worldWidth !== Infinity) {
+        this._freeFollowX = Math.max(0, Math.min(this._freeFollowX, this._worldWidth));
+      }
+      if (this._worldHeight !== Infinity) {
+        this._freeFollowY = Math.max(0, Math.min(this._freeFollowY, this._worldHeight));
+      }
+
+      const keepX = this._freeZoomAnchorX - sx / z1;
+      const keepY = this._freeZoomAnchorY - sy / z1;
+      const halfW1 = cw / (2 * z1);
+      const halfH1 = ch / (2 * z1);
+      const newX = keepX + (this._freeFollowX - halfW1 - keepX) * es;
+      const newY = keepY + (this._freeFollowY - halfH1 - keepY) * es;
+
+      const clampZoom = Math.min(z0, z1);
+      const maxX = Math.max(0, this._worldWidth - cw / clampZoom);
+      const maxY = Math.max(0, this._worldHeight - ch / clampZoom);
+
+      this._endFollow();
+      // A turned view is not held to the world's edges.
       const turned = this.rotation !== 0;
-      this._data[1] = turned ? newX : Math.max(0, Math.min(newX, maxX));
-      this._data[2] = turned ? newY : Math.max(0, Math.min(newY, maxY));
-      this._data[0] = z1;
+      data[this.IDX_X] = turned ? newX : Math.max(0, Math.min(newX, maxX));
+      data[this.IDX_Y] = turned ? newY : Math.max(0, Math.min(newY, maxY));
+      data[this.IDX_ZOOM] = z1;
+      this._bumpPositionGen();
+      this._bumpZoomGen();
     } finally {
       this._followWriteEnd();
     }
   }
 
   /**
-   * Get the current follow target position (if any)
-   * Reads from SharedArrayBuffer for cross-thread access
+   * What the camera follows: the followed entity where it is now, or the followed point; null when it follows nothing.
    * @param {{x?: number, y?: number}|null} [out]
-   * @returns {{x: number, y: number} | null} Follow target or null if not following
+   * @returns {{x: number, y: number} | null}
    */
   static getFollowTarget(out = null) {
-    if (!this._data) return null;
-
-    // Buffer layout: [zoom, x, y, followTargetX, followTargetY, targetZoom]
-    const targetX = this._data[3];
-    const targetY = this._data[4];
-
-    // NaN indicates no target set
-    if (!Number.isNaN(targetX) && !Number.isNaN(targetY)) {
-      const dest = out || Camera._followTargetScratch;
-      dest.x = targetX;
-      dest.y = targetY;
+    const data = this._data;
+    if (!data) return null;
+    const dest = out || Camera._followTargetScratch;
+    const slot = data[this.IDX_FOLLOW_ENTITY] | 0;
+    if (slot > 0) {
+      const i = slot - 1;
+      if (!Transform.x || i >= Transform.x.length) return null;
+      dest.x = Transform.x[i];
+      dest.y = Transform.y[i];
       return dest;
     }
-    return null;
+    const targetX = data[this.IDX_FOLLOW_X];
+    const targetY = data[this.IDX_FOLLOW_Y];
+    // NaN: no point followed
+    if (Number.isNaN(targetX) || Number.isNaN(targetY)) return null;
+    dest.x = targetX;
+    dest.y = targetY;
+    return dest;
   }
 
   /**
-   * Clear the follow target (stops following)
+   * Stop following: the view stays where it is drawn.
    */
   static clearFollowTarget() {
     if (!this._data) return;
     this._followWriteBegin();
     try {
-      // Stamp first: a reader that still sees the slot must not see a NaN target.
-      this._clearFollowEntityStamp();
-      // NaN indicates no target
-      this._data[3] = Number.NaN;
-      this._data[4] = Number.NaN;
+      this._adoptDrawn();
+      this._endFollow();
+      this._bumpPositionGen();
     } finally {
       this._followWriteEnd();
     }
   }
 
   /**
-   * Immediately set camera to center on a target (no smoothing)
+   * Centre the view on a point now (no smoothing). Ends a follow.
    * @param {number} targetX - Target X position in world coordinates
    * @param {number} targetY - Target Y position in world coordinates
    */
@@ -1273,23 +1337,21 @@ export class Camera {
     if (this._free) this.setFreeTarget(targetX, targetY);
     this._followWriteBegin();
     try {
-      this._clearFollowEntityStamp();
-
+      this._adoptDrawn();
       const zoom = this._data[0];
 
       // Account for zoom when centering
       this._data[1] = targetX - this._canvasWidth / (2 * zoom);
       this._data[2] = targetY - this._canvasHeight / (2 * zoom);
 
-      // Clamp to world bounds
-      this._clampToWorldBounds();
+      this._placed();
     } finally {
       this._followWriteEnd();
     }
   }
 
   /**
-   * Set camera position directly (top-left corner)
+   * Set the view's top-left now (no smoothing). Ends a follow.
    * @param {number} x - X position
    * @param {number} y - Y position
    */
@@ -1297,15 +1359,48 @@ export class Camera {
     if (!this._data) return;
     this._followWriteBegin();
     try {
-      this._clearFollowEntityStamp();
+      this._adoptDrawn();
       this._data[1] = x;
       this._data[2] = y;
-
-      // Clamp to world bounds
-      this._clampToWorldBounds();
+      this._placed();
     } finally {
       this._followWriteEnd();
     }
+  }
+
+  /**
+   * A saved camera (words 0..IDX_LOOK_AHEAD, as _savedWords gives them) back into this one: the view as it was saved
+   * (a position and a zoom write), what it followed, its zoom target, angle, deadzone, smoothing and look-ahead. Not the
+   * shake (one saved mid-shake has another generation, and the reader would play it again from its start), nor the
+   * generations or the lock. Clamped to this window, which may be bigger than the one it was saved in.
+   * @param {ArrayLike<number>} saved
+   */
+  static _applySaved(saved) {
+    const data = this._data;
+    if (!data || !saved) return;
+    const n = Math.min(data.length, saved.length);
+    this._followWriteBegin();
+    try {
+      for (let i = 0; i < n; i++) {
+        if (i === this.IDX_POSITION_GEN || i === this.IDX_ZOOM_GEN) continue;
+        if (i >= this.IDX_SHAKE_AMP && i <= this.IDX_SHAKE_GEN) continue;
+        if (i === this.IDX_FOLLOW_SEQ || i > this.IDX_LOOK_AHEAD) continue;
+        data[i] = saved[i];
+      }
+      this._bumpPositionGen();
+      this._bumpZoomGen();
+      this._reclamp();
+    } finally {
+      this._followWriteEnd();
+    }
+  }
+
+  /** The camera's words for a save: 0..IDX_LOOK_AHEAD, the lock's word as 0 (_applySaved). */
+  static _savedWords() {
+    if (!this._data) return null;
+    const out = Array.from(this._data.slice(0, this.IDX_LOOK_AHEAD + 1));
+    out[this.IDX_FOLLOW_SEQ] = 0;
+    return out;
   }
 
   /**
@@ -1317,7 +1412,7 @@ export class Camera {
    */
   static isOnScreen(worldX, worldY, margin = 0) {
     if (!this._data) return true;
-    // The drawn camera (followEntity snapped to the pose), cached per realm.
+    // The drawn camera, cached per realm.
     const v = this._drawnView();
     if (v.rotation) return this._isOnScreenTurned(worldX, worldY, margin);
 
@@ -1405,8 +1500,7 @@ export class Camera {
   }
 
   /**
-   * World box around the drawn view (the camera on screen, not the eased
-   * x/y). With a turned camera it is the box around the turned view.
+   * World box around the drawn view. With a turned camera it is the box around the turned view.
    * Writes into `out` when provided; otherwise reuses a static scratch object
    * (consume it before the next call).
    * @param {{left?: number, top?: number, right?: number, bottom?: number, width?: number, height?: number}|null} [out]
@@ -1445,6 +1539,6 @@ export class Camera {
   }
 }
 
-// The scene ends: its buffer, the pose views it bound, its zoom limit, smoothing and free camera go with it (every static
-// back to its load value).
+// The scene ends: its buffer, its zoom limit, smoothing, drawn camera and free camera go with it (every static back to
+// its load value).
 onSceneResetStatics(Camera);

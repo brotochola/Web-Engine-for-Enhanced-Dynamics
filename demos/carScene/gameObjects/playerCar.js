@@ -29,10 +29,10 @@ export class PlayerCar extends Car {
         // }
 
         this._handleInput();
-        this._updateCamera(dtRatio);
+        this._updateCamera();
     }
 
-    _updateCamera(dtRatio) {
+    _updateCamera() {
         const player = this.index;
         if (player === null) return;
         if (!Transform.active[player]) return;
@@ -43,7 +43,7 @@ export class PlayerCar extends Car {
             Math.max(0, (speed - SPEED_FOR_MIN_ZOOM) / (SPEED_FOR_MAX_ZOOM - SPEED_FOR_MIN_ZOOM))
         );
         Camera.targetZoom = ZOOM_AT_MIN_SPEED + speedT * (ZOOM_AT_MAX_SPEED - ZOOM_AT_MIN_SPEED);
-        Camera.followEntity(player, LOOK_AHEAD_SEC, CAMERA_FOLLOW_SMOOTH, dtRatio);
+        Camera.followEntity(player, CAMERA_FOLLOW_SMOOTH, LOOK_AHEAD_SEC);
     }
 
     /** W/S → forwardInput; A/D → turn */
