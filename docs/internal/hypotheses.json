@@ -16283,7 +16283,8 @@
         "R-1582",
         "R-1890",
         "R-2817",
-        "R-2972"
+        "R-2972",
+        "R-3023"
       ]
     },
     {
@@ -32071,7 +32072,8 @@
       "date": "2026-12-17",
       "refs": [],
       "records": [
-        "R-2999"
+        "R-2999",
+        "R-3024"
       ],
       "result": "",
       "id": "E-678",
@@ -61373,6 +61375,24 @@
       "commits": [
         "290eb24f"
       ]
+    },
+    {
+      "id": "R-3023",
+      "date": "2026-12-20",
+      "time": "18:43",
+      "timeFrom": "recorded",
+      "title": "The barrio's capacity: 27 500-40 000 people (physics or spatial), the whole view on the GTX, 7-11 % of it on the Radeon",
+      "verdict": "note",
+      "text": "The barrio's four capacity entries (6c6f1765), measured 2026-12-20 on main 1b2d8da4 to 11a37901 (all with N-705's Prop pool).\n- Method: runCapacity, the rule p99 ≤ 16.7 ms and 59 frames a second presented; warm-up 9 s, 10 s measured.\n- GPUs: GTX 1650 = the installed Chrome; Radeon = Playwright's Chromium on the integrated Radeon.\n- `people`: the people with bodies, on top of the barrio's 15 167 houses, trees, objects and cars.\n- `view`: the share of the barrio in view, with 5 000 people.\n\n| Entry | GTX WebGL | GTX WebGPU | Radeon WebGL | Radeon WebGPU |\n|---|---|---|---|---|\n| barrio (day), people | 40 000 (spatial0 p99 17.25 ms) | 30 000 (physics p99 18.88) | 27 500 (physics p99 18.38) | 34 000 (physics p99 21.5) |\n| barrioNight, people | 38 500 (physics p99 16.88) | 34 000 (physics p99 17.88) | 37 000 (spatial0 p99 19.37) | 34 000 (physics p99 19.06) |\n| barrioView (day), view | 0.8, the knob's max (nothing broke) | 0.8, max | 0.092 (drawn 58.76 fps) | 0.109 (drawn 58.24 fps) |\n| barrioViewNight, view | 0.8, max | 0.8, max | 0.071 (drawn 56.86 fps) | 0.077 (drawn 58.47 fps) |\n\nReading:\n- The people's edge is the simulation: physics, and spatial at the day's GTX WebGL cell. It sits at 27 500 to 40 000 people on both GPUs and backends; the spread between cells is the tail of one worker near its edge.\n- The view's edge is the GPU. On the GTX the whole knob holds. The Radeon drops frames past about 7 to 11 % of the barrio in view, by day and by night, on both backends.\n- cap-barrio-gtx-webgl-r2 (37 000) ran on 9adfba8c, a tree without N-705: not valid, and not needed (the first cell ran on 1b2d8da4)."
+    },
+    {
+      "id": "R-3024",
+      "date": "2026-12-20",
+      "time": "18:43",
+      "timeFrom": "recorded",
+      "title": "lpcCrowd capacity after E-678: 236 500 characters (logic0), the base 174 500 then the 2 GB wall",
+      "verdict": "note",
+      "text": "Capacity after the merge (runCapacity lpcCrowd, GTX 1650 WebGL, --start 160000, 2026-12-20):\n- Branch e678-engine-block (2bb6d797): 236 500 characters, limited by logic0 (p99 18.25 ms > 16.7).\n- Base 861c40a7: 174 500. The next step did not load: the 2 GB wall that Box2D and the engine block share.\n\nThe scene's edge moved from memory (about 180 000 characters, R-2999's premise) to a worker: about +35 % characters, the limit now the logic worker's tick."
     }
   ],
   "leads": [
