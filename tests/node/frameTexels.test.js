@@ -25,6 +25,11 @@ import {
 import { pixelDepthFragment, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { atlasTablesOf, packedFrame } from '../helpers/atlas.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { MAPS_UNSHADED } from '../../src/render/mapsTable.js';
+import { gbufAttributeWgsl } from '../../src/render/faceMap.js';
+import { glslProgramWgsl, runGlsl } from '../helpers/glslAsWgsl.mjs';
+import { frameTable, spriteGlslVertexRun, spritePixelRun, spriteVertexRun, withCpuFwidth } from '../helpers/spriteRun.mjs';
+import { wgslEntry, wgslInterpolation, wgslTexture } from '../helpers/wgslRun.mjs';
 
 const shader = (name) => readEngineShader(name);
 
@@ -183,24 +188,53 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
 });
 
 test('the depth programs read the bit after their own LUT read and the edge pass uses it, in both languages', () => {
+  // N-699: the programs run on the CPU (glslAsWgsl.mjs, spriteRun.mjs) instead of matching their lines. A frame is plain
+  // (vPlain 1) where the table's flags texel has its soft-or-glow bit clear: the table packed as the batch packs it, two
+  // groups of 96 frames a row (the flags texel found from the shaders' own row width); not where the bit is set, nor where
+  // the table has no flags texel, nor under an unshaded word (gbuf: aInstGbuf.x's bit 21). Which frames are soft flips
+  // from group to group and row to row, so a read of another group's or row's bit shows.
+  const n = 60000;
+  const soft = (i) => (i + Math.floor(i / 96) + Math.floor(i / 192)) % 2;
+  const lut = buildTextureLut(atlasOf(Array.from({ length: n }, (_, i) => (soft(i) ? FRAME_SOFT : 0))));
+  const { perRow, width, height } = textureLutLayout(n, 600);
+  assert.ok(perRow > TEX_LUT_FLAGS_PER_ROW, 'a second group a row');
+  const table = wgslTexture(width, height, packTextureLutRgba(lut, n, 600));
+  const UNSHADED_WORD = 2 ** 21;
+  const half = [0.3, 0.15, 0.05, 0.5];
   for (const gbuf of [false, true]) {
     const vert = pixelDepthVertex(shader('instancedSprite.vert.glsl'), { gbuf });
-    assert.match(vert, /flat out float vPlain;/);
-    const read = vert.indexOf('texelFetch(uTexLut, ivec2(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0)');
-    assert.ok(read > vert.indexOf('int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;'), 'after the shader\'s own table read');
-    assert.ok(vert.includes('lutSize.x > 3 * lutPerRow'), 'only when the table has the flags texel');
-    assert.ok(vert.includes('& 1u) == 0u) vPlain = 1.0;'), 'plain when the bit is clear');
-    assert.equal(vert.includes('if (((uint(aInstGbuf.x) >> 21u) & 1u) != 0u) vPlain = 0.0;'), gbuf, 'an unshaded word');
+    // With words, over the source that takes them, as the batch makes it (gbufAttributeWgsl).
+    const wgsl = pixelDepthWgsl(gbuf ? gbufAttributeWgsl(shader('instancedSprite.wgsl')) : shader('instancedSprite.wgsl'), { gbuf });
+    const plain = (t, { word = 0, lutTexture = table } = {}) => {
+      const gl = spriteGlslVertexRun(vert, { aInstTexId: t }, { resources: { uTexLut: lutTexture }, inputs: { aInstGbuf: [word, 0, 0] } }).vPlain;
+      const gpu = spriteVertexRun(wgsl, { aInstTexId: t, aInstGbuf: [word, 0, 0], weedInstance: 0 }, { resources: { uTexLut: lutTexture } }).vPlain;
+      assert.equal(gl, gpu, `frame ${t}: the GLSL's as the WGSL's`);
+      return gl;
+    };
+    for (const t of [0, 1, 100, 101, 190, 193, 59999]) assert.equal(plain(t), 1 - soft(t), `gbuf ${gbuf}: frame ${t}`);
+    assert.equal(plain(0, { lutTexture: frameTable(8, 8) }), 0, 'a table without the flags texel');
+    assert.equal(plain(0, { word: UNSHADED_WORD }), gbuf ? 0 : 1, 'an unshaded word');
+    // Flat, in both languages (location 14 in the WGSL).
+    assert.equal(wgslInterpolation(glslProgramWgsl(vert, 'vertex'), 'weedGlslMain').outputs.vPlain, 'flat');
+    assert.deepEqual(wgslEntry(wgsl, 'mainVert').outputs.vPlain, { at: 14, type: 'f32' });
+    assert.equal(wgslInterpolation(wgsl, 'mainVert').outputs.vPlain, 'flat');
+    // The edge pass: an opaque texel of an unshaded frame (the maps table's mark) it draws, unless the frame is plain (the
+    // opaque pass's own pixels); a soft texel it draws either way, a clear one never.
     const edge = pixelDepthFragment(shader('instancedSprite.frag.glsl'), { edge: true, gbuf });
-    assert.match(edge, /flat in float vPlain;/);
-    assert.match(edge, /if \(ad <= 0\.0 \|\| \(ad >= 0\.5 && vPlain > 0\.5\)\) discard;/);
-    assert.doesNotMatch(pixelDepthFragment(shader('instancedSprite.frag.glsl'), { gbuf }), /vPlain/, 'the opaque pass does not read it');
-    const wgsl = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf });
-    assert.match(wgsl, /@location\(14\) @interpolate\(flat\) vPlain: f32,/);
-    assert.ok(wgsl.indexOf('textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0)') > wgsl.indexOf('let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);'));
-    assert.ok(wgsl.includes('& 1u) == 0u) { out.vPlain = 1.0; }'));
-    assert.equal(wgsl.includes('if (((u32(aInstGbuf.x) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }'), gbuf);
-    assert.match(wgsl, /ad <= 0\.0 \|\| \(ad >= 0\.5 && in\.vPlain > 0\.5\)/);
+    assert.equal(wgslInterpolation(glslProgramWgsl(edge, 'fragment', { fwidth: 1 }), 'weedGlslMain').inputs.weedIn_vPlain, 'flat');
+    const vary = { vLocal: [0.5, 0.5], vColor: [1, 1, 1, 1], vWorld: [0, 0], vAtlasUV: [0, 0, 1, 1], vRepeat: [0, 0, 0], vPlace: [0.5, 0.5] };
+    for (const [alpha, isPlain, drawn] of [[1, 0, true], [1, 1, false], [0.3, 1, true], [0.3, 0, true], [0, 0, false]]) {
+      const texel = [0.5, 0.5, 0.5, alpha];
+      const more = { vPlain: isPlain, vMapsWin: [0, 0, MAPS_UNSHADED, 0] };
+      const gl = runGlsl(edge, 'fragment', { ...vary, ...more }, { uTexture: wgslTexture(1, 1, new Float32Array(texel)) }, { fwidth: 1, pick: true });
+      assert.equal(gl.discarded, !drawn, `gbuf ${gbuf}: alpha ${alpha}, plain ${isPlain} (GLSL)`);
+      assert.equal(spritePixelRun(withCpuFwidth(wgsl, 1), 'mainFragEdge', more, { texel }).discarded, !drawn, `alpha ${alpha}, plain ${isPlain} (WGSL)`);
+    }
+    // The opaque pass's own fragment does not read it.
+    const opaque = glslProgramWgsl(pixelDepthFragment(shader('instancedSprite.frag.glsl'), { gbuf }), 'fragment', { fwidth: 1 });
+    assert.equal('weedIn_vPlain' in wgslEntry(opaque, 'weedGlslMain').inputs, false, 'the opaque pass does not read it');
+    assert.equal(spritePixelRun(withCpuFwidth(wgsl, 1), 'mainFrag', { vPlain: 1 }, { texel: half }).discarded,
+      spritePixelRun(withCpuFwidth(wgsl, 1), 'mainFrag', { vPlain: 0 }, { texel: half }).discarded, 'nor the WGSL\'s');
   }
 });
 
