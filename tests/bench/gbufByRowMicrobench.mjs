@@ -132,7 +132,7 @@ export async function run({ rows = 20000, layers = 16, entities = 24000, frames 
   const packMs = medianMs(pack, frames);
   const readMs = medianMs(read, frames);
   read();
-  const u = new Uint32Array(out.buffer, 0, n * 3);
+  const u = new Uint32Array(out.buffer, out.byteOffset, n * 3);
   let check = 0;
   for (let k = 0; k < u.length; k++) check = (Math.imul(check, 31) + u[k]) >>> 0;
   return {
