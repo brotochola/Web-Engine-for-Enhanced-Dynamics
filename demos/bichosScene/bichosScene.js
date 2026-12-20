@@ -280,38 +280,6 @@ export class BichosScene extends WEED.Scene {
     }
   }
 
-  update(dtRatio, deltaTime, accumulatedTime, frameNumber) {
-
-    // // if (Mouse.wheel != 0) {
-    // Camera.setZoom(Camera.zoom * (1 - Mouse.wheel * 0.01));
-    // // }
-
-    // Camera.follow(Mouse.x, Mouse.y, 0.01);
-
-    // if (this.keyboard) {
-    //   if (this.keyboard.w) {
-    //     Camera.y -= 10;
-    //   }
-    //   if (this.keyboard.s) {
-    //     Camera.y += 10;
-    //   }
-    //   if (this.keyboard.a) {
-    //     Camera.x -= 10;
-    //   }
-    //   if (this.keyboard.d) {
-    //     Camera.x += 10;
-    //   }
-    // }
-    // if (frameNumber % (60 * 10) === 0) {
-    //   this.printFPS()
-    // }
-
-    // // console.log(dtRatio, deltaTime, accumulatedTime, frameNumber)
-    // if (frameNumber % 300 === 0) {
-    //   this.createNavGridForTheFlowField()
-    // }
-  }
-
   // ========================================
   // SPAWNING HELPERS
   // ========================================
