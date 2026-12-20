@@ -37,6 +37,7 @@ export class KeyedStatics {
    * @param {KeyedStatics|null} o.owner a follower's owner's (null: the statics are this batch's own)
    * @param {Float32Array} o.rows the statics' copy a dense rewrite passes through (empty for a follower)
    * @param {number} o.capacity the batch's instances
+   * @param {number} o.queueRows N-704: the queue rows it packs (a row's statics sent once, whatever its layers)
    * @param {Float32Array} o.gbufOut E-387: where the pack writes the instances' G-buffer words (empty: none)
    * @param {ArrayBufferLike} o.buffer the render-queue memory the regions are in
    * @param {object|null} o.helper the statics helper (make, upload, scatter; on WebGPU writeRange, maxStorageBytes)
@@ -46,7 +47,7 @@ export class KeyedStatics {
    * @param {import('./arenaCopy.js').ArenaCopy} o.copy the batch's copies into it
    * @param {object} o.counts the batch's keyedCounts, which the statics' sends are counted in
    */
-  constructor({ keyed, owner, rows, capacity, gbufOut, buffer, helper, useWebGpu, gpuPack, arena, copy, counts }) {
+  constructor({ keyed, owner, rows, capacity, queueRows, gbufOut, buffer, helper, useWebGpu, gpuPack, arena, copy, counts }) {
     const k = keyed;
     const own = owner === null;
     this._owner = owner;
@@ -135,8 +136,9 @@ export class KeyedStatics {
     this.source = own ? null : owner.source;
     this.height = own ? 0 : owner.height;
     // DX-ONEPATH step 2: room for the updates of the most rows any batch that shares these statics packs (`updateRows`:
-    // a custom layer may hold more rows than the entities' queue); a follower's go through its owner's.
-    const updateRows = k && own ? Math.max(capacity, k.updateRows | 0) : 0;
+    // a custom layer may hold more rows than the entities' queue); a follower's go through its owner's. N-704: rows, not
+    // instances: the pack sends a piece root's statics once for all its layers.
+    const updateRows = k && own ? Math.max(queueRows | 0, k.updateRows | 0) : 0;
     const updateWords = updateRows * GPU_KEYED_ROW_WORDS;
     this._sharedUpdates = updateWords > 0 ? new Uint32Array(buffer, k.updatesByte, updateWords) : new Uint32Array(0);
     const updateCopy = (updateWords > 0 && arena && arena.f32(updateWords)) || new Float32Array(updateWords);

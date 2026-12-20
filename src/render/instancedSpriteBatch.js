@@ -120,18 +120,33 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * @param {number} maxItems
  * @param {object|null} keyed the batch's `keyed` option
  * @param {boolean} indexed
+ * @param {number} [queueRows=maxItems] N-704: the batch's `queueRows` option, by which its poses and updates are sized
  * @returns {number}
  */
-export function batchArenaFloats(maxItems, keyed, indexed) {
+export function batchArenaFloats(maxItems, keyed, indexed, queueRows = maxItems) {
   if (keyed !== null) {
+    const rows = batchQueueRows(maxItems, queueRows);
     return maxItems * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS + OPAQUE_KEYED_ROW_FLOATS)
-      + poseBlockFloats(maxItems) * POSE_BLOCKS
+      + poseBlockFloats(rows) * POSE_BLOCKS
       + Math.max(gpuIndexedStaticRows(maxItems), keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS
       + (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS
-      + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
+      + Math.max(rows, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + GPU_KEYED_TEX_WORDS + GPU_KEYED_TINT_WORDS);
   }
   return maxItems * SPLIT_POSE_FLOATS
     + (indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0);
+}
+
+/**
+ * N-704: the queue rows a batch of `capacity` instances draws (its `queueRows` option: at most the capacity, the
+ * capacity when not given).
+ * @param {number} capacity
+ * @param {number} queueRows
+ * @returns {number}
+ */
+function batchQueueRows(capacity, queueRows) {
+  const cap = Math.max(1, capacity | 0);
+  const rows = queueRows | 0;
+  return rows > 0 && rows < cap ? rows : cap;
 }
 
 /**
@@ -592,6 +607,9 @@ export class InstancedSpriteBatch {
    * @param {import('./repeatPrograms.js').RepeatPrograms|null} [opts.repeatPrograms=null] - N-563: the programs a split
    *   batch draws a frame with when a sprite in it repeats its texture (null: an atlas without mip levels, or rows that
    *   never repeat one)
+   * @param {number} [opts.queueRows=0] - N-704: the rows of the queue a split batch draws, when its `capacity` instances
+   *   are more (a piece character's row draws its layers): its poses (fetched by queue row) and its keyed updates (a
+   *   row's statics sent once) take these rows. 0: the capacity
    */
   constructor({
     capacity,
@@ -624,8 +642,11 @@ export class InstancedSpriteBatch {
     keyShare = null,
     heightScaleY = 0,
     repeatPrograms = null,
+    queueRows = 0,
   }) {
     this.capacity = Math.max(1, capacity | 0);
+    // N-704: the queue rows its frames draw (at most its instances), by which its poses and keyed updates are sized.
+    this.queueRows = batchQueueRows(this.capacity, queueRows);
     // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
     // streams without keys), so it needs the statics helper.
     this.split = !!split;
@@ -713,7 +734,7 @@ export class InstancedSpriteBatch {
     // programs fetch its pose from uPoses, the queue's own pose columns (batch/keyedPoses.js: POSE_BLOCKS blocks of
     // poseBlock floats). The pose stream gathered in the painter's order it replaced (16 bytes a drawn row read at random)
     // kept WebGPU's keyed pack at 2.2 ms a call in Predator light3d against WebGL's 1.6.
-    const poseBlock = this.split ? poseBlockFloats(this.capacity) : 0;
+    const poseBlock = this.split ? poseBlockFloats(this.queueRows) : 0;
     if (this.keyed) keyedByRowNeeds(label, this._gpuPack, statics, shaders, useWebGpu, poseBlock);
     // DX-ONEPATH step 2: a follower that reads its owner's poses (keyShare.poses: the same queue, the same block), and so
     // keeps none of its own: it shares its owner's (poses, below).
@@ -778,7 +799,7 @@ export class InstancedSpriteBatch {
     // and their updates' copies; a follower's pack is its own, its statics its owner's.
     this.keyedStatics = new KeyedStatics({
       keyed: k, owner: keyOwner !== null ? keyOwner.keyedStatics : null, rows: rowStatics, capacity: this.capacity,
-      gbufOut: this._sharedGbuf, buffer: buf, helper: statics, useWebGpu, gpuPack: this._gpuPack, arena,
+      queueRows: this.queueRows, gbufOut: this._sharedGbuf, buffer: buf, helper: statics, useWebGpu, gpuPack: this._gpuPack, arena,
       copy: this._arena, counts: this.keyedCounts,
     });
     // DX-ONEPATH step 2: a follower's statics take each slot's G-buffer word from its owner's columns, never instance words
