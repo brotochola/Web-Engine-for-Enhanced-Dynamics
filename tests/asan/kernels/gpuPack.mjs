@@ -23,7 +23,7 @@
  * DX-GPUANIM phase 6: the by-row keyed packs (pack_sprites_keyed_rows and its G-buffer forms) with `pieces` and the queue's
  * pieces column (roots of 0 to 255 layers, the instances' streams in blocks of exactly what the expansion writes, capacities
  * under, at and over the instances so the drop path runs), and opaque_keyed_rows / opaque_keyed_slots over u32 row words
- * (row | layer << 24).
+ * (row | layer << 24); E-690: with the cover's slices, and opaque_keyed_cover (the slices alone).
  * DX-ONEPATH item 4: the keyed caster scan with the casters' records (casterWaysGroup): ShadowCaster's, DirectionalSprite's
  * and the sheets' columns each in a block of exactly its entities (DirectionalSprite's fewer), the records' region at its
  * product size, the update list a block of exactly the room the case gives it (0 to every caster), keys past the records
@@ -45,6 +45,8 @@ const FNS = {
   // E-479, E-569, DX-GPUANIM phase 6: the opaque pass's rows of a keyed frame (u32 row words), with their keys or the slots alone.
   opaqueKeyedRows: 'opaque_keyed_rows',
   opaqueKeyedSlots: 'opaque_keyed_slots',
+  // E-690: the opaque rows' cover alone, some of its slices.
+  opaqueKeyedCover: 'opaque_keyed_cover',
   castersKeyedScan: 'pack_casters_keyed_scan',
   // E-331: the keyed caster scan that also writes the stamp's x, y and bounds.
   castersKeyedScanXy: 'pack_casters_keyed_scan_xy',
@@ -1508,8 +1510,9 @@ const OPAQUE_MASK = 3;
  * opaque_keyed_rows and opaque_keyed_slots over `slots` instances of a queue of fewer rows (several instances a row, a
  * layer above bit 24 on most): each form at counts of 1 to all the slots, its inputs and outputs in blocks of exactly the
  * count (the row words, the slot keys, the rows written: 3 floats an opaque instance, the slots 1), with the cover asked
- * for on alternate counts. Forms: the rows kernel (each row's word, key and slot) and the slot kernel (the slots alone), both
- * from the same row words.
+ * for on alternate counts (E-690: every slice of 16, then one slice of 3, 7 or 16 in turn, the results' doubles written up
+ * to their end). Forms: the rows kernel (each row's word, key and slot), the slot kernel (the slots alone), both from the
+ * same row words, and E-690's cover alone (opaque_keyed_cover, a slice or all of them on every count).
  */
 function opaqueCase(S, seed, o) {
   return async (ctx) => {
@@ -1553,31 +1556,40 @@ function opaqueCase(S, seed, o) {
       return v;
     };
     let rows = 0;
-    const forms = o.forms ?? ['rows', 'slots'];
+    const forms = o.forms ?? ['rows', 'slots', 'cover'];
     for (const form of forms) {
       let j = 0;
       for (const n of counts(ctx.quick)) {
-        const cover = (j++ & 1) === 0 ? new Float64Array(1) : null;
-        const outs = cover ? [['cover', cover]] : [];
+        // E-690: every slice, none, one slice of 3, none, one of 7, none, one of 16 (the last), ...
+        const turn = j++;
+        const asked = form === 'cover' || (turn & 1) === 0;
+        const slices = turn % 8 === 0 ? 16 : [3, 7, 16][(turn >> 1) % 3];
+        const parts = asked ? new Float64Array(slices) : null;
+        const first = turn % 8 === 0 ? 0 : (turn * 5) % slices;
+        const count = turn % 8 === 0 ? slices : 1;
+        const outs = parts ? [['cover slices', parts]] : [];
         let call;
         if (form === 'rows') {
           const w = inMemory(Uint32Array, words, n, 'row words');
           const s = inMemory(Float32Array, keys, n, 'slot keys');
           const out = session.alloc(Float32Array, n * 3, 'opaque rows');
           outs.push(['opaque rows', out]);
-          call = () => [C.opaqueKeyedRowsWasm(P.b, q, w, s, n, texels, area, OPAQUE_MASK, tables, out, cover)];
-        } else {
+          call = () => [C.opaqueKeyedRowsWasm(P.b, q, w, s, n, texels, area, OPAQUE_MASK, tables, out, parts, first, count)];
+        } else if (form === 'slots') {
           const w = inMemory(Uint32Array, words, n, 'row words');
           const out = session.alloc(Float32Array, n, 'opaque slots');
           outs.push(['opaque slots', out]);
-          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, w, n, texels, area, OPAQUE_MASK, tables, out, cover)];
+          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, w, n, texels, area, OPAQUE_MASK, tables, out, parts, first, count)];
+        } else {
+          const w = inMemory(Uint32Array, words, n, 'row words');
+          call = () => [C.opaqueKeyedCoverWasm(P.b, q, w, n, texels, area, OPAQUE_MASK, tables, parts, first, count)];
         }
         const mismatch = dual(session, P, outs, call);
         if (mismatch) return { calls: P.counter.n, rows, mismatch: `${form}, ${n} slots: ${mismatch}` };
         rows += n;
       }
     }
-    const want = forms.map((f) => (f === 'rows' ? 'opaqueKeyedRows' : 'opaqueKeyedSlots'));
+    const want = forms.map((f) => ({ rows: 'opaqueKeyedRows', slots: 'opaqueKeyedSlots', cover: 'opaqueKeyedCover' })[f]);
     return { calls: P.counter.n, rows, mismatch: ranExports(P, want) };
   };
 }
@@ -1595,7 +1607,7 @@ function opaqueGroup(S, quick) {
     add('mixed, again', { kind: 'mixed', queueRows: 2000, slots: 2000, frames: 100, areas: 100 });
     add('a frame table of 3 frames', { kind: 'mixed', frames: 3, areas: 2 });
   }
-  return { label: 'DX-GPUANIM phase 6: opaque_keyed_rows and opaque_keyed_slots (u32 row words)', cases };
+  return { label: 'DX-GPUANIM phase 6: opaque_keyed_rows and opaque_keyed_slots (u32 row words); E-690: opaque_keyed_cover', cases };
 }
 
 // --- DX-ONEPATH item 4: the keyed caster scan with the casters' records ----------------------------------------------
