@@ -20,7 +20,7 @@ const HULL = 1;
 const TURRET = 2;
 const BARREL = 3;
 
-/** The child walk's composition of a body-less child (src/core/childLinks.js walk), into its float32 Transform. */
+/** The child walk's composition of a body-less child (wasm/childCompose.c; tests/reference/childWalk.mjs), into its float32 Transform. */
 function walkCompose(c) {
   const p = Transform.parent[c];
   const lr = Transform.localRotation[c];

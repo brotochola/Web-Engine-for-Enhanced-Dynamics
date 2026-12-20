@@ -1,9 +1,9 @@
 /**
  * The child walk's bench cases (N-711), browser-safe: childComposeMicrobench.mjs runs them in Node, chrome/childCompose.mjs
  * in Chrome (chromeKernel.mjs). One world of root parents and their children in a shared wasm memory, its columns laid
- * as Transform's (`layout`), walked by ChildLinks.compose in JavaScript (src/core/childLinks.js walk) or on
- * wasm/childCompose.c (the fixture module, the engine module's twin) through childComposeClient.js connectChildKernel,
- * its list in a childWalk region. One op = one frame: the root parents move (not timed), then the walk (timed).
+ * as Transform's (`layout`), walked by the JavaScript walk the kernel replaced (tests/reference/childWalk.mjs, on a
+ * ChildLinks' list) or by ChildLinks.compose on wasm/childCompose.c (the fixture module, the engine module's twin) through
+ * childComposeClient.js connectChildKernel, its list in a childWalk region. One op = one frame: the root parents move (not timed), then the walk (timed).
  *
  * shape: pairs (one child per parent: a turret on its tank), fan (four per parent), chain (chains of four: a child of a
  * child...), mixed (pairs with every eighth child kinematic: the kernel's _mixed walk).
@@ -20,6 +20,7 @@ import { ChildLinks } from '../../src/core/childLinks.js';
 import { LINK_ORPHAN_CAP, LINK_VERSION, LINK_WORDS } from '../../src/components/transformLayout.js';
 import { childWalkBytes, childWalkViews } from '../../src/core/childWalkLayout.js';
 import { connectChildKernel } from '../../src/core/childComposeClient.js';
+import { composeReference } from '../reference/childWalk.mjs';
 
 const NONE = 0xffff;
 const TWO_PI = 6.283185307179586;
@@ -119,8 +120,8 @@ function moveRoots(w, tree, f, turning) {
   for (let k = 0; k < kids.length; k++) w.localRot[kids[k]] = ((f * 0.021 + kids[k] * 0.003) % 2) - 1;
 }
 
-/** The JavaScript: a ChildLinks bound to `w`'s columns, as logic binds Transform's. */
-function jsWalker(w, total) {
+/** A ChildLinks bound to `w`'s columns, as logic binds Transform's. */
+function linksOn(w, total) {
   const words = new Int32Array(new SharedArrayBuffer(LINK_WORDS * 4));
   words[LINK_VERSION] = 1;
   const links = new ChildLinks();
@@ -145,6 +146,12 @@ function jsWalker(w, total) {
   return links;
 }
 
+/** The JavaScript walk the kernel replaced, on a ChildLinks' list (its compose as it was). */
+function jsWalker(w, total) {
+  const links = linksOn(w, total);
+  return { links, count: links.count, compose: () => composeReference(links) };
+}
+
 /** The kernel on `w`, as logic binds it: a ChildLinks on the same columns, its list in a childWalk region after w's. */
 async function wasmWalker(memory, wasmBytes, w, total) {
   const { instance } = await WebAssembly.instantiate(wasmBytes, { env: { memory } });
@@ -159,7 +166,7 @@ async function wasmWalker(memory, wasmBytes, w, total) {
     walkMixed32: e.compose_children_mixed_u32,
     region: childWalkViews(memory.buffer, regionByte, total),
   };
-  const links = jsWalker(w, total);
+  const links = linksOn(w, total);
   if (!connectChildKernel(links, kernel)) throw new Error('a column is not in the kernel\'s memory');
   links.refresh();
   return links;

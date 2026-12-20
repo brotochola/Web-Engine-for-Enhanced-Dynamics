@@ -1,7 +1,7 @@
 /**
- * Kernel: logic's walk of the entity trees (N-711), both as shipped: ChildLinks.compose in JavaScript (src/core/childLinks.js
- * walk), and on wasm/childCompose.c (tests/fixtures/wasm/childCompose.wasm, the engine module's twin) through
- * childComposeClient.js connectChildKernel. The cases are childComposeCases.mjs's (shapes, index orders, column layouts);
+ * Kernel: logic's walk of the entity trees (N-711): wasm/childCompose.c (tests/fixtures/wasm/childCompose.wasm, the engine
+ * module's twin) through childComposeClient.js connectChildKernel, as shipped, and the JavaScript walk it replaced
+ * (tests/reference/childWalk.mjs). The cases are childComposeCases.mjs's (shapes, index orders, column layouts);
  * chrome/childCompose.mjs runs them in Chrome. One op = one frame. Checksum: FNV-1a over every child's x, y, rotation,
  * rotC, rotS and z after the last frame.
  *

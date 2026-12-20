@@ -1,8 +1,8 @@
-// N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c), for the logic workers. The kernel reads
-// and writes Transform's columns where the scene keeps them, the engine block, and walks the child list in the block's
-// childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
-// offsets, written by each worker with the same values. A scene without the engine block, or with one of the columns
-// outside it, keeps ChildLinks' walk in JavaScript (childLinks.js walk, the kernel's twin; said once beside the block).
+// N-711: logic's walk of the entity trees in WebAssembly (wasm/childCompose.c), the logic workers' only one. The kernel
+// reads and writes Transform's columns where every scene keeps them, the engine block, and walks the child list in the
+// block's childWalk region (childWalkLayout.js), which every logic worker shares; its table there holds the columns' byte
+// offsets, written by each worker with the same values. Without the block, or with one of the columns outside it,
+// nothing walks (ChildLinks says so once).
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -13,7 +13,7 @@ const WALKS = ['compose_children', 'compose_children_mixed', 'compose_children_u
 
 /**
  * The kernel on the engine block's memory and the childWalk region's views, at the end of a logic worker's init; null
- * when the scene has no engine block (its walk stays JavaScript's).
+ * when the scene has no engine block (a load that failed).
  * @param {WebAssembly.Memory | null} memory
  * @param {{ childWalkByte: number, entities: number } | null} collect its layout (renderQueueMemory.js collectLayout)
  */
@@ -46,7 +46,7 @@ export function childComposeKernelOf(k, memory, collect) {
 
 /**
  * `links` on the kernel: its list in the shared region and the kernel's table written for the columns it is bound to
- * now (bind, bindPose); the JavaScript walk when one of those columns is not in the kernel's memory. Again whenever a
+ * now (bind, bindPose); no walk when one of those columns is not in the kernel's memory. Again whenever a
  * column moves (logic binds Transform's pose on Box2D's memory at box2dReady).
  * @param {import('./childLinks.js').ChildLinks} links
  * @param {NonNullable<Awaited<ReturnType<typeof loadChildComposeKernel>>>} kernel
