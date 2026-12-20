@@ -24440,7 +24440,8 @@
         "R-2961",
         "R-2967",
         "R-2968",
-        "R-2971"
+        "R-2971",
+        "R-2983"
       ]
     },
     {
@@ -32888,6 +32889,24 @@
       ],
       "statusText": "Seen 2026-12-19 in childComposeMicrobench (N-711): 4096 parents and 4096 children, each child 4096 slots from its parent, its columns 16 KB (a multiple of 4 KB) from its parent's: the walk took 278 us a frame in JavaScript and 337 in WebAssembly; with 4000 of each, 84 and 56. Every column of a component is entityCount * 4 bytes (rounded to a line), so with a count that is a multiple of 1024 every column starts at the same address modulo 4096: a store to x[i] and a load of y[i] in the same iteration match too. Not measured beyond the walk: which hot loops in which scenes (counts of 4096, 8192, 16384...) pay it.",
       "next": "Premise first: a kernel or scene loop that stores a column and loads another, timed at a count that is a multiple of 1024 and at one that is not (the walk's case in childComposeMicrobench --children 4096 vs 4000; then a same-index loop, the spatial publish or the collect). If it pays, offset each column's start by a cache line times its index in the component (transformLayout's and the components' column layouts), so no two columns share an address modulo 4096."
+    },
+    {
+      "date": "2026-12-19",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "id": "N-713",
+      "title": "The sprite batch's keyed statics rows and the layers' key base sized by queue rows, not sprite instances (~840 B a piece character after N-704)",
+      "aliases": [
+        "keyRows by queue rows",
+        "N-704 rest",
+        "glow tail keyBase owner queue rows"
+      ],
+      "statusText": "Found by the releases lane while doing N-704 (branch releases, 2026-12-19): after N-704 a piece character still takes about 840 B of render-queue part (plus the GPU statics rows) for keyRows and the layers' key base, which count instances where queue rows suffice (a row's statics are sent once whatever its layers). The glow tail's keyBase line (instancedSpriteBatch.js, owner.capacity used as the owner's queue rows) runs every frame, so the change touches a per-frame path.",
+      "next": "After the releases branch merges: size keyRows and the key base by queue rows; the glow tail's keyBase from the owner's queue rows. engineBlockSizes.mjs on lpcCrowd ?variety=8 for the bytes (N-704 left 2 986 B per character, the wall at ~674 000), test:node + test:demos, and an ABAB on lpcCrowd and keyedPack 385 000 (owner renderer) for the per-frame line."
     }
   ],
   "records": [
@@ -60439,6 +60458,15 @@
       "title": "No bug: the sun map's card skips a render's frame on both backends by design, its columns cast it",
       "verdict": "answered",
       "text": "**answered: no bug.** The N-699 note behind this row (\"sunMapWgsl over the raw shadow shader clips a frame with a render\nbase\") says the sun map's card program sends a render's frame off the map (clipOff), not that it reads a wrong frame:\n\"clips\" is the clip-off, not an animation clip.\n\n- That skip is the design, the same on both backends: sunMapWgsl and sunMapVertex insert the same clause at\n  `weed:sunCard` (`sunKind >= 3 || sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0)`), WGSL\n  through clipOff, GLSL through `gl_Position = vec4(2.0, 2.0, 0.0, 1.0)`. The columns programs (sunMapColumnsWgsl,\n  sunMapColumnsVertex) cast exactly those frames: their `solid` is the same clause.\n- No render falls between the two: a render without a height map is written with F.CARD (packedTables.js: CONTACT |\n  CARD | MAPLESS), so its base's second float is negative and its card is kept (frameBase.js N-412: it casts its card,\n  never columns).\n- Production builds the map programs only over the keyed forms (pixi/shadowMaps.js, latheShadowMap.js), where a piece's\n  layer zeroes its base before that clause on both backends (spriteIndexed.js: `if (weedPiece) aInstBase = vec2(0.0);`\n  and `if (weedCast.on) { aInstBase = vec2<f32>(0.0); }` at `weed:afterAnchor`). The raw shader's form runs only in\n  sunShadowMap.test.js, which already holds both cases on the CPU (a render's frame clipped; a render whose sheet casts its\n  card for the sun lands where renderLanding says).\n\nNo code changed, no capture: nothing differs between the twins to picture."
+    },
+    {
+      "id": "R-2983",
+      "date": "2026-12-19",
+      "time": "21:44",
+      "timeFrom": "recorded",
+      "title": "F2: the sprite batch split into src/render/batch/* (6 classes), merged; no worker 3 % worse in keyedPack, keyedPack with Pixi packing, Predator, bunnyMark 595 000",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene**: F2 of BACKLOG_END_PLAN (stage 6 item 5, the big classes): InstancedSpriteBatch (src/render/instancedSpriteBatch.js, 4 183 lines) split into classes of its own under src/render/batch/ (arenaCopy, batchOpaquePass, batchRing, keyedPoses, keyedScatter, keyedStatics); the batch keeps 2 949 lines. What runs per frame is unchanged: each hot loop moved whole with its fields, behind one property load. Branch f2-batch-split (8 commits on f66752ee), merged into main as 6da80ddf on 2026-12-19.\n\nABAB against f66752ee, 4 pairs each, --src, both sides from worktrees, owner Pixi (renderer):\n- keyedPack 385 000: NEUTRAL (renderer 3.51 → 3.45 ms, under the floor; preRender 12.57 → 13.16 ms, +2.7 % worse 2/4, cv 6/11 %).\n- keyedPack 385 000, Pixi packing: KEPT (renderer 6.09 → 5.58 ms, -4.6 % worse 0/4; preRender -6.3 %; logic -8.5 %, cv 15/12 %).\n- Predator: NEUTRAL (every worker under the floor, within ±6 %).\n- bunnyMark 595 000: KEPT (renderer 7.91 → 7.51 ms, -3.7 % worse 1/4; preRender -4.7 %; logic -4.6 %). Run while the owner played a game; it is redone in the night queue and a note follows.\nNo worker 3 % worse in any scene (plan rule 3). Suites on main + F2 before the merge: lint 0, test:node 5123 pass / 0 fail, test:demos 227; the overlap with the shadow-edges merge (shader tests and F2's 30 test files) 205 of 205 on the merged tree."
     }
   ],
   "leads": [
