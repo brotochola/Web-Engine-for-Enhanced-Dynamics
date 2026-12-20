@@ -5,7 +5,8 @@
 // batch's own program is the vertex-depth one and the twin is not drawn: one walk over the instances. Checked on real
 // batches (both backends, the plain, indexed and by-row programs): which instances each opaque draw that runs keeps, as
 // its vertex stage decides it (the cull in its source, evaluated for a frame with heights and one without), so that every
-// instance is drawn by exactly one of them, and the walks a frame makes.
+// instance is drawn by exactly one of them, and the walks a frame makes. N-699: the vertex stages run on the CPU for a
+// frame with heights and one without (spriteRun.mjs), and the fragments' depth output is read by reflection.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -14,39 +15,38 @@ import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instan
 import { MAPS_HEIGHTS, MAPS_TWIN, packMapsTable } from '../../src/render/mapsTable.js';
 import { atlasTablesOf } from '../helpers/atlas.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+import { glslProgramWgsl } from '../helpers/glslAsWgsl.mjs';
+import { mapsTable as twinTable, spriteGlslVertexRun, spriteRowVertexRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { wgslEntry } from '../helpers/wgslRun.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
-const GLSL_FLAT_CULL = 'if (!twinHeights(vMapsWin)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);';
-const GLSL_HEIGHTS_CULL = 'if (twinHeights(vMapsWin)) {\n    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);';
-const WGSL_FLAT_CULL = 'if (!twinHeights(out.vMapsWin)) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }';
-const WGSL_HEIGHTS_CULL = 'if (twinHeights(out.vMapsWin)) {\n    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);';
-
-/** A program's vertex source on either backend. */
-function vertexOf(shader) {
-  if (shader.glProgram) return shader.glProgram.vertex;
-  return shader.gpuProgram.vertex.source;
-}
-
 /**
- * Whether the program's vertex stage keeps an instance whose frame has heights (`heights`), or one without: the cull its
- * source carries (pixelDepth.js cullGlsl and its WGSL), the instance sent off screen when it holds.
+ * Whether the program's vertex stage keeps an instance whose frame has heights (`heights`), or one without: its vertex
+ * run for a corner of queue row 7 (the by-row forms; the plain and indexed ones take the instance as theirs), whose maps
+ * table marks the frame (MAPS_HEIGHTS) or not; an instance it does not keep goes off screen (2, 2, 2).
  */
-function keeps(shader, heights) {
-  const v = vertexOf(shader);
-  const flat = v.includes(GLSL_FLAT_CULL) || v.includes(WGSL_FLAT_CULL);
-  const tall = v.includes(GLSL_HEIGHTS_CULL) || v.includes(WGSL_HEIGHTS_CULL);
-  assert.ok(!(flat && tall), 'one cull a program');
-  if (flat) return heights;
-  if (tall) return !heights;
-  return true;
+function keeps(batch, shader, heights) {
+  const options = { poseBlock: batch.poses.block, resources: { uMapsLut: twinTable(heights ? MAPS_HEIGHTS : 0) } };
+  let out;
+  if (shader.glProgram) out = spriteGlslVertexRun(shader.glProgram.vertex, { aQuad: [1, 1] }, { ...options, row: 7 });
+  else {
+    const source = shader.gpuProgram.vertex.source;
+    const byRow = 'aInstRow' in wgslEntry(source, shader.gpuProgram.vertex.entryPoint).inputs;
+    out = byRow ? spriteRowVertexRun(source, { aQuad: [1, 1] }, options) : spriteVertexRun(source, { aQuad: [1, 1] }, options);
+  }
+  const [x, y, z] = out.gl_Position ?? out.position;
+  return !(x === 2 && y === 2 && z === 2);
 }
 
-/** Whether the program's pixels write their own depth (the frames with heights), or keep the vertex's (early depth). */
+/** Whether the program's pixels write their own depth (the frames with heights), or keep the vertex's (early depth): an
+ * output at the builtin frag_depth (GLSL's gl_FragDepth). */
 function writesPixelDepth(shader) {
-  if (shader.glProgram) return shader.glProgram.fragment.includes('gl_FragDepth');
-  return /fn mainFrag\(in: VertexOut\) -> WeedDepthOut/.test(shader.gpuProgram.fragment.source);
+  const fragment = shader.glProgram
+    ? { source: glslProgramWgsl(shader.glProgram.fragment, 'fragment'), entryPoint: 'weedGlslMain' }
+    : shader.gpuProgram.fragment;
+  return Object.values(wgslEntry(fragment.source, fragment.entryPoint).outputs).some((o) => o.at === 'frag_depth');
 }
 
 /** The statics helper of a split batch on each backend (its keyed programs read the statics). */
@@ -95,7 +95,7 @@ function opaqueDraws(batch, shader) {
 function assertEachOnce(batch, shader, label, heightFrames) {
   const draws = opaqueDraws(batch, shader);
   for (const heights of heightFrames ? [true, false] : [false]) {
-    const by = draws.filter((s) => keeps(s, heights));
+    const by = draws.filter((s) => keeps(batch, s, heights));
     assert.equal(by.length, 1, `${label}: an instance ${heights ? 'with' : 'without'} heights drawn once`);
     assert.equal(writesPixelDepth(by[0]), heights, `${label}: its depth ${heights ? 'from its pixels' : 'from its vertices'}`);
   }
@@ -164,7 +164,7 @@ test('without faces, height frames change nothing: one opaque program over every
       for (const x of [...batch.ring.rows, ...batch.ring.slots]) x.update = () => {};
       commit(batch, 4);
       assert.equal(batch.vdepthMesh, null);
-      assert.ok(keeps(batch._rowShader, true) && keeps(batch._rowShader, false));
+      assert.ok(keeps(batch, batch._rowShader, true) && keeps(batch, batch._rowShader, false));
       assert.ok(writesPixelDepth(batch._rowShader));
       assert.equal(batch.setHeightFrames(!heightFrames), false, 'nothing made again without faces');
     }
