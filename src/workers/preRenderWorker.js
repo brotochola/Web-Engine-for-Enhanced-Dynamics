@@ -1166,7 +1166,6 @@ class PreRenderWorker extends AbstractWorker {
      */
     latchPhysicsPose() {
         this._latchPose();
-        this._composeChildren();
         if (this.renderQueuePoseReady) this.renderQueuePoseReady[0] = this._poseReadyFrame;
         // E-197: this queue shows the newer of the input logic has acted on (bodiless entities, read live) and the one
         // the latched pose was stepped with.
@@ -1310,6 +1309,7 @@ class PreRenderWorker extends AbstractWorker {
         this.selectWriteBuffers();
         this.latchPhysicsPose();
         this._latchCapture();
+        this._composeChildren();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
         // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
@@ -2637,7 +2637,9 @@ class PreRenderWorker extends AbstractWorker {
      * parent's drawn pose (_displayPose: the latched pose, interpolated under preRender.interpolation) in a pass of its
      * own, so _displayPose gives a child that pose rather than its live Transform, which logic composed from the
      * parent's pose at the end of its frame. With no link, a word read. A list logic rewrites meanwhile: the children are
-     * drawn at their live pose this frame.
+     * drawn at their live pose this frame. After _latchCapture: with a logic frame held, a child whose parent is drawn
+     * from that frame too (no body, not composed here itself) is left at the pose logic composed in it, which its
+     * local pose of then made (N-701); one under a body, at any depth, still follows its drawn parent.
      */
     _composeChildren() {
         const words = Transform.links;
@@ -2659,6 +2661,9 @@ class PreRenderWorker extends AbstractWorker {
         const list = Transform.childList;
         const parent = Transform.parent;
         const active = Transform.active;
+        // A parent drawn apart from Transform's columns: a body (held), else every parent (live: active, tested first).
+        const rb = this._rbActive;
+        const drawnApart = this._captureBound ? (rb ? rb : mark) : active;
         const localX = Transform.localX;
         const localY = Transform.localY;
         const localRot = Transform.localRotation;
@@ -2674,6 +2679,7 @@ class PreRenderWorker extends AbstractWorker {
             if (!(c >= 0 && c < n)) continue;
             const p = parent[c];
             if (!(p < none) || active[c] !== 1 || active[p] !== 1) continue;
+            if (drawnApart[p] !== 1 && mark[p] !== 1) continue;
             this._displayPose(p, pose);
             const t = c * 3;
             const lr = localRot[c];

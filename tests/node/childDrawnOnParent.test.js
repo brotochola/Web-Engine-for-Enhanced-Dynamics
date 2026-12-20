@@ -217,3 +217,46 @@ test('a parent the collect leaves out (no sprite) still places its child from it
   const hull = { x: Math.fround(212), y: Math.fround(300), c: Transform.rotC[HULL], s: Transform.rotS[HULL], z: 0 };
   assertOn({ ...rows, [HULL]: hull }, TURRET, HULL, 'the turret on the hull\'s pose as the collect read it');
 });
+
+test('N-701: with a logic frame held, a body-less child is drawn at the pose logic composed in it, though its local pose moved on since', async () => {
+  const { pre, m } = await world();
+  moveHull(200, 300, 0.5);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  // Transform's columns are the held frame's copy (_latchCapture); logic has since animated the turret's local pose.
+  const turret = [Transform.x[TURRET], Transform.y[TURRET], Transform.rotC[TURRET], Transform.rotS[TURRET]];
+  const barrel = [Transform.x[BARREL], Transform.y[BARREL], Transform.rotC[BARREL], Transform.rotS[BARREL]];
+  Transform.localX[TURRET] = 14;
+  Transform.localRotation[TURRET] = 0.9;
+  pre._captureBound = true;
+  let rows;
+  try {
+    rows = frame(pre, m);
+  } finally {
+    pre._captureBound = false;
+  }
+  assert.equal(pre._childMarkedCount, 0, 'none composed again here');
+  assert.deepEqual([rows[TURRET].x, rows[TURRET].y, rows[TURRET].c, rows[TURRET].s], turret, 'the turret as logic composed it');
+  assert.deepEqual([rows[BARREL].x, rows[BARREL].y, rows[BARREL].c, rows[BARREL].s], barrel, 'and its barrel');
+});
+
+test('N-701: with a logic frame held, a child under a body still follows its parent\'s drawn pose, and its own child too', async () => {
+  const { pre, m } = await world();
+  moveHull(200, 300, 0.5);
+  walkCompose(TURRET);
+  walkCompose(BARREL);
+  const rb = new Uint8Array(N);
+  rb[HULL] = 1;
+  pre._rbActive = rb;
+  pre._captureBound = true;
+  let rows;
+  try {
+    rows = frame(pre, m, () => moveHull(208, 296, 0.6));
+  } finally {
+    pre._captureBound = false;
+    pre._rbActive = null;
+  }
+  assert.equal(pre._childMarkedCount, 2, 'the turret on the body, the barrel on the turret');
+  assertOn(rows, TURRET, HULL, 'the turret on the drawn hull');
+  assertOn(rows, BARREL, TURRET, 'the barrel on the drawn turret');
+});
