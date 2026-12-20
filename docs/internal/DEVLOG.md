@@ -11,7 +11,7 @@ Demos are how the engine gets tested. They are not the product. The engine is th
 v0.23.0 gathers the backlog's last days (the entries of 17, 18 and 19 December below: physics queries answered the
 next frame, Ray and the grid answering as Box2D does, bunnyMark's renderer a third lighter, things attached to a
 sprite drawn where it is), the night of the 20th (the next entry: Pixi copying only what moved, a character in a
-quarter of the memory) and the work on the APC demo, this entry.
+quarter of the memory) and the work on the APC demo and on the picture logic hands pre-render (E-692), this entry.
 
 **A turret that stays on its hull, with physics or without (N-700, N-701, N-711, N-712).** The owner's APC demo
 shook: the hull, moved by `this.x` in its tick, and its turret, a body-less child, trembled under a following camera,
@@ -40,6 +40,27 @@ physics off; the turret's offset from its hull is 0 in every frame. Filmed besid
 frame drops the turret: the "vanish" was the shake. The APC scene is a demo now. The debug overlay draws the same
 held frame (N-718): the owner saw the selected APC's box still shaking around the steady sprite, because the box came
 from logic's newest frame.
+
+**The picture copies only what moved (E-692).** The whole copy cost 7 µs a frame for every 1 000 live entities,
+moving or not: 3.5 ms at 500 000. Swapping buffers instead would have needed two names for every pose (one to read,
+one to write) or a logic that waits for pre-render, and the owner wanted neither. So the pose is read as always
+(`Transform.x[i]`) and written only through Transform's methods (`setPosition`, `setX`, `setRotation`, the new
+`moveBy`) or the entity's setters, and each write marks the entity in a byte beside `life`. The capture turns the marks
+into one pending bit per slot and copies only those entities: an entity that moved once is copied three times, then
+never again until it moves. A column written by index (`Transform.x[i] = v`) is read by logic but not drawn,
+so the types declare the pose columns read-only, a lint rule names the write, and the debug build names the
+class once. Bodies are still copied whole, since physics writes their pose without marks (E-695 takes them out).
+
+What it buys and what it costs, measured: 600 000 bunnies with 90 % standing still, logic's frame 5.5 → 2.1 ms (−62 %),
+the renderer and pre-render a few per cent lighter too, the browser's CPU a frame −12 %. bunnyMark, where every bunny
+moves every frame without a body, pays for the method and the mark: logic +15 % at 400 000 (6.6 → 7.5 ms). Chrome's
+profile showed why the first try cost +20 %: two small helpers that read "is physics there? any static scenery?"
+stayed calls in Chrome although Node inlined them; two shared words read inline made `setPosition` itself inlined
+into the bunnies' loop. What is left is that loop reloading Transform's columns for every bunny. Predator, whose
+crowd has bodies and is still copied whole, did not move (logic 0.83 → 0.86 ms, every worker within noise). The probes
+stayed where N-701 left them: no frame missed, the turret's offset from its hull 0 in all 601. A review before
+the merge found a slot that could keep an old pose one frame in three after a pause; it was fixed with a test that
+fails without the fix.
 
 **The camera follows what is drawn.** `Camera.followEntity(index, smoothing, lookAheadSec)` and `Camera.follow(x, y,
 smoothing)` are one call each: the follow is a mode, eased once a drawn frame in pre-render toward where the entity
