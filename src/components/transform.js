@@ -433,18 +433,27 @@ export class Transform extends Component {
     const a = SETTER_ARGS64;
     a[0] = c;
     a[1] = s;
-    rotationCSAt(i, componentBitsAt(i));
+    rotationCSAt(i, poseBitsAt(i));
   }
 
   /**
    * E-692: move entity i by (dx, dy): its x and y read, added to and written back, as `Transform.x[i] += dx` would (the
    * same float32), with what setPosition does (a body's SET_TRANSFORM, the static scenery counter, the mark the capture
-   * copies by). Nothing for (0, 0). A child's is refused, with the warning.
+   * copies by). Nothing for (0, 0). A child's is refused, with the warning. In a scene with no physics ring, no static
+   * type and no link, the two columns and the mark and nothing else, as setPosition.
    * @param {number} i - entity index
    * @param {number} dx - px
    * @param {number} dy - px
    */
   static moveBy(i, dx, dy) {
+    const T = TransformClass;
+    if ((POSE_WORK[0] | POSE_WORK[1] | T.links[LINK_COUNT]) === 0) {
+      if (dx === 0 && dy === 0) return;
+      T.x[i] += dx;
+      T.y[i] += dy;
+      T._poseMoved[i] = 1;
+      return;
+    }
     const a = SETTER_ARGS64;
     a[0] = dx;
     a[1] = dy;

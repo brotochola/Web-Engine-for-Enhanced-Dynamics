@@ -60,7 +60,7 @@ test('E-692: Transform\'s pose methods mark the entity moved, and not for the va
   });
 });
 
-test('E-692: with no link, no physics and no static type, setPosition writes its columns and the mark, nothing more', () => {
+test('E-692: with no link, no physics and no static type, setPosition and moveBy write their columns and the mark, nothing more', () => {
   withMarks((w, moved) => {
     bindCommandRing(null);
     bindStaticTypes([{ entityType: 0, isStatic: false }]);
@@ -70,6 +70,20 @@ test('E-692: with no link, no physics and no static type, setPosition writes its
     assert.equal(moved[2], 1);
     assert.equal(Transform.x[2], 5.5);
     assert.equal(Transform.y[2], Math.fround(6.6));
+    // moveBy the same way, x[i] += dx bit for bit; nothing for (0, 0).
+    const ref = Float32Array.of(Transform.x[2], Transform.y[2]);
+    for (const d of [0.1, 1e-7, -3.3]) {
+      ref[0] += d;
+      ref[1] -= d;
+      moved.fill(0);
+      Transform.moveBy(2, d, -d);
+      assert.equal(Transform.x[2], ref[0], `x after += ${d}`);
+      assert.equal(Transform.y[2], ref[1], `y after -= ${d}`);
+      assert.equal(moved[2], 1, 'moveBy, plain, marks');
+    }
+    moved.fill(0);
+    Transform.moveBy(2, 0, 0);
+    assert.equal(moved[2], 0, 'moveBy(0, 0), plain, marks nothing');
     // A link in the scene: the whole work, which refuses a child's write.
     const warned = [];
     const hook = Transform._poseWriteIgnored;
@@ -77,8 +91,9 @@ test('E-692: with no link, no physics and no static type, setPosition writes its
     try {
       Transform.writeLink(3, 1, 0);
       Transform.setPosition(3, 1, 1);
+      Transform.moveBy(3, 1, 1);
       assert.equal(Transform.x[3], 0, 'a child\'s write refused');
-      assert.deepEqual(warned, [3]);
+      assert.deepEqual(warned, [3, 3]);
     } finally {
       Transform._poseWriteIgnored = hook;
       Transform.clearLink(3);
