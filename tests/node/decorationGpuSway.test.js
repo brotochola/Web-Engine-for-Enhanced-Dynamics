@@ -23,7 +23,7 @@ import { gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex, pixelDepthWgsl } from
 import { spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { SWAY_IMPULSE, SWAY_LOOP, SWAY_LOOP_SKEW, SWAY_OFF, SWAY_SKEW_C } from '../../src/util/decorationSway.js';
 import { glslAsWgsl } from '../helpers/glslAsWgsl.mjs';
-import { MATRICES, frameTable, mapsTable, staticsRow, wgslCall } from '../helpers/spriteRun.mjs';
+import { MATRICES, frameTable, mapsTable, spriteGlslVertexRun, staticsRow, wgslCall } from '../helpers/spriteRun.mjs';
 import { runWgsl, wgslEntry, wgslResources, wgslStruct, wgslTexture } from '../helpers/wgslRun.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -325,6 +325,21 @@ function decoRowRun(source, { slot, key, statics, u, quad = [1, 1], gbufZ = -1e3
   return runWgsl(source, 'mainVert', pick(given, inputs), pick(all, declared)).out;
 }
 
+/**
+ * decoRowRun for a WebGL program (spriteGlslVertexRun): the copy an RGBA32UI texture, the statics their rows end to end;
+ * its outputs under the WGSL's names (gl_Position as position, the depth foot vFootFloor as vDepthFoot's x).
+ */
+function glslDecoRowRun(source, { slot, key, statics, u, quad = [1, 1], gbufZ = -1e30 }) {
+  const resources = {
+    uStatics: wgslTexture(statics.length / 4, 1, new Uint32Array(statics)), uDecoCopy: wgslTexture(DECO_COPY_TEX_WIDTH, 1, u),
+    uMapsLut: mapsTable(MAPS_HEIGHTS),
+  };
+  const { gl_Position: position, vFootFloor, ...out } = spriteGlslVertexRun(source, {}, {
+    uniforms: ROW_UNIFORMS, resources, inputs: { aQuad: quad, aInstRow: (DECO_ROW_MARK | slot) >>> 0, aInstSlot: key, aInstGbuf: [0, 0, gbufZ] },
+  });
+  return vFootFloor === undefined ? { position, ...out } : { position, vDepthFoot: [vFootFloor], ...out };
+}
+
 // DX-GPUDECO: an attached decoration draws as a world decoration drawn at its parent's pose would: its place and facing
 // (decoAttachedPose), its scale times its parent's (a flip negative), its face mirrored under a flip in x, raised by its
 // parent's lift; its depth and sort feet on its parent's foot.
@@ -346,10 +361,12 @@ test('DX-GPUDECO: every program drawing decoration rows takes the parent\'s scal
   ];
   const lift = parent[4];
   assert.notEqual(parent[5], pose[1], 'the parent\'s foot is not the row\'s y');
-  for (const [name, src] of Object.entries(gpu)) {
+  // Each program, the WGSL's and the WebGL's.
+  const programs = [...Object.entries(gpu).map(([name, src]) => [name, src, decoRowRun]), ...Object.entries(gl).map(([name, src]) => [`WebGL ${name}`, src, glslDecoRowRun])];
+  for (const [name, src, run] of programs) {
     for (const quad of [[0, 0], [1, 0.5]]) {
-      const drawn = decoRowRun(src, { slot: 0, key: 0, statics, u, quad });
-      const asWorld = decoRowRun(src, { slot: 1, key: 1, statics, u, quad });
+      const drawn = run(src, { slot: 0, key: 0, statics, u, quad });
+      const asWorld = run(src, { slot: 1, key: 1, statics, u, quad });
       // The world row's corner, worked out here: the frame's point, anchored, scaled, turned, at its place.
       const l = [(quad[0] * 10 - 5) * 0.8 * parent[6], (quad[1] * 20 - 20) * 1.1 * parent[7]];
       const corner = [pose[0] + pose[2] * l[0] - pose[3] * l[1], pose[1] + pose[3] * l[0] + pose[2] * l[1]];
@@ -365,28 +382,10 @@ test('DX-GPUDECO: every program drawing decoration rows takes the parent\'s scal
     }
     // The feet: an attached row's on its parent's foot, a world row's on its own y; 5 px under it.
     for (const [slot, foot] of [[0, parent[5] + 5], [1, pose[1] + 5]]) {
-      const out = decoRowRun(src, { slot, key: 2, statics, u });
+      const out = run(src, { slot, key: 2, statics, u });
       if (out.vDepthFoot) near([out.vDepthFoot[0]], [foot * ROW_UNIFORMS.uDepth[0]], `${name}: the depth foot of slot ${slot}`, 1e-4);
       if (out.vGbufPainter) near([out.vGbufPainter[1]], [foot / ROW_UNIFORMS.uFaceSpace[1]], `${name}: the depth foot of slot ${slot}`, 1e-3);
       if (out.vFootY !== undefined) near([out.vFootY], [foot], `${name}: the sort foot of slot ${slot}`, 1e-3);
     }
-  }
-  // N-699: kept pins: the WebGL programs' lines (a GLSL main does not run on the CPU; their WGSL twins run above).
-  for (const [name, src] of Object.entries(gl)) {
-    // N-699: kept pin: the pose with the parent's lift, foot and scale.
-    assert.ok(src.includes('weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);'), name);
-    // N-699: kept pin: the parent's scale on the row's.
-    assert.ok(src.includes('aInstScale = uintBitsToFloat(weedS0.xy) * weedDecoScale;'), `${name}: the parent's scale`);
-    // N-699: kept pin: the face mirrored after it is read.
-    assert.ok(src.includes('  aInstTileOff = uintBitsToFloat(weedS2.yz);\n  if (weedDecoScale.x < 0.0) aInstTileOff.x = weedDecoFaceMirror(aInstTileOff.x);\n'),
-      `${name}: the face mirrored`);
-  }
-  for (const name of ['colourDepth', 'opaque', 'gbuf']) {
-    // N-699: kept pin: the depth foot on the parent's.
-    assert.ok(gl[name].includes('depthFootY = (weedDecoOnParent ? weedDecoFootY : depthFootY) + (float(dfFoot) - '), `${name}: the depth foot`);
-  }
-  for (const name of ['gbuf', 'faceMap']) {
-    // N-699: kept pin: the sort foot on the parent's.
-    assert.ok(gl[name].includes('vFootY = (weedDecoOnParent ? weedDecoFootY : aInstXY.y) + (float(sortFoot) - '), `${name}: the sort foot`);
   }
 });
