@@ -434,6 +434,8 @@ export class Tween {
     if (kind === KIND_XY) {
       if (props.x !== undefined && Transform.x) Transform.x[entityIndex] = +props.x;
       if (props.y !== undefined && Transform.y) Transform.y[entityIndex] = +props.y;
+      // E-692: the move for logic's capture.
+      Transform._poseMoved[entityIndex] = 1;
       if (Transform.entityType) {
         const axes = (props.x !== undefined ? POSE_X : 0) | (props.y !== undefined ? POSE_Y : 0);
         poseMovedAt(entityIndex, componentBitsAt(entityIndex), axes);
@@ -577,6 +579,8 @@ export class Tween {
       if ((mask & XY_Y) && Transform.y) {
         Transform.y[ent] = this.from1[slot] + (this.to1[slot] - this.from1[slot]) * eased;
       }
+      // E-692: the move for logic's capture (poseMovedAt marks it too).
+      Transform._poseMoved[ent] = 1;
       // XY_X and XY_Y are Transform's POSE_X and POSE_Y.
       if (mask & XY_POSE_WORK) poseMovedAt(ent, componentBitsAt(ent), mask & (XY_X | XY_Y));
       return;

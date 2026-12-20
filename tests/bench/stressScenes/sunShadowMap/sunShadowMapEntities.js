@@ -65,6 +65,6 @@ export class MapCar extends GameObject {
     let x = Transform.x[i] + LaneState.vx[i] * dt;
     if (x < -WRAP_MARGIN) x += w + 2 * WRAP_MARGIN;
     else if (x > w + WRAP_MARGIN) x -= w + 2 * WRAP_MARGIN;
-    Transform.x[i] = x;
+    Transform.setX(i, x);
   }
 }

@@ -91,10 +91,9 @@ export class CompareWalker extends GameObject {
     const c = Math.cos(t);
     const s = Math.sin(t);
     const r = LOOP_R[i];
-    // Its column written here: a walker has no body and is no static scenery, so the x and y setters would do just
-    // this, and passed a double they boxed it (2.1 MB/s at 3 000 walkers: the tick's inlining budget left them out).
-    Transform.x[i] = LOOP_CX[i] + c * r;
-    Transform.y[i] = LOOP_CY[i] + s * r * 0.6;
+    // Through setPosition, both axes at once: its values cross in SETTER_ARGS, so no double is boxed when the tick's
+    // inlining budget leaves it out (the x and y setters boxed one: 2.1 MB/s at 3 000 walkers).
+    Transform.setPosition(i, LOOP_CX[i] + c * r, LOOP_CY[i] + s * r * 0.6);
     if (!DS) {
       // The tangent of the loop, its heading.
       const a = Math.atan2(c * 0.6, -s);

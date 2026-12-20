@@ -13,6 +13,10 @@
  *   - axes (E-470): x and y, then vx, vy and angularVelocity one by one to new values, setAnimationSpeed to the same
  *     value as the frame before (its early-out);
  *   - axesSame (E-470): each of those to the value it already has.
+ *   - rawPose (E-692): a static tickAll's walk by index, bunnyMark's: x and y read from their columns, moved by a step
+ *     that alternates sign each frame, written back to the columns directly (the demos before E-692);
+ *   - indexPose (E-692): the same walk written with Transform.setPosition(i, x, y);
+ *   - moveBy (E-692): the same walk with Transform.moveBy(i, dx, dy), when this tree has it.
  * The checksum folds the columns and the dirty flags after a fixed number of frames.
  *
  *   node tests/bench/setterMicrobench.mjs [--n 4096] [--cases moving,axes] [--output path]
@@ -32,10 +36,20 @@ import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompi
 
 // E-533: an entity hands its class's component bits to the component cores; a tree from before has no entityTypes.js.
 let bitsOfFlags = null;
+let noteEntityType = null;
 try {
-  ({ bitsOfFlags } = await import('../../src/core/entityTypes.js'));
+  ({ bitsOfFlags, noteEntityType } = await import('../../src/core/entityTypes.js'));
 } catch {
   bitsOfFlags = null;
+}
+
+/**
+ * E-692: the walkers' entity type (0) as the engine registers a scene's class, here bunnyMark's (a sprite, no body): the
+ * statics by index (Transform.setPosition) read a type's bits from its registration; an unregistered type looks its
+ * class up at every call, which no scene does.
+ */
+class PoseWalker {
+  static components = [SpriteRenderer];
 }
 
 const CHECK_FRAMES = 64;
@@ -63,6 +77,9 @@ export function setupSetters(GameObject, n) {
   SpriteRenderer.animationStart = new Uint32Array(n);
   SpriteRenderer.animationRate = new Float32Array(n);
   SpriteRenderer.animationEndSeen = new Uint32Array(n);
+  if (noteEntityType !== null) noteEntityType(0, PoseWalker);
+  // E-692: the moved marks the pose methods set, where this tree has them.
+  if (Transform._poseMoved !== undefined) Transform._poseMoved = new Uint8Array(n);
   const has = { RigidBody: true, SpriteRenderer: true, MeshRenderer: false, adobeAnimComponent: false, Box2dBody: false };
   const entities = [];
   for (let i = 0; i < n; i++) {
@@ -85,6 +102,7 @@ export function resetSetters() {
     RigidBody.vy, RigidBody.angularVelocity, SpriteRenderer.animationSpeed, SpriteRenderer.flip, SpriteRenderer.renderDirty,
     SpriteRenderer.keyedDirty, SpriteRenderer.animationStart, SpriteRenderer.animationRate,
     SpriteRenderer.animationEndSeen]) a.fill(0);
+  if (Transform._poseMoved !== undefined) Transform._poseMoved.fill(0);
   for (const a of [Transform.rotC, SpriteRenderer.alpha, SpriteRenderer.scaleX, SpriteRenderer.scaleY,
     SpriteRenderer.isAnimated]) a.fill(1);
 }
@@ -164,6 +182,36 @@ function frameSame(entities) {
   }
 }
 
+/** E-692: the step of a pose walk's frame f, its sign alternating so every frame moves every walker. */
+function poseStep(f) {
+  return (f & 1) === 0 ? 0.37 : -0.37;
+}
+
+/** One frame of the `rawPose` case: x and y read and written straight in their columns. */
+function frameRawPose(n, f) {
+  const xs = Transform.x;
+  const ys = Transform.y;
+  const d = poseStep(f);
+  for (let i = 0; i < n; i++) {
+    xs[i] = xs[i] + d;
+    ys[i] = ys[i] - d;
+  }
+}
+
+/** One frame of the `indexPose` case: the same walk through Transform.setPosition. */
+function frameIndexPose(n, f) {
+  const xs = Transform.x;
+  const ys = Transform.y;
+  const d = poseStep(f);
+  for (let i = 0; i < n; i++) Transform.setPosition(i, xs[i] + d, ys[i] - d);
+}
+
+/** One frame of the `moveBy` case: the same walk through Transform.moveBy. */
+function frameMoveBy(n, f) {
+  const d = poseStep(f);
+  for (let i = 0; i < n; i++) Transform.moveBy(i, d, -d);
+}
+
 function checksum(n) {
   let h = checksumFloats(Transform.x, n);
   h = Math.imul(h ^ checksumFloats(Transform.y, n), 16777619) >>> 0;
@@ -196,7 +244,10 @@ async function main() {
     walking: () => frameWalking(entities, f++),
     axes: () => frameAxes(entities, f++),
     axesSame: () => frameAxesSame(entities),
+    rawPose: () => frameRawPose(n, f++),
+    indexPose: () => frameIndexPose(n, f++),
   };
+  if (typeof Transform.moveBy === 'function') frames.moveBy = () => frameMoveBy(n, f++);
   let f = 0;
   const only = args.cases ? String(args.cases).split(',') : Object.keys(frames);
   for (const name of only) {

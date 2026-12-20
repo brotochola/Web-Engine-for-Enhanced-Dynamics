@@ -14,6 +14,7 @@
 // comparison of two counts goes through | 0.
 
 import { onSceneReset } from '../util/sceneReset.js';
+import { POSE_WORK, POSE_WORK_RING } from '../core/poseWork.js';
 
 var BOX2D_CMD = Object.freeze({
   SET_TRANSFORM: 1, // entity, x, y, rotC, rotS
@@ -152,11 +153,14 @@ function bindCommandRing(sab, entityLives) {
     // N-666: unbound when the scene ends: its debug.assertRotCSUnit and its ring's overflow note go with it.
     assertRotCSUnit = false;
     overflowWarnedFor = null;
+    POSE_WORK[POSE_WORK_RING] = 0;
     return;
   }
   ringI32 = new Int32Array(sab);
   ringF32 = new Float32Array(sab);
   capacity = Atomics.load(ringI32, HDR_CAP) | 0;
+  // E-692: a pose write may have a body to tell (Transform.setPosition's plain path is off).
+  POSE_WORK[POSE_WORK_RING] = capacity > 0 ? 1 : 0;
 }
 
 function isCommandRingBound() {

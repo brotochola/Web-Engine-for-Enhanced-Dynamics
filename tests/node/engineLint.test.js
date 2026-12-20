@@ -51,6 +51,19 @@ test('the config sends a config key the schema lacks, a lowp float table and an 
   assert.deepEqual(demo[0].messages, []);
 });
 
+test('the config sends a pose written by index to the lint in the engine, a demo and a stress scene, not in a unit test', async () => {
+  const code = 'export function f(i) { const { Transform } = WEED; Transform.x[i] += 1; }';
+  for (const file of ['src/core/planted.js', 'demos/plantedScene/planted.js', 'tests/bench/stressScenes/planted.js']) {
+    const r = await eslint.lintText(code, at(file));
+    assert.deepEqual(r[0].messages.map((m) => m.ruleId), ['weed/no-pose-column-write'], file);
+  }
+  const unit = await eslint.lintText(code, at('demos/tests/planted.test.js'));
+  assert.deepEqual(unit[0].messages, []);
+  // The engine's own writers mark the pose themselves.
+  const engine = await eslint.lintText(code, at('src/core/tween.js'));
+  assert.deepEqual(engine[0].messages.filter((m) => m.ruleId === 'weed/no-pose-column-write'), []);
+});
+
 test('weed/known-config-keys follows the schema down chains, variables and destructuring', async () => {
   const code = [
     'export function f(scene, data, n) {',

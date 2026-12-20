@@ -55,8 +55,8 @@ export class Bunny extends GameObject {
         y = bottom;
         vy = -vy;
       }
-      xs[i] = x;
-      ys[i] = y;
+      // Read the pose straight from its columns, write it with Transform's method (it tells the engine the bunny moved).
+      Transform.setPosition(i, x, y);
       vxs[i] = vx;
       vys[i] = vy;
     }
