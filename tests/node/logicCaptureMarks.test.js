@@ -1,7 +1,8 @@
 // E-692: the capture copies only the entities marked moved (src/util/logicCapture.js copyMarkedSpan), and what it
 // publishes is what a whole copy would have published: a random model of logic's frames (moves through the marks, bodies
 // moved unmarked, spawns, despawns, a slot reused without a move, a held slot, a dropped claim, a pause with unmarked
-// moves, a rebind, a late capture), each published slot checked bit for bit against the live columns.
+// moves, a rebind, a late capture, an entity moved while hidden and shown again without a mark), each published slot
+// checked bit for bit against the live columns.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -108,7 +109,15 @@ test('E-692: a capture by marks publishes what a whole copy would, through moves
       const moving = rng() < 0.5 ? 0.02 : 0.3;
       for (let i = 0; i < n; i++) {
         if (T.active[i] === 0) {
-          if (rng() < 0.03) spawn(i, rng() < 0.3);
+          const r = rng();
+          if (r < 0.03) spawn(i, rng() < 0.3);
+          else if (r < 0.05) {
+            setPose(T, i, rng); // moved while hidden: its setters mark
+            mark(i);
+          } else if (r < 0.06) {
+            mark(i); // shown again (entity.active = 1 marks it first, gameObject.js)
+            T.active[i] = 1;
+          }
           continue;
         }
         const r = rng();
@@ -174,6 +183,25 @@ test('E-692: an entity that moves once is copied into each slot once, then not a
   for (let s = 0; s < CAPTURE_SLOTS; s++) assert.equal(capture.slots[s].x[10], 123, `slot ${s} has the move`);
   writeCapture(capture, sources, 0, clock, null, null, 0, null, 0, 0, 0);
   assert.equal(capture.slots[captureSlotOf(before + CAPTURE_SLOTS + 1)].x[20], -1, 'a still entity is not copied again');
+});
+
+test('E-692: a mark taken past a span during the whole copies still reaches every slot', () => {
+  const rng = mulberry32(0x6923);
+  const n = 16;
+  const { T, capture, sources } = makeMemory(n, rng);
+  setCaptureRanges(capture, [{ startIndex: 0, endIndex: n }]);
+  T._poseMoved.fill(1);
+  T.active.fill(1, 0, 5);
+  for (let k = 0; k < 2 * CAPTURE_SLOTS; k++) writeCapture(capture, sources, 0, clock, null, null, 0, null, 0, 0, 0);
+  // A ring of whole copies (a rebind), and entity 5 spawned by another logic worker as the capture runs: its pose and
+  // mark written, its active not yet seen by the capture's copy of active. Its mark sits in the word of the span [0, 5).
+  wholeCaptures(capture);
+  setPose(T, 5, rng);
+  T._poseMoved[5] = 1;
+  assert.equal(writeCapture(capture, sources, 0, clock, null, null, 0, null, 0, 0, 0), true);
+  T.active[5] = 1;
+  for (let k = 0; k < 2 * CAPTURE_SLOTS; k++) writeCapture(capture, sources, 0, clock, null, null, 0, null, 0, 0, 0);
+  for (let s = 0; s < CAPTURE_SLOTS; s++) assert.equal(capture.slots[s].x[5], T.x[5], `slot ${s} has entity 5`);
 });
 
 test('E-692: without the marks in the sources, every live pose is copied, as before', () => {
