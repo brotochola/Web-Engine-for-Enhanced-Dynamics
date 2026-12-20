@@ -1,0 +1,198 @@
+// logicCaptureMicrobench.mjs's scenes, browser-safe (no node: imports): the Node bench and tests/bench/chrome/logicCapture.mjs
+// time the same captures.
+import * as LogicCapture from '../../src/util/logicCapture.js';
+import { mulberry32 } from './benchMath.js';
+
+const { CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, captureSlotBytes, captureSources, writeCapture } = LogicCapture;
+export { LogicCapture };
+
+/** Predator crowd 1 (logic0, 15 s into the battle): [class, range, live]. */
+const PREDATOR_CLASSES = [
+  ['Flash', 1024, 0], ['House', 2000, 24], ['TallLight', 300, 100], ['Civilian', 15000, 9437], ['Tree', 5000, 1764],
+  ['Barrel', 1000, 100], ['Rock', 5000, 151], ['Fire', 100, 0], ['Explosion', 100, 0], ['MySoldier', 10000, 5902],
+  ['Destination', 1, 1], ['DropMoney', 1000, 1], ['DropAk47', 1000, 0], ['DropPistol', 1000, 0], ['DropShotgun', 1000, 0],
+  ['Trash', 100, 97],
+];
+/** Predator's classes with a RigidBody: logic copies them whole (physics moves them; E-692). */
+const BODY_CLASSES = new Set(['Barrel', 'Civilian', 'MySoldier']);
+export const CASES = {
+  predator: PREDATOR_CLASSES,
+  bunny: [['Bunny', 100000, 100000]],
+};
+
+/** E-699: what a mover writes before each capture (captureOnce). */
+export const MOTIONS = ['move', 'turn', 'both'];
+
+/**
+ * A memory like the render-queue one with Transform's columns of `classes`' entities, live ones set, and the ring.
+ * opts.moved (E-692): the fraction of each body-less class's live entities that moves before every capture, at random
+ * or (opts.layout 'clustered') the top run of them. opts.motion (E-699): what each mover writes, 'move' (x and y, as
+ * setPosition: the default), 'turn' (rotC and rotS, as setRotationCS) or 'both'.
+ */
+export function setupCapture(classes, seed = 0x0701, opts = {}) {
+  const rng = mulberry32(seed);
+  const n = classes.reduce((sum, c) => sum + c[1], 0);
+  const f = (n * 4 + 7) & ~7;
+  let at = 64;
+  const take = (bytes) => {
+    const b = at;
+    at += (bytes + 7) & ~7;
+    return b;
+  };
+  const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(n) };
+  // E-692's marks (in the engine, Transform's link region): the moved byte of each entity, the slots' pending bits;
+  // E-699's turned byte (rotation and z), which a tree that copies by column group reads.
+  const markBytes = { moved: take(n), pending: take(n), turned: take(n) };
+  const header = take(CAPTURE_HEADER_BYTES);
+  const slots = [];
+  for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
+  const pages = Math.ceil(((at + 7) & ~7) / 65536);
+  const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+  const buffer = memory.buffer;
+  const T = {
+    x: new Float32Array(buffer, cols.x, n),
+    y: new Float32Array(buffer, cols.y, n),
+    rotC: new Float32Array(buffer, cols.rotC, n),
+    rotS: new Float32Array(buffer, cols.rotS, n),
+    z: new Float32Array(buffer, cols.z, n),
+    life: new Int32Array(buffer, cols.life, n),
+    active: new Uint8Array(buffer, cols.active, n),
+    // Without --moved, no marks: captureSources is handed empty ones (a tree with marks then copies every live entity).
+    _poseMoved: new Uint8Array(0),
+    _posePending: new Uint8Array(0),
+    _poseTurned: new Uint8Array(0),
+  };
+  const ranges = [];
+  let start = 0;
+  let live = 0;
+  const movable = [];
+  for (const [name, size, alive] of classes) {
+    ranges.push({ startIndex: start, endIndex: start + size, copyWhole: BODY_CLASSES.has(name) });
+    // Live at the top of the range, a tenth more of it holes (despawned since), below them never spawned: the lowest
+    // of the used slots live, the holes among the others.
+    const used = Math.min(size, alive + Math.ceil(alive / 10));
+    const low = start + size - used;
+    for (let i = low; i < start + size; i++) T.active[i] = 1;
+    for (let holes = used - alive; holes > 0;) {
+      const i = low + 1 + Math.floor(rng() * (used - 1));
+      if (T.active[i] !== 0) {
+        T.active[i] = 0;
+        holes--;
+      }
+    }
+    live += Math.min(alive, used);
+    if (!BODY_CLASSES.has(name)) {
+      const liveOnes = [];
+      for (let i = low; i < start + size; i++) if (T.active[i] !== 0) liveOnes.push(i);
+      movable.push(liveOnes);
+    }
+    start += size;
+  }
+  for (let i = 0; i < n; i++) {
+    T.x[i] = rng() * 4000;
+    T.y[i] = rng() * 4000;
+    T.rotC[i] = 1;
+  }
+  const capture = bindCapture(buffer, header, slots, n);
+  if (typeof LogicCapture.setCaptureRanges === 'function') LogicCapture.setCaptureRanges(capture, ranges);
+  let movers = new Int32Array(0);
+  if (opts.moved !== undefined) {
+    const fraction = Math.max(0, Math.min(1, Number(opts.moved)));
+    const list = [];
+    for (const liveOnes of movable) {
+      if (opts.layout === 'clustered') {
+        const k = Math.round(liveOnes.length * fraction);
+        for (let j = liveOnes.length - k; j < liveOnes.length; j++) list.push(liveOnes[j]);
+      } else {
+        for (const i of liveOnes) if (rng() < fraction) list.push(i);
+      }
+    }
+    movers = Int32Array.from(list.sort((a, b) => a - b));
+    // opts.marks false: the movers move and the capture copies every live entity (the whole copy's cost with them).
+    if (opts.marks !== false) {
+      T._poseMoved = new Uint8Array(buffer, markBytes.moved, n);
+      T._posePending = new Uint8Array(buffer, markBytes.pending, n);
+      T._poseTurned = new Uint8Array(buffer, markBytes.turned, n);
+    }
+  }
+  const sources = captureSources(capture, T);
+  const marks = sources !== null && sources.length > 14;
+  // E-699: a tree whose sources take the turned marks too (three mark columns); before it, a turn marks moved.
+  const turned = marks && sources.length > 18 ? T._poseTurned : T._poseMoved;
+  const motion = MOTIONS.includes(opts.motion) ? opts.motion : 'move';
+  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, turned, motion, marks, memory };
+}
+
+const clock = Float64Array.of(0);
+
+/**
+ * One capture (the slot pre-render holds never in the way: it holds none), the movers moved first, as Transform's pose
+ * methods move them: 'move' x and y one more and the moved mark (setPosition), 'turn' rotC and rotS and the turned mark
+ * (setRotationCS; the moved mark in a tree without it), 'both' all four and both marks (a tree without marks only
+ * writes the columns).
+ */
+export function captureOnce(s) {
+  const movers = s.movers;
+  const { x, y, rotC, rotS } = s.T;
+  const moved = s.moved;
+  const turned = s.turned;
+  const move = s.motion !== 'turn';
+  const turn = s.motion !== 'move';
+  if (s.marks) {
+    if (move && !turn) {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        x[i] += 1;
+        y[i] += 1;
+        moved[i] = 1;
+      }
+    } else if (turn && !move) {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        rotC[i] -= 1;
+        rotS[i] += 1;
+        turned[i] = 1;
+      }
+    } else {
+      for (let k = 0; k < movers.length; k++) {
+        const i = movers[k];
+        x[i] += 1;
+        y[i] += 1;
+        moved[i] = 1;
+        rotC[i] -= 1;
+        rotS[i] += 1;
+        turned[i] = 1;
+      }
+    }
+  } else {
+    for (let k = 0; k < movers.length; k++) {
+      const i = movers[k];
+      if (move) {
+        x[i] += 1;
+        y[i] += 1;
+      }
+      if (turn) {
+        rotC[i] -= 1;
+        rotS[i] += 1;
+      }
+    }
+  }
+  writeCapture(s.capture, s.sources, 0, clock, null, null, 0, null, 0, 0, 0, false);
+}
+
+/**
+ * E-697: bind engine.wasm's capture_marked_span to setup `s`'s capture (a tree that has it); false when it has not.
+ * @param {ReturnType<typeof setupCapture>} s
+ * @param {URL | string} [url] the module's URL (Chrome: the served engine.wasm)
+ */
+export async function bindWasm(s, url) {
+  let client = null;
+  try {
+    client = await import('../../src/util/captureMarksClient.js');
+  } catch {
+    return false;
+  }
+  if (typeof LogicCapture.bindCaptureKernel !== 'function') return false;
+  LogicCapture.bindCaptureKernel(s.capture, await client.loadCaptureMarksKernel(s.memory, url));
+  return true;
+}

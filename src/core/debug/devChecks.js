@@ -433,15 +433,17 @@ export function staticsAfterEmit(SpriteRenderer, types, entities, rows, entityCo
 /** The share of the entities a capture's check looks at (a window that turns: every entity each POSE_WINDOWS captures). */
 const POSE_WINDOWS = 16;
 const POSE_NAMES = ['x', 'y', 'rotC', 'rotS', 'z'];
+/** E-699: POSE_NAMES from here on are the turned mark's group (rotC, rotS, z); before it, the moved mark's (x, y). */
+const TURNED_FROM = 2;
 let poseNext = 0;
 /** Turns of the window: an entity's class is named once the entity showed unmarked on two turns in a row. */
 let posePass = 0;
 /** Entity → the turn that last found its pose written unmarked (0 none). */
 let poseMissAt = new Uint32Array(0);
 
-/** The pose column whose live value is not the slot's copy for entity e, or -1. */
-function poseDiffers(Transform, slot, e) {
-  for (let c = 0; c < POSE_NAMES.length; c++) {
+/** The pose column of POSE_NAMES [from, to) whose live value is not the slot's copy for entity e, or -1. */
+function poseDiffers(Transform, slot, e, from, to) {
+  for (let c = from; c < to; c++) {
     const live = Transform[POSE_NAMES[c]];
     if (!live || e >= live.length) continue;
     const v = live[e];
@@ -454,19 +456,21 @@ function poseDiffers(Transform, slot, e) {
 /**
  * After logic's capture published a frame (logicWorker.js _captureFrame): a window of its entities copied by marks (no
  * body), live in it and not marked since, against the slot. One that differs was written into Transform's columns
- * without the method that marks it (Transform.x[i] = v), so no capture copies it: it is not drawn where logic has it. A
+ * without the method that marks it (Transform.x[i] = v), so no capture copies it: it is not drawn where logic has it
+ * (E-699: each mark's group of columns against that mark, x and y against _poseMoved, the rest against _poseTurned). A
  * write on another thread may land between its value and its mark, so a class is named once one entity showed on two
  * turns of the window in a row (a write the capture missed stays missed until a method writes it). Not run after a late
  * capture (logicWorker.js): the other logic workers are mid-tick then.
- * @param {object} Transform the component (its columns and _poseMoved)
+ * @param {object} Transform the component (its columns, _poseMoved and _poseTurned)
  * @param {object} capture logicCapture.js bindCapture's
  */
 export function poseWritesAfterCapture(Transform, capture) {
   if (!on) return;
   const moved = Transform._poseMoved;
+  const turned = Transform._poseTurned;
   const slot = capture.slots[captureSlotOf(Atomics.load(capture.sync, CAPTURE_SYNC.READY))];
   const n = slot.x.length;
-  if (!moved || moved.length !== n) return;
+  if (!moved || moved.length !== n || !turned || turned.length !== n) return;
   if (poseMissAt.length !== n) poseMissAt = new Uint32Array(n);
   const from = poseNext < n ? poseNext : 0;
   const step = Math.ceil(n / POSE_WINDOWS);
@@ -479,9 +483,11 @@ export function poseWritesAfterCapture(Transform, capture) {
   for (let e = from; e < to; e++) {
     while (r < ranges.length && ranges[r + 1] <= e) r += 2;
     if (r >= ranges.length) break;
-    if (whole[r >> 1] !== 0 || slot.active[e] === 0 || moved[e] !== 0) continue;
-    const c = poseDiffers(Transform, slot, e);
-    if (c < 0 || moved[e] !== 0) continue;
+    if (whole[r >> 1] !== 0 || slot.active[e] === 0 || (moved[e] !== 0 && turned[e] !== 0)) continue;
+    let c = moved[e] === 0 ? poseDiffers(Transform, slot, e, 0, TURNED_FROM) : -1;
+    if (c < 0 && turned[e] === 0) c = poseDiffers(Transform, slot, e, TURNED_FROM, POSE_NAMES.length);
+    // A mark that landed since the compare: the write was a method's.
+    if (c < 0 || (c < TURNED_FROM ? moved[e] : turned[e]) !== 0) continue;
     const last = poseMissAt[e];
     poseMissAt[e] = posePass;
     if (last === 0 || last !== posePass - 1) continue;

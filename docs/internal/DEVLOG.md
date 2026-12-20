@@ -6,6 +6,41 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
+
+**Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache
+line, and an entity that moved touched ten of them, its x, y, rotC, rotS and z read and written into the slot. But
+`setPosition` changes only x and y. The pose now carries two marks, a byte each: `Transform._poseMoved` for x and y,
+a new `_poseTurned` for the rotation and the height. The setters mark their group, a spawn and the child walk both, and
+the kernel copies each group where its own pending bit is set: four cache lines instead of ten for an entity that only
+moved. A bit per group in one byte was the first idea and the wrong one: the capture clears a mark with a plain store,
+so a turn marked between its read and its clear would vanish with the move it took. A byte a group keeps E-697's
+argument whole, each byte stored 1 by every writer and cleared only where it was read set.
+
+In Chrome, at 400 000 entities, µs a capture: everything moving 1 779 → 1 335, 10 % moving at random 1 265 → 954, 10 %
+turning 1 265 → 1 048. What it costs: a world standing still scans a third byte an entity (52 → 83 µs), and entities
+that move and turn in the same frame copy everything and scan more (+4 to +8 %). bunnyMark with 400 000 bunnies: logic
+5.5 → 4.8 ms (−13 %, better in 4 pairs of 4).
+
+## Sunday 20 December 2026 — A World That Moves Pays No More for Its Picture
+
+**The copy of what moved, in WebAssembly (E-697).** E-692 made logic's picture for pre-render copy only the entities
+that moved, in JavaScript, four marks a word. Where every entity moves (bunnyMark) that cost logic 15 % at 400 000:
+the method, the mark, and a copy that scans and writes the marks. The owner asked whether it ran in WebAssembly with
+SIMD. It did not, and by our own rule it should have from the start: neither the plan nor its review asked the
+question. The kernel (`wasm/captureMarks.c`, in `engine.wasm`) reads sixteen marks in one vector and copies four
+poses of a column at once, whole when all four moved and merged with the slot's (bitselect) when some did. In
+Chrome, at 400 000 entities, µs a capture from E-692's JavaScript to the kernel: nothing moving 216 → 82, 10 %
+moving scattered 1 968 → 1 025, everything moving 1 888 → 1 438 (the whole copy 1 430).
+
+The review found a hole E-692's JavaScript had too: on x86 a read may pass an earlier write to another address, so the
+capture could read a pose before its cleared mark was seen, and a mark another thread set again in that window was
+wiped: the slot kept an old pose until the entity moved again. The kernel now takes a chunk's marks, fences once if it
+cleared any, then copies; a chunk with nothing pending for the slot skips its copy. The fence itself costs about 1 %,
+the second pass over a chunk up to 8 % where the movers are scattered, and a still world copies in half the time (111
+→ 57 µs). In the scenes, against E-692: bunnyMark 400 000 logic 7.3 → 6.0 ms (−18 %, better in 4 pairs of 4, and
+better than before E-692's 6.6); 600 000 bunnies with 90 % still 2.1 → 1.6 ms.
+
 ## Sunday 20 December 2026 — v0.23.0: A Turret That Stays on Its Hull
 
 v0.23.0 gathers the backlog's last days (the entries of 17, 18 and 19 December below: physics queries answered the

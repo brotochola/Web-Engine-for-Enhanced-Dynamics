@@ -16,7 +16,7 @@ It loads the engine and starts your game.
     <title>My game</title>
     <link rel="icon" href="data:," />
     <script type="module">
-      import WEED from 'https://cdn.jsdelivr.net/npm/@weed.js/engine@0.22.0/dist/weed.bundle.esm.min.js';
+      import WEED from 'https://cdn.jsdelivr.net/npm/@weed.js/engine@0.23.0/dist/weed.bundle.esm.min.js';
 
       const game = new WEED.GameEngine({ debug: true, hotReload: true });
       await game.loadScene(new URL('./game.js', import.meta.url).href);
@@ -201,7 +201,7 @@ The files go up as they are, after two changes. In `index.html`, change `weed.bu
 ### `weed-sw.js`
 
 ```js
-importScripts('https://cdn.jsdelivr.net/npm/@weed.js/engine@0.22.0/dist/weed-sw.js');
+importScripts('https://cdn.jsdelivr.net/npm/@weed.js/engine@0.23.0/dist/weed-sw.js');
 ```
 
 Upload `index.html`, `game.js` and `weed-sw.js` to any host with HTTPS. [DEPLOY.md](./DEPLOY.md) has the hosts one by one (GitHub Pages, Netlify, Vercel, itch.io) and a checklist for when something does not load.
