@@ -12,6 +12,9 @@ import { textureLutPerRow } from '../reference/shaderReads.mjs';
 import { TEX_LUT_FLAG_BITS } from '../../src/render/frameBase.js';
 import { BUILTIN_TEXTURES } from '../../src/core/atlas/atlasBuiltins.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+import { runGlsl } from '../helpers/glslAsWgsl.mjs';
+import { IDENTITY, MATRICES, frameTable, spriteGlslVertexRun, spritePixelRun, spriteVertexRun } from '../helpers/spriteRun.mjs';
+import { wgslTexture } from '../helpers/wgslRun.mjs';
 
 test('a table with an additive frame holds a second flags texel with its bit; one without keeps its width', () => {
   const n = 5;
@@ -66,9 +69,33 @@ test("the halos' frame is a built-in of its own, drawn as the compact glow, unsh
 });
 
 test('the sprite shaders send an additive frame\'s alpha negative and add its colour, in both dialects', () => {
-  assert.match(readEngineShader('instancedSprite.vert.glsl'), /vColor = vec4\(rgb, instA \* uColor\.a \* weedAddSign\);/);
-  assert.match(readEngineShader('instancedSprite.frag.glsl'), /float a = vColor\.a < 0\.0 \? 0\.0 : t\.a \* ia;/);
+  // N-699: the programs run on the CPU. A frame at half alpha (its tint's) in a layer at half alpha: the vertex sends a
+  // quarter, negative where the table marks the frame additive; the fragment then adds the colour times that quarter, at
+  // alpha 0, where a plain frame blends it at the texel's alpha times it.
+  const instance = { aQuad: [1, 1], tint: 0x80ffffff };
+  const instA = 0x80 / 255;
+  const glslVertex = readEngineShader('instancedSprite.vert.glsl');
   const wgsl = readEngineShader('instancedSprite.wgsl');
-  assert.match(wgsl, /instA \* localUniforms\.uColor\.a \* weedAddSign/);
-  assert.match(wgsl, /let a = select\(t\.a \* ia, 0\.0, in\.vColor\.a < 0\.0\);/);
+  const layer = { ...MATRICES, localUniforms: { uTransformMatrix: IDENTITY, uColor: [1, 1, 1, 0.5] } };
+  for (const additive of [false, true]) {
+    const uTexLut = frameTable(10, 20, { flags: { additive } });
+    const sign = additive ? -1 : 1;
+    const glsl = spriteGlslVertexRun(glslVertex, instance, { uniforms: { uColor: [1, 1, 1, 0.5] }, resources: { uTexLut } });
+    const gpu = spriteVertexRun(wgsl, instance, { resources: { ...layer, uTexLut } });
+    for (const [lang, out] of [['GLSL', glsl], ['WGSL', gpu]]) {
+      assert.ok(Math.abs(out.vColor[3] - sign * instA * 0.5) < 1e-6, `${lang}, additive ${additive}: the vertex's alpha ${out.vColor[3]}`);
+    }
+  }
+  const texel = [0.4, 0.2, 0.1, 0.5];
+  const glslFragment = readEngineShader('instancedSprite.frag.glsl');
+  for (const a of [0.25, -0.25]) {
+    const vColor = [1, 1, 1, a];
+    const want = [0.4 * 0.25, 0.2 * 0.25, 0.1 * 0.25, a < 0 ? 0 : 0.5 * 0.25];
+    const glsl = runGlsl(glslFragment, 'fragment', { vColor, vAtlasUV: [0, 0, 1, 1], vPlace: [0.5, 0.5], vLocal: [0.5, 0.5], vRepeat: [0, 0, 0] },
+      { uTexture: wgslTexture(1, 1, new Float32Array(texel)) }, { pick: true }).out.finalColor;
+    const gpu = spritePixelRun(wgsl, 'mainFrag', { vColor }, { texel }).out;
+    for (const [lang, out] of [['GLSL', glsl], ['WGSL', gpu]]) {
+      assert.ok(out.every((v, i) => Math.abs(v - want[i]) < 1e-6), `${lang}, vColor.a ${a}: ${out} against ${want}`);
+    }
+  }
 });
