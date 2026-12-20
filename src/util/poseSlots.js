@@ -71,6 +71,49 @@ export function poseTimeOf(epochMs) {
   return ((Math.floor(epochMs * 16) << 2) >> 2) || 1;
 }
 
+/** A 60 Hz frame (ms): "half a frame" is never more than half of it. */
+const FRAME_MS_60 = 1000 / 60;
+
+/**
+ * N-701: a worker's frame gap, averaged, which its "half a frame before" is taken from (pre-render's picks of physics'
+ * poses and of logic's frames, physics' limit on logic's commands): a Float64Array (doubles across a call stay in a
+ * typed array), from newFrameGap. AVG the gaps' average (ms; NaN before the first), HALF half of it and at most half a
+ * 60 Hz frame's (what noteFrameGap leaves), PREV the frame start noteFrameStart saw last (NaN: none).
+ */
+export const FRAME_GAP = Object.freeze({ AVG: 0, HALF: 1, PREV: 2 });
+
+/** A frame gap with no frame noted: its half is a 60 Hz frame's. */
+export function newFrameGap() {
+  return Float64Array.of(NaN, FRAME_MS_60 * 0.5, NaN);
+}
+
+/**
+ * A frame `gapMs` after the one before: into the average when it is a frame's (over 2 ms and under 100: not a second
+ * wake in one vsync, a pause or a stall), and HALF from the average.
+ * @param {Float64Array} g newFrameGap's
+ * @param {number} gapMs
+ */
+export function noteFrameGap(g, gapMs) {
+  if (gapMs > 2 && gapMs < 100) {
+    const avg = g[0];
+    g[0] = avg === avg ? avg * 0.9 + gapMs * 0.1 : gapMs;
+  }
+  const avg = g[0];
+  g[1] = (avg < FRAME_MS_60 ? avg : FRAME_MS_60) * 0.5;
+}
+
+/**
+ * A frame begun at `start` (ms): noteFrameGap with its gap from the start noted before (none the first time, nor a
+ * second note of the same start).
+ * @param {Float64Array} g newFrameGap's
+ * @param {number} start
+ */
+export function noteFrameStart(g, start) {
+  const gap = start - g[2];
+  g[2] = start;
+  noteFrameGap(g, gap);
+}
+
 /**
  * N-701: the frame a reader draws from a ring of `slots` frames (frame f in slot (f - 1) % slots, its start in the TIME
  * word `timeBase` + that slot): the newest up to `ready` that began before `limit` (a poseTimeOf time: the reader's

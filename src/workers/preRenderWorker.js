@@ -101,7 +101,17 @@ import { bindMeshPoseList, MESH_POSE_FLOATS, writeMeshPoseList } from '../util/m
 import { bindParentPoseList, clearParentPoseList, listParents, writeParentPoseList } from '../util/parentPoseList.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
-import { POSE_SLOTS, POSE_SYNC, pickFrameByTime, poseSlotOf, poseStampWord, poseTimeOf } from '../util/poseSlots.js';
+import {
+    FRAME_GAP,
+    POSE_SLOTS,
+    POSE_SYNC,
+    newFrameGap,
+    noteFrameStart,
+    pickFrameByTime,
+    poseSlotOf,
+    poseStampWord,
+    poseTimeOf,
+} from '../util/poseSlots.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
 import { STAMP_LOGIC } from '../util/latencyStamp.js';
 import {
@@ -116,10 +126,6 @@ import {
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
 const PERSIST_REST = 60;
-// N-701: half of at most this gap between frames (a 60 Hz frame's, ms) is how long before a frame's start a pose's step must
-// have begun to be drawn in it (_pickPose).
-const PICK_MAX_GAP_MS = 1000 / 60;
-
 // Hot code reads these as module consts, not imports. TurboFan folds a module
 // const (and the typed arrays its class holds); an import is a cell it reads
 // at run time. See HOW_WE_MEASURE, "Imports in hot code".
@@ -503,11 +509,10 @@ class PreRenderWorker extends AbstractWorker {
         this._poseLastChangeWallClock = 0;
         this._poseMeasuredIntervalMs = 0;
         this._poseAlpha = 1; // interpolate: 0..1 progress toward the latched frame
-        // N-701: the pose frame _pickPose took last (0: none), this worker's last frame start (performance.now(); NaN:
-        // none) and the gap between its frames (ms, smoothed).
+        // N-701: the pose frame _pickPose took last (0: none), and the gap between this worker's frames (poseSlots.js
+        // newFrameGap: its last frame start, performance.now(), and half the smoothed gap, which both picks take).
         this._pickedPose = 0;
-        this._pickPrevStart = NaN;
-        this._pickGapMs = 1000 / 60;
+        this._pickGap = newFrameGap();
         // N-701: the logic frames' capture (logicCapture.js; null without the collect's regions), the frame this frame
         // draws from it (0: none, Transform's live columns), whether Transform's columns point at its slot, the live
         // columns they point at otherwise, and the held frame's camera words, input stamp (E-197) and simulation clock.
@@ -2393,15 +2398,13 @@ class PreRenderWorker extends AbstractWorker {
      */
     _pickPose() {
         const start = this.frameVsyncStart();
-        const gap = start - this._pickPrevStart;
-        this._pickPrevStart = start;
-        if (gap > 2 && gap < 100) this._pickGapMs = this._pickGapMs * 0.9 + gap * 0.1;
+        const gap = this._pickGap;
+        noteFrameStart(gap, start);
         const sync = this.poseSync;
         if (sync === null || this.interpolatePhysicsPose || sync.length <= POSE_SYNC.TIME_5) return undefined;
         const ready = Atomics.load(sync, POSE_SYNC.READY);
         if (!(ready > 0)) return undefined;
-        const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
-        const limit = poseTimeOf(TIME_ORIGIN + start - half);
+        const limit = poseTimeOf(TIME_ORIGIN + start - gap[FRAME_GAP.HALF]);
         const picked = pickFrameByTime(sync, ready, this._pickedPose, limit, POSE_SYNC.TIME_0, POSE_SLOTS);
         this._pickedPose = picked;
         return picked;
@@ -2418,16 +2421,9 @@ class PreRenderWorker extends AbstractWorker {
         const capture = this._capture;
         if (capture === null) return;
         if (this._captureBound) this._releaseCapture(); // a frame that threw before its release
-        const start = this.frameVsyncStart();
-        // _pickPose noted this frame's gap when physics latched it (the same start).
-        if (this._pickPrevStart !== start) {
-            const gap = start - this._pickPrevStart;
-            this._pickPrevStart = start;
-            if (gap > 2 && gap < 100) this._pickGapMs = this._pickGapMs * 0.9 + gap * 0.1;
-        }
-        const half = (this._pickGapMs < PICK_MAX_GAP_MS ? this._pickGapMs : PICK_MAX_GAP_MS) * 0.5;
-        const now = TIME_ORIGIN + start;
-        const f = holdCapture(capture, poseTimeOf(now - half), this._heldFrame);
+        // Half a frame as _pickPose noted it this frame: update() latches physics' pose (_latchPose, which picks) first.
+        const limit = poseTimeOf(TIME_ORIGIN + this.frameVsyncStart() - this._pickGap[FRAME_GAP.HALF]);
+        const f = holdCapture(capture, limit, this._heldFrame);
         this._heldFrame = f;
         if (f === 0) return;
         const slot = capture.slots[captureSlotOf(f)];
