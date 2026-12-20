@@ -295,8 +295,9 @@ typedef struct {
   uint32_t nWarns, tiled;
   /* E-687, E-688: the z words and the turns' words (pose_turn_word) the emit wrote into the queue that the collect did not
      (a copied row's, a sprite's own facing, a halo's, a LiquidFun particle's, a root's) or that it left as they were (a
-     recycled row's turn), or-ed: R_COUNTS[7] says which held something (pose_seen). */
-  uint32_t aloftWords, turnedWords;
+     recycled row's turn), or-ed: R_COUNTS[7] says which held something (pose_seen). N-722: in one word, the z words in its
+     high half (aloft_word), the turns' in its low (turn_word): the row loops hold one register for them, not two. */
+  uint64_t poseWords;
 } Emit;
 
 INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSeconds, double band) {
@@ -439,8 +440,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->band = band;
   e->nWarns = 0;
   e->tiled = 0;
-  e->aloftWords = 0;
-  e->turnedWords = 0;
+  e->poseWords = 0;
 }
 
 /* A float's bits. */
@@ -453,12 +453,17 @@ INLINE uint32_t word_of(float v) {
 /* E-688: 0 for the turn (1, +0) alone: rotC's bits but 1.0f's, or-ed with rotS's. */
 INLINE uint32_t pose_turn_word(float c, float s) { return (word_of(c) ^ 0x3f800000u) | word_of(s); }
 
-/* R_COUNTS[7] (emit_rows, persist_frame): EMIT_ALOFT where a z word written was not +0, EMIT_TURNED where a turn was not
-   (1, +0); preRenderCollect.c's COLLECT_ALOFT and COLLECT_TURNED, preRenderWorker.js POSE_SEEN_*. */
+/* N-722: a pose's words as the emit's poseWords holds them: a z word in the high half, a turn's (pose_turn_word) in the low. */
+INLINE uint64_t aloft_word(float z) { return (uint64_t)word_of(z) << 32; }
+INLINE uint64_t turn_word(float c, float s) { return (uint64_t)pose_turn_word(c, s); }
+
+/* R_COUNTS[7] (emit_rows, persist_frame): EMIT_ALOFT where a z word written was not +0 (poseWords' high half), EMIT_TURNED
+   where a turn was not (1, +0) (its low half); preRenderCollect.c's COLLECT_ALOFT and COLLECT_TURNED, preRenderWorker.js
+   POSE_SEEN_*. */
 #define EMIT_ALOFT 2u
 #define EMIT_TURNED 4u
-INLINE uint32_t pose_seen(uint32_t aloft, uint32_t turned) {
-  return (aloft != 0u ? EMIT_ALOFT : 0u) | (turned != 0u ? EMIT_TURNED : 0u);
+INLINE uint32_t pose_seen(uint64_t words) {
+  return ((words >> 32) != 0u ? EMIT_ALOFT : 0u) | ((uint32_t)words != 0u ? EMIT_TURNED : 0u);
 }
 
 /* E-330: in the row writers below, `all` (a constant) says the frame passed all_columns: every column they test is
@@ -526,7 +531,7 @@ INLINE int recycled(const Emit *e, int32_t idx) { return e->tLifeEnd != 0 && e->
    stays as the row held it (E-688: counted, for a row the emit moves up may hold one the collect did not write). */
 INLINE void recycled_row(Emit *e, uint32_t out) {
   hide_row(e, out);
-  e->turnedWords |= pose_turn_word(e->qRotC[out], e->qRotS[out]);
+  e->poseWords |= turn_word(e->qRotC[out], e->qRotS[out]);
   e->qTexture[out] = INVALID_TEXTURE;
   if (e->qType) e->qType[out] = 0;
   if (e->qShadowH) e->qShadowH[out] = 0.0f;
@@ -628,12 +633,12 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     e->qX[out] = x;
     e->qY[out] = y;
     e->qZ[out] = z;
-    e->aloftWords |= word_of(z);
+    e->poseWords |= aloft_word(z);
   }
   if (!inq || !inherit) {
     e->qRotC[out] = rc;
     e->qRotS[out] = rs;
-    e->turnedWords |= pose_turn_word(rc, rs);
+    e->poseWords |= turn_word(rc, rs);
   }
   e->qScaleX[out] = e->sScaleX[idx];
   e->qScaleY[out] = e->sScaleY[idx];
@@ -816,7 +821,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   e->qRotC[out] = 1.0f;
   e->qRotS[out] = 0.0f;
   e->qZ[out] = pz;
-  e->aloftWords |= word_of(pz);
+  e->poseWords |= aloft_word(pz);
   /* E-498, E-547: every halo draws the compact glow (its visible part fills the quad). */
   e->qTexture[out] = e->lGlowTex;
   e->qAnchorX[out] = 0.5f;
@@ -881,7 +886,7 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
   const float rs = e->lfRotS[idx];
   e->qRotC[out] = rc;
   e->qRotS[out] = rs;
-  e->turnedWords |= pose_turn_word(rc, rs);
+  e->poseWords |= turn_word(rc, rs);
   e->qTint[out] = e->lfTint[idx];
   const uint32_t a = e->lfTexture[idx];
   uint32_t tex = INVALID_TEXTURE;
@@ -1023,8 +1028,7 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   e->qZ[w] = z;
   e->qRotC[w] = rc;
   e->qRotS[w] = rs;
-  e->aloftWords |= word_of(z);
-  e->turnedWords |= pose_turn_word(rc, rs);
+  e->poseWords |= aloft_word(z) | turn_word(rc, rs);
   e->qScaleX[w] = PC(scaleX)[idx];
   e->qScaleY[w] = PC(scaleY)[idx];
   e->qAnchorX[w] = PC(anchorX)[idx];
@@ -1140,7 +1144,7 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   counts[1] = e.nWarns;
   counts[2] = e.tiled;
   counts[3] = nForeign;
-  counts[7] = pose_seen(e.aloftWords, e.turnedWords);
+  counts[7] = pose_seen(e.poseWords);
   return w;
 }
 
@@ -1235,6 +1239,10 @@ INLINE uint32_t persist_runs(const stand_t *k, uint32_t i, uint32_t n, uint32_t 
 /* What persist_plain leaves persist_walk in counts[]. */
 enum { PLAIN_OTHERS, PLAIN_REPAIRED, PLAIN_ANIMATED, PLAIN_FLAGGED, PLAIN_OWN_FACING, PLAIN_TURNED };
 
+/* N-722: in the persist walks' pose word, a sprite drawn with its own facing (the high half, where no z is written: the
+   collect wrote the poses into the queue). */
+#define OWN_FACING ((uint64_t)1 << 32)
+
 /* persist_walk's row loop for a plain scene: `keyed` a constant, as there. */
 INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
@@ -1260,9 +1268,9 @@ INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
   uint32_t repaired = 0;
   uint32_t nAnimated = 0;
   uint32_t flagged = 0;
-  uint32_t ownFacing = 0;
-  /* E-688: the own facings' turns written (pose_turn_word), or-ed. */
-  uint32_t turned = 0;
+  /* E-688: the own facings' turns written (turn_word), or-ed, with OWN_FACING where there was one (N-722: the walk's
+     ownFacing, in the same register). */
+  uint64_t facing = 0;
   uint32_t wait = RUN;
   uint32_t i = 0;
   while (i < n) {
@@ -1293,8 +1301,7 @@ INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
         const float rs = PTR(const float, S_ROT_S)[idx];
         PTR(float, Q_ROT_C)[i] = rc;
         PTR(float, Q_ROT_S)[i] = rs;
-        ownFacing = 1;
-        turned |= pose_turn_word(rc, rs);
+        facing |= OWN_FACING | turn_word(rc, rs);
       }
       if (sAnimated[idx]) animated[nAnimated++] = i;
     }
@@ -1303,8 +1310,8 @@ INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
   counts[PLAIN_REPAIRED] = repaired;
   counts[PLAIN_ANIMATED] = nAnimated;
   counts[PLAIN_FLAGGED] = flagged;
-  counts[PLAIN_OWN_FACING] = ownFacing;
-  counts[PLAIN_TURNED] = turned;
+  counts[PLAIN_OWN_FACING] = (uint32_t)(facing >> 32);
+  counts[PLAIN_TURNED] = (uint32_t)facing;
   return 0;
 }
 
@@ -1400,12 +1407,13 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const uint32_t *kSeen = keyed && (flags & F_SEEN) == 0 ? PTR(const uint32_t, K_CHANGE) : 0;
   const uint32_t kNow = t[K_FRAME];
   uint32_t flagged = 0;
-  /* DX-ONEPATH: the bits of the words written that differ from the ones overwritten, and a sprite with its own facing. */
+  /* DX-ONEPATH: the bits of the words written that differ from the ones overwritten (a sprite with its own facing: OWN_FACING
+     in poseWords). */
   uint32_t differs = 0;
-  uint32_t ownFacing = 0;
-  /* E-687, E-688: the z words and turns written that the collect did not write (emit_rows' aloftWords, turnedWords). */
-  uint32_t aloftWords = 0;
-  uint32_t turnedWords = 0;
+  /* E-687, E-688: the z words and turns written that the collect did not write (emit_rows' poseWords). N-722: the walk writes
+     z words only where the collect did not write the poses into the queue (inQueue 0), and a sprite has its own facing only
+     where it did: there OWN_FACING takes the high half, so one register holds the three (ownFacing, after the loop). */
+  uint64_t poseWords = 0;
   /* Rows past the buffer pass the check (the JS reads undefined on both sides of each comparison there)
      and count as other types (their type reads undefined). */
   const uint32_t n = count < maxItems ? count : maxItems;
@@ -1421,8 +1429,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     repaired = counts[PLAIN_REPAIRED];
     nAnimated = counts[PLAIN_ANIMATED];
     flagged = counts[PLAIN_FLAGGED];
-    ownFacing = counts[PLAIN_OWN_FACING];
-    turnedWords = counts[PLAIN_TURNED];
+    poseWords = ((uint64_t)counts[PLAIN_OWN_FACING] << 32) | counts[PLAIN_TURNED];
   }
   for (uint32_t i = plain ? n : 0; i < n; i++) {
     const uint32_t ty = cType[i];
@@ -1449,8 +1456,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
         const float rs = sRotS[idx];
         qRotC[i] = rc;
         qRotS[i] = rs;
-        ownFacing = 1;
-        turnedWords |= pose_turn_word(rc, rs);
+        poseWords |= OWN_FACING | turn_word(rc, rs);
       }
     } else {
       const float rc = sInherit[idx] ? stRc[i] : sRotC[idx];
@@ -1462,8 +1468,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       qRotC[i] = rc;
       qRotS[i] = rs;
       qZ[i] = stZ[i];
-      aloftWords |= word_of(stZ[i]);
-      turnedWords |= pose_turn_word(rc, rs);
+      poseWords |= aloft_word(stZ[i]) | turn_word(rc, rs);
     }
     if (sortKey) {
       const double z = sZ ? (double)sZ[idx] : 0.0;
@@ -1490,7 +1495,10 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (sAnimated[idx]) animated[nAnimated++] = i;
   }
 
-  /* Every row passed: the clocks' frames, in row order. */
+  /* Every row passed. The pose words' R_COUNTS[7] now (N-722): the loops below write no pose, and hold no register for it. */
+  counts[7] = pose_seen(inQueue ? (poseWords & 0xffffffffu) : poseWords);
+  const uint32_t ownFacing = inQueue && (poseWords >> 32) != 0u;
+  /* The clocks' frames, in row order. */
   uint32_t moved = 0;
   for (uint32_t a = 0; a < nAnimated; a++) {
     const uint32_t i = animated[a];
@@ -1607,7 +1615,6 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   counts[4] = marked;
   counts[5] = taken;
   counts[6] = (differs != 0u ? 1u : 0u) | (ownFacing << 1);
-  counts[7] = pose_seen(aloftWords, turnedWords);
   return others;
 }
 
