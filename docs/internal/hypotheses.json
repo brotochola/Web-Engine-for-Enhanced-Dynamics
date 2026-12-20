@@ -32097,7 +32097,8 @@
       "refs": [],
       "records": [
         "R-2930",
-        "R-2957"
+        "R-2957",
+        "R-3037"
       ],
       "result": "",
       "id": "E-679",
@@ -61540,6 +61541,15 @@
       "title": "Pre-render's +10 % in predatorCrowd reproduces: N-678's _indexRows (+7.9 ms/s, new) and the aloft collect (+8.3 ms/s, likeliest E-687/E-688's POSE word); E-702 filed",
       "verdict": "answered",
       "text": "E-693's pre-render half on this PC: `tests/bench/ci/sceneAb.mjs --a v0.22.0 --b 022c37d5 --pairs 3 --scenes predatorCrowd,balls --profile` (no draw, as the VMs; Playwright's Chromium; the PC shared with the map of edges between runs).\n- predatorCrowd (crowd=2.5, lightInterval=1, 38 100 entities): pre-render 4.97 → 5.49 ms (median), slower in 3 pairs of 3 (+4, +11, +10 %): the VMs' +6 to +8 % reproduces. balls: 0.46 → 0.47 ms, nothing to read.\n- predatorCrowd's pre-render profile, self time in ms a second, v0.22.0 → main (mean of 3 runs a side): busy 311 → 333 (+21, about 0.36 ms a frame). collect_sprites_aloft 110.4 → 118.7 (+8.3); _indexRows 0 → 7.9 (N-678, b3b800b5: the index of every collected row each frame that something drawn with an entity needs its drawn pose); emit_rows 176.6 → 179.6 (+3.0); the rest within ±1.\n- The collect kernel's code changed since v0.22.0 in E-687/E-688 (the POSE word or-ed from every pose writer), N-722 and F4's tables: the aloft collect's +7.5 % is likeliest E-687/E-688's word, priced then against the renderer's keyed pack; not split further in the kernel.\n- Explained: N-678's _indexRows and the POSE word, both features. The lever left is filed as E-702 (the row index written by the collect kernel). E-693's kernels: particleShot R-3032, auditFix R-3035; the rest with the ASUS lane."
+    },
+    {
+      "id": "R-3037",
+      "date": "2026-12-20",
+      "time": "20:13",
+      "timeFrom": "recorded",
+      "title": "The ASUS (i7-7500U 2C/4T, HD 620, WebGL): Predator crowd 0.7 (11 200, physics' tail breaks at 0.75), lpcCrowd 84 000 (logic0's p99 breaks at 87 500)",
+      "verdict": "note",
+      "text": "**note.** Predator's and lpcCrowd's capacity on the ASUS (i7-7500U, 2 cores / 4 threads at 15 W, single-channel DDR4, Intel HD 620, Chrome 159, WebGL on D3D11), freshly formatted Windows 10 with Defender's scanning, Windows Update and the background apps off. runCapacity.mjs at 5d992445 (main, 2026-12-20), headed, the rule as on the GTX: p99 ≤ 16.7 ms on every worker, ≥ 59 fps presented and drawn.\n- **Predator: crowd 0.7 (11 200 civilians and soldiers)**, confirmed in 2 runs, warm-up 60 s: spatial0 p99 10.1 / p95 9.4 ms, physics 2.36 mean / 6.19 p99, renderer 2.88 / 4.75. It breaks on physics' tail, a cliff: 0.75 gives physics p99 69.3 ms (p95 38.9, drawn 58.2 fps), 0.85 p99 89.4. A first search earlier the same evening, cut short, held 0.7 as well and failed 1.0 on spatial0 (p99 50.5 ms). The GTX 1650 machine holds 2.75 (E-679's map): the ASUS holds a quarter of it.\n- **lpcCrowd (variety=8): 84 000 characters**, confirmed in 2 runs, warm-up 20 s: logic0 mean 9.53, p95 10.6, p99 15.4, max 27.5 ms; every other worker under 4 ms (pre-render 3.79 mean). It breaks on logic0's p99 alone (87 500: 17.9 ms; 100 000: 21.8 ms) while its p95 holds to 100 000 (13.8 ms): spikes, not the mean. The GTX machine reaches 179 000, its memory's edge (E-678) and not a worker's.\n- A reading, not traced: Predator asks for about 13 engine threads, here on 4 logical cores, and physics' mean stays low (2.4 ms) while its tail jumps from 6 to 69 ms in one step of the knob: a solver thread waiting on a core for frames at a time fits that better than a slower solve (E-663's oversubscription). A trace of 0.75 on this machine would tell."
     }
   ],
   "leads": [
