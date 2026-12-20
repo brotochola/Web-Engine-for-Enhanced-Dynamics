@@ -33161,19 +33161,21 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3016"
+      ],
+      "result": "bunnyMark 400k logic 7.333 → 5.978 ms (−17.9 %, 0/4 worse)",
       "kind": "speed",
-      "status": "open",
+      "status": "kept",
       "id": "E-697",
       "area": "logic",
-      "title": "E-692's capture by marks loses where the movers are scattered or everything moves: at 400 000 entities 10 % scattered 1 210 → 1 898 µs a capture and 100 % 1 486 → 1 879 (logicCaptureMicrobench), bunnyMark 400k logic +15.2 %; a class range where most entities move could be copied whole, with no mark scan",
+      "title": "E-692's capture by marks loses where the movers are scattered or everything moves (400 000 entities: 10 % scattered 1 210 → 1 898 µs a capture, 100 % 1 486 → 1 879; bunnyMark 400k logic +15.2 %): the copy by marks in WebAssembly SIMD, sixteen entities a block",
       "aliases": [
         "capture dense mode",
         "dense capture"
       ],
-      "statusText": "Filed 2026-12-20 from Fable's review of E-692 (finding 2): the gain is a still or clustered world's (−62 % at 600 000 with 90 % still, the still bunnies one class); scanning and writing the marks costs about 0.8 ns an entity.",
-      "next": "A dense mode a class range: while most of it moves, copy it whole (no mark scan, no pending writes), sample its marks every N captures, and set every slot's pending bits when it leaves the mode. Kernel first (--moved 0.1 and 1, --layout scattered), then bunnyMark 400k ABAB against E-692."
+      "statusText": "Kept 2026-12-20: wasm/captureMarks.c (engine.wasm) copies by marks sixteen entities a block, the marks it cleared fenced before a pose is read (Fable's review); bunnyMark 400k logic 7.333 → 5.978 ms (−17.9 %, better than before E-692), the dense mode not needed (100 % moved ties the whole copy).",
+      "next": ""
     },
     {
       "date": "2026-12-20",
@@ -33232,6 +33234,56 @@
       ],
       "statusText": "Seen in pixi-pose's guard sittings (2026-12-20 night, --vs 73b662c1 --hyp-rev b658d714): bunnyMark 700 000 pre-render +5.0 % worse 4/4 (cv 1/1 %), and under the floor parentStress +4.5 % and +3.3 %, Predator +4.6 %; bunnyMark 595 000 -1.1 %. The renderer saved 38 % in the same sittings, so the lane was kept. Suspect: 30c1fe0a, the word or-ed from every pose writer (a test and an or in each writer's loop, or a store that breaks a loop's vectorized form).",
       "next": "Diff the pose writers' loops before and after 30c1fe0a (V8's code for the JS writers, the wasm for the collect's); move the or out of the per-entity loop (a flag a loop sets once, or the word worked out from what the loop already counts). Kernel or keyedPoseMicrobench first, then bunnyMark 700 000 owner preRender, 4 pairs."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-698",
+      "area": "logic",
+      "title": "ChildLinks marks every body-less child moved every frame (markChildren, a JavaScript pass after childCompose.c's walk), so logic's capture copies every child each frame even under a still parent: mark in childCompose.c, only when the composed pose differs from the stored one",
+      "aliases": [
+        "children marked when changed",
+        "markChildren in wasm"
+      ],
+      "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-697 (other loops that should be wasm): src/core/childLinks.js markChildren; the stores are wasm/childCompose.c's group and one.",
+      "next": "A stress scene with many children under still parents (parentStressScene with a still knob) to show the cost first: logic's capture µs with and without children; then the mark in the kernel's stores, compared per lane (SIMD), and markChildren gone."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-699",
+      "area": "logic",
+      "title": "Logic's capture copies all five pose columns of a marked entity though setPosition and moveBy change only x and y: marks by column group (position; rotation and z) would copy 8 of 20 bytes and touch 4 of 10 cache lines for an entity that only moved",
+      "aliases": [
+        "marks by column group",
+        "position marks"
+      ],
+      "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-697 (finding 2): the kernel is bound by memory (1 % scattered: about 15 ns a cache line, 10 lines an entity); bunnyMark's capture could beat the whole copy instead of tying it.",
+      "next": "logicCaptureMicrobench cases that move x and y only and that rotate (the bench today changes x only, which would flatter the idea); the setters store a group bit (|=) or one byte column a group; then bunnyMark 400k ABAB."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-700",
+      "area": "logic",
+      "title": "Transform's moved and pending byte columns may start 4 bytes off a 16-byte boundary (transformLayout.js linkRegionLayout, Fable's reading, not confirmed), so one block of sixteen in four straddles a cache line in the capture's scan of a still world",
+      "aliases": [
+        "marks alignment"
+      ],
+      "statusText": "Filed 2026-12-20 from Fable 5.2's review of E-697 (minor).",
+      "next": "Confirm the offsets (print _poseMoved.byteOffset % 16 in a scene); if off, align them in the link region and measure logicCaptureMicrobench with nothing moving."
     }
   ],
   "records": [
@@ -61201,6 +61253,22 @@
         "b1fe74b6",
         "a293b1ae",
         "fc985e88"
+      ]
+    },
+    {
+      "id": "R-3016",
+      "date": "2026-12-20",
+      "time": "16:53",
+      "timeFrom": "recorded",
+      "title": "E-697 kept: logic's capture by marks in WebAssembly SIMD, the cleared marks fenced (bunnyMark 400k logic -17.9 % against E-692, better than before it; roam 600k still 0.9 2.13 → 1.59 ms)",
+      "verdict": "kept",
+      "text": "E-697 kept (branch e697-capture-simd, ce548733 on e1fc8a5d, merged as 6b578162). Logic's capture by marks (E-692) runs in WebAssembly SIMD: wasm/captureMarks.c capture_marked_span, in engine.wasm, a call a span of a class without a body. A block's sixteen marks are read in one vector (a mark's low bit; the bytes read set cleared, all sixteen at once when all were) and every slot's pending bit set for them; the pending entities' x, y, rotC, rotS and z are copied four at a time per column, whole when all four are pending and merged with the slot's (bitselect) when some are. The JavaScript copy (copyMarkedSpan, copyRun) went; without the kernel a capture copies every live pose. The row's first idea (a dense mode, a class range copied whole while most of it moves) was not needed: with the kernel 100 % moved ties the whole copy.\n\nKernel, logicCaptureMicrobench in Chrome 159 (400 000 entities, µs a capture, median of 7; E-692's JavaScript → kernel; the whole copy 1 050, 1 242 with 10 % moving, 1 430 with all): nothing moves 216 → 82; 1 % scattered 851 → 671, clustered 235 → 90; 10 % scattered 1 968 → 1 025, clustered 406 → 216; 100 % 1 888 → 1 438; Predator's classes 10 % moved 38 → 31. Node: 187 → 74, 1 770 → 1 173, 1 767 → 1 465; checksums equal.\n\nFable 5.2 reviewed e1fc8a5d..e5765e76: no blocker. Finding 1, fixed in ce548733: on x86 a load may pass an earlier store to another address, so a pose could be read before the store clearing its mark was seen; a mark another thread set again in that window was cleared late and the slot kept the old pose until the entity moved again (E-692's JavaScript had it too). The kernel takes a chunk's marks (4 096 entities), fences once if it cleared any (atomic.fence), and copies the chunk only if one entity is pending for the slot; takeMarks is followed by Atomics.add(WHOLE, 0). Chrome, kernel before → after the fence (median of three runs of a median of 7): nothing moves 111 → 57; 1 % clustered 95 → 56; 10 % clustered 196 → 164; 1 % scattered 755 → 788 (+4 %); 10 % scattered 1 107 → 1 199 (+8 %; +14 % in an earlier sitting); 100 % 1 495 → 1 518; Predator 30 → 30. The fence alone is about 1 % (1 189 compiled out, 10 % scattered); chunks of 1 024 (1 219) and 65 536 (1 214) were no better. Findings 2 and 3 filed: E-698 (children marked in childCompose.c only when they change), E-699 (marks by column group), E-700 (marks' alignment).\n\nScenes (ABAB, --src, 4 pairs, logic STEP_MS − WAIT_MS, e1fc8a5d vs ce548733):\n- bunnyMark 400 000 (every bunny moves, no body): 7.333 → 5.978 ms, −17.9 %, worse in 0 of 4 (A 7.393 7.664 6.947 7.663; B 5.936 6.107 5.946 6.021); browser cpu/frame 26.01 → 24.48 (−5.0 %); renderer 2.59 → 2.50, preRender 4.45 → 4.35 (below the floor); 60 fps both. Before E-692 (99f9ce0b, R-3015's sitting) 6.614. Before the fence (e5765e76): 7.478 → 6.254, −16.0 %.\n- bunnyMarkRoam 600 000 ?still=0.9: logic 2.127 → 1.586 ms (below the floor, not judged; A 2.119 2.089 2.292 2.118, B 1.615 1.571 1.528 1.583); preRender 17.32 → 16.16 (−5.8 %, worse in 2 of 4, cv 11 %: not claimed); renderer −1.2 %; cpu/frame −0.6 %.\n- Predator (e1fc8a5d vs e5765e76, before the fence; the fence leaves Predator's kernel case at 30 µs): logic 0.961 → 0.890 ms (below the floor), every worker flat, 59.9 fps.\n\nSuites: on ce548733 test:node 5 302 (5 298 passed, 0 failed, 4 skipped), test:demos 228 passed, eslint clean; on main after the merge (6b578162) test:node 5 302 passed, test:demos 228 passed.\n\nVerdict: kept. The capture by marks costs a world where everything moves nothing any more (bunnyMark −18 % against E-692, better than before E-692) and a still world half of what it did.",
+      "commits": [
+        "7d650824",
+        "e5765e76",
+        "6c331f53",
+        "ce548733",
+        "6b578162"
       ]
     }
   ],
