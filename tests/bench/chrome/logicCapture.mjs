@@ -4,6 +4,7 @@
 //     [--args '{"cases":[{"entities":400000,"moved":0.1,"layout":"scattered"}],"reps":7,"captures":60}']
 // A case is { entities } (one class, every entity live) or { case: 'predator' | 'bunny' }, with moved and layout; marks
 // false: the movers move unmarked and every live pose is copied (the whole copy with the same moves).
+// args.wasmUrl: the kernel from another module (one kernel's own build), for an A/B of two kernels on one tree.
 import { CASES, bindWasm, captureOnce, setupCapture } from '../logicCaptureCases.mjs';
 
 const ENGINE_WASM = '/src/wasm/engine.wasm';
@@ -29,7 +30,7 @@ export async function run(args = {}) {
     const classes = c.entities !== undefined ? [['Entity', Number(c.entities), Number(c.entities)]] : CASES[c.case ?? 'predator'];
     const opts = { moved: c.moved, layout: c.layout === 'clustered' ? 'clustered' : 'scattered', marks: c.marks !== false };
     const s = setupCapture(classes, 0x0701, opts);
-    const wasm = await bindWasm(s, new URL(ENGINE_WASM, location.href));
+    const wasm = await bindWasm(s, new URL(args.wasmUrl ?? ENGINE_WASM, location.href));
     // Warm to the top tier, then the reps.
     timeCaptures(s, captures * 4);
     const us = [];
