@@ -31,7 +31,8 @@ sprite is, and compound bodies keep their settings.
 - **Each frame is drawn from one logic frame, whole** (N-701). Pre-render draws the logic frame of the vsync before:
   every pose, every child and the camera from the same tick, so a camera following an entity without a body and the
   entity hold still against each other. An input reaches the screen as fast as before (Predator 35.6 → 35.3 ms,
-  parentFollowScene without physics 33.6 → 33.5 ms). The copy logic makes of each frame takes 20 µs in Predator.
+  parentFollowScene without physics 33.6 → 33.5 ms). The copy logic makes of each frame takes 20 µs in Predator. The
+  debug overlay draws the same frame: a selected entity's box holds still around its sprite (N-718).
 - **Children are placed by logic, with physics or without** (N-711, N-700). A `transform.parent` child is posed right
   after logic's ticks, in the same frame as its parent: a scene without physics places its children too. The walk is
   WebAssembly, four children at a time in SIMD: 4 000 children take 19 µs a frame (70 in JavaScript), 25 µs when they
