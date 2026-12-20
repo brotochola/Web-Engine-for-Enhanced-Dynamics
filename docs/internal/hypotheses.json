@@ -24445,7 +24445,8 @@
         "R-2998",
         "R-3003",
         "R-3004",
-        "R-3005"
+        "R-3005",
+        "R-3011"
       ]
     },
     {
@@ -26891,14 +26892,15 @@
     },
     {
       "records": [
-        "R-2097"
+        "R-2097",
+        "R-3012"
       ],
       "refs": [],
-      "result": "Light-edge composite five draws to three with dual-source blending (a marked Pixi blend patch); faster in every scene on both GPUs and backends; byte-identical",
+      "result": "dropped: neutral against Pixi without it (R-3005); removed 15bc77b7, merged 12987138",
       "date": "2026-11-28",
       "id": "E-575",
       "title": "The light-edge composite draws each unshaded half after its light half: dual-source blending would fold them into one draw each (5 draws to 3), saving about the unshaded halves' 0.17-0.29 ms a frame in the barrio, at ±1 a channel where an unshaded colour is added (one rounding instead of two)",
-      "status": "kept",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-573 agent (R-2093); WEBGL_blend_func_extended is offered by both Chromes here; WebGPU needs its 'dual-source-blending' feature and a Pixi blend patch; the owner accepts tolerance gates for speed (memory: speed over exactness)",
@@ -32629,12 +32631,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3008"
+      ],
+      "result": "kept: bunnyMark 595 000 renderer 6.415 -> 3.956 ms (-38.3 %), 700 000 -38.7 % (pre-render +5.0 %, N-722); merged 12987138",
       "id": "E-687",
       "kind": "speed",
       "area": "pixi",
-      "status": "open",
+      "status": "kept",
       "title": "A z-changed bit from pre-render's collect lets Pixi skip pose_z_any (~0.45 ms a frame at bunnyMark 595 000)",
       "aliases": [
         "z flag",
@@ -32647,12 +32651,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3008"
+      ],
+      "result": "kept: bunnyMark 595 000 renderer 6.415 -> 3.956 ms (-38.3 %), 700 000 -38.7 % (pre-render +5.0 %, N-722); merged 12987138",
       "id": "E-688",
       "kind": "speed",
       "area": "pixi",
-      "status": "open",
+      "status": "kept",
       "title": "Rotations that never change: a frame flag 'every rotC is 1 and every rotS +0' lets Pixi skip pose_block_diff's rotation compares (~0.97 ms a frame at bunnyMark 595 000)",
       "aliases": [
         "identity rotation flag",
@@ -32665,12 +32671,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3008"
+      ],
+      "result": "kept: bunnyMark 595 000 renderer 6.415 -> 3.956 ms (-38.3 %), 700 000 -38.7 % (pre-render +5.0 %, N-722); merged 12987138",
       "id": "E-689",
       "kind": "speed",
       "area": "pixi",
-      "status": "open",
+      "status": "kept",
       "title": "Moving pose blocks copied once: queue -> arena directly for a block taken whole, the held copy marked stale and refreshed from the arena the frame it stops (~0.85 ms a frame)",
       "aliases": [
         "pose block one copy",
@@ -32683,12 +32691,14 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3007"
+      ],
+      "result": "kept: renderer p99 at bunnyMark 595 000 14.76 -> 12.44 ms (median of 4 pairs), 700 000 renderer -5.9 %; merged 12987138",
       "id": "E-690",
       "kind": "speed",
       "area": "pixi",
-      "status": "open",
+      "status": "kept",
       "title": "Pixi's p99: the opaque cover recheck (one frame in 15, ~2.9 ms) spread over frames instead of one",
       "aliases": [
         "opaque recheck spread",
@@ -32742,7 +32752,8 @@
       "date": "2026-12-19",
       "refs": [],
       "records": [
-        "R-2995"
+        "R-2995",
+        "R-3013"
       ],
       "result": "",
       "id": "N-705",
@@ -32922,11 +32933,13 @@
     {
       "date": "2026-12-19",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3009"
+      ],
+      "result": "fixed: keyed table, glow rows, light slots, row stream, sprite region and update lists by queue rows; lit lpcCrowd 179 000 render-queue part 1 285.8 -> 568.8 MB; guards neutral; merged 12987138",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-713",
       "title": "The sprite batch's keyed statics rows and the layers' key base sized by queue rows, not sprite instances (~840 B a piece character after N-704)",
       "aliases": [
@@ -33072,11 +33085,13 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3010"
+      ],
+      "result": "fixed: opaque tables by atlas (a), opaque rows in the G-buffer words' place (b), G-buffer words by root (item 2); lpcCrowd 179 000 pixiInstances 163.9 -> 54.6 MB; guards neutral; merged 12987138",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "N-719",
       "title": "pixiInstances, now Pixi's largest region (960 B a piece character, 15 floats an instance): the opaque pass's frame tables sized by atlas frames, the G-buffer words over the opaque rows",
       "aliases": [
@@ -33179,6 +33194,24 @@
       ],
       "statusText": "Found while fixing the LiquidFun demo (8aa6c418, N-716 item 5): Camera.setWorldBounds on the page changes only the page's Camera; the workers keep the scene's bounds, so the drawn view is held to the world while the page's is not. tests/bench/stressScenes/liquidFunStressScene.js, liquidFunBodyCoupleStressScene.js, liquidFunManyShapesStressScene.js and liquidFunQueryStressScene.js still call it in create(). liquidFunStress ?water=1.5 is the Box2D gate, so changing it moves that gate's baseline.",
       "next": "Size each scene's world in its config (as the demo now does) and drop the call; measure the gate scene on both sides once and say in the record that its baseline moved. Separately, ask the owner whether Camera.setWorldBounds should reach the workers or leave the page API (an API question)."
+    },
+    {
+      "date": "2026-12-20",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "id": "N-722",
+      "title": "Pre-render pays 3-5 % for the keyed header's POSE word (E-687/E-688, 30c1fe0a): bunnyMark 700 000 7.020 -> 7.372 ms, worse 4/4",
+      "aliases": [
+        "POSE word pre-render cost",
+        "pixi-pose pre-render +5 %",
+        "z and turn word or-ed"
+      ],
+      "statusText": "Seen in pixi-pose's guard sittings (2026-12-20 night, --vs 73b662c1 --hyp-rev b658d714): bunnyMark 700 000 pre-render +5.0 % worse 4/4 (cv 1/1 %), and under the floor parentStress +4.5 % and +3.3 %, Predator +4.6 %; bunnyMark 595 000 -1.1 %. The renderer saved 38 % in the same sittings, so the lane was kept. Suspect: 30c1fe0a, the word or-ed from every pose writer (a test and an or in each writer's loop, or a store that breaks a loop's vectorized form).",
+      "next": "Diff the pose writers' loops before and after 30c1fe0a (V8's code for the JS writers, the wasm for the collect's); move the or out of the per-entity loop (a flag a loop sets once, or the word worked out from what the loop already counts). Kernel or keyedPoseMicrobench first, then bunnyMark 700 000 owner preRender, 4 pairs."
     }
   ],
   "records": [
@@ -61011,6 +61044,112 @@
       "text": "**kept-hygiene.** The owner, 2026-12-20: games do not need to set the camera's bounds. 6f876f46: `Camera.setWorldBounds` and the `worldWidth` / `worldHeight` setters leave the public API (weed.d.ts keeps the getters); the engine sets the bounds from the scene's `worldWidth` and `worldHeight` on every thread at boot through the internal `Camera._setWorldBounds`. The four LiquidFun stress scenes (liquidFunStress, BodyCouple, ManyShapes, Query) no longer call it: their workers never took the page's call, so what they draw and measure does not change (the Box2D gate's baseline stays). Tests moved to `_setWorldBounds`. Suites: lint 0, test:node 5239 pass 0 fail, test:demos 228. Release note in NEXT_RELEASE.md.",
       "commits": [
         "6f876f46"
+      ]
+    },
+    {
+      "id": "R-3007",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "E-690 kept: the opaque cover recheck spread one slice a frame; bunnyMark 595 000 Pixi p99 -16 %, 700 000 renderer -5.9 %",
+      "verdict": "kept",
+      "text": "**kept (product).** The opaque pass's cover worked out in 16 slices (cf58fc3d, gpuPack.c opaque_walk) and spread one slice a frame, none while the rows stand (5d37c71b), merged into main with the waiting chain (integ-1220b). Kernel (n 595 000, median of 3): the kept frame's spike goes from the rows plus the whole cover (2.912 ms bunny, 4.796 mixed) to one slice (0.104, 0.133) on 15 frames after a move, then nothing.\n\nSittings, `runPredatorAbab --vs 73b662c1 --hyp-rev 5d37c71b --full-rev`, Pixi owner, 4 pairs, judged on STEP_MS and on Pixi's p99 (the premise: s2a's trace read Pixi's p99 10.4 ms against a p50 of 5.3):\n- bunnyMark 595 000: STEP_MS NEUTRAL, renderer 8.820 → 8.474 ms −1.2 % (vs the others −2.5 %, lower 4/4). Renderer p99 per pair 14.63/14.88/17.00/11.87 → 13.00/11.81/12.50/12.38 ms (lower 3/4, median 14.76 → 12.44, −16 %); max 16.88/19.13/29.50/13.63 → 16.88/15.75/15.75/15.25.\n- bunnyMark 700 000: **KEPT**, renderer 8.413 → 8.313 ms paired −5.9 %, worse 1/4 (vs the others −3.9 %, lower 4/4). p99 16.01/16.25/14.00/12.88 → 16.13/14.00/11.75/14.00 (lower 2/4); max 23.13/21.50/15.25/15.13 → 19.13/17.00/13.63/15.63 (lower 3/4).\n- keyedPack 385 000, still and ySort: neutral (renderer under the floor in the first two; ySort renderer −1.5 % 2/4, p99 lower 3/4).\n- Predator: neutral, every worker under the floor, p99 2.87–3.18 on both sides.\n\nWhy: the one-frame-in-16 spike was the whole cover worked out at once; spread over the frames it no longer sets Pixi's p99, and a still scene does none of it.",
+      "commits": [
+        "cf58fc3d",
+        "5d37c71b",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3008",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "pixi-pose kept: the keyed header's POSE word and moving blocks copied once; bunnyMark 595 000 and 700 000 renderer -38 %",
+      "verdict": "kept",
+      "text": "**kept (product).** The pixi-pose lane (b658d714 on 73b662c1), merged into main with the waiting chain (integ-1220b):\n- 37fd5f2d: the measurement tool (keyedPoseMicrobench's zany and commit variants).\n- 30c1fe0a (E-687, E-688): pre-render's keyed header gets a POSE word, or-ed from every pose writer, that says when a buffer's rows have no z and no turn.\n- 10b26627 (E-687, E-688): Pixi's pose commit reads that word: no z scan on a flat frame, no turn compares on an upright one.\n- b658d714 (E-689): a moving pose block goes from the queue straight into the CPU copy, its held block brought up only when read. Commit kernel at 595 000: 1.194 → 0.333 ms.\n\nSittings, `runPredatorAbab --vs 73b662c1 --hyp-rev b658d714 --full-rev`, 4 pairs with --early:\n- bunnyMark 595 000 (Pixi): **KEPT** after 2 pairs. Renderer 6.415 → 3.956 ms, **−38.3 %**, vs the others −37.8 %. Pre-render −1.1 %, cpu/frame −5.6 %.\n- bunnyMark 700 000: renderer 6.950 → 4.277 ms, **−38.7 %**, worse 0/4. But pre-render 7.020 → 7.372 ms, **+5.0 %, worse 4/4** (cv 1/1 %), so the runner says REGRESSION. Kept anyway: the renderer saves 2.67 ms against pre-render's 0.35, and the slowest worker there is logic (9.8 ms, unchanged). The pre-render cost is filed as N-722.\n- keyedPack 385 000: neutral (pre-render −0.8 %, every pair within ±2 %).\n- parentStress (Pixi, then pre-render) and Predator: every worker under the floor, neutral.",
+      "commits": [
+        "37fd5f2d",
+        "30c1fe0a",
+        "10b26627",
+        "b658d714",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3009",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "N-713 kept-hygiene: the render queue's per-instance regions by queue rows; lit lpcCrowd 179 000 gpuA/B 426 -> 68 MB each",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The memory chain, merged into main with integ-1220b (12987138): every per-instance region of the render queue that a keyed frame fills a row at a time now takes queue rows.\n- 72358605 (N-713): the keyed table's keyless slots, statics and the layers' and glows' key bases. lpcCrowdScene ?variety=8, 179 000 characters: 3 079 -> 2 239 B a character; the full block's wall about 480 000 -> 600 000 characters.\n- 23fb7a04: the lightGlows batch's rows, capacity, streams and arena (tool f7c95865, lpcCrowd ?glow=add). glow=add at 179 000: 3 199 -> 2 299 B a character.\n- a24def5a, 86f8eb19, 6bfb9610, 9adfba8c: the GPU queue's glow region a word a row, only where pre-render packs the halos added; the light slots' caster rows; the split batches' row stream a word an instance. Lit lpcCrowd pack=preRender at 179 000 loads again: 2 134 -> 1 605 MB. A bug fixed on the way (6bfb9610): with lighting off, pre-render pack mode dropped the halos added.\n- f47c25dd, 4a9428c3: the GPU queue's sprite region two words an instance (row, slot) instead of 17; the update lists by queue rows, a scan past them declined. Lit at 179 000: gpuA and gpuB 426.1 -> 67.6 MB each, render-queue part 1 285.8 -> 568.8 MB.\n\nGuards, `runPredatorAbab --full-rev`, 4 pairs --early, each link against its base: lpcCrowd, keyedPack 385 000 and glowStress add (n713-*), glowStress and lpcCrowd lit with glows (glowrows-*), lpcCrowd lit with renderer, pre-render and lighting owners, keyedPack 385 000, lit Predator (gpuq-*, gpuqs-*): every primary worker neutral or under the floor. One cost seen off the owner: keyedPack 385 000 pack=preRender (gpuqs, 9adfba8c -> 4a9428c3), pre-render 12.957 -> 12.663 ms (-0.4 %, owner) with logic 7.795 -> 8.065 ms, +4.0 % worse 3/4 (cv 3/3 %); the chain does not run in logic and the earlier links' keyedPack sittings read logic -0.2 % and -1.6 %, so it is noted, not chased.\n\nWhy: memory only, no worker got 3 % slower on its own path, and the lit crowd's block fits again.",
+      "commits": [
+        "72358605",
+        "23fb7a04",
+        "a24def5a",
+        "86f8eb19",
+        "6bfb9610",
+        "9adfba8c",
+        "f47c25dd",
+        "4a9428c3",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3010",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "N-719 kept-hygiene: Pixi's shared rows 960 -> 320 B a piece character, G-buffer words by piece root",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The pixi-instances lane (on 4a9428c3, head b9f6f816), merged into main with integ-1220b (12987138). Pixi's shared rows 960 -> 320 B a piece character, the GPU queue's G-buffer words by piece root.\n- 42b87f68 (a): the opaque pass's frame tables are a region of their own sized by the atlas, not 7 floats an instance. lpcCrowd ?variety=8, 179 000 characters: pixiInstances 163.9 -> 87.4 MB, wall about 899 000 -> 1 124 000 characters.\n- dda94eda (b): the opaque rows take the G-buffer words' place past the slots (they never share a batch), 5 floats an instance: 87.4 -> 54.6 MB, wall -> 1 259 000.\n- 4c97cfc6: the header keeps the 6 words the renderer reads.\n- 88ba89f6, b9f6f816 (item 2, GPU_FLAG_GBUF_BY_ROOT): pre-render's keyed pack writes a drawn piece root's G-buffer words once and Pixi gives each instance its root's, only in frames that expanded piece roots. gbufByRowMicrobench 179 000 rows of 16 layers: region 32.78 -> 2.05 MB, pack 22.4 -> 5.55 ms, read 4.63 -> 3.56 ms, same checksum; 385 000 sprites without pieces read 0.529 -> 0.521 ms. Lit lpcCrowd: gpuA and gpuB 67.6 -> 36.9 MB each (396 -> 216 B a character).\n\nGuards, `runPredatorAbab --vs 4a9428c3 --hyp-rev b9f6f816 --full-rev`, 4 pairs --early: lpcCrowd lit pack=preRender with renderer and pre-render owners (every worker under the floor), keyedPack 385 000 with the G-buffer and bands (renderer under the floor; pre-render +1.8 % 3/4, logic -1.6 %), Predator (neutral).\n\nWhy: memory and a cheaper G-buffer pack, nothing 3 % worse.",
+      "commits": [
+        "42b87f68",
+        "dda94eda",
+        "4c97cfc6",
+        "88ba89f6",
+        "b9f6f816",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3011",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "f3-drop: the frame-encoder and dual-source Pixi patch families removed (762 lines); heavy Predator WebGPU Radeon renderer -11.3 %",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** f3-drop (15bc77b7, 5ffb9619), merged into main with integ-1220b (12987138): the two Pixi patch families that F3 found costing or neutral (R-3005) are gone from buildPixi.mjs and from the engine, not left as skippable families. frame-encoder (E-464b, no row of its own): the frame's one WebGPU command encoder (FrameEncoder) and its Pixi patches, Pixi submits each render call again. dual-source (E-575): the light edges' twin programs and Pixi's 'weed-multiply-add' blend, the unshaded layer always its own two halves. 762 source lines fewer; the Pixi bundle is byte-identical to one built with `--skip frame-encoder,dual-source`. The statics and pose scatters keep one staging set each.\n\nF3's GTX line, owed from R-3005: frame-encoder off, heavy Predator WebGPU on the GTX 1650, renderer -3.5 % worse 2/4, neutral.\n\nGuards, `runPredatorAbab --vs 14325fa1 --hyp-rev 5ffb9619 --full-rev`, 4 pairs --early: heavy Predator WebGPU on the Radeon, renderer 7.382 -> 6.449 ms -11.3 % worse 0/4 (vs the others -5.2 %, lower 4/4), physics -8.7 %, drawn +2.4 %; bunnyMark 595 000 WebGPU, renderer +1.1 % 2/4 (neutral); Predator lightingRes 0.5 on the Radeon, every worker under the floor (neutral).\n\nWhy: less code and a faster WebGPU frame on the Radeon, nothing worse.",
+      "commits": [
+        "15bc77b7",
+        "5ffb9619",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3012",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "E-575 dropped: dual-source blending neutral in F3's sittings, removed by f3-drop",
+      "verdict": "dropped",
+      "text": "**dropped.** Removed by f3-drop (15bc77b7), merged into main with integ-1220b (12987138). F3's sittings (R-3005) read dual-source neutral against Pixi built without it: heavy Predator lightingRes 0.5 on the Radeon, every worker under the floor, drawn -0.5 %, cpu/frame -1.1 %; the guard after its removal, Predator lightingRes 0.5 on the Radeon, neutral again. The light edges draw their unshaded layer as two halves, as on GPUs without the feature, and the engine no longer asks WebGPU for 'dual-source-blending'.\n\nWhy: the 11-28 gain did not show in tonight's sittings, so the patch, its twin programs and the device feature go.",
+      "commits": [
+        "15bc77b7",
+        "12987138"
+      ]
+    },
+    {
+      "id": "R-3013",
+      "date": "2026-12-20",
+      "time": "08:23",
+      "timeFrom": "recorded",
+      "title": "N-705 guard: barrio at 20 000 people, spatial -7.2 % and physics -3.6 % with the Prop pool by solid objects",
+      "verdict": "note",
+      "text": "**note.** The guard owed after demos-idioms (237c4cd4, the barrio's Prop pool sized to its solid objects): `runPredatorAbab --vs 7771e44b --hyp-rev 237c4cd4 --owner logic --full-rev`, buenosAiresScene ?people=20000, 4 pairs --early. Logic 5.744 -> 5.354 ms (under the floor), spatial 7.667 -> 7.121 ms -7.2 % worse 0/4, physics 6.932 -> 6.683 ms -3.6 % worse 0/4, cpu/frame -4.2 %, presented 59.0 -> 59.1 fps. Faster where it was judged; the row stays kept-hygiene.",
+      "commits": [
+        "237c4cd4"
       ]
     }
   ],
