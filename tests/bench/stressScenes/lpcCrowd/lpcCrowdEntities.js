@@ -63,6 +63,19 @@ export class LpcCrowdCharacter extends GameObject {
   }
 }
 
+/**
+ * WS-4's arm (lpcCrowdScene `?ends=1`): the same character, its type listening to its ends with a static onAnimationEnd
+ * (no instance) that counts them, so the logic workers' end pass walks the crowd every frame.
+ */
+export class LpcCrowdEndCharacter extends LpcCrowdCharacter {
+  /** The ends this worker told. */
+  static endsHeard = 0;
+
+  static onAnimationEnd() {
+    LpcCrowdEndCharacter.endsHeard++;
+  }
+}
+
 /** `?lit=1`: a warm lamp over the crowd, casting shadows (`spawnConfig`: radius, elevation, glow: its halo's alpha, 0 none). */
 export class LpcCrowdLamp extends GameObject {
   static components = [LightEmitter];
