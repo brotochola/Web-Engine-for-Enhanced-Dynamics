@@ -16,13 +16,12 @@ by every position set), `N-717` (the free camera's wheel zoom eased once, in the
 `E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral), `N-714` (a
 child under a body drawn with its drawn frame's local pose: no 1-2 tick jump), `E-698` (children marked only when
 their pose changes: logic −29 % under still parents), `E-695` (physics marks the bodies it moved: the copy takes no still body), `E-701` (a pending summary
-per chunk: a still world's copy −36 % in Chrome), `E-663` (Box2D's threads by default half the logical CPUs, 1 to
+per chunk: a still world's copy −36 % in Chrome), `E-702` (the collect kernel writes the row index: pre-render's
+`_indexRows` walk, 8.5 ms/s in predatorCrowd, gone), `E-663` (Box2D's threads by default half the logical CPUs, 1 to
 4: Predator 11 200 → 12 000 on a 2-core laptop, 4 kept from 8 CPUs up).
-**Next:** `E-702` (the collect kernel writes the row index pre-render's drawn poses read), on its own branch (`E-700`
-dropped: aligning the marks bought nothing);
-at low priority, after the rest (the owner, R-3028 and R-3029): `N-715` (warm-up deopts only) and `E-523` (pays only on
-tile-based GPUs). `E-657` waits for the owner's choice. The map of edges (`E-679`) runs its Radeon
-cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
+**Next:** at low priority (the owner, R-3029): `E-523` (depth and stencil not stored; pays only on tile-based GPUs, so it
+waits for one to measure on). `N-715` answered (warm-up deopts only); `E-700` dropped (aligning the marks bought
+nothing). `E-657` waits for the owner's choice. The map of edges (`E-679`) runs its Radeon cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
 (`Keyboard.a`), typed in weed.d.ts (b2f01d5e).
 
 ### Before (as of 2026-12-16)

@@ -53,6 +53,11 @@ In the next release (since v0.23.0):
   entity even when nothing moved. Now it keeps a byte for each 4 096 entities that says whether any of them still has a
   copy pending; a block with none reads only its marks. In Chrome, 400 000 entities standing still: 106 → 68 µs a frame
   (−36 %), back where E-697 left it; with everything moving, unchanged. The scenes measured do not see it. No API change.
+- **Pre-render no longer walks every row to find an entity's drawn pose** (E-702). A halo, a light, an attached
+  decoration or a child is drawn at the pose its entity's sprite was collected at; pre-render found that row by indexing
+  every row of the frame in JavaScript. Now the collect kernel writes the index beside the rows, in the frames that read
+  it (a scene that never asks pays nothing). In predatorCrowd that walk cost 8.5 ms a second; it is gone, and the scene's
+  total does not see it. No API change.
 - **Box2D takes half the machine's logical CPUs unless the game sets a count** (E-663). `physics.numberOfPhysicsWorkers`
   left unset is now half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when it is unknown): 2 threads on a
   2-core / 4-thread laptop, 4 from 8 logical CPUs up, so most desktops see no change. Every worker starts its frame on

@@ -85,6 +85,14 @@ the ring still lacks one of them. A block with nothing pending runs a loop that 
 no copy pass. In Node, the gain at 400 000 still entities depended on how V8 laid out the one function: four shapes
 of the same loops read −11, −27, −44 and −2 %. Chrome, which decides, read −36 %, back to where E-697 left it.
 
+**The row index written where the rows are (E-702).** Since N-678 a halo, a light or an attached decoration is drawn
+at the pose its entity's sprite was collected at, which pre-render found through an index of every row built in
+JavaScript each frame (`_indexRows`, 8.5 ms a second in predatorCrowd). The collect kernel now writes the index as it
+writes the rows: a run of four sprites is one SIMD store. Written in every frame, though, it cost BunnyMark's collect
+10 to 12 % with nobody reading it, so the kernel writes it only in a frame after one that asked; the first frame that
+asks still builds it in JavaScript. With the index on, its cost fell to about a fifth where rows are dense, and to a
+tie where 25 000 rows lie strewn over 250 000 entities: there the scattered stores miss the cache as the walk did.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache
