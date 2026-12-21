@@ -10,7 +10,7 @@
 
 ![Web Engine for Enhanced Dynamics demo](https://raw.githubusercontent.com/brotochola/Web-Engine-for-Enhanced-Dynamics/main/screen-capture.gif)
 
-Many browser games run simulation and rendering on a single thread. This engine does not. Physics, game logic, spatial queries, navigation and decals, render preparation, rendering and audio each run in their own worker and share memory through `SharedArrayBuffer`, with zero-copy data paths. The result is tens of thousands of simulated entities, real rigid-body physics, fluids, lighting and GPU compute at 60 FPS, in a browser tab, from a bundle of about 1 MB.
+Many browser games run simulation and rendering on a single thread. This engine does not. Physics, game logic, spatial queries, navigation and decals, render preparation, lighting, rendering and audio each run in their own worker and share memory through `SharedArrayBuffer`, with zero-copy data paths. The result is tens of thousands of simulated entities, real rigid-body physics, fluids, lighting and GPU compute at 60 FPS, in a browser tab, from a bundle of about 1.7 MB.
 
 ---
 
@@ -22,9 +22,9 @@ Many browser games run simulation and rendering on a single thread. This engine 
 | **Bunnymark** sprite stress test                                             | **250,000 sprites at 60 FPS** |
 | **18 WebAssembly kernels** (hand-written C, SIMD) for the hottest engine loops | pre-render **−42 %** (Predator), **−70 %** (10,000 animated characters) against the all-JS engine |
 | Production bundle (Box2D + LiquidFun WASM included)                          | **≈ 1.7 MB**                  |
-| Unit tests                                                                   | **4,831** node tests (13 Dec 2026) |
+| Unit tests                                                                   | **5,000+** node tests         |
 
-Measured on a mid-range laptop: AMD Ryzen 7 4800H, 16 GB RAM, NVIDIA GTX 1650. Benchmark methodology: [`tests/bench/BENCHMARK_METHODOLOGY.md`](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/tests/bench/BENCHMARK_METHODOLOGY.md).
+Measured on a mid-range laptop: AMD Ryzen 7 4800H, 16 GB RAM, NVIDIA GTX 1650.
 
 ---
 
@@ -62,7 +62,7 @@ Measured on a mid-range laptop: AMD Ryzen 7 4800H, 16 GB RAM, NVIDIA GTX 1650. B
 
 The engine is developed against numbers, not intuition.
 
-- **1004 node tests** (16 October 2026, `pnpm test:node`) guard every change. Re-run the suite before quoting a newer count.
+- **5,000+ node tests** guard every change.
 - **Microbenchmarks and scenario benchmarks** record per-frame step time, FPS and the duration of every process in every worker, plus full-engine tracing.
 - **An AI-assisted optimization loop.** A coding agent reads the traces (V8 deoptimizations, hot functions, share of the 16 ms per-worker frame budget) and proposes optimizations. Each hypothesis lives in its own branch and is measured against the benchmarks and tests before it is kept. Winners are then combined and re-measured.
 - **Results so far:** several V8 deoptimizations fixed, step time halved in several engine processes, and up to 70x more operations per second in some microbenchmarks.
@@ -85,13 +85,15 @@ The engine splits work across specialized workers. Hot frame data lives in typed
 
 | Worker                | Count | Primary job                                                             |
 | --------------------- | ----- | ----------------------------------------------------------------------- |
-| `spatial_worker`      | 1..N  | Spatial hash rebuilds and neighbor lists                                |
-| `physics`             | 1     | Box2D 3.2 WASM host (`box2dWasm` + `physicsHost`), contacts, joints     |
-| `logic_worker`        | 1..N  | Entity `tick()`, lifecycle, collision callbacks                         |
-| `misc_worker`         | 1     | Bullets, decorations, decals, navigation, visibility lists              |
-| `pre_render_worker`   | 1     | Animation, Y-sorting, render queue assembly                             |
-| `pixi_worker`         | 1     | WebGL / WebGPU rendering on `OffscreenCanvas` (custom instancing)       |
-| `AudioMixerProcessor` | 1     | Real-time audio mixing on an AudioWorklet thread                        |
+| `spatialWorker`       | 0..N  | Spatial hash rebuilds and neighbor lists                                |
+| `physics`             | 0..1  | Box2D 3.2 and LiquidFun (WebAssembly): the world's step, contacts, joints |
+| `logicWorker`         | 1..N  | Entity `tick()`, lifecycle, collision callbacks                         |
+| `miscWorker`          | 1     | Bullets, attached and swaying decorations, navigation                   |
+| `preRenderWorker`     | 1     | Culling, animation, Y-sorting, render queue assembly                    |
+| `lightingWorker`      | 0..1  | Shadow casters and walls, in a scene whose light has shadows or walls   |
+| `pixiWorker`          | 1     | WebGL / WebGPU rendering on `OffscreenCanvas` (custom instancing)       |
+| `audioMixerProcessor` | 1     | Real-time audio mixing on an AudioWorklet thread                        |
+| `customWorkerHost`    | 0..8  | A game's own workers (`static customWorkers`), off the frame's path     |
 
 The core design rule is single-writer ownership for each shared data region. That keeps most hot paths lock-free and allocation-light while still allowing all workers to read the state they need.
 
@@ -267,13 +269,13 @@ The page starts the engine and loads that file:
 </script>
 ```
 
-Keep the scene and its entities in one file, or import entities from sibling files. Export the scene class, and keep the code that starts the game out of the scene file: the workers run that file too. No `scriptUrl` on entities.
+Keep the scene and its entities in one file, or import entities from sibling files. Export the scene class, and keep the code that starts the game out of the scene file: the workers run that file too.
 
 ---
 
 ## Loading scenes
 
-`loadScene` takes a **module URL**. Workers import that file; ESM loads every GameObject the scene already imports. Do not put `static scriptUrl = import.meta.url` on each entity.
+`loadScene` takes a **module URL**. Every worker imports that file, and with it every entity file the scene imports, so an entity needs nothing to tell the workers where it lives.
 
 ```javascript
 await game.loadScene('/demos/predatorScene/predatorScene.js');
@@ -288,7 +290,7 @@ With a bundler, the scene file has to reach the browser as it is: `loadScene` ha
 await game.loadScene('/scenes/dungeonScene.js');
 ```
 
-`loadScene(DungeonScene)` still works (class sugar). The engine infers the file from loaded JS when it can.
+`loadScene` also takes the scene class (`loadScene(DungeonScene)`): the engine finds the class's file among the scripts the page loaded, or you name it with `{ scriptUrl }`.
 
 Pass parameters with `data`: the scene gets them as `this.data` and as the argument of `preload`, `create` and `createNewGame`.
 
@@ -324,19 +326,19 @@ The engine is a full 2D game runtime, not just a renderer. The major subsystems 
 - **SharedResource**: one `SharedArrayBuffer` per class for world blobs (grids, scores) that are not SoA × entity count. Scene declares `static sharedResources`; workers bind the class after `import()` of the scene module. Unmarked fields have one writer — pin it with `forceProcessOnLogicWorker`. `atomic: true` / `mailbox: true` on an integer field binds a mailbox (`GameState.score.add(1)`; raw view on `.view`). Details: `[docs/guide/MEMORY_STRUCTURE.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/MEMORY_STRUCTURE.md)`.
 - **Particle emitter**: `ParticleEmitter.emit()` supports sparks, smoke, blood, muzzle effects, floor decals, alpha/scale/tint controls, gravity, and blending. The GPU works every particle out from its emit, so the CPU pays by the emit, not by the particle; a preset (`define`, `emitPreset`) emits with no garbage.
 - **Bullets and projectile trails**: `BulletPool` and `BulletComponent` provide lightweight projectile slots, impact reporting, damage payloads, trail rendering, and visibility culling without turning every shot into a full entity.
-- **Decorations and attachments**: `DecorationPool` handles trees, rocks, props, child decorations attached to entities, sway animation, custom anchors, tint, alpha, and Y-sort ordering.
-- **Physics (Box2D 3.2)**: real Box2D 3 — the C rewrite — compiled to multithreaded WASM (SIMD + pthreads), not a JS reimplementation. Phaser games usually run Arcade or Matter on the main thread; the engine keeps the solver off-thread. Pose and velocity live on the WASM HEAP (`bindBox2dHotFields`), with sequenced contact/command rings feeding logic workers. Circles, boxes, polygons, sensors, sleeping, layers/masks/`groupIndex`, damping, friction, world `maximumLinearSpeed`, and engine `Joint`s (`addDistance` / `addRevolute` / `addPrismatic` / `addWeld`). Runtime lives under `src/box2d/`; `npm run make_bundle` embeds glue + wasm into `weed.bundle*.min.js` (no loose `dist/box2d/`). Smoke: `dist/index.html`. Details: `[src/box2d/README.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/src/box2d/README.md)`, `[docs/guide/PHYSICS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/PHYSICS.md)`.
+- **Decorations and attachments**: `Decoration` handles trees, rocks, props, child decorations attached to entities, sway animation, custom anchors, tint, alpha, and Y-sort ordering.
+- **Physics (Box2D 3.2)**: real Box2D 3 — the C rewrite — compiled to multithreaded WASM (SIMD + pthreads), not a JS reimplementation. Phaser games usually run Arcade or Matter on the main thread; the engine keeps the solver off-thread. Pose and velocity live on the WASM heap, with sequenced contact/command rings feeding logic workers. Circles, boxes, polygons, sensors, sleeping, layers/masks/`groupIndex`, damping, friction, world `maximumLinearSpeed`, and engine `Joint`s (`addDistance` / `addRevolute` / `addPrismatic` / `addWeld`). The WASM is embedded in each of the four bundles: no loose files to host. Details: `[docs/guide/PHYSICS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/PHYSICS.md)`.
 - **Fluids (LiquidFun)**: `liquidfun-c` — a from-scratch C17 particle sidecar on Box2D 3's public C API (not Google's C++ pasted in), compiled into the same WASM as rigid bodies. Particle pose (`count`/`x`/`y`/`alpha`/`weight`) lives HEAP-bound like `Transform`, no per-frame memcpy. Water, viscous/tensile liquids, and `SOLID`/`RIGID` particle groups two-way-couple with Box2D bodies; `QueryAABB`/`RayCast` walk the particle spatial hash. Two render paths — sprite density (atlas splat) or `LAYER_DENSITY_SOURCE.LIQUID_FUN` buffer density for large counts, straight from HEAP into a metaball-style layer. Details: `[docs/guide/LIQUIDFUN.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/LIQUIDFUN.md)`.
 - **Spatial hashing**: row-owned spatial workers rebuild the grid, cache entity positions, reuse neighbor results when cells have not changed, and expose nearby entities through `this.neighborCount` / `this.getNeighbor(i)`.
 - **Ray casting**: `Ray.cast`, `Ray.castWithInfo`, `Ray.castAll`, `Ray.linecast`, and line-of-sight helpers traverse the spatial grid with DDA and support collision layer masks.
 - **Point lights and shadows**: `LightEmitter`, `ShadowCaster`, `Flash`, and `Sun` support point lights, glow sprites, temporary flashes, ambient lighting, day/night-style sun control, and shadows: a ShadowCaster casts its sprite, a volume (`setBox`, `addLevel`, `setHull`, with `lighting.maxVolumes`) or, in a flat view (`camera.pitch` 90 or 0), a wall that stops lamps (`setWall`).
-- **3D light for sprites**: with an oblique `config.camera`, sheets with a `heightMap` and a `normalMap` are lit as the surfaces they show; the shadows (`lighting.shadowsEnabled`) are shadow maps that fall on whatever has height and take out only their own light, so a lamp still lights the sun's shadow; `DirectionalSprite` gives each light the frame it sees; `ShadowCaster` says per entity whether the sun and the lamps see a card, a solid or nothing; depth per pixel corrects the painter where sprites have height maps or decorations are faces; unshaded sheets keep their colour at night. Details: the 3D light mode in `[docs/guide/bible_of_weed_js.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/bible_of_weed_js.md)`; showcase: `demos/lightBenchScene`.
-- **Layers**: built-in layers are decals, cast shadows, entities, and lighting. A sky, cover, or tilemap is a scene-declared scenery layer. There is no default background slot. Custom layers can route entities, decorations, bullets, trails, and glow sprites into separate render queues, and a `LAYER_KIND.PARTICLES` layer holds particles of its own.
+- **3D light for sprites**: with an oblique `config.camera`, sheets with a `heightMap` and a `normalMap` are lit as the surfaces they show; the shadows (`lighting.shadows`) are shadow maps that fall on whatever has height and take out only their own light, so a lamp still lights the sun's shadow; `DirectionalSprite` gives each light the frame it sees; `ShadowCaster` says per entity whether the sun and the lamps see a card, a solid or nothing; depth per pixel corrects the painter where sprites have height maps or decorations are faces; unshaded sheets keep their colour at night. Details: the 3D light mode in `[docs/guide/bible_of_weed_js.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/bible_of_weed_js.md)`; showcase: `demos/lightBenchScene`.
+- **Layers**: built-in layers are decals, cast shadows, entities, lighting, and light glows. A sky, cover, or tilemap is a scene-declared scenery layer. There is no default background slot. Custom layers can route entities, decorations, bullets, trails, and glow sprites into separate render queues, and a `LAYER_KIND.PARTICLES` layer holds particles of its own.
 - **Custom shader layers**: custom layers can define fragment shaders, uniforms, blend modes, render-target resolution, and a two-render-texture pipeline for effects like metaballs, fog, heat distortion, glow accumulation, water, and other screen-space passes.
 - **Compute layers (WebGPU)**: generic compute on a custom layer — engine packs Box2D collider geometry and live LiquidFun particle poses into GPU storage buffers, dispatches scene-declared WGSL passes (ping-pong textures, iteration, camera/zoom-gated skips), and pins the last write as the layer's look texture. No built-in fire/fluid shader ships; the engine only does the plumbing (bind-layout inference, `FrameData` UBO, panel-driven uniforms). A scene with a compute layer or a WGSL-only look draws with WebGPU; others draw with WebGL unless they set `renderer.backend`. Details: `[docs/guide/COMPUTE_LAYERS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMPUTE_LAYERS.md)`.
 - **Tilemaps**: `TileMap` loads Tiled JSON maps, stores layer GIDs in `SharedArrayBuffer`, and answers allocation-free `getTileId` / `hasTile` from any worker. The pixi worker uploads native GID page meshes (RGBA8, 2048-tile pages, GLSL + WGSL) once; the frame only moves the camera. There is no `@pixi/tilemap` chunk stream. Details: `[docs/guide/TILEMAP.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/TILEMAP.md)`.
 - **Rendering**: the pre-render worker builds double-buffered render queues, Y-sorts sprites, advances animations, prepares shadows/lights, and feeds a WebGL / WebGPU renderer running on `OffscreenCanvas`. Sprites are drawn with custom instancing shaders; PixiJS is used sparingly.
-- **Animation**: `SpriteSheetRegistry`, `AdobeAnimRegistry`, `AdobeAnimCompiler`, `SpriteRenderer`, and `AdobeAnimComponent` cover spritesheets and Adobe Animate-style exports.
+- **Animation**: `SpriteSheetRegistry`, `AdobeAnimRegistry`, `SpriteRenderer`, and `AdobeAnimComponent` cover spritesheets and Adobe Animate-style exports.
 - **Navigation**: `NavGrid` provides SAB-backed walkability data, flowfield requests, and A\* path requests computed off the logic hot path.
 - **Audio**: `SoundManager` uses an AudioWorklet mixer with a shared slot buffer for low-overhead play requests from the main thread or workers, including pitch, volume, loop, pan, and distance attenuation.
 - **Input and camera**: keyboard, mouse, edge-triggered mouse events, camera follow, zoom, and shared input/camera buffers are available inside workers.
@@ -392,15 +394,15 @@ const activeEnemies = Query.queryActiveEntitiesSlow([RigidBody, EnemyComponent])
 
 ---
 
-## Tests and Benchmarks
+## Tests
+
+In a clone of the repository:
 
 ```bash
 npm test
-npm run test:bench
-npm run test:visual
 ```
 
-`test:visual` is a headed lockstep screenshot gate (`tests/bench/runLockstepVisual.mjs`). Not part of `npm test`. LiquidFun demo + stress scenes are two-run pixel-exact after the H10 WASM. Methodology for the FPS harness: `tests/bench/BENCHMARK_METHODOLOGY.md`.
+runs the node suite (no browser needed).
 
 ---
 
@@ -414,17 +416,20 @@ Docs live in the GitHub repo, not in the npm tarball. Start with the [docs index
 | [docs/guide/FIRST_GAME.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/FIRST_GAME.md)                       | Your first game, step by step (Coin Rush)                       |
 | [docs/guide/COMING_FROM.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMING_FROM.md)                     | Unity / Godot / Phaser concept map                              |
 | [docs/guide/bible_of_weed_js.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/bible_of_weed_js.md)         | Practical quick reference and engine contracts                  |
-| [docs/internal/DEVLOG.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/internal/DEVLOG.md)                             | Dated project journal (stories; fill gaps)                      |
+| [docs/guide/SAVE_GAME.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/SAVE_GAME.md)                         | Save and load, `create` / `createNewGame` / `onLoadGame`, the Saves tab |
+| [docs/guide/COMMON_MISTAKES.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMMON_MISTAKES.md)             | What the engine warns about, and how to fix each mistake        |
+| [docs/guide/CUSTOM_WORKERS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/CUSTOM_WORKERS.md)               | The game's own workers (`static customWorkers`)                 |
 | [docs/guide/WORKERS_ARCHITECTURE.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/WORKERS_ARCHITECTURE.md) | Worker roles, data flow, message protocols                      |
+| [docs/guide/CHOOSING_WORKERS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/CHOOSING_WORKERS.md)           | Which worker does a job, and when to switch renderer paths      |
 | [docs/guide/MEMORY_STRUCTURE.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/MEMORY_STRUCTURE.md)         | Shared memory layout and ownership map                          |
 | [docs/guide/COMPONENT_STORAGE.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMPONENT_STORAGE.md)       | Dense component storage policy                                  |
 | [docs/guide/SPATIAL_HASHING.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/SPATIAL_HASHING.md)           | Spatial grid and neighbor query pipeline                        |
 | [docs/guide/PHYSICS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/PHYSICS.md)                           | Box2D 3.2 worker pipeline and invariants                        |
 | [docs/guide/LIQUIDFUN.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/LIQUIDFUN.md)                       | liquidfun-c fluids, HEAP-bound particle pose, body coupling     |
-| [src/box2d/README.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/src/box2d/README.md)                   | Nested WASM runtime, rebuild, bundle embed                      |
 | [docs/guide/LAYER_ROUTING.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/LAYER_ROUTING.md)               | Render layers, scenery, custom layer routing                    |
 | [docs/guide/COMPUTE_LAYERS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMPUTE_LAYERS.md)             | WebGPU compute layers, Box2D/LiquidFun GPU packing, WGSL passes |
 | [docs/guide/PARTICLES.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/PARTICLES.md)                       | ParticleEmitter: keys, height and floor, layers, presets        |
+| [docs/guide/PARTICLE_LIGHTS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/PARTICLE_LIGHTS.md)           | `lightRadius`: particles that light the floor                   |
 | [docs/guide/FLASHES.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/FLASHES.md)                           | Flash.spawn, castShadows, light budget                          |
 | [docs/guide/TILEMAP.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/TILEMAP.md)                           | SAB-backed Tiled map API                                        |
 | [docs/guide/RAYCASTING.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/RAYCASTING.md)                     | Grid-based raycast API                                          |
@@ -435,9 +440,13 @@ Docs live in the GitHub repo, not in the npm tarball. Start with the [docs index
 
 ## Package Entry Points
 
-| Import            | Resolves to          |
-| ----------------- | -------------------- |
-| `@weed.js/engine` | Bundled `dist` build |
+| Import                  | Resolves to                                                                 |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `@weed.js/engine`       | The production build (`weed.prod.bundle.esm.min.js`; `require`: `weed.prod.bundle.min.js`) |
+| `@weed.js/engine/debug` | The debug build, with the debug UI (`weed.bundle.esm.min.js`; `require`: `weed.bundle.min.js`) |
+| `@weed.js/engine/weed-sw.js` | The service worker that adds the COOP/COEP headers on hosts that cannot send them |
+
+Both builds carry the same types (`types/weed.d.ts`).
 
 ---
 

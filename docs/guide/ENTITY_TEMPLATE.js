@@ -1,6 +1,5 @@
 // Entity Template - engine-level starter (no demo dependencies)
-import WEED from '/src/index.js';
-
+// No import: the page imported the engine, which defines WEED here and in every worker.
 const { GameObject, RigidBody, Collider, SpriteRenderer, CollisionListener, SoundManager, Mouse, Gamepad } = WEED;
 
 class MyEntity extends GameObject {

@@ -39,13 +39,13 @@ export const STATE_CHANNELS: Readonly<Record<string, number>>;
 export const COMPUTE_FLAG_STATIC: 2;
 export const BLEND_MODES: Readonly<Record<string, number>>;
 
-/** How a shader layer builds density RT before the look fragment. Ints; config still accepts old strings. */
+/** How a shader layer builds its density render target before the look fragment. */
 export const LAYER_DENSITY_SOURCE: Readonly<{
   SPRITES: 0;
   LIQUID_FUN: 1;
 }>;
 
-/** What a compute layer packs into GPU storage. Ints; config still accepts old strings. */
+/** What a compute layer packs into GPU storage. */
 export const LAYER_COMPUTE_SOURCE: Readonly<{
   BOX2D_BODIES: 0;
   LIQUID_FUN: 1;
@@ -109,27 +109,18 @@ export const SPRITE_TILE_MODE: Readonly<{
   LOCAL: 2;
 }>;
 
-export type LayerDensitySource =
-  | typeof LAYER_DENSITY_SOURCE[keyof typeof LAYER_DENSITY_SOURCE]
-  | 'sprites'
-  | 'liquidFun';
+export type LayerDensitySource = typeof LAYER_DENSITY_SOURCE[keyof typeof LAYER_DENSITY_SOURCE];
 
-export type LayerSplatFalloff =
-  | typeof LAYER_SPLAT_FALLOFF[keyof typeof LAYER_SPLAT_FALLOFF]
-  | 'quadratic'
-  | 'smoothstep'
-  | 'gaussian';
+export type LayerSplatFalloff = typeof LAYER_SPLAT_FALLOFF[keyof typeof LAYER_SPLAT_FALLOFF];
 
-export type LayerScaleMode =
-  | typeof LAYER_SCALE_MODE[keyof typeof LAYER_SCALE_MODE]
-  | 'linear'
-  | 'nearest';
+export type LayerScaleMode = typeof LAYER_SCALE_MODE[keyof typeof LAYER_SCALE_MODE];
 
 export interface DefaultLayerEntry {
   zIndex: number;
   blendMode: number;
   ySort: boolean;
-  layerType: string;
+  /** A {@link LAYER_KIND}. */
+  kind: string;
 }
 
 export const DEFAULT_LAYERS: Readonly<Record<string, DefaultLayerEntry>>;
@@ -142,7 +133,7 @@ export type SpawnConfig = Record<string, any> & {
    */
   forceProcessOnLogicWorker?: number;
   /**
-   * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
+   * The entity this one follows (an entity or its index), placed by `localX`, `localY` and
    * `localRotation` in the parent's frame (unlike `transform.parent = p` at run time, which keeps it where it is);
    * applied after the other keys and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`,
    * and a parent spawned earlier in the same frame (from the page, a custom worker) may be named: the link waits for it.
@@ -154,7 +145,7 @@ export type SpawnConfig = Record<string, any> & {
   localY?: number;
   /** Its turn relative to the parent, radians (`transform.localRotation`). */
   localRotation?: number;
-  /** DX-WORLD3D: height above the floor, px, positive up (`entity.z`); a child's comes from its parent and `localZ`. */
+  /** Height above the floor, px, positive up (`entity.z`); a child's comes from its parent and `localZ`. */
   z?: number;
   /** A child's height over its parent, px (`transform.localZ`). */
   localZ?: number;
@@ -261,11 +252,11 @@ export interface SceneWorkers {
   misc: Worker | null;
   preRender: Worker | null;
   /**
-   * LW-5: the lighting worker, present when the resolved config has `lighting.shadows` or `lighting.walls`
+   * The lighting worker, present when the resolved config has `lighting.shadows` or `lighting.walls`
    * (read once at load); null otherwise.
    */
   lighting: Worker | null;
-  /** DX-CUSTOMWORKER: a worker per copy of each `static customWorkers` class, in declaration order. */
+  /** A worker per copy of each `static customWorkers` class, in declaration order. */
   customWorkers: Worker[];
 }
 
@@ -293,7 +284,7 @@ export interface SceneBuffers {
   physicsStats: SharedArrayBuffer | null;
   spatialStats: SharedArrayBuffer | null;
   logicStats: SharedArrayBuffer | null;
-  /** LW-5: the lighting worker's stats block; null in a scene without the lighting worker. */
+  /** The lighting worker's stats block; null in a scene without the lighting worker. */
   lightingStats: SharedArrayBuffer | null;
   queryResults: SharedArrayBuffer | null;
   queryVersion: SharedArrayBuffer | null;
@@ -316,8 +307,8 @@ export type SceneEntityDefinitionTuple = [typeof GameObject, number];
 export type SceneQueryTuple = readonly (typeof Component)[];
 
 /**
- * `config.lighting`. The keys of the 3D light mode (DX-LIGHT3D) and the common ones are typed; the others are in
- * LIGHTING_DEFAULTS (src/util/configDefaults.js) and the guide's "Lights and shadows".
+ * `config.lighting`. The keys of the 3D light mode and the common ones are typed; the others are in the guide's
+ * "Lights and shadows".
  */
 export interface SceneLightingConfig extends Record<string, unknown> {
   /** Default false: no light pass at all. */
@@ -359,7 +350,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   updateInterval?: number;
   /**
-   * DX-CASTER: the ShadowCasters that hold a volume at once (shadowCaster.setBox, addLevel, setHull). Default 0: no volumes,
+   * The ShadowCasters that hold a volume at once (shadowCaster.setBox, addLevel, setHull). Default 0: no volumes,
    * and the scene pays nothing for them (a volume setter warns). Above 0 the scene gets the volumeShadows layer and
    * maxVolumes × maxVolumeVerts vertices of the mesh arena; when that is full, a volume warns.
    */
@@ -401,10 +392,10 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * moves more than one level). Default false: on an Intel HD 620 it cost about 4 % of the drawn frames.
    */
   dither?: boolean;
-  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges, so a sprite over its own shadow has no lit rim on the floor round it (default true). */
+  /** The light at a share of the canvas shown without crossing the floor's edges, so a sprite over its own shadow has no lit rim on the floor round it (default true). */
   lightEdges?: boolean;
   /**
-   * DX-SELFSHADOW: faces and sprites with height maps shade themselves and each other from the sun (steps towards it over
+   * Faces and sprites with height maps shade themselves and each other from the sun (steps towards it over
    * the heights in the light pass), and from each lamp with a tile when shadows are on. Default false.
    */
   selfShadow?: boolean;
@@ -438,8 +429,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * at its Collider's outline, as tall as the world, with any camera; each light that casts shadows sweeps the walls in
    * its `shadowRange`, and the light pass lights only what it sees. Behind a wall a light keeps a third of its strength,
    * and `shadowCaster.opacity` under 1 lets `1 - opacity` of the rest through. It turns the G-buffer pass on: the light
-   * pass tells a wall's own pixels by their entity. false: setWall warns once and changes nothing. Replaces
-   * lighting.raycasted.
+   * pass tells a wall's own pixels by their entity. false: setWall warns once and changes nothing.
    */
   walls?: boolean;
   /**
@@ -455,7 +445,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   lightBehindWalls?: number;
   /**
-   * DX-UNSHADED: spriteRenderer.unshaded works in this scene even without a sheet with maps, an unshaded sheet,
+   * spriteRenderer.unshaded works in this scene even without a sheet with maps, an unshaded sheet,
    * `lightGlow: 'sorted'`, a shadow map or `walls` (which give the sprites their G-buffer words by themselves; faces do not).
    * Default false: a scene without them pays nothing.
    */
@@ -499,7 +489,7 @@ export interface SceneRendererConfig extends Record<string, unknown> {
    */
   mipmaps?: boolean | null;
   /**
-   * E-595: with mip levels, how a sprite drawn smaller than its picture reads them. 'linear': the two levels nearest its
+   * With mip levels, how a sprite drawn smaller than its picture reads them. 'linear': the two levels nearest its
    * size on the screen, blended (trilinear), smooth while the camera zooms. 'nearest': the one level nearest its size:
    * fewer texels a pixel, and a step in sharpness where a sprite's size crosses from one level to the next. Unset or null
    * (the default): as atlasScaleMode, trilinear on the default linear atlas; the running config holds the value it
@@ -510,23 +500,23 @@ export interface SceneRendererConfig extends Record<string, unknown> {
    */
   atlasMipmapFilter?: 'linear' | 'nearest' | null;
   /**
-   * DX-AUTOQUALITY: the share of the canvas's width and height the frame draws, 0.25 to 1 (default 1); the browser
+   * The share of the canvas's width and height the frame draws, 0.25 to 1 (default 1); the browser
    * stretches the picture to the canvas. 0.5 draws a quarter of the pixels, for a weak GPU. The game's coordinates, the
    * camera and the mouse stay the canvas's; the light's and the look layers' targets keep their own shares. Anything else
    * throws. Live: `Scene.config.renderer.renderScale = 0.75` draws the next frame at it.
    */
   renderScale?: number;
   /**
-   * DX-AUTOQUALITY: while the frames are drawn slower than autoQualityMinFps, lower the quality a step at a time: the
+   * While the frames are drawn slower than autoQualityMinFps, lower the quality a step at a time: the
    * light at half its resolution, the light and shadows every other frame, then the frame at 3/4 and 1/2 of
    * renderScale; with the frame rate back for a while, raise it a step (a step that failed waits longer before the next
    * try). {@link AutoQuality.level} reads where it is. false (default): the scene draws as configured. Live.
    */
   autoQuality?: boolean;
-  /** DX-AUTOQUALITY: the frames a second under which autoQuality lowers the quality, 10 to 240 (default 55). Live. */
+  /** The frames a second under which autoQuality lowers the quality, 10 to 240 (default 55). Live. */
   autoQualityMinFps?: number;
   /**
-   * DX-DEPTH: each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
+   * Each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
    * a face (a decoration with a normal) at its plane's depth, every other pixel at its sprite's foot, the painter breaking
    * ties. Unset (the default), on with an oblique camera (floorScaleY under 1) when a sheet has maps (heightMap, normalMap
    * or reliefMap), a decoration carries a face's normal, or the scene has walls (lighting.walls) and its light is drawn
@@ -536,7 +526,7 @@ export interface SceneRendererConfig extends Record<string, unknown> {
    */
   pixelDepth?: boolean;
   /**
-   * N-302: with atlasScaleMode 'nearest', where the pixel snap puts an axis-aligned sprite on the screen's pixel grid.
+   * With atlasScaleMode 'nearest', where the pixel snap puts an axis-aligned sprite on the screen's pixel grid.
    * true (default): its corners, so sprites laid edge to edge (a floor of tiles) share their edges' pixels; at a
    * fractional zoom a sprite is then a pixel wider or narrower from place to place, and one that moves can change by a
    * pixel as it goes. false: its origin only, its size on screen kept, which at some fractional zooms (16 px pieces at
@@ -546,7 +536,7 @@ export interface SceneRendererConfig extends Record<string, unknown> {
   pixelSnapCorners?: boolean;
 }
 
-/** E-328: when a spatial worker's frame starts (`config.spatial.startOn`). */
+/** When a spatial worker's frame starts (`config.spatial.startOn`). */
 export type SpatialStartOn = 'vsync' | 'logicDone';
 
 /** Merged runtime scene config (static defaults + `Scene.config` + nested worker blocks). */
@@ -557,7 +547,7 @@ export type SceneConfig = Record<string, unknown> & {
    */
   entityIdWidth?: 'auto' | 16 | 32;
   /**
-   * DX-CAMERA: what the camera is, once for the scene. `pitch` is radians from the horizon (`Math.PI / 2` straight down, 0
+   * What the camera is, once for the scene. `pitch` is radians from the horizon (`Math.PI / 2` straight down, 0
    * from the side); `floorScaleY` (default sin(pitch), or 1 without a pitch) is how tall the floor is drawn against its
    * width, which makes light pools and cones ellipses; `heightScaleY` (default cos(pitch), or 1) is the screen px a px of
    * height rises (faces, height maps, both shadow maps, pixel depth). Give the scales when the pictures do not follow the
@@ -565,7 +555,7 @@ export type SceneConfig = Record<string, unknown> & {
    * pitch 0 are the two flat views: the plane that faces the camera (the ground from above, the backdrop the lights pool
    * on from the side) is the floor, drawn as it is (floorScaleY 1), and height points at the camera (heightScaleY 0), so
    * a sprite without a height map lies in that plane. The pitch picks nothing else about the light: walls are
-   * lighting.walls, with any camera. Replaces lighting.groundScaleY. A sheet whose pictures and maps
+   * lighting.walls, with any camera. A sheet whose pictures and maps
    * were drawn for another camera says so ({@link SceneSpritesheetAsset.artCamera}): its heights are scaled to this one
    * at load.
    */
@@ -588,7 +578,7 @@ export type SceneConfig = Record<string, unknown> & {
      */
     shareNormalsWithinAngle?: number;
     /**
-     * SST-6: a packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
+     * A packed atlas is kept in Cache Storage, keyed by a hash of its inputs (every source file's bytes, the options,
      * the engine), and loaded from it the next time the scene loads (default true). false packs it every load.
      */
     atlasCache?: boolean;
@@ -626,7 +616,7 @@ export type SceneConfig = Record<string, unknown> & {
   /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
   spatial?: Record<string, unknown> & {
     /**
-     * E-328: when a spatial worker's frame starts. 'vsync' (default): on the vsync, with every other worker. 'logicDone':
+     * When a spatial worker's frame starts. 'vsync' (default): on the vsync, with every other worker. 'logicDone':
      * once the logic workers' frame of this vsync has ended, so the neighbour search runs while logic leaves the cores
      * free; on the vsync when its own step would not fit in the frame after logic's. An array gives one per spatial
      * worker (`['vsync', 'logicDone']`: the second waits); a worker past its end starts on the vsync. With several
@@ -634,7 +624,7 @@ export type SceneConfig = Record<string, unknown> & {
      */
     startOn?: SpatialStartOn | SpatialStartOn[];
     /**
-     * E-476: which of its ticks a class's list comes before, with neighborTickInterval > 1 and logic.staggeredUpdates
+     * Which of its ticks a class's list comes before, with neighborTickInterval > 1 and logic.staggeredUpdates
      * (every P frames, P the smallest multiple of the class's tickInterval T not under neighborTickInterval). 'idBlocks'
      * (default): spread over the period by contiguous blocks of the class's slots, and a list kept past
      * neighborReuseMaxFrames rebuilt on its own refresh frame (up to a period past the cap), not on the frame it reaches
@@ -665,23 +655,23 @@ export type SceneConfig = Record<string, unknown> & {
      */
     awakeReorderInterval?: number;
     /**
-     * SPMC contact/sensor/hit event ring capacity. `'auto'` (default, N-478) derives it from the
+     * Capacity of the contact, sensor and hit event rings. `'auto'` (default) derives it from the
      * scene's body pools (`4×` bodies, rounded up, floor `8192`) when any entity has
      * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`. The rings are made
      * with the next power of two at or above it.
      */
     contactRingCapacity?: number | 'auto';
     /**
-     * DX-QUERYHOOK: the physics queries each logic worker may ask a frame with the `...NextFrame` calls
+     * The physics queries each logic worker may ask a frame with the `...NextFrame` calls
      * ({@link Box2d.queryAABBNextFrame} and the rest), answered through `onPhysicsQuery`. `'auto'` (default): `1024`
      * when any entity type defines `onPhysicsQuery`, else `0` (no rings). A frame's requests share 8 hits a request:
      * each keeps at most an even share of what the ones before it left. A call past the frame's capacity returns false.
      */
     queryRingCapacity?: number | 'auto';
-    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
+    /** Capacity of the ring the threads send pose and velocity writes to physics through (read at load; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
-     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): false
+     * Whether Box2D's pool threads spin through a step instead of sleeping between its phases: false
      * (the default) sleeps; 'auto' spins where every engine thread has a logical CPU of its own; true forces it. A
      * spinner saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.
      */
@@ -970,7 +960,7 @@ export interface GridInitializeMetadata {
 }
 
 /**
- * E-199: an entity type's `static neighborAggregates`: what the spatial workers write in {@link NeighborAggregates}
+ * An entity type's `static neighborAggregates`: what the spatial workers write in {@link NeighborAggregates}
  * with each neighbour list of an entity of that type. Every key is optional; ask only for what the type's code reads.
  * `ofType` is an entity class of the scene (its own slots; not a parent class): only neighbours of that type count.
  * In an import cycle, write the property as a static getter so the class it names is defined when the scene reads it.
@@ -1003,7 +993,7 @@ export interface NeighborAggregatesConfig {
 }
 
 /**
- * E-199: per entity index, the aggregates of its neighbour list its type asks for ({@link NeighborAggregatesConfig}),
+ * Per entity index, the aggregates of its neighbour list its type asks for ({@link NeighborAggregatesConfig}),
  * written by the spatial workers with the list (as old as it), from the positions they searched with (collider
  * centres). Neighbours within 1 px push nothing. An output no type of the scene asks for is an empty array.
  */
@@ -1174,7 +1164,7 @@ export interface BigAtlasJsonMeta {
   /** The texture array's size: its largest page's. */
   size?: { w: number; h: number };
   /**
-   * DX-ONEPATH step 5: the atlas's pages, a layer each of one texture array (one while the atlas fits
+   * The atlas's pages, a layer each of one texture array (one while the atlas fits
    * assets.maxAtlasWidth x maxAtlasHeight); a frame on a page past the first says which (its json frame's `page`).
    */
   pages?: Array<{ w: number; h: number }>;
@@ -1183,13 +1173,13 @@ export interface BigAtlasJsonMeta {
   proxySheets?: Record<string, unknown>;
   /** Static texture names registered as spritesheet IDs */
   individualTextures?: string[];
-  /** DX-MAPS: the atlas has a twin page (a sheet brought a heightMap, normalMap or reliefMap). */
+  /** The atlas has a twin page (a sheet brought a heightMap, normalMap or reliefMap). */
   maps?: boolean;
-  /** E-496: the twin page's own size; each frame with maps has its window in it (its json frame's `maps`). */
+  /** The twin page's own size; each frame with maps has its window in it (its json frame's `maps`). */
   mapsSize?: { w: number; h: number };
-  /** E-497: the twin page's format, when it is not 'heightAndNormal'. */
+  /** The twin page's format, when it is not 'heightAndNormal'. */
   mapsFormat?: 'heightOnly' | 'normalOnly';
-  /** DX-UNSHADED: a sheet of the atlas is unshaded (its frames say so: their json frame's `unshaded`). */
+  /** A sheet of the atlas is unshaded (its frames say so: their json frame's `unshaded`). */
   unshaded?: boolean;
 }
 
@@ -1209,7 +1199,7 @@ export interface SceneBigAtlasAsset {
 export type SpriteDirectionEntry = string | { anim: string; flipX?: boolean };
 
 /**
- * DX-DIRSPRITE: a directionless animation's directions. Keys are direction names (`right`, `downRight`, `down`,
+ * A directionless animation's directions. Keys are direction names (`right`, `downRight`, `down`,
  * `downLeft`, `left`, `upLeft`, `up`, `upRight`) or radians of the world (0 east, π/2 south: y down; a key is a string,
  * so write `[Math.PI / 4]: 'walk_se'`); `mirrorX: true` mirrors each drawn heading a into π - a where the sheet has none.
  * A sheet with an {@link SceneSpritesheetAsset.artCamera} gives radians on the floor it was drawn on: the frame drawn is
@@ -1225,8 +1215,8 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
   /**
    * The sheet's json. For the 3D light mode it may carry `directions` (at its top or in its `meta`, as below) and, in its
    * `meta`: `unshaded: true`, `artCamera: { floorScaleY, heightScaleY }` (as {@link artCamera}; the assets entry's wins),
-   * `shadowCast: { sun: 'sprite' }` (or `light3d: { cast: { sun: 'sprite' } }`, as the light bench's converter writes it:
-   * its renders cast their card for the sun instead of their solid) and `footprints` (or `light3d.footprints`: a floor
+   * `shadowCast: { sun: 'sprite' }` (or `light3d: { cast: { sun: 'sprite' } }`: its renders cast their card for the sun
+   * instead of their solid) and `footprints` (or `light3d.footprints`: a floor
    * polygon a frame: its render casts its solid swept north to it, each cell at its own height).
    */
   json?: string;
@@ -1238,33 +1228,33 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    */
   directions?: Record<string, SpriteDirectionGroup> | false;
   /**
-   * DX-MAPS: a twin of the sheet (same frames, same places) with each pixel's height above the floor: R·256 + G in 1/64
+   * A twin of the sheet (same frames, same places) with each pixel's height above the floor: R·256 + G in 1/64
    * px, or `{ png, maxHeight }` for a greyscale picture whose white is `maxHeight` px (black is the floor). With
    * lighting, the sheet's sprites are lit as the surface it says (and the normals come from it when there is no
    * normalMap or reliefMap).
    */
   heightMap?: string | { png: string; maxHeight: number };
   /**
-   * DX-MAPS: a twin of the sheet with each pixel's normal, RGB in the camera's space: x right, y up, z out of the screen
+   * A twin of the sheet with each pixel's normal, RGB in the camera's space: x right, y up, z out of the screen
    * (OpenGL's convention, green up; DirectX's is not supported). Without a heightMap the pixels stand where the sprite's
    * `surface` puts them (a card on its foot, or the floor). The normals mirror and turn with the sprite.
    */
   normalMap?: string;
   /**
-   * DX-RELIEF: a greyscale twin of how far the shape bulges, not how high it is above the floor (what many 2D tools
+   * A greyscale twin of how far the shape bulges, not how high it is above the floor (what many 2D tools
    * give): white bulges `strength` px (default 8). It gives normals only: the height is the heightMap's, else the
    * sprite's `surface`. A normalMap's normals win over it.
    */
   reliefMap?: string | { png: string; strength?: number };
   /**
-   * DX-MAPCAMERA: the camera the sheet's pictures and maps were drawn for, both positive. Its heights are scaled at load
+   * The camera the sheet's pictures and maps were drawn for, both positive. Its heights are scaled at load
    * by its heightScaleY over the scene's (config.camera), so a pixel rises on the scene's screen as on the art's. The card a
    * render casts is worked out on the floor it was drawn on (its floorScaleY).
    * Or `meta.artCamera` in its json; this one wins. Left out: the scene's own camera.
    */
   artCamera?: { floorScaleY: number; heightScaleY: number };
   /**
-   * DX-PRISM: the frames are drawn in the camera's projection (or the artCamera's) and each shows a prism (a building, a
+   * The frames are drawn in the camera's projection (or the artCamera's) and each shows a prism (a building, a
    * crate): at load each frame's footprint and height are read from its picture and its height and normal maps made, so it
    * casts its solid and takes light as one, as a render with maps does. Eaves, cornices and awnings that jut out are not
    * read as walls. A pitched roof is cut flat at the eaves and an L-shaped plan keeps the wing its front edge draws
@@ -1274,7 +1264,7 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    */
   isometricPrism?: boolean;
   /**
-   * DX-UNSHADED: no light touches the sheet's pixels: no shading, no shadows, no night. Each opaque pixel keeps its own
+   * No light touches the sheet's pixels: no shading, no shadows, no night. Each opaque pixel keeps its own
    * colour, still drawn in the painter's order, so what stands in front hides it. It lights nothing around it. Or
    * `unshaded: true` in its json's meta. Default false.
    */
@@ -1286,21 +1276,21 @@ export interface SceneTilemapAsset {
   json: string;
   png: string;
   /**
-   * DX-FLOORNORMALS: a twin of the tileset (same tiles, same places) with each pixel's normal as the floor lies: RGB, x
+   * A twin of the tileset (same tiles, same places) with each pixel's normal as the floor lies: RGB, x
    * right, y up the picture, z out of the floor (green up, as a sheet's normalMap). With lighting, the floor drawn from
    * these tiles under the entities takes each lamp's and the sun's light with that relief. A tile's flips turn its
    * normals with it. Wins over a heightMap.
    */
   normalMap?: string;
   /**
-   * DX-FLOORNORMALS: a twin of the tileset with each pixel's height: R·256 + G in 1/64 px, or `{ png, maxHeight }` for
+   * A twin of the tileset with each pixel's height: R·256 + G in 1/64 px, or `{ png, maxHeight }` for
    * a greyscale picture whose white is `maxHeight` px (as a sheet's heightMap). Its slopes inside each tile give the
    * floor's normals; the floor itself stays at height 0.
    */
   heightMap?: string | { png: string; maxHeight: number };
 }
 
-/** N-523: one `.lpc` character of `assets.LpcCharacters`. */
+/** One `.lpc` character of `assets.LpcCharacters`. */
 export interface SceneLpcCharacterAsset {
   /** The `.lpc` file. */
   url: string;
@@ -1330,7 +1320,7 @@ export interface SceneAssetsManifest {
   /** name → the file's URL, or `{ webgl, webgpu }`: the file for each renderer backend (the scene's backend must have its entry). */
   shaders?: Record<string, string | { webgl?: string; webgpu?: string }>;
   /**
-   * N-312: the scene's own files (a level, a map, a binary table it reads itself), fetched with the other assets and
+   * The scene's own files (a level, a map, a binary table it reads itself), fetched with the other assets and
    * handed over as `scene.files` before preload(): name → URL (its bytes, an ArrayBuffer), or
    * `{ url, as: 'arrayBuffer' | 'text' | 'json', decompress: 'gzip' }` (gunzipped when the body is gzip). A file that
    * does not load stops the scene's load with its URL.
@@ -1339,7 +1329,7 @@ export interface SceneAssetsManifest {
   [key: string]: unknown;
 }
 
-/** N-312: one of a scene's own files (SceneAssetsManifest.files). */
+/** One of a scene's own files (SceneAssetsManifest.files). */
 export interface SceneFileAsset {
   url: string;
   /** How the body is handed over: its bytes (default), its text or its parsed JSON. */
@@ -1536,8 +1526,8 @@ export interface TweenProps {
 
 /** Scene tween pool (slot count is `config.tween.maxTweens`). */
 /**
- * Tween.to / toZoom options (DX 4.2). An `onComplete` key throws at the call, before anything is written: the option is
- * gone (DX-TWEENEND), and an entity hears its tweens end through `onTweenEnd(slot)` (or `static onTweenEnd(i, slot)`).
+ * Tween.to / toZoom options. There is no `onComplete` (the key throws at the call, before anything is written): an
+ * entity hears its tweens end through `onTweenEnd(slot)` (or `static onTweenEnd(i, slot)`).
  */
 export interface TweenOptions {
   /** ms before it starts; the from values are read when Tween.to is called. */
@@ -1560,7 +1550,7 @@ export declare class Tween {
    * @returns the slot, or -1 (immediate, refused, pool full or nothing to animate). With
    * both xy and paint props two slots are used and the xy slot is returned when claimed.
    * When its last cycle ends the entity's `onTweenEnd(slot)` runs with this slot (not after a cancel or a despawn).
-   * Options with an `onComplete` key throw (the option is gone: define `onTweenEnd` on the entity).
+   * An `onComplete` option throws: the entity hears the end through `onTweenEnd`.
    */
   static to(entityIndex: number, props: TweenProps, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /**
@@ -1674,7 +1664,7 @@ export interface DecorationSpawnConfig {
    */
   sortOffsetY?: number;
   /**
-   * Horizontal shear of the scaled sprite about its anchor, x += skewX·y (DX-DECOSKEW). Default 0. A sheared decoration
+   * Horizontal shear of the scaled sprite about its anchor, x += skewX·y. Default 0. A sheared decoration
    * does not turn or sway: its `rotation` and `sway` are left out, and attached it hangs at parent + local, unturned
    * (`inheritParentRotation` off).
    */
@@ -1716,7 +1706,7 @@ export interface DecorationSpawnConfig {
   innerZ?: number;
   zIndex?: number;
   /**
-   * The entity it hangs from (DX-GPUDECO): drawn where the parent is drawn, its localX/localY scaled and mirrored by the
+   * The entity it hangs from: drawn where the parent is drawn, its localX/localY scaled and mirrored by the
    * parent's drawn scale and turned with it (inheritParentRotation), its picture scaled and mirrored with it. Past
    * decoration.maxAttachedDecorationsPerEntity the spawn returns -1.
    */
@@ -1760,10 +1750,9 @@ export interface DecorationSpawnManyConfig
 }
 
 /**
- * DX-GPUBULLETS: a bullet preset (BulletPool.define): what is the same for every shot of a weapon, its rules and its
+ * A bullet preset (BulletPool.define): what is the same for every shot of a weapon, its rules and its
  * look. A bullet is drawn as a GPU particle: a streak that grows out of the muzzle, keeps its length in flight and is gone
- * where it hit. A shot's position, height, velocity and shooter are BulletPool.spawnPreset's arguments. The keys of before
- * (trailWidth, anchorX/Y, rotation, spriteRotation, spriteRotC/S, offsetY, layers) throw, each naming what took its place.
+ * where it hit. A shot's position, height, velocity and shooter are BulletPool.spawnPreset's arguments.
  */
 export interface BulletPresetConfig {
   /** 1 by default. */
@@ -1950,7 +1939,8 @@ export declare class SharedResourceMailbox {
 
 /**
  * One SAB of world data per class (not SoA × entityCount).
- * Scene.static.sharedResources binds it. Workers load the scene module; leftover scriptUrl is optional.
+ * Scene.static.sharedResources binds it. Workers load the scene module; `scriptUrl` names the class's own module when
+ * the scene's does not import it (optional).
  * Unmarked fields are TypedArrays (one writer). `atomic: true` / `mailbox: true` binds SharedResourceMailbox.
  */
 export declare class SharedResource {
@@ -1964,7 +1954,7 @@ export declare class SharedResource {
 }
 
 /**
- * DX-CUSTOMWORKER: a game's own worker. `class WeatherWorker extends CustomWorker`, declared on the scene with
+ * A game's own worker. `class WeatherWorker extends CustomWorker`, declared on the scene with
  * `static customWorkers = [[WeatherWorker, { fixedFps: 2 }]]`: the engine runs each copy in a worker of its own, off the
  * frame chain. It reads and writes what a logic worker can (components, SharedResources, Camera, Sun...); two writers
  * on one field are the game's bug to avoid.
@@ -2006,7 +1996,7 @@ export interface CustomWorkerOptions {
 export declare class GameObject {
   static startIndex: number;
   static poolSize: number;
-  /** Optional leftover module URL when the scene file does not import this type. */
+  /** The module URL the workers load this type from when the scene's module does not import it (optional). */
   static scriptUrl?: string | null;
   /**
    * 0 = logic workers never visit this type (unless CameraInOutListener).
@@ -2035,7 +2025,7 @@ export declare class GameObject {
   /** Save this class's active entities (or an ancestor's flag). See docs/guide/SAVE_GAME.md. */
   static serializable?: boolean;
   /**
-   * E-199: neighbour aggregates the spatial workers write for this type's entities with their neighbour lists
+   * Neighbour aggregates the spatial workers write for this type's entities with their neighbour lists
    * ({@link NeighborAggregates}); the entities need a visualRange. See docs/guide/SPATIAL_HASHING.md.
    */
   static neighborAggregates?: NeighborAggregatesConfig;
@@ -2100,7 +2090,7 @@ export declare class GameObject {
   get y(): number;
   set y(value: number);
   /**
-   * DX-WORLD3D: height above the floor, px, positive up (0: the floor). Drawn `heightScaleY` times higher, lit from its
+   * Height above the floor, px, positive up (0: the floor). Drawn `heightScaleY` times higher, lit from its
    * height and casting from it, sorted by its floor y. Box2D never reads it: a flyer still collides in the plane unless
    * the game filters it. A child's is its parent's z plus `transform.localZ`, read-only (a write warns and is ignored).
    */
@@ -2117,7 +2107,7 @@ export declare class GameObject {
   get isStatic(): boolean;
   set isStatic(value: boolean);
   /**
-   * DX-KINEMATIC: a kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
+   * A kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
    * gravity and contacts do not move it, and it pushes the dynamic bodies it meets (a moving platform, a door, a lift).
    * On clears isStatic; off makes the body dynamic. Spawn key `isKinematic`.
    */
@@ -2153,7 +2143,7 @@ export declare class GameObject {
   // Lifecycle hooks (override). The collision, screen, joint and direction ones need their component in static
   // components; the scene warns at load when one is missing.
   // BEGIN entity hooks: scripts/syncEntityHooks.mjs writes them from src/core/entityHooks.js (edit the table).
-  // Each entity hook as a method and in its static form (E-528): the static one takes the entity's index first, runs
+  // Each entity hook as a method and in its static form: the static one takes the entity's index first, runs
   // with the class as `this` and no instance, wins over the method of the same name and is inherited like one.
   /**
    * Each spawn from the pool, after its spawn config keys (it may override them). The config is the object Type.spawn
@@ -2280,7 +2270,7 @@ export declare class GameObject {
   get rightX(): number;
   get rightY(): number;
   /**
-   * DX-KINEMATIC: a kinematic body goes to (x, y), turned to `rotation` (radians; its own when omitted), over the next
+   * A kinematic body goes to (x, y), turned to `rotation` (radians; its own when omitted), over the next
    * physics step, by velocity (it pushes what is in its way), and stops there. Call it each tick to follow a path. Only
    * for a kinematic body that follows no parent.
    */
@@ -2299,7 +2289,7 @@ export declare class GameObject {
   setAwake(awake?: boolean): this;
   /** Poll: touching `other` this frame? Needs a CollisionListener type in the scene. */
   isCollidingWith(other: number | GameObject): boolean;
-  /** E-537: entity.isCollidingWith by index: entities i and other touch in the latest completed frame (logic workers). */
+  /** entity.isCollidingWith by index: entities i and other touch in the latest completed frame (logic workers). */
   static isCollidingWith(i: number, other: number): boolean;
 
   // Sprite and animation
@@ -2351,7 +2341,7 @@ export declare class GameObject {
   setLayers(names: string[]): this;
   setFeedBits(bits: number): this;
   getFeedBits(): number;
-  /** E-537: the layer methods by index: entity i's sprite, Adobe and mesh rows and collider feed, as its type has them. */
+  /** The layer methods by index: entity i's sprite, Adobe and mesh rows and collider feed, as its type has them. */
   static setLayer(i: number, layerName: string): void;
   static setLayers(i: number, names: Array<string | number>): void;
   /** The first sprite layer entity i is subscribed to (entity.layerName). */
@@ -2383,7 +2373,7 @@ export declare class GameObject {
   getAttachedDecorationIndex(slot: number): number;
   getAttachedDecoration(slot: number): Decoration | null;
   /**
-   * E-537: entity.addDecoration by index: a decoration attached to entity i, its pool index or -1. No facade is made
+   * entity.addDecoration by index: a decoration attached to entity i, its pool index or -1. No facade is made
    * (Decoration.get(id) makes one; Decoration's statics take the id).
    */
   static addDecoration(
@@ -2466,7 +2456,7 @@ export declare class GameObject {
   /** True when the entity type at index lists ComponentClass (tags included). */
   static hasComponent(index: number, ComponentClass: Function): boolean;
   /**
-   * DX-MESSAGES: send entity `index` anything structured-cloneable; its onMessage(data) runs on the logic worker that
+   * Send entity `index` anything structured-cloneable; its onMessage(data) runs on the logic worker that
    * runs it, in its next frame, before its tick, with its own copy. The receiver's class is the address:
    * `MySoldier.send(data, i)`, or `GameObject.send(data, other)` when the class is not known. A clone on both sides:
    * for data sent now and then (numbers sent often: sendFast; data every frame: a SharedResource). To an entity spawned
@@ -2477,7 +2467,7 @@ export declare class GameObject {
    */
   static send(data: unknown, index: number): boolean;
   /**
-   * DX-MESSAGES: send entity `index` numbers through its logic worker's inbox ring, nothing made on either side: a
+   * Send entity `index` numbers through its logic worker's inbox ring, nothing made on either side: a
    * number (it arrives as that number), a numeric typed array or an array of numbers, up to 256 (they arrive as a
    * Float64Array of their count, reused by the engine: valid during onMessage). Strings and objects throw (use send).
    * To an entity spawned and not set up yet it waits until the entity is active; dropped if it despawns first.
@@ -2490,7 +2480,14 @@ export declare class GameObject {
   hasComponent(ComponentClass: Function): boolean;
   /** End this entity (on the page: logic0 does it). Another one: Enemy.despawn(other). */
   despawn(): void;
-  tick(dtRatio?: number, deltaTime?: number): void;
+  /**
+   * Override it: this entity's logic each frame.
+   * @param dtRatio the frame's time over a 60 fps frame (1 = 16.67 ms): `this.x += speed * dtRatio`
+   * @param deltaTime the frame's time, ms
+   * @param accumulatedTime the time since the logic worker started, ms
+   * @param frameNumber the logic worker's frame, from 1
+   */
+  tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }
 
 export declare class GameEngine {
@@ -2597,9 +2594,9 @@ export interface QuerySystem {
     sceneQueries?: ReadonlyArray<SceneQueryTuple>
   ): void;
   createSharedBuffers(): QuerySystemSharedBuffersResult;
-  query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
-  queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
-  queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
+  query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
+  queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
+  queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   publishPrecomputedActiveQueries(frameNumber?: number): void;
   serialize(): Record<string, unknown>;
   getPrecomputedQueryCount(): number;
@@ -2619,11 +2616,12 @@ export declare class Query {
   static readonly queryResultViews: unknown[] | undefined;
   static readonly queryEntityCapacity: number;
   static getPrecomputedQueryCount(): number;
-  static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
-  static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
+  /** Entity indices, Uint32Array with 32-bit entity ids (shared: do not modify). */
+  static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
+  static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   /** Logic frame that last published this precomputed active query. -1 if unknown. */
   static queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
-  static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array;
+  static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
 }
 
 /** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits` (defaults 1 and 0xFFFFFFFF; a 0 in either finds nothing, as Ray's mask 0). */
@@ -2642,7 +2640,7 @@ export interface Box2dRayHit {
 }
 
 /**
- * DX-QUERYHOOK: the hits `onPhysicsQuery(requestId, count, hits)` gets: its logic worker's own, reused by every answer
+ * The hits `onPhysicsQuery(requestId, count, hits)` gets: its logic worker's own, reused by every answer
  * (read them during the call). The first `count` of each array hold the answer.
  */
 export interface PhysicsQueryHits {
@@ -2673,8 +2671,7 @@ export declare class Box2d {
   /**
    * Sync (logic workers): fills `out` with the entities found, each once, and returns how many (may exceed `out.length`).
    * Physics steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a
-   * frame (liquidFunQueryStressScene's logic waited 5.34 ms a frame for its queries, 1.28 ms in v0.20.0). With many
-   * queries a frame or a heavy physics step, use {@link Box2d.queryAABBAsync}. On one worker, a sync call made while that
+   * frame. With many queries a frame or a heavy physics step, use {@link Box2d.queryAABBAsync}. On one worker, a sync call made while that
    * worker's own async call of the same query is unanswered throws (only that worker could free the slot).
    */
   static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array, filter?: Box2dFilter): number;
@@ -2837,7 +2834,7 @@ export declare class Scene {
     [typeof SharedResource, Record<string, unknown>] | ReadonlyArray<typeof SharedResource | Record<string, unknown>>
   >;
   /**
-   * DX-CUSTOMWORKER: the game's own workers, `[Class]` or `[Class, { count, fixedFps, noLimitFPS }]` rows, at most 8
+   * The game's own workers, `[Class]` or `[Class, { count, fixedFps, noLimitFPS }]` rows, at most 8
    * copies in all.
    */
   static customWorkers: ReadonlyArray<readonly [typeof CustomWorker] | readonly [typeof CustomWorker, CustomWorkerOptions]>;
@@ -2846,12 +2843,16 @@ export declare class Scene {
   static scriptUrl?: string | null;
   game: GameEngine;
   loadedTextures: unknown;
-  /** Absolute scene module href workers import(), or null when using leftover entity scriptUrl. */
+  /**
+   * The absolute URL of the scene module the workers import(): loadScene's URL, its `scriptUrl` option, the scene
+   * class's `static scriptUrl`, or the one the engine finds; null when there is none (the workers then load each entity
+   * type from its `static scriptUrl`).
+   */
   sceneScriptUrl: string | null;
   /** The scene's resolved config; once the scene runs, the same live view as {@link Scene.config}. */
   config: SceneConfig;
   imageUrls: SceneAssetsManifest;
-  /** N-312: the scene's own files (static assets.files) by name, as each entry reads it; filled before preload(). */
+  /** The scene's own files (static assets.files) by name, as each entry reads it; filled before preload(). */
   files: Record<string, ArrayBuffer | string | unknown>;
   audioUrls: string[];
   loadedAudioNames: string[];
@@ -2932,14 +2933,14 @@ export declare class Scene {
   /** While a save is built: scene state outside entities (score, flags, level), as JSON data. */
   onSaveGame(): unknown;
   /**
-   * DX-MESSAGES: send the running scene anything structured-cloneable, from any thread (an entity's code, a worker, the
+   * Send the running scene anything structured-cloneable, from any thread (an entity's code, a worker, the
    * page): its onMessage(data) runs on the main thread with its own copy, as the message arrives (a send on the page
-   * arrives in a microtask). `PredatorsScene.send(data)`, or `Scene.send(data)` without importing the scene. In debug
+   * arrives in a microtask). `MyScene.send(data)`, or `Scene.send(data)` without importing the scene. In debug
    * mode a scene class the running scene is not (nor extends) throws.
    * @returns false when nothing was sent (no scene runs on the page)
    */
   static send(data: unknown): boolean;
-  /** DX-MESSAGES: a message from Scene.send, on the main thread, with its own copy of data. Override it. */
+  /** A message from Scene.send, on the main thread, with its own copy of data. Override it. */
   onMessage(data: any): void;
   /** Steps onLoadProgress reports, in boot order. */
   static readonly LOAD_STEPS: readonly string[];
@@ -2972,7 +2973,7 @@ export declare class Scene {
     misc: number;
     renderer: number;
     preRender: number;
-    /** LW-5: 0 in a scene without the lighting worker. */
+    /** 0 in a scene without the lighting worker. */
     lighting: number;
     spatial: number;
     logic: number;
@@ -3355,7 +3356,8 @@ export declare class Camera {
   static readonly IDX_FOLLOW_Y: 4;
   static readonly IDX_TARGET_ZOOM: 5;
 
-  static initialize(data: Float32Array, canvasWidth?: number, canvasHeight?: number): void;
+  /** @param heightScaleY the scene camera's `heightScaleY` (config.camera): screen px a px of height rises (default 0) */
+  static initialize(data: Float32Array, canvasWidth?: number, canvasHeight?: number, heightScaleY?: number): void;
   static get isInitialized(): boolean;
 
   /**
@@ -3523,11 +3525,6 @@ export declare class Noise2D {
 }
 
 export declare class Ray {
-  /** Aliases of {@link ShapeType} (Box=0, Circle=1, Polygon=2, Chain=3). */
-  static readonly SHAPE_BOX: number;
-  static readonly SHAPE_CIRCLE: number;
-  static readonly SHAPE_POLYGON: number;
-  static readonly SHAPE_CHAIN: number;
   /** Warn when castDir / linecastDir get a direction that is not a unit vector (set from `config.debug.assertRotCSUnit`). */
   static assertRotCSUnit: boolean;
   /** Engine timing, set from `config.debug.collectDetailedStats`: the outermost call of each frame is counted. */
@@ -3721,7 +3718,7 @@ export declare class Grid {
   static cellByteSize: number;
   static neighborStride: number;
   /** Used by {@link Ray}; treat as read-only in game code. */
-  static _gridEntities: Uint32Array | null;
+  static _gridEntities: Uint16Array | Uint32Array | null;
 
   static initialize(buffers: GridInitializeBuffers, metadata: GridInitializeMetadata): void;
   static reset(): void;
@@ -3735,12 +3732,14 @@ export declare class Grid {
 
   static addEntityToCell(cellIndex: number, entityId: number): boolean;
 
-  static get neighborData(): Uint16Array | null;
+  /** Each entity's neighbour row: its count, then its neighbours' ids. Uint32Array with 32-bit entity ids. */
+  static get neighborData(): Uint16Array | Uint32Array | null;
 
   static getNeighborCount(entityId: number): number;
   static getNeighbor(entityId: number, k: number): number;
   static getNeighborOffset(entityId: number): number;
-  static getNeighborsOfEntityId(idx: number): Uint16Array;
+  /** A view of entity `idx`'s neighbour ids into the shared row (nothing allocated): read it this frame. */
+  static getNeighborsOfEntityId(idx: number): Uint16Array | Uint32Array;
 
   static setNeighborCount(entityId: number, count: number): void;
   static setNeighbor(entityId: number, k: number, neighborId: number): void;
@@ -3778,7 +3777,7 @@ export interface SunHourColorKeyframe {
   readonly color: number;
 }
 
-/** Byte offsets into the Sun SharedArrayBuffer (see `sun.js`). */
+/** Byte offsets into the Sun's SharedArrayBuffer. */
 export interface SunOffsets {
   readonly ENABLED: 0;
   readonly ANGLE: 4;
@@ -3881,7 +3880,7 @@ export interface SunInitConfig {
  * All members are static; there are no instances.
  */
 /**
- * DX-AUTOQUALITY: where `renderer.autoQuality` has the quality, on any thread. The renderer writes it; the settings are
+ * Where `renderer.autoQuality` has the quality, on any thread. The renderer writes it; the settings are
  * the scene's config.
  */
 export declare class AutoQuality {
@@ -4015,7 +4014,7 @@ export interface LayerSceneConfigEntry {
   /** `kind: LAYER_KIND.TILING`: the picture's scale as it repeats (default 1). */
   tileScale?: number;
   /**
-   * DX-FLOORNORMALS, `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief in the light, an RGB normal map twin of
+   * `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief in the light, an RGB normal map twin of
    * `texture` (the same size; x right, y up the picture: green up, z out of the floor), as a tilemap entry's. With
    * lighting, the layer, under the entities, takes each lamp's and the sun's light with that relief; a tiling picture's
    * repeats with it. Wins over a heightMap. Loaded with the scene's assets: a map of another size is an error and a
@@ -4023,7 +4022,7 @@ export interface LayerSceneConfigEntry {
    */
   normalMap?: string;
   /**
-   * DX-FLOORNORMALS, `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief as heights, a twin of `texture`: WeedJS's
+   * `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief as heights, a twin of `texture`: WeedJS's
    * 16-bit heights (R·256 + G in 1/64 px) or `{ png, maxHeight }`, a greyscale picture whose white is `maxHeight` px.
    * Its slopes give the normals; a tiling picture's wrap round its edges, so its relief repeats without seams.
    */
@@ -4064,7 +4063,6 @@ export interface LayerSceneConfigEntry {
    * ShadowCaster's sprite moves: a box's mesh is its shadow, uploaded once. Composes once; `alphaBySun` defaults to `'shadow'`.
    */
   sunProjected?: boolean;
-  layerType?: string;
   maxItems?: number;
   dynamicResolution?: Record<string, unknown> | null;
   shader?: {
@@ -4083,7 +4081,10 @@ export interface LayerSceneConfigEntry {
      */
     pointwise?: boolean;
     containerBlend?: number;
-    /** Omit or {@link LAYER_DENSITY_SOURCE}.SPRITES = InstancedSpriteBatch. {@link LAYER_DENSITY_SOURCE}.LIQUID_FUN = HEAP splat. */
+    /**
+     * What builds the density picture: {@link LAYER_DENSITY_SOURCE}.SPRITES (the default) the layer's sprites,
+     * {@link LAYER_DENSITY_SOURCE}.LIQUID_FUN LiquidFun's particles, each splatted as a soft disk (`splat`).
+     */
     densitySource?: LayerDensitySource;
     /** Kernel controls when densitySource is LIQUID_FUN. */
     splat?: {
@@ -4100,7 +4101,7 @@ export interface LayerSceneConfigEntry {
     /** One world-sized rectangle under the fragment shader, moved by the camera. */
     worldRect?: { width: number; height: number };
     /**
-     * DX-FLOORNORMALS: with `worldRect`, a shader floor's normals for the light: a fragment like `fragment`, over the same
+     * With `worldRect`, a shader floor's normals for the light: a fragment like `fragment`, over the same
      * rectangle, uniforms and textures, that writes the floor's normal at each pixel as n · 0.5 + 0.5 (x right, y up the
      * picture, z out of the floor) and alpha under 0.5 where it has none. With lighting, the floor takes each lamp's and the
      * sun's light with that relief, under the entities.
@@ -4131,7 +4132,6 @@ export interface LayerBuiltInConfigEntry {
   zIndex?: number;
   blendMode?: number;
   ySort?: boolean;
-  layerType?: string;
   resolution?: number;
   alpha?: number;
   shader?: LayerSceneConfigEntry['shader'];
@@ -4142,7 +4142,7 @@ export interface LayerBuiltInConfigEntry {
   scale?: number | { x?: number; y?: number };
   layers?: string[];
   parallax?: number | { x?: number; y?: number };
-  /** A tilemap: false draws its pages every frame. Default: painted into a canvas-sized picture while the camera holds (E-400). */
+  /** A tilemap: false draws its pages every frame. Default: painted into a canvas-sized picture while the camera holds. */
   cache?: boolean;
 }
 
@@ -4156,7 +4156,8 @@ export interface LayerSerializableLayerMeta {
   id: number;
   name: string;
   builtIn: boolean;
-  layerType: string;
+  /** A {@link LAYER_KIND}. */
+  kind: string;
   zIndex: number;
   blendMode: string;
   containerBlendMode: string;
@@ -4254,7 +4255,7 @@ export declare class Layer {
   get kind(): string;
   get densitySource(): LayerDensitySource;
   /** A compute layer's source ({@link LAYER_COMPUTE_SOURCE}), or null. */
-  get computeSource(): number | string | null;
+  get computeSource(): typeof LAYER_COMPUTE_SOURCE[keyof typeof LAYER_COMPUTE_SOURCE] | null;
   /** A compute layer's pass list and module names (read-only mirror of its config), or null. */
   get compute(): Readonly<Record<string, unknown>> | null;
   get splat(): {
@@ -4303,7 +4304,7 @@ export declare class Layer {
       scale?: number | { x: number; y?: number };
       layers?: string[];
       parallax?: number | { x?: number; y?: number };
-      /** false: the pages draw every frame. Default: painted into a canvas-sized picture while the camera holds (E-400). */
+      /** false: the pages draw every frame. Default: painted into a canvas-sized picture while the camera holds. */
       cache?: boolean;
     }
   ): Promise<void>;
@@ -4472,7 +4473,7 @@ export declare class SpriteSheetRegistry {
   static getSpritesheetId(name: string): number;
   static getSpritesheetName(id: number): string;
   /**
-   * DX-MAPCAMERA: the camera a sheet's pictures and maps were drawn for (its assets entry's or json's artCamera), by name
+   * The camera a sheet's pictures and maps were drawn for (its assets entry's or json's artCamera), by name
    * or id, on every worker; null when it has none (the scene's own).
    */
   static artCameraOf(sheet: string | number): { floorScaleY: number; heightScaleY: number } | null;
@@ -4623,7 +4624,7 @@ export function loadGame(
   options?: { data?: unknown; params?: string | URLSearchParams },
 ): Promise<unknown>;
 /**
- * One entity type's saved entities (save format 6, E-539): their indices when saved, and for each component one typed
+ * One entity type's saved entities (save format 6): their indices when saved, and for each component one typed
  * array per field with every saved entity's values, in the indices' order, of the live column's kind. Transform's pose
  * (x, y, rotC, rotS) and RigidBody's vx, vy, angularVelocity and sleeping are fields of those components.
  */
@@ -4794,21 +4795,21 @@ export declare class Keyboard {
 // --- Components ---
 
 export declare class Transform extends Component {
-  // E-533: the setters by index (the entity's setters call these): the pose and, on a body, its SET_TRANSFORM.
-  // E-692: the pose (x, y, z, rotation, rotC, rotS) is written only with these methods or the entity's setters, which
+  // The setters by index (the entity's setters call these): the pose, and on an entity with a body the body's pose too.
+  // The pose (x, y, z, rotation, rotC, rotS) is written only with these methods or the entity's setters, which
   // tell the engine the entity moved: the frame drawn copies only those. Its columns are read-only here; a value
   // written into one by index is seen by logic but not drawn.
   static setX(index: number, x: number): void;
   static setY(index: number, y: number): void;
   static setPosition(index: number, x: number, y: number): void;
-  /** `entity.z = z` by index (DX-WORLD3D): refused, with a warning, for a child. */
+  /** `entity.z = z` by index: refused, with a warning, for a child. */
   static setZ(index: number, z: number): void;
   static setRotation(index: number, radians: number): void;
   static setRotationCS(index: number, c: number, s: number): void;
   /** Move entity `index` by (dx, dy) px: its x and y plus the offsets, as `setPosition` writes them. */
   static moveBy(index: number, dx: number, dy: number): void;
   static setParent(index: number, parent: GameObject | number | null): void;
-  /** SoA only — pose lives on Box2D HEAP via `bindBox2dHotFields`. */
+  /** The columns the engine allocates; the pose (x, y, rotation, rotC, rotS) lives in the physics engine's memory. */
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     entityType: typeof Uint8Array;
@@ -4823,7 +4824,7 @@ export declare class Transform extends Component {
   static active: Uint8Array;
   static entityType: Uint8Array;
   /**
-   * DX-PARENT: the entity each one follows, or the "no entity" id of the scene's width (0xffff, or 0xffffffff with 32-bit
+   * The entity each one follows, or the "no entity" id of the scene's width (0xffff, or 0xffffffff with 32-bit
    * ids). Written through `transform.parent`; a saved game remaps it.
    */
   static parent: Uint16Array | Uint32Array;
@@ -4833,13 +4834,13 @@ export declare class Transform extends Component {
   /** Each child's turn relative to its parent, radians. */
   static localRotation: Float32Array;
   /**
-   * DX-WORLD3D: each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
+   * Each entity's height above the floor, px, positive up. A root's is the game's; a child's is its parent's
    * z plus its localZ, which logic composes at the end of its frame (no rotation term).
    */
   static readonly z: Readonly<Float32Array>;
   /** Each child's height over its parent, px. */
   static localZ: Float32Array;
-  /** HEAP-bound after `box2dReady`. Read-only: written with setX, setY, setPosition, moveBy. */
+  /** In the physics engine's memory once physics has loaded. Read-only: written with setX, setY, setPosition, moveBy. */
   static readonly x: Readonly<Float32Array>;
   static readonly y: Readonly<Float32Array>;
   /** Radians (physics writes rotC/rotS; this is their angle). Read-only: written with setRotation. Prefer rotC/rotS. */
@@ -4848,7 +4849,23 @@ export declare class Transform extends Component {
   static readonly rotC: Readonly<Float32Array>;
   static readonly rotS: Readonly<Float32Array>;
   /**
-   * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
+   * Its position, px (`entity.x`, `entity.y`). A set goes through {@link Transform.setX} / {@link Transform.setY}, which
+   * mark the move for the frame drawn. A child's pose is composed (its parent's plus its local offset): a write to it is
+   * put back, with a warning.
+   */
+  get x(): number;
+  set x(value: number);
+  get y(): number;
+  set y(value: number);
+  /** Radians (`entity.rotation`). A set goes through {@link Transform.setRotation}; a child's is put back, as x. */
+  get rotation(): number;
+  set rotation(value: number);
+  /** Cos of its rotation. Read-only: set `rotation`, or {@link Transform.setRotationCS} by index. */
+  get rotC(): number;
+  /** Sin of its rotation. Read-only, as rotC. */
+  get rotS(): number;
+  /**
+   * The entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
    * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then
    * on it is at the parent's position plus that offset, turned by the parent's rotation, every frame, with physics or
    * without. Trees of
@@ -4869,16 +4886,16 @@ export declare class Transform extends Component {
   /** Its turn relative to the parent, radians: its rotation is the parent's plus this. */
   get localRotation(): number;
   set localRotation(value: number);
-  /** DX-WORLD3D: height above the floor, px (`entity.z`); read-only for a child. */
+  /** Height above the floor, px (`entity.z`); read-only for a child. */
   get z(): number;
   set z(value: number);
-  /** DX-WORLD3D: a child's height over its parent, px. Physics composes its z after its next step. */
+  /** A child's height over its parent, px. Physics composes its z after its next step. */
   get localZ(): number;
   set localZ(value: number);
 }
 
 export declare class RigidBody extends Component {
-  /** SoA — `vx`/`vy`/`angularVelocity`/`sleeping`/`speed` are HEAP-bound, not in schema. */
+  /** The columns the engine allocates; `vx`, `vy`, `angularVelocity`, `sleeping` and `speed` live in the physics engine's memory. */
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     static: typeof Uint8Array;
@@ -4902,11 +4919,11 @@ export declare class RigidBody extends Component {
   /** SoA column: `RigidBody.static[index]` — `0` dynamic, `1` static. */
   static static: Uint8Array;
   /**
-   * DX-KINEMATIC: `1` for a kinematic body: moved by its velocity alone (forces, gravity and contacts do not move it), it
+   * `1` for a kinematic body: moved by its velocity alone (forces, gravity and contacts do not move it), it
    * pushes the dynamic bodies it meets. Static and kinematic exclude each other.
    */
   static kinematic: Uint8Array;
-  /** HEAP-bound after `box2dReady`. */
+  /** In the physics engine's memory once physics has loaded. */
   static vx: Float32Array;
   static vy: Float32Array;
   static ax: Float32Array;
@@ -4914,7 +4931,7 @@ export declare class RigidBody extends Component {
   static px: Float32Array;
   static py: Float32Array;
   static pRotation: Float32Array;
-  /** HEAP-bound after `box2dReady`. */
+  /** In the physics engine's memory once physics has loaded. */
   static angularVelocity: Float32Array;
   static angularAccel: Float32Array;
   static mass: Float32Array;
@@ -4925,11 +4942,11 @@ export declare class RigidBody extends Component {
   static angularDamping: Float32Array;
   static fixedRotation: Uint8Array;
   /**
-   * HEAP-bound after `box2dReady` (zeros with physics off): px/s, sqrt(vx² + vy²), written by Box2D when a registered
+   * In the physics engine's memory once physics has loaded (zeros with physics off): px/s, sqrt(vx² + vy²), written by Box2D when a registered
    * type sets `static deriveSpeed = true`, else 0.
    */
   static speed: Float32Array;
-  /** HEAP-bound after `box2dReady`. */
+  /** In the physics engine's memory once physics has loaded. */
   static sleeping: Uint8Array;
   static sleepThreshold: Float32Array;
   static syncMassFromCollider(index: number): boolean;
@@ -4946,7 +4963,7 @@ export declare class RigidBody extends Component {
   static applyAngularImpulse(index: number, impulse: number): void;
   /** Set the velocity (px/s), as entity.setVelocity does, without an instance; the same velocity again sends nothing. */
   static setVelocity(index: number, vx: number, vy: number): void;
-  // E-533: the rest by index (the entity's methods and this component's setters call these); nothing without a RigidBody.
+  // The rest by index (the entity's methods and this component's setters call these); nothing without a RigidBody.
   static setVx(index: number, vx: number): void;
   static setVy(index: number, vy: number): void;
   static setAngularVelocity(index: number, w: number): void;
@@ -5058,7 +5075,7 @@ export declare class Collider extends Component {
    */
   static setChain(index: number, xy: ArrayLike<number>, count?: number | null, loop?: boolean): boolean;
   static clearChain(index: number): void;
-  // E-533: the setters by index (the instance's setters call these): for code that holds an index, not an entity.
+  // The setters by index (the instance's setters call these): for code that holds an index, not an entity.
   static setActive(index: number, on: boolean | number): void;
   static setShapeType(index: number, shapeType: number): void;
   static setOffsetX(index: number, x: number): void;
@@ -5080,9 +5097,9 @@ export declare class Collider extends Component {
   static collidesWithLayer(index: number, layer: number): boolean;
   static fitToSprite(index: number, factor?: number): boolean;
   /**
-   * DX-FOOTCOLLIDER: the collider from the footprint the sprite's picture shows (an `isometricPrism` sheet's inferred one,
+   * The collider from the footprint the sprite's picture shows (an `isometricPrism` sheet's inferred one,
    * or a render's `meta.footprints`): one convex polygon of at most 8 vertices under the drawing. The offset becomes 0.
-   * With `{ concave: true }` (N-568) the exact outline as convex pieces of the body (slots of `physics.maxFixturePoolSize`;
+   * With `{ concave: true }` the exact outline as convex pieces of the body (slots of `physics.maxFixturePoolSize`;
    * with no room it keeps the convex polygon and warns with the slots it needed).
    * false, warned once, when the frame has no footprint: the collider stays as it was.
    */
@@ -5166,7 +5183,7 @@ export declare class MeshRenderer extends Component {
   static tileOffsetV: Uint16Array;
   static visualOutset: Float32Array;
   /**
-   * E-537: the mesh's setters and methods by entity index (MeshRenderer.setTint(i, v) is meshRenderer.tint = v), for
+   * The mesh's setters and methods by entity index (MeshRenderer.setTint(i, v) is meshRenderer.tint = v), for
    * code that holds an index. The same work as the component's; they return nothing.
    */
   static setTint(index: number, tint: number): void;
@@ -5315,7 +5332,10 @@ export declare class SpriteRenderer extends Component {
   /** Draw order inside the layer, larger in front; 0 with ySort off is emit order. Write it as `spriteRenderer.zIndex`: the sort runs while any sprite has one. */
   static zIndex: Int16Array;
   static renderDirty: Uint8Array;
-  /** E-177: the statics the GPU draws changed since pre-render's emit last marked them for the keyed frames (1). */
+  /**
+   * Non-zero when what the GPU keeps of the sprite (scale, anchor, alpha, tint, texture, tiles, animation) changed since
+   * the pre-render worker last sent it: set by the setters, cleared by the pre-render worker.
+   */
   static keyedDirty: Uint8Array;
   static screenX: Float32Array;
   static screenY: Float32Array;
@@ -5339,7 +5359,7 @@ export declare class SpriteRenderer extends Component {
   set tileOffsetU(value: number);
   get tileOffsetV(): number;
   set tileOffsetV(value: number);
-  /** DX-GBUF: normals (bits 0-1), surface 'floor' (bit 2), unshaded (bit 5). */
+  /** The light pass's flags per sprite: normals (bits 0-1), surface 'floor' (bit 2), unshaded (bit 5). */
   static gbufFlags: Uint8Array;
   static readonly NORMALS: Readonly<{ AUTO: 0; MAP: 1; HEIGHT: 2; FLAT: 3 }>;
   /** A spawned slot's normals, surface and unshaded back to their defaults. */
@@ -5353,13 +5373,13 @@ export declare class SpriteRenderer extends Component {
   get surface(): 'standing' | 'floor';
   set surface(v: 'standing' | 'floor');
   /**
-   * DX-UNSHADED: no light touches the sprite: no shading, no shadows, no night; it keeps its own colour, still sorted with
+   * No light touches the sprite: no shading, no shadows, no night; it keeps its own colour, still sorted with
    * the entities. true or false (default; only `true` turns it on). In a scene without a sheet with maps, an unshaded
    * sheet or a shadow map it also needs `lighting.unshaded: true` (a warning says so).
    */
   get unshaded(): boolean;
   set unshaded(v: boolean);
-  /** E-533: an entity's sprite methods by index (SpriteRenderer.setAlpha(i, a) is entity.setAlpha(a)): its sprite, and its Adobe clip and mesh row where it has them. */
+  /** An entity's sprite methods by index (SpriteRenderer.setAlpha(i, a) is entity.setAlpha(a)): its sprite, and its Adobe clip and mesh row where it has them. */
   static markDirty(index: number): void;
   static setAlpha(index: number, alpha: number): void;
   static setTint(index: number, tint: number): void;
@@ -5385,7 +5405,7 @@ export declare class SpriteRenderer extends Component {
   /** Entity i's still (entity.setSprite): a texture, an animation or a frame by its atlas name, or a sheet's animation and a frame. */
   static setSprite(index: number, spriteNameOrSheet: string, animation?: string, frameIndex?: number): void;
   /**
-   * DX-ONEPATH decision 2: which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),
+   * Which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),
    * getAnimationName(), getAnimationFrame(), isAnimation(name)): read these, not spritesheetId and animationState. No
    * allocation.
    */
@@ -5396,7 +5416,7 @@ export declare class SpriteRenderer extends Component {
   static getAnimationFrame(index: number): number;
   /** Whether entity i shows the animation `name`, as getAnimationName names it (entity.isAnimation(name)). */
   static isAnimation(index: number, name: string): boolean;
-  /** E-533: the component's setters by index (spriteRenderer.zIndex = v is SpriteRenderer.setZIndex(i, v)). */
+  /** The component's setters by index (spriteRenderer.zIndex = v is SpriteRenderer.setZIndex(i, v)). */
   static setZIndex(index: number, zIndex: number): void;
   static setRepeatX(index: number, px: number): void;
   static setRepeatY(index: number, px: number): void;
@@ -5502,7 +5522,7 @@ export declare class AdobeAnimComponent extends Component {
   static screenY: Float32Array;
   static applyClipBounds(entityIndex: number): void;
   /**
-   * E-537: the clip's methods by entity index (AdobeAnimComponent.play(i, clip, loop) is adobeAnimComponent.play(clip,
+   * The clip's methods by entity index (AdobeAnimComponent.play(i, clip, loop) is adobeAnimComponent.play(clip,
    * loop)), for code that holds an index. They return nothing; frameCount and currentFrame make no object.
    */
   static setAsset(index: number, assetName: string, clipName?: string | null, options?: AdobeAnimSetAssetOptions): void;
@@ -5539,7 +5559,7 @@ export declare class AdobeAnimComponent extends Component {
 }
 
 export declare class LightEmitter extends Component {
-  // E-533: the setters by index (the instance's setters call these), for code that holds an index.
+  // The setters by index (the instance's setters call these), for code that holds an index.
   static setGlow(index: number, value: number): void;
   static setGlowRadius(index: number, value: number): void;
   /** Throws on an unknown layer. */
@@ -5600,7 +5620,7 @@ export declare class LightEmitter extends Component {
    * entity's sprite (over it, under what stands in front) and unshaded: the night does not darken it.
    */
   static glow: Float32Array;
-  /** DX-GLOWRADIUS: the halo's radius in px; 0 (the default) is about 0.14 of the light's radius. */
+  /** The halo's radius in px; 0 (the default) is about 0.14 of the light's radius. */
   static glowRadius: Float32Array;
   /** Screen px from the light to its halo; negative is up (put the halo on the bulb). */
   static glowOffsetY: Float32Array;
@@ -5689,14 +5709,14 @@ export declare const FACING_FROM: Readonly<{ MANUAL: 0; VELOCITY: 1; ROTATION: 2
 export declare const DIRECTION_NAMES: readonly ['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight'];
 
 /**
- * DX-DIRSPRITE: a sprite drawn from several directions. Say where the entity looks (`facing`, or `facingFrom` 'velocity' /
+ * A sprite drawn from several directions. Say where the entity looks (`facing`, or `facingFrom` 'velocity' /
  * 'rotation') and play a directionless animation (`setAnimation('walk')`): it draws the animation of the direction nearest
  * the facing, from the sheet's `directions`, keeping the frame of the cycle when the direction changes. The sprite does not
  * turn. `setAnimation` with a plain animation of the sheet ('walk_left') shows it as it is until the next directionless one.
  * Brings a SpriteRenderer.
  */
 export declare class DirectionalSprite extends Component {
-  // E-533: the setters by index (the instance's setters call these), for code that holds an index.
+  // The setters by index (the instance's setters call these), for code that holds an index.
   static setFacing(index: number, radians: number): void;
   /** Throws on anything else. */
   static setFacingFrom(index: number, source: 'manual' | 'velocity' | 'rotation' | number): void;
@@ -5728,7 +5748,7 @@ export declare class DirectionalSprite extends Component {
 }
 
 /**
- * DX-CASTER: how an entity casts, for the sun and for the lamps apart (ShadowCaster.sunKind and .lampKind). AUTO, what a
+ * How an entity casts, for the sun and for the lamps apart (ShadowCaster.sunKind and .lampKind). AUTO, what a
  * spawn sets, is its sheet's way: a picture of one view casts its card, a render with a height map (8 directions or more)
  * its solid, unless its json says `meta.shadowCast.sun: 'sprite'` (then the sun casts its card). LATHE is the round volume
  * its picture implies (setLathe). BOX and HULL are a volume's (setBox, addLevel, setHull), WALL a wall's (setWall).
@@ -5855,7 +5875,7 @@ export interface ShadowCasterLightSide {
 
 /**
  * Casts the entity's shadow from the sun and from the lamps that cast (LightEmitter.castShadows), each light its own way
- * (DX-CASTER): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
+ * ({@link CAST_KIND}): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
  * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
  * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
@@ -5863,7 +5883,7 @@ export interface ShadowCasterLightSide {
  * 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame throw at the call.
  */
 export declare class ShadowCaster extends Component {
-  // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
+  // Everything the instance's methods do, by index (they call these), for code that holds an index.
   /** One light kind by index: `ShadowCaster.lamps.setWall(i)`, `ShadowCaster.sun.setBox(i, ...)`. */
   static readonly sun: ShadowCasterLightSideByIndex;
   static readonly lamps: ShadowCasterLightSideByIndex;
@@ -5872,14 +5892,14 @@ export declare class ShadowCaster extends Component {
   static setLathe(index: number, options?: ShadowCasterLatheOptions): void;
   static setBox(index: number, width: number, depth: number, height: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static addLevel(index: number, outline: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, bottom: number, top: number, topOutline?: ArrayLike<number> | ReadonlyArray<{ x: number; y: number }>, options?: { floorScaleY?: number }): void;
-  /** DX-ADDBOX: a box added to entity `index`'s volume (shadowCaster.addBox, by index). */
+  /** A box added to entity `index`'s volume (shadowCaster.addBox, by index). */
   static addBox(index: number, width: number, depth: number, bottom: number, top: number, options?: { offsetX?: number; offsetY?: number; topScale?: number; floorScaleY?: number }): void;
   static setHull(index: number, points: ArrayLike<number> | ReadonlyArray<{ x: number; y: number; z: number }>, options?: { floorScaleY?: number }): void;
   static setWall(index: number): void;
   static clear(index: number): void;
   static setOpacity(index: number, value: number): void;
   static setBaseRadius(index: number, value: number): void;
-  /** N-492: entity `index`'s footLength (whole px 0 to 15). */
+  /** Entity `index`'s footLength (whole px 0 to 15). */
   static setFootLength(index: number, value: number): void;
   static setSelfShadow(index: number, value: boolean | 'auto' | 'off' | null): void;
   /** Its card for every light: standing on its base, the frame each light sees (`orient: 'fixed'`: along the object). */
@@ -5893,7 +5913,7 @@ export declare class ShadowCaster extends Component {
    * Its lathe for every light: the round volume its picture implies, each row of the frame's silhouette turned about the
    * vertical axis (a tree's crown, a lamp's head, an umbrella), cast instead of the card, right from any light's height
    * and direction (the disc under a tree at noon). The frame is the one its card would cast: setSprite({ frame }) before
-   * it gives one of its own. The sprite draws and takes light as before. A character of layers (.lpc, Adobe Animate)
+   * it gives one of its own. The sprite itself draws and takes light as it does without a lathe. A character of layers (.lpc, Adobe Animate)
    * throws: its parts move apart.
    */
   setLathe(options?: ShadowCasterLatheOptions): this;
@@ -5941,7 +5961,7 @@ export declare class ShadowCaster extends Component {
     options?: { floorScaleY?: number },
   ): this;
   /**
-   * DX-ADDBOX: a box added to what the volume has, from `bottom` up to `top` (screen px): a tower on a house, a chimney, a
+   * A box added to what the volume has, from `bottom` up to `top` (screen px): a tower on a house, a chimney, a
    * second wing (`bottom` 0). setBox's options; setBox replaces the volume, addBox keeps it. A box the arena has no room
    * for, or a top at or under its bottom, warns and leaves the volume as it was.
    */
@@ -5968,20 +5988,19 @@ export declare class ShadowCaster extends Component {
   setWall(): this;
   /**
    * Whether the object shades itself: true, false or 'auto' (the default: a render with a footprint does, one view does
-   * not). Kept for the 3D shadows (DX-SELFSHADOW).
+   * not), read by the self-shadow (lighting.selfShadow).
    */
   get selfShadow(): boolean | 'auto';
   set selfShadow(value: boolean | 'auto' | 'on' | 'off' | null);
   /**
    * The base's radius in px, correcting the one measured from the frame (a sheet's or a loose texture's); 0 (the default)
    * keeps the measured base. The card stands that far from the base's centre towards each light: the centre one radius
-   * above the lowest opaque row at the sprite's default anchorY of 1, else at the anchor. Replaces anchorOffsetX /
-   * anchorOffsetY. Kept for the 3D shadows. On a character of layers, a round base about its feet: the card stands that
+   * above the lowest opaque row at the sprite's default anchorY of 1, else at the anchor. On a character of layers, a round base about its feet: the card stands that
    * far towards each light.
    */
   baseRadius: number;
   /**
-   * N-492: a character of layers' foot length, whole px of its frames (0 to 15, rounded and clamped; 0 at spawn): the
+   * A character of layers' foot length, whole px of its frames (0 to 15, rounded and clamped; 0 at spawn): the
    * bottom rows of its layers lie on the floor where they are drawn before its card stands, so the shadow starts under
    * both feet. A grounded pose (a fall, a body lying) is not changed.
    */
@@ -6110,9 +6129,9 @@ export interface AdobeAnimComponent extends ComponentFields<(typeof AdobeAnimCom
 export type LpcDirection = 'up' | 'left' | 'down' | 'right';
 
 /**
- * DX-GPUANIM phase 5: a character of the LPC generator fork (a .lpc file) on an entity, playing an action in one of four
+ * A character from the character generator (a .lpc file) on an entity, playing an action in one of four
  * directions. The entity's position is the action's ground point. Another action starts at its first frame.
- * DX-LPCFACING: it faces as a DirectionalSprite does (`facing`, `lookAt`, `facingFrom`, `turnMargin`) and draws the
+ * It faces as a DirectionalSprite does (`facing`, `lookAt`, `facingFrom`, `turnMargin`) and draws the
  * nearest of its four directions; a turn keeps the action's phase. A class lists it or DirectionalSprite, not both.
  */
 export declare class LpcAnimComponent extends Component {
@@ -6163,7 +6182,7 @@ export declare class LpcAnimComponent extends Component {
   }): void;
   /** Entity i plays `action` in the direction it faces (another action from its first frame; the one it plays goes on). */
   static play(i: number, action: string, loop?: boolean): void;
-  // DX-LPCFACING: the setters by index (the instance's setters call these), as DirectionalSprite's.
+  // The setters by index (the instance's setters call these), as DirectionalSprite's.
   static setFacing(i: number, radians: number): void;
   /** Throws on anything else. */
   static setFacingFrom(i: number, source: 'manual' | 'velocity' | 'rotation' | number): void;
@@ -6304,7 +6323,7 @@ export declare class ParticleEmitter {
   /** Starts a {@link ParticleEmitChain}: its emit multiplies its `speed` (both range ends) by `factor`; not vx, vy or vz. */
   static withSpeedFactor(factor: number): ParticleEmitChain;
   /**
-   * DX-GPCLEAR: every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
+   * Every particle of a layer is gone at once (in the air and resting), whichever thread emitted it: a level
    * restart without a scene reload. An emit after it, on the same thread, is drawn. The decals of particles still in the
    * air go with them; those already on the floor stay. Any thread can call it. Returns false (warned once) when the scene
    * has no such layer of particles.
@@ -6319,15 +6338,15 @@ export declare class ParticleEmitter {
    */
   static stats(layer?: string | number): ParticleLayerStats | null;
   /**
-   * DX-GPFOLLOW: preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
+   * Preset `preset` emitted from `entity` every frame, with no other call: `rate` particles a second of sim
    * time, at the entity's place moved by the offset (in its frame; `turn: false` for the world's). Ends by itself when
    * the entity despawns. It runs on the thread that called it, and allocates nothing a frame. Returns its handle (above
    * 0), or -1 (warned once) on a thread that cannot emit.
    */
   static follow(entity: number | { index: number }, preset: number, options?: ParticleFollowOptions): number;
-  /** DX-GPFOLLOW: the follower emits no more; false when there is none with that handle on this thread. */
+  /** The follower emits no more; false when there is none with that handle on this thread. */
   static unfollow(handle: number): boolean;
-  /** DX-GPFOLLOW: another rate for a follower, particles a second (0 holds it); false when there is none. */
+  /** Another rate for a follower, particles a second (0 holds it); false when there is none. */
   static setFollowRate(handle: number, rate: number): boolean;
 }
 
@@ -6372,7 +6391,7 @@ export interface ParticleEmitChain {
   emitPreset(preset: ParticlePreset, x?: number, y?: number, z?: number, count?: number, dirX?: number, dirY?: number): number;
 }
 
-/** Options of ParticleEmitter.follow (DX-GPFOLLOW). */
+/** Options of ParticleEmitter.follow. */
 export interface ParticleFollowOptions {
   /** Particles a second of sim time. Default 60. */
   rate?: number;
@@ -6467,18 +6486,17 @@ export declare class LiquidFun {
   static clear(systemId?: number): void;
   /**
    * Sync (logic workers): fills `out` (an Int32Array) with particle indices and returns how many, at most 4096. Physics
-   * steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a frame
-   * (liquidFunQueryStressScene's logic waited 5.34 ms a frame, 1.28 ms in v0.20.0). With many queries a frame or a heavy
-   * fluid, use {@link LiquidFun.queryAABBAsync}. The four queries share one slot: on one worker, a sync call made while
+   * steps while logic runs: a call that lands mid-step waits for the step to end, up to about one physics step a frame.
+   * With many queries a frame or a heavy fluid, use {@link LiquidFun.queryAABBAsync}. The four queries share one slot: on one worker, a sync call made while
    * that worker's own async query is unanswered throws (only that worker could free the slot).
    */
-  static queryAABB(x0: number, y0: number, x1: number, y1: number, out?: unknown): unknown;
+  static queryAABB(x0: number, y0: number, x1: number, y1: number, out: Int32Array): number;
   /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
-  static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out?: unknown): Promise<unknown>;
+  static queryAABBAsync(x0: number, y0: number, x1: number, y1: number, out: Int32Array): Promise<number>;
   /** Sync (logic workers): the particles the segment crosses, as {@link LiquidFun.queryAABB}, and waits as it does; no wait: {@link LiquidFun.rayCastAsync}. */
-  static rayCast(x1: number, y1: number, x2: number, y2: number, out?: unknown): unknown;
+  static rayCast(x1: number, y1: number, x2: number, y2: number, out: Int32Array): number;
   /** No wait (main thread and logic workers): resolves with the count, `out` filled, when physics answers. */
-  static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out?: unknown): Promise<unknown>;
+  static rayCastAsync(x1: number, y1: number, x2: number, y2: number, out: Int32Array): Promise<number>;
   /**
    * No wait, nothing allocated (logic workers): the particles in the box (at most 4096) come to entity `entityIndex`'s
    * `onPhysicsQuery(requestId, count, hits)` in `hits.index`, as {@link Box2d.queryAABBNextFrame}'s answer comes.
@@ -6546,7 +6564,7 @@ export declare class Decoration {
   /** World-owned decorations only; fills out with pool indices (a Uint32Array past 65 535 decorations); returns count. */
   static queryCircle(x: number, y: number, radius: number, out: Uint16Array | Uint32Array): number;
   /**
-   * E-537: the facade's setters by pool id, for code that keeps ids and wants no object per decoration. Each writes an
+   * The facade's setters by pool id, for code that keeps ids and wants no object per decoration. Each writes an
    * active slot only. An id is a raw slot: no generation is checked, so once its decoration despawns and the pool
    * reuses the slot, the id names the new decoration (a facade kept that long writes nothing).
    */
@@ -6631,7 +6649,7 @@ export declare class Decoration {
   /** World px added to the y it sorts at (its own, or its parent's sort line when attached); not where it draws or culls. */
   get sortOffsetY(): number;
   set sortOffsetY(v: number);
-  /** Horizontal shear about the anchor, x += skewX·y (DX-DECOSKEW). A sheared decoration does not turn or sway. */
+  /** Horizontal shear about the anchor, x += skewX·y. A sheared decoration does not turn or sway. */
   get skewX(): number;
   set skewX(v: number);
   /** Vertical shear about the anchor, y += skewY·x. */

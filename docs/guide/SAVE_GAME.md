@@ -49,7 +49,7 @@ static ARRAY_SCHEMA = {
 
 An entity whose spawn pinned it to a logic worker (`forceProcessOnLogicWorker` in the spawn config) is pinned to it again after a load, and `onSpawned` runs there; one whose spawn undid its class's pin (`-1`) stays unpinned. A class's own pin (`static forceProcessOnLogicWorker`) is not saved: the class gives it again. On a page with fewer logic workers the pin is taken as a spawn's is, `pin % workers`, and with one worker nothing is pinned. For the same reason a save made with one logic worker has no spawn pins: loaded on a page with more, those entities go where their class puts them.
 
-After restore, the physics host marks the Box2D body dirty when **either** `RigidBody` or `Collider` is active on the entity (RigidBody-only / Collider-only / both). See [PHYSICS.md, composition](./PHYSICS.md#rigidbody--collider-composition).
+After restore, the entity's Box2D body is made again at the next physics step when **either** `RigidBody` or `Collider` is active on it (RigidBody-only / Collider-only / both). See [PHYSICS.md, composition](./PHYSICS.md#rigidbody--collider-composition).
 
 ## Scene lifecycle (new game vs load)
 
@@ -57,8 +57,8 @@ After restore, the physics host marks the Box2D body dirty when **either** `Rigi
 preload()
 create()                 // always — static world
   createNewGame()        // new game only
-  restore (await restoreSaveComplete) + onLoadGame  // save load only
-startMainLoop / workers  // only after restore ack — workers stay paused until then
+  restore + onLoadGame   // save load only
+play starts              // only after the restore — workers stay paused until then
 ```
 
 | Hook | When | Put here |
@@ -71,22 +71,11 @@ startMainLoop / workers  // only after restore ack — workers stay paused until
 
 Base `Scene` defaults: empty `createNewGame()` / `onLoadGame()`.
 
-Load awaits logic0 `restoreSaveComplete` (entities spawned + active lists flushed) before `onLoadGame` and before play starts.
+A load waits until logic worker 0 has spawned the saved entities and updated the active lists, then runs `onLoadGame`, then play starts.
 
 **PredatorScene example:** static setup stays in `create()`; `spawnCivilians` / `spawnMySoldiers` live in `createNewGame()`.
 
-Do not gate spawns with `if (!this._restorePayload)` inside `create()`.
-
-## Module layout
-
-Save code lives under `src/core/save/`:
-
-- `saveGame.js` — orchestrate save/load
-- `saveStore.js` — IndexedDB + catalog
-- `entitySaveSnapshot.js` — entity SoA pack/unpack + outer encode/decode
-- `binarySaveCodec.js` — sectioned little-endian body (sole wire codec)
-- `liquidFunSave.js` — LiquidFun typed-array snapshot helpers
-- `Decal.packSnapshot` / `Decal.applySnapshot` — sparse DECALS tile pack/unpack
+Do not test inside `create()` whether a save is loading: put the spawns a load replaces in `createNewGame()`, which a load skips.
 
 ## Storage
 
@@ -95,9 +84,9 @@ Save code lives under `src/core/save/`:
 | IndexedDB (`weed-saves`) | Compressed save blobs |
 | `localStorage` (`weed.save.catalog`) | Slot metadata only (`id`, `scene`, `savedAt`, `bytes`, `engineVersion`, `entityCount`) |
 
-## Wire format (`SAVE_FORMAT_VERSION = 12`)
+## Wire format (format version 12)
 
-`SAVE_FORMAT_VERSION` lives in `src/core/save/entitySaveSnapshot.js`. The current value is **12** (12: decal tiles premultiplied RGBA8, read back from the GPU; 11: LiquidFun particles' lifespans and viscous scales, the pins spawn configs gave, `Transform.z` and `localZ`, `.lpc` ids in declaration order, no LPC direction column, the names of everything a save holds by its place in a list; 10: a sprite's sheet and animation ids 16 bits, 65 535 of each, and the sprite names' ids with them; 9: META without the layout hint; 8: the sim clock; 7: decal tiles deflated; 6: entities by columns). Decode throws on any other version, naming it: a save made by another build does not load.
+The save format's version is **12**. Decode throws on any other version, naming it: a save made by a build with another format does not load.
 
 Outer file (little-endian):
 
@@ -131,16 +120,18 @@ repeat:
 | 17 | CHAINS2 | u8 layout, then local chain points for saved entities |
 | 18 | FIXTURES2 | u8 layout, then extra convex pieces for saved entities |
 | 19 | MESHES2 | u8 layout, then custom mesh verts, optional UVs, optional indices |
+| 20 | CUSTOM | u8 layout, then the JSON text of what `onSaveGame()` returned; absent when it returned nothing |
+| 21 | INSTANCE_FIELDS | u8 layout, then JSON: the plain JS fields of instances, per logic worker (hot-reload saves only) |
 | 22 | NAMES | u8 layout, u8 number of kinds, then per kind (`clip`, `action`, `character`, `directions`, `sprite`, `texture`, `shadowFrame`, `layers`, `glowLayer`, `state`) its name, a u32 count and, per number of that kind the save holds, an f64 id, a u8 count and its names |
 | 23 | SPAWN_PINS | u8 layout, then the entities a spawn config pinned: their indices (u32[]) and each one's logic worker (i32[], -1 for none) |
 
 ENTITIES, per type: the type's name, the count n, n u32 indices, then each component's name, u32 schema fingerprint and fields; each field's name, u8 kind (Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float32 or Float64), u16 elements per entity, u8 flags (1: entity ids) and its n × length values. Every array's bytes are as in memory, starting 8-byte aligned from the section's start, so a decode makes views of them, not copies.
 
-Tags 8 to 11 and 14 were the forms format 5 replaced; no later save has them, and they are not reused. Every section added since TWEENS2 starts with a layout byte: a record change bumps it instead of needing a new tag, and a layout other than the build's reads as an absent section (with a warning). A shared resource whose schema fingerprint (name, then each field name, type, length and atomic flag in layout order) differs from the bound class is skipped: raw bytes cannot be applied best-effort, and two schemas can share a byte size.
+TWEENS2 and every section after it start with a layout byte: a layout other than the build's reads as an absent section (with a warning). A shared resource whose schema fingerprint (name, then each field name, type, length and atomic flag in layout order) differs from the bound class is skipped: raw bytes cannot be applied best-effort, and two schemas can share a byte size.
 
 CHAINS, FIXTURES and MESHES are written whenever that pool is bound, even with no records: on load, a present section clears geometry the saved entities did not have, while an absent one (a pool that was unbound) leaves whatever `onSpawned` built. LIQUIDFUN is written whenever the scene has LiquidFun, even with no particles: on load the saved liquid replaces what `create()` emitted, down to none. Other empty optional sections are omitted. A load keeps tweens on entities the save does not own (`create()` runs again on a load); it replaces zoom tweens and tweens on restored or despawned entities. There is no JSON payload and no base64 on the wire.
 
-Helpers: `SaveStore.put/get/list/listForScene/remove`, `downloadSave`, `parseUploadedFile`.
+Helpers: `SaveStore.put/get/getMeta/list/listForScene/remove`, `SaveStore.downloadSave(blob, filename?)` (saves the file to the player's disk), `SaveStore.parseUploadedFile(file)` (reads one back).
 
 ## Scene state outside entities (`onSaveGame`)
 
@@ -153,7 +144,7 @@ class Level extends WEED.Scene {
   }
 
   onLoadGame(payload) {
-    const saved = payload.custom; // null for a save made before the scene had onSaveGame
+    const saved = payload.custom; // null when the save holds no onSaveGame data
     this.score = saved?.score ?? 0;
     this.flags = new Set(saved?.flags ?? []);
   }
@@ -175,11 +166,11 @@ await game.loadScene('/path/to/myScene.js');             // new game
 await game.loadScene(MyScene, { restoreSlot: 'slot1' });
 await game.loadScene(MyScene, { restorePayload: payload });
 
-// Module / WEED.SaveGame
-import { saveGame, loadGame, SaveStore, encodeSave, decodeSave } from '/src/index.js';
+// Page code (the file that starts the game, not a scene file): the same functions are on WEED.SaveGame
+import { saveGame, loadGame, SaveStore, encodeSave, decodeSave } from '@weed.js/engine';
 ```
 
-Load remounts the scene: `create()` builds statics, then logic worker `restoreSave` despawns serializable types and re-spawns the saved entities, type by type, writing each one's saved columns as it spawns (Box2D bodies via normal spawn dirty path), flushes active lists, acks `restoreSaveComplete`, then `onLoadGame(payload)`, then play starts.
+Load remounts the scene: `create()` builds statics, then logic worker 0 despawns the serializable types and spawns the saved entities again, type by type, writing each one's saved columns as it spawns (their Box2D bodies are made as on any spawn), updates the active lists, then `onLoadGame(payload)` runs, then play starts.
 
 ## Hot reload (debug)
 
@@ -231,14 +222,12 @@ Logical payload (after decode) includes:
 
 A load copies what it sends to the workers, so the payload stays whole: a checkpoint kept in memory can be loaded as many times as the game likes.
 
-LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper.c` + `lf_particle_system.c`). Rebuild with `weedjs\build_for_weed.bat`.
-
 ## Limits
 
-- **Joints:** the active Weed joint pool is saved and restored (distance, revolute, prismatic, weld) with entity-index remapping. A Box2D contact manifold dump is not saved.
+- **Joints:** the active `Joint` pool is saved and restored (distance, revolute, prismatic, weld) with entity-index remapping. A Box2D contact manifold dump is not saved.
 - **LiquidFun:** particle pos/vel/flags, lifespans (after a load a particle dies when it would have died anyway, and a fading one goes on from the alpha it had), each particle's viscous scale, render tint/texture/scale/alpha, plus group slots, per-particle `groupIndex` / elastic `restOffset`, and spring/barrier pair graphs.
 - **Decals:** sparse non-empty DECALS tiles, each tile's premultiplied RGBA8 bytes read back from the GPU through the Pixi worker (empty tiles left out) and deflated (the browser's CompressionStream, exact, several tiles at a time); a save kept in memory (`decalsCompressed: false`) keeps them raw; layout mismatch skips restore. A GPU-loss save, or one made while the GPU is lost, carries no decals, and the restart comes back with a clean floor (warned once).
-- **Shared resources:** the whole SAB for each bound class. A missing name or a different byte length skips that resource. Applied before logic0 restores the entities (so restore-time `onDespawned` / `onSpawned` hooks read the saved values) and again after it, so the load ends on exactly the saved bytes whatever those hooks wrote (a kill counter in `onDespawned` does not drift on every load).
+- **Shared resources:** the whole SAB for each bound class. A missing name or a different byte length skips that resource. Applied before logic worker 0 restores the entities (so restore-time `onDespawned` / `onSpawned` hooks read the saved values) and again after it, so the load ends on exactly the saved bytes whatever those hooks wrote (a kill counter in `onDespawned` does not drift on every load).
 - **Chains, extra fixtures, custom meshes:** only for entities that are in the save. Restore writes them onto the new entity index. A saved entity with no chain, no extra fixtures, or no custom mesh has that data cleared, so an `onSpawned` default does not survive a save that removed it.
 - **Nav:** walkability only. Flow fields and paths are caches and are invalidated. A width, height, or cell-size mismatch skips the grid. Applied before and again after the entity restore, like shared resources. A `REBUILD_FROM_INDICES` posted from `create()` has already run; one posted from `onLoadGame` replaces the restored grid.
 - **Time:** `Time.scale`, including `0`, and the sim clock: a load sets `Time.simNowMs` to the saved time and the clock goes on from there, so a time a game stamped from it (a weapon's last shot, when a cooldown ends) keeps its meaning after a load. Stamp game times from `Time.simNowMs`, not `performance.now()`: a new page's `performance.now()` starts again near 0, and a saved stamp from the old page then lies in the future (a cooldown that lasts until the new clock catches up). A save with no TIME section (the clock was unbound) leaves the new scene clock at scale `1` and time 0.

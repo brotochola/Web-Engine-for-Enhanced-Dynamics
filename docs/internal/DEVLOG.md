@@ -13,7 +13,19 @@ position apart from its rotation, still children, still bodies and a still world
 December). Box2D's threads fit a two-core laptop and the free camera zooms in one place (the night of the 20th). A
 cached floor scrolls instead of being painted again (the 21st). The traces at the stress scenes' edges found the
 agents that read the clock (the morning of the 21st). And the JS → WebAssembly + SIMD plan (the next entry): seven
-loops that looked at every entity every frame now ask a kernel for the few that need work. No API change.
+loops that looked at every entity every frame now ask a kernel for the few that need work. And the guide and the
+types were read against the code (the next entry).
+
+## Monday 21 December 2026 (night) — The Guide Says What the Code Does
+
+An agent read every page a game developer reads (the README, docs/guide/, types/weed.d.ts) against the code, and
+touched nothing. It found examples that imported the engine by a repo path where a game has `WEED`, layers used and
+never declared, a messages example whose entities had no collider, fields set in `onSpawned` that another logic
+worker never sees, the types missing Transform's instance pose and declaring 16-bit id arrays the engine fills with
+32-bit ones, and history ("as before", "used to", tables of old names) a first-time reader has no use for. Three
+agents, one per group of files, fixed the pages; the code took one spelling per key: `physics.numberOfPhysicsWorkers`
+only, the `LAYER_*` ints only, the ray's shapes from `Collider.shapeType`. Fields in the examples are class fields,
+which the guide's type check reads (`checkGuideExamples`: 262 fragments, none failing).
 
 ## Monday 21 December 2026 (afternoon) — Loops That Hand the Boring Part to WebAssembly
 

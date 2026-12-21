@@ -31,11 +31,11 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Transform**           | SoA: `active` (Uint8; 2 while a despawn runs), `entityType` (Uint8), `parent` (the scene's entity id width, `entityId: true`; none = `entityIdNone`), `localX`/`localY`/`localRotation` (Float32), `z` (Float32: height above the floor in px, positive up; a child's is its parent's plus its `localZ`, written by logic) and `localZ` (Float32). After the columns, the link region `Transform.parent` uses (its words, each child's `parentLife` (the life of its parent it was linked in), the child list logic publishes, the orphan ring logic0 drains, then `life` (Int32 per entity, moved at every despawn or undone spawn); `src/box2d/physicsHost.js` binds the same layout (`src/components/transformLayout.js`)). Pose `x`/`y`/`rotation`/`rotC`/`rotS` (Float32) bind **once**: Box2D WASM HEAP via `bindBox2dHotFields` after `box2dReady`, or a Weed SAB (`bindWeedPoseFields`) when `physics.enabled === false`. Same `Transform.x[i]` after bind. Visuals latch **pose publish** when the physics worker writes it; otherwise they read live `Transform`. |
 | **RigidBody**           | SoA: `active`, `static`, `fixedRotation` (Uint8); `ax`, `ay`, `px`, `py`, `pRotation`, `angularAccel`, `mass`, `invMass`, `inertia`, `invInertia`, `linearDamping`, `angularDamping`, `sleepThreshold`, `kinematic` (Uint8). HEAP-only: `vx`, `vy`, `angularVelocity`, `sleeping`, `speed`. `px/py/pRotation` = prev sim pose (snapshot before `world.step`). |
-| **Collider**            | `active`, `shapeType` (0=Box, 1=Circle, 2=Polygon, **3=Chain** — WASM C), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). The physics host imports the same columns from `src/components/colliderLayout.js`. |
+| **Collider**            | `active`, `shapeType` (`ShapeType`: 0=Box, 1=Circle, 2=Polygon, **3=Chain**), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). The physics host imports the same columns from `src/components/colliderLayout.js`. |
 | **SpriteRenderer**      | `active`, `textureId`, animation fields, flip flags, etc.                                                                                                                                                                                                                                                                                   |
 | **MeshRenderer**        | `active`, `tint` (Uint32 0xRRGGBB), `alpha` (Float32), `layerMask` (Uint16, bit = Layer.id), `renderVisible`, `renderDirty`, `textureId` (Uint16, `0xffff` = solid), `tileMode` / `repeatX` / `repeatY` / `tileOffsetU` / `tileOffsetV` (same packing as SpriteRenderer), `visualOutset` (Float32 world px, collider fill only), `paintEpoch` (Uint32[1], bump on tint/tile/texture), `outsetEpoch` (Uint32[1], bump on visualOutset, a mesh entity's setLayer and the shape of a collider a mesh fills). Draw is the explicit mesh in `meshGeomData` when set, else `ColliderFixture` fans or the primary box / makePolygon / display 8-gon on `LAYER_KIND.MESH`. Collider-fill instances are 18 floats/tri. Per-vertex UVs are a second mesh at 24 floats. Pose-only refill does not add SoA fields. |
 | **DecorationComponent** | The engine's (a game changes a decoration with `Decoration`'s setters): `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear)                                                                                                                                                                |
-| **BulletComponent**     | `active`, `startX/Y`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `speed`, `bulletRotC/S`, `damage`, `ownerId` (an entity index: Uint32 at 32-bit ids), `ownerLife`, `shooterEntityType`, `generation`, `reach`, `despawnAsked`. Nothing to draw: the GPU draws each bullet as a particle from its emit (DX-GPUBULLETS)                                             |
+| **BulletComponent**     | `active`, `startX/Y`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `speed`, `bulletRotC/S`, `damage`, `ownerId` (an entity index: Uint32 at 32-bit ids), `ownerLife`, `shooterEntityType`, `generation`, `reach`, `despawnAsked`. Nothing to draw: the GPU draws each bullet as a particle from its emit                                             |
 
 | Writer                                                                                                                          | Reader      |
 | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -132,7 +132,7 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
 | `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, misc, pre_render     |
 | `perTypeActiveLists[typeName]` | `(1 + poolSize) * idBytes` each    | Logic worker 0                   | All workers                   |
-| `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | DecorationPool + misc worker     | Pre_render                    |
+| `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | `Decoration` + misc worker       | Pre_render                    |
 | `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Misc worker                      | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
 | `attachedDecorationIndices`    | `totalEntityCount * maxAttachedDecorationsPerEntity * slotBytes` | `addDecoration`, despawns | Logic workers |
@@ -142,9 +142,9 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 
 ## 4. Collision + Impact Buffers
 
-### Box2D contact events (sequenced ring + HEAP export)
+### Box2D contact events (sequenced ring)
 
-Box2D still writes begin/end into WASM HEAP buffers each step. Nested `weedjsPost` then **publishes** those records into a SharedArrayBuffer **contact ring** (`contactSab` on `box2dReady`) with `(kind, a, b, genA, genB)` and a commit sequence. Logic workers with `CollisionListener` drain with private cursors. There is no Weed `collisionData` SAB.
+Box2D writes its begin/end events into its own memory each step. The physics worker then **publishes** those records into a SharedArrayBuffer **contact ring** with `(kind, a, b, genA, genB)` and a commit sequence. Logic workers with `CollisionListener` drain it, each with its own cursor.
 
 ### `impactBuffer` -- Bullet/Projectile Impacts
 
@@ -251,7 +251,7 @@ Post-step display snapshot so pre_render / the misc worker's parent-follow never
 
 | Writer | Readers |
 |--------|---------|
-| Physics (`weedjsPost.publishPose`) | Pre_render (consume), misc and the lighting worker (latch only) |
+| Physics (after each step)          | Pre_render (consume), misc and the lighting worker (latch only) |
 
 Allocated in `sceneSharedBuffers.js`; wired via `sceneWorkerBootstrap` `posePublish`.
 
@@ -337,7 +337,7 @@ The rows pre-render packs for the GPU: two buffers, written and read on the main
 
 ### Light slots (`lightState`, `lightSlotA`, `lightSlotB`, in the render-queue memory)
 
-The shadow rows, since version 10 of the GPU queue: one pack of them per slot, two slots. There is no shadow queue of entities: a sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`), and the lighting worker packs those rows of the newest published queue into a slot as keyed caster rows (a row's type from the queue's `type` column, a sprite row's entity from its masked `key`). The regions exist when the scene has shadows (the stamp spec's `lightSlotBytes`, `computeLightSlotBytes` of the GPU queue's caps); they come after every other region of the memory, each on a cache line, with the lighting worker's own column tables and results for the pack kernel after them, and `layout.lightSlots` gives `{ stateByte, aByte, bByte, bytes, packTableByte, packTableSlots, packResultsByte }` (null without them). Layout: `src/render/lightSlots.js` (`createLightSlotViews`).
+The shadow rows: one pack of them per slot, two slots. There is no shadow queue of entities: a sprite casts a shadow when its main-queue row has `shadowH > 0` (`shadowOffX` / `shadowOffY` are its anchor offsets, from `ShadowCaster`), and the lighting worker packs those rows of the newest published queue into a slot as keyed caster rows (a row's type from the queue's `type` column, a sprite row's entity from its masked `key`). The regions exist when the scene has shadows (the stamp spec's `lightSlotBytes`, `computeLightSlotBytes` of the GPU queue's caps); they come after every other region of the memory, each on a cache line, with the lighting worker's own column tables and results for the pack kernel after them, and `layout.lightSlots` gives `{ stateByte, aByte, bByte, bytes, packTableByte, packTableSlots, packResultsByte }` (null without them). Layout: `src/render/lightSlots.js` (`createLightSlotViews`).
 
 | Region | Size | Layout |
 | ------ | ---- | ------ |
@@ -368,7 +368,7 @@ The shadow rows, since version 10 of the GPU queue: one pack of them per slot, t
 
 ### The logic capture (`logicPoseHeader`, `logicPoseA` … `logicPoseC`, in the render-queue memory)
 
-A copy of each logic frame for pre-render to draw (N-701): the last logic worker to end a frame copies Transform's `x`,
+A copy of each logic frame for pre-render to draw: the last logic worker to end a frame copies Transform's `x`,
 `y`, `rotC`, `rotS`, `z` (float32), `life` (int32) and `active` (uint8) into the next of three slots, and the
 camera's words and the frame's simulation clock into the header; pre-render holds one slot (the frame of the refresh
 before) and points Transform's columns at it while it builds its frame. Each slot keeps the count of lives ended
@@ -380,15 +380,15 @@ protocol: `src/util/logicCapture.js`.
 | Property   | Value |
 | ---------- | ----- |
 | **Size**   | header `CAPTURE_HEADER_BYTES` (272 bytes: `READY`, `HELD`, a frame time and a count of lives ended per slot, then each slot's 17 camera floats and its clock); each slot `captureSlotBytes(entities)`, about 25 bytes an entity, 21 of them copied a frame while nobody dies |
-| **Writer** | the last logic worker to finish a frame's ticks (`logicWorker.js _captureFrame`); never the slot pre-render holds |
-| **Reader** | pre-render (`_latchCapture`), and the collect kernel through Transform's columns |
+| **Writer** | the last logic worker to finish a frame's ticks; never the slot pre-render holds |
+| **Reader** | pre-render, and the collect kernel through Transform's columns |
 
 ### The child walk (`childWalk`, in the render-queue memory)
 
-The list logic walks to place every `transform.parent` child where its parent is (N-711): the children in depth order,
+The list logic walks to place every `transform.parent` child where its parent is: the children in depth order,
 each entry's kind (body-less, kinematic, another body), the cos and sin of its `localRotation` and the angle they are
 of, a byte per entity for the orphans queued since the list was built, and the walk kernel's column table
-(`wasm/childCompose.c`). A header holds the link version the list was built from and its counts, so the logic workers
+(the walk runs in WebAssembly). A header holds the link version the list was built from and its counts, so the logic workers
 share one list: one composes at a time (the last to finish a frame's ticks), and one that did not build the list takes
 it. Only in a scene with the collect's regions; elsewhere each logic worker keeps its own list in JavaScript arrays and
 walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
@@ -409,7 +409,7 @@ The kernels the lighting worker runs (the pack kernel's caster scan, the shadow 
 | `casterWays` | render-queue memory | the keyed caster scan's block: each caster's record by entity and the frame it moved in (the moved ones go into the light slot's `sunWays`, from which Pixi keeps its own table) |
 | `stampTmpIdx` … `stampScanBounds`, `stampLights`, `stampTable` | render-queue memory | the lamps' shadow stamp's scratch and its light table |
 | `lightPackTables`, `lightPackResults` | render-queue memory | its column tables and results for the pack kernel (above) |
-| `visibility`, `gatherTable`, `gatherResults`, `gatherEvents` | the engine block beside `LightOccluder` (a scene with physics), else a memory of their own | with `lighting.walls`: the sweep's memory (`visibilityMemory.js`: the gather's output, the polygon, the polar bins, the seen stamps, the scratch) and the gather kernel's table, results and event records |
+| `visibility`, `gatherTable`, `gatherResults`, `gatherEvents` | the engine block beside the walls' columns (a scene with physics), else a memory of their own | with `lighting.walls`: the sweep's memory (`visibilityMemory.js`: the gather's output, the polygon, the polar bins, the seen stamps, the scratch) and the gather kernel's table, results and event records |
 
 There is no shared list of the lights in view: Pixi makes its own each frame from the camera it draws with, and the lighting worker its own for the walls' sweep from the queue frame's camera (`src/render/visibleLights.js`).
 
@@ -435,11 +435,11 @@ A sweep whose pose physics rewrote while it ran (the published pose two past the
 
 The layer system (`src/core/layer.js`) stores all layer configuration and shader uniforms in SharedArrayBuffers so any worker can read them without postMessage.
 
-### Layer Config SAB (`Layer._configSAB`)
+### Layer Config SAB
 
 One SAB, allocated during `Layer.initializeFromConfig()`. Holds properties for up to `MAX_LAYERS` (16) layers. Most fields are written once at init and read-only after that; `alpha` and `alphaDirty` are the exception (mutable from any worker).
 
-**Size:** `_getConfigSABSize()` (~336 bytes at MAX_LAYERS=16)
+**Size:** ~336 bytes at MAX_LAYERS=16
 
 **Layout (packed, with alignment pads):**
 
@@ -467,7 +467,7 @@ One SAB, allocated during `Layer.initializeFromConfig()`. Holds properties for u
 2. Pixi worker checks `Atomics.load(alphaDirty, id)` each frame. If dirty, reads alpha and applies to display object
 3. Pixi clears the flag: `Atomics.store(alphaDirty, id, 0)`
 
-### Per-Layer Uniform SABs (`Layer._uniformSABs[id]`)
+### Per-Layer Uniform SABs (one per layer id)
 
 Only allocated for custom layers that have a `shader` with `uniforms`. One SAB per shader layer.
 
@@ -508,7 +508,7 @@ To add a new per-sprite field, add an entry to the `FIELDS` array in this file. 
 
 The TileMap system (`src/core/tileMap.js`) stores all tile data in SharedArrayBuffers so any worker can query tile GIDs without postMessage.
 
-### Per-Tilemap SAB (`TileMap._sabs[id]`)
+### Per-Tilemap SAB (one per tilemap id)
 
 One SAB per tilemap, allocated during `TileMap.initializeFromLoaded()`. All tile layers for that tilemap are packed contiguously.
 
@@ -627,7 +627,7 @@ Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is 
 
 ## 11. Stats Buffers
 
-Every worker family writes its own stats SAB. Main thread reads them for DebugUI. Main itself does not use a stats SAB: `Scene.mainStepMs` / `Scene.mainFPS` feed the Performance tab. Audio worklet writes `processMs` into a tiny SAB (`SoundManager._processMsSab`).
+Every worker family writes its own stats SAB. Main thread reads them for DebugUI. Main itself does not use a stats SAB: `Scene.mainStepMs` / `Scene.mainFPS` feed the Performance tab. The audio worklet writes `processMs` into a tiny SAB of its own.
 
 Performance rows (aligned columns **Step · Fps · Msg · Details**): Main → Logic → Physics → PreRender → Lighting (a scene with the lighting worker) → Render → Spatial → Particles → Audio.
 
@@ -686,7 +686,7 @@ Every worker exposes **`STEP_MS`** (wall ms for that frame’s work) and **`FPS`
 | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Main thread: `publishFrame` once per animation frame (header), `stampStep` for slot 0. Each worker: `stampStep` on its own slot after its step (`AbstractWorker`; the physics host has its own copy of `stampStep`) | Main thread: `readPhaseSample` at the start of each animation frame, before it publishes the new frame |
 
-One writer per slot, so slots need no cross-writer lock. Readers use `readFrame` / `readSlot`, which retry a few times on an odd `seq` and return `null` for a slot that never settles. `stampStep` ignores a call with a bad slot, a non-positive start, or an end before the start. `readPhaseSample` returns `{ mainGen, mainT0, slots }` with one `{ name, gen, start, end }` row per slot that has stamped. The main thread keeps up to 600 samples in `scene._phaseLog` when that array exists; `tests/bench/runFramePhase.mjs` is the consumer. Nothing in a normal game reads it.
+One writer per slot, so slots need no cross-writer lock. Readers use `readFrame` / `readSlot`, which retry a few times on an odd `seq` and return `null` for a slot that never settles. `stampStep` ignores a call with a bad slot, a non-positive start, or an end before the start. `readPhaseSample` returns `{ mainGen, mainT0, slots }` with one `{ name, gen, start, end }` row per slot that has stamped. The engine's benchmark tools read it; nothing in a normal game does.
 
 ---
 
@@ -811,9 +811,9 @@ The big picture. Who writes what, who reads what.
 | Cell sleeping (`cellSleepingBuffer`)          | Misc worker                                                                                  | All workers                                  |
 | Active entity lists                           | Logic worker 0                                                                               | Spatial, misc, pre_render                    |
 | Per-type active lists                         | Logic worker 0                                                                               | All workers                                  |
-| Active/visible decoration lists               | Misc worker + DecorationPool                                                                 | Pre_render                                   |
+| Active/visible decoration lists               | Misc worker + `Decoration`                                                                   | Pre_render                                   |
 | Active/visible bullet lists                   | Logic (active), misc (visible)                                                               | Pre_render                                   |
-| Box2D contact/sensor events (HEAP → contact ring) | Nested Box2D WASM (`weedjsPost` publish) | Logic workers (`CollisionListener`) |
+| Box2D contact/sensor events (contact ring)    | Physics worker (after each step) | Logic workers (`CollisionListener`) |
 | Impact buffer                                 | Misc worker                                                                                  | Logic workers                                |
 | Joint data                               | Logic workers (create), physics (sync)                                                    | Logic, physics                               |
 | Render queues (main + custom layers)          | Pre_render worker                                                                            | Pixi worker; the lighting worker (the main queue's rows and light inputs) |

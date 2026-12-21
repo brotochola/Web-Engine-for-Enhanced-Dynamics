@@ -16,8 +16,14 @@ The free camera keeps the point you move it to and eases its wheel zoom in one p
 drawn where they hit. Seven loops that looked at every entity every frame now ask a WebAssembly SIMD kernel which few
 need work: onScreenEnter / onScreenExit −71 %, .lpc step events −60 %, characters that stand facing −21 %, animation
 ends −14 % (logic), bullets over empty floor −22 % (misc), children of drawn parents −23 % (pre-render, and a scene at
-rest is still again), the atlas's normal-map bake −30 % at load. No API change.
+rest is still again), the atlas's normal-map bake −30 % at load. The guide, the README and the types were read against the code
+and fixed: every example runs as written.
 
+- **The guide and the types say what the code does.** Every page a game developer reads (the README, docs/guide/)
+  and types/weed.d.ts were read against the code. Examples take the engine from `WEED` as a game does, declare the
+  layers they use, and type-check against the types. The types gained what the code had (Transform's instance pose,
+  `tick`'s four arguments, the 32-bit id arrays of Grid and Query, `Camera.initialize`'s `heightScaleY`, LiquidFun's
+  query results). Each key and layer value has one spelling: `physics.numberOfPhysicsWorkers`, the `LAYER_*` values.
 - **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
   (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
   bunnies, every one moving every frame: logic 7.3 → 6.0 ms a frame (−18 %), so the 15 % E-692's methods cost there is

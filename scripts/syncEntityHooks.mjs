@@ -58,7 +58,7 @@ const plainParams = (params) => params.map(([name]) => name).join(', ');
 export function renderTypesRegion(hooks) {
   const out = [
     TYPES_BEGIN,
-    '  // Each entity hook as a method and in its static form (E-528): the static one takes the entity\'s index first, runs',
+    '  // Each entity hook as a method and in its static form: the static one takes the entity\'s index first, runs',
     '  // with the class as `this` and no instance, wins over the method of the same name and is inherited like one.',
   ];
   for (const hook of hooks) {

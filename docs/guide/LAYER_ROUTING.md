@@ -1,6 +1,6 @@
 # Layer Routing & Scenery API
 
-How any renderable type (entity, decoration, bullet, light glow, LiquidFun particle) can target any rendering layer, where a `ParticleEmitter` particle goes, and how scenery (cover, tiling, tilemap) is a scene-owned layer kind.
+How any renderable type (entity, decoration, light glow, LiquidFun particle) can target any rendering layer, where a bullet goes, where a `ParticleEmitter` particle goes, and how scenery (cover, tiling, tilemap) is a scene-owned layer kind.
 
 ---
 
@@ -10,7 +10,9 @@ There is no default `BACKGROUND` slot. A scene that needs a sky, a tiled ground,
 
 ### API
 
-Use `LAYER_KIND` from `WEED` / `WEED.enums` (same habit as `BLEND_MODES`). The stored value is still the string (`LAYER_KIND.COVER === 'cover'`).
+Use `LAYER_KIND` from `WEED` / `WEED.enums` (same habit as `BLEND_MODES`). Its values are strings (`LAYER_KIND.COVER === 'cover'`).
+
+`Layer.<name>` exists for each layer the scene declares in `config.layers` (`Layer.get(name)` finds it too).
 
 ```javascript
 static config = {
@@ -22,6 +24,13 @@ static config = {
       zoomParallax: 0.35,
       margin: 0.2,
       zIndex: 0,
+    },
+    clouds: {
+      kind: LAYER_KIND.TILING,
+      texture: 'clouds',
+      tileScale: 0.5,
+      parallax: 0.35,
+      zIndex: 0.25,
     },
     ground: {
       kind: LAYER_KIND.TILEMAP,
@@ -44,21 +53,18 @@ await Layer.ground.setTilemap('dungeon', { scale: 1 });
 Layer.sky.clear();
 
 // Pipeline builtins:
-// Layer.entities, Layer.decals, Layer.castedShadows, Layer.lighting
-// Custom gameplay layers: Layer.water, Layer.lava, etc.
+// Layer.entities, Layer.decals, Layer.castedShadows, Layer.lighting, and Layer.get('lightGlows')
+// (that one only with lighting.lightGlow: 'add')
+// Custom gameplay layers: Layer.water, Layer.lava, etc. (declared in config.layers)
 ```
 
-`setTilemap` returns a Promise that resolves after the renderer builds the tilemap and completes a warm-up render. Other methods are fire-and-forget. Requests carry a `requestId` so overlapping changes resolve the correct Promise.
+`setTilemap` returns a Promise that resolves after the renderer builds the tilemap and completes a warm-up render. Other methods are fire-and-forget. Each call's Promise resolves for its own request, so overlapping changes do not mix up.
 
 With lighting on, a `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer declared in `config.layers` can name `normalMap` or `heightMap` beside its `texture`, twins of that picture with a tilemap entry's keys and forms: the layer is then lit in relief, the relief repeating with a tiling picture (the bible's "A floor in relief"). The maps are loaded at scene load for the configured picture; `setTiling` or `setStatic` with another texture shows that one lit flat.
 
-Tilemap layers upload native GID page meshes once (see [TILEMAP.md Rendering](./TILEMAP.md#rendering-pixi-worker)). There is no chunk stream. `config.renderer.tilemapCull` is ignored.
+Tilemap layers upload their tile pages to the GPU once (see [TILEMAP.md Rendering](./TILEMAP.md#rendering-pixi-worker)).
 
-### How It Works
-
-1. Layer instance methods post `setLayerContent` to the renderer via `Layer._postToRenderer`.
-2. The renderer worker creates a display object **for that `layerId` only** and sends `layerContentReady`.
-3. Scene forwards `layerContentReady` to `Layer.resolveLayerContentReady(layerId, requestId)`.
+These methods run on the main thread (the scene's code); in an entity on a worker they warn and do nothing. The renderer builds the content for that layer only.
 
 Parallax is a property (0 = glued to camera, 1 = world), not a kind. Cover keeps its existing defaults; static / tiling / tilemap default to 1.
 
@@ -66,25 +72,25 @@ Parallax is a property (0 = glued to camera, 1 = world), not a kind. Cover keeps
 
 ## Layer Routing for All Renderable Types
 
-Every renderable carries a **Uint16 `layerMask`**: bit `i` means subscribed to layer `i`. `Layer.resolveSubscriptions({ layer }` / `{ layers })` builds that mask. Each layer still decides what the bit means (sprite queue, density splat, compute pack).
+Every renderable but particles and bullets carries a **Uint16 `layerMask`**: bit `i` means subscribed to layer `i`. `Layer.resolveSubscriptions({ layer }` / `{ layers })` builds that mask. Each layer decides what the bit means (sprite queue, density splat, compute pack).
 
 Omit `layer`/`layers` → entities bit. `layers: []` on a decoration or a LiquidFun emit → mask 0 (drawn nowhere). GameObject `setLayers([])` → entities sprite, no compute.
 
 ### Renderable Types
 
-| Type | Renderable | Mask source | Omit |
-|------|-----------|-------------|------|
-| 0 | Entity | `SpriteRenderer.layerMask` (sprites) / `MeshRenderer.layerMask` (MESH fill) | entities bit (`setLayer` also ORs entities if feeder is not SPRITES) |
-| 2 | Decoration | its spawn's `layer` / `layers` (the pool's own mask) | entities bit |
-| 3 | Light Glow | `LightEmitter.glowLayer` (a layer name) or entity `layerMask` | entities |
-| 4 | Bullet | none: a bullet is a GPU particle, drawn on its preset's `layer` (a `LAYER_KIND.PARTICLES` layer) | the entities' particles |
-| 7 | LiquidFun | thin SAB `layerMask` | entities bit |
+| Renderable | How it picks its layers | Left out |
+|-----------|-------------|------|
+| Entity: its sprite, its LPC or Adobe character, its mesh | `this.setLayer(name)` / `setLayers(names)`, which write `SpriteRenderer.layerMask` (and the character's) and `MeshRenderer.layerMask` (MESH fill) | entities (a `setLayer` to a layer that draws no sprites keeps the sprite on entities too) |
+| Decoration | its spawn's `layer` / `layers` | entities |
+| Light glow | `LightEmitter.glowLayer` (a layer name), else the entity's layers | the entity's layers |
+| LiquidFun particle | its emit's `layer` / `layers` | entities |
+| Bullet | none: a bullet is a GPU particle, drawn on its preset's `layer` (a `LAYER_KIND.PARTICLES` layer) | among the entities, as the entities' particles |
 
-Sprite-queue bits: collect **once per bit**. Density bits: splat LiquidFun's particles, no type-7 into that layer's sprite queue. Compute bits: pack LiquidFun's particles (`x,y,vx,vy`) and/or colliders. See [COMPUTE_LAYERS.md](./COMPUTE_LAYERS.md).
+An item subscribed to several sprite layers is drawn once on each. On a density layer LiquidFun's particles are splatted into the density, not drawn as sprites. A compute layer packs LiquidFun's particles (`x,y,vx,vy`) and/or colliders. See [COMPUTE_LAYERS.md](./COMPUTE_LAYERS.md).
 
 `kind: LAYER_KIND.SCREEN` (`'screen'`) is a pass over the whole frame drawn under it, with no sprite queue and nothing routed to it: [bible_of_weed_js.md, full-screen passes](./bible_of_weed_js.md#full-screen-passes-layer_kindscreen).
 
-`kind: LAYER_KIND.MESH` (`'mesh'`) is a custom slot with **no sprite queue**. `setLayer('terrain')` writes `MeshRenderer.layerMask` (and still ORs the entities bit for any sprite). Pixi draws an explicit mesh when `setMesh` / `setPolygon` / `setPlane` / `setRope` stored one (`renderer.maxMeshVerts`, default 0). Otherwise it packs `ColliderFixture` fans, else the primary polygon / box / display regular 8-gon for a physics circle, into one instanced `PIXI.Mesh` per MESH layer (18 floats per triangle). Per-vertex UVs are a second instanced mesh on that layer, created on first use. Color is `MeshRenderer.tint` / `alpha`. Atlas paint is `meshRenderer.setTexture(name)` plus `setTileWorld` / `setTileLocal` / `clearTile` (same as sprites) when the mesh has no UVs. `meshRenderer.visualOutset` inflates collider-fill verts in world px; physics stays the collider, and an explicit mesh ignores outset. A look-shader MESH layer uses **one** fill RT (`cl.rt`) and puts the NDC fullscreen look mesh on the stage — no `rtOut`. Both fill meshes render into that RT. Fill verts stay in world space; camera is the reused RT render transform. A fixture-pool of 0 is enough for primary-shape fill or an explicit mesh. Skip pack when fixtures, mesh revision, pose, and `paintEpoch` match; if only pose/paint moved, refill those floats and upload the same VBO. Look `shader.fragment` can be a dual map `{ webgl, webgpu }` — one scene, two dialects.
+`kind: LAYER_KIND.MESH` (`'mesh'`) is a custom slot with **no sprite queue**. `setLayer('terrain')` writes `MeshRenderer.layerMask` (and also the entities bit, for any sprite). The renderer draws an explicit mesh when `setMesh` / `setPolygon` / `setPlane` / `setRope` stored one (`renderer.maxMeshVerts`, default 0). Otherwise it fills the collider's shape: its `ColliderFixture` fans, else the primary polygon / box, or a regular 8-gon for a physics circle; a MESH layer draws all of its meshes in one instanced draw. Color is `MeshRenderer.tint` / `alpha`. Atlas paint is `meshRenderer.setTexture(name)` plus `setTileWorld` / `setTileLocal` / `clearTile` (same as sprites) when the mesh has no UVs. `meshRenderer.visualOutset` inflates collider-fill verts in world px; physics stays the collider, and an explicit mesh ignores outset. A MESH layer with a look shader draws its meshes into **one** render texture, in world space, and the look samples it straight onto the screen. A fixture pool of 0 is enough for primary-shape fill or an explicit mesh. A mesh whose fixtures, shape, pose and paint have not changed is not packed again; one that only moved or was repainted rewrites those values alone. Look `shader.fragment` can be a dual map `{ webgl, webgpu }` — one scene, two dialects.
 
 MESH layers draw by `zIndex`, like any layer. Inside one layer rows paint in entity-slot order, which is not spawn order: what must sit on top of another mesh goes on a higher layer. Textured meshes draw after solid ones of their layer.
 
@@ -126,7 +132,7 @@ this.setLayers(['entities', 'fire']); // same, explicit
 this.setTileWorld(128); // optional: world-lock atlas tiling on this sprite
 ```
 
-World vs local tiling (`setTileWorld` / `setTileLocal` / `bakeWorldTileToLocal`) is a **sprite** property, not a layer property. Shader layers with a viewport density RT still tile in world space — do not set `space` on the layer (internal). See the bible **Sprite tiling** section.
+World vs local tiling (`setTileWorld` / `setTileLocal` / `bakeWorldTileToLocal`) is a **sprite** property, not a layer property. Shader layers with a viewport density RT tile in world space too; a layer has no `space` key. See the bible **Sprite tiling** section.
 
 **Light Glows:**
 ```javascript
@@ -138,39 +144,15 @@ this.lightEmitter.glowLayer = null; // inherit entity layerMask
 
 1. If `LightEmitter.glowLayerId[i]` (what `glowLayer` writes) is non-zero, that layer id bit is used.
 2. If it's 0, the entity `SpriteRenderer.layerMask` is used.
-3. Mask 0 on a glow (no sprite) still draws on ENTITIES.
+3. Mask 0 on a glow (no sprite) draws it on `entities`.
 
 ---
 
-## How Routing Works Internally
+## Draw order inside a layer
 
-### Data Flow
+Each layer draws at its `zIndex`. Inside a sprite layer, `SpriteRenderer.zIndex` orders its items (larger in front), and with the layer's `ySort` (`renderer.ySort` for `entities`) Y orders them inside the same zIndex; with neither, they keep the order they were collected in. LiquidFun particles and decorations on a layer share that order with its entities. With `lighting.lightGlow: 'add'` the glows are drawn after, added over everything.
 
-```
-preRenderWorker:
-  collectVisible*()
-    --> collectRenderable(type, index, sortKey)
-          |
-          +-- read layerMask for this type
-          |     for each set bit:
-          |       density → skip sprite collect
-          |       hasSpriteQueue (incl. ENTITIES) → write that collector
-          |
-  buildRenderQueue()        --> write sortKey, dispatch by type, write to main SAB (no CPU sort)
-  buildCustomLayerQueues()  --> per-layer sortKey, dispatch by type, write to per-layer SABs
-
-pixiWorker:
-  updateSpritesFromRenderQueue()  --> main SAB. Sprite zIndex is the coarse key. With renderer.ySort, Y orders inside that band and the painter reinserts. Emit order when ySort is off and every zIndex is 0. LiquidFun particles and decorations share that list. Glow stays a later ADD batch, sorted by the same key.
-  updateCustomLayers()            --> each layer SAB. Same CPU painter + one blend as ENTITIES when that layer has ySort.
-```
-
-### SAB Cost
-
-Each `layerMask` field is a `Uint16Array` (2 bytes per pool slot). `Layer.MAX_LAYERS = 16`.
-
-### Custom Layer Dispatch
-
-`buildCustomLayerQueues()` handles all six renderable types. Each type's dispatch branch mirrors the corresponding branch in `buildRenderQueue()`, writing the same fields (x, y, scaleX, scaleY, rotation, alpha, tint, textureId, anchorX, anchorY) into the per-layer render queue SAB. Sprite animation for custom-layer entities is advanced in `preRenderWorker` (same as the main ENTITIES queue); `pixiWorker` only reads the resolved `textureId` and does not run per-entity animation logic.
+A sprite animates the same on any layer, and each `layerMask` costs 2 bytes per pool slot (`Uint16Array`; `Layer.MAX_LAYERS = 16`).
 
 ---
 
@@ -335,9 +317,9 @@ ignore it. The setter throws unless the value is finite and above 0.
 
 ## Important Constraints
 
-- Items routed to a custom layer only Y-sort with other items in that same layer. A bullet on a custom layer won't interleave with entities on the ENTITIES layer -- it renders at the custom layer's zIndex. (A `PARTICLES` layer of `sortWithEntities` does.)
+- Items routed to a custom layer only Y-sort with other items in that same layer. A particle or a bullet on a `PARTICLES` layer does not interleave with the entities: it renders at that layer's zIndex, unless the layer has `sortWithEntities` (and the scene `renderer.ySort`). One with no `layer` is drawn among the entities.
 - Decal stamping (`stayOnTheFloor`) always stamps to the built-in DECALS layer, whatever layer the particle is drawn in while it is in the air.
-- Scenery kinds and pipeline builtins except `entities` (`decals`, `castedShadows`, `lighting`) are not subscription targets (`Layer.resolveSubscriptions` warns and skips).
+- Scenery kinds, `PARTICLES` and `SCREEN` layers, and pipeline builtins except `entities` (`decals`, `castedShadows`, `lighting`, `lightGlows`) are not subscription targets (`Layer.resolveSubscriptions` warns and skips).
 - `LAYER_DENSITY_SOURCE.LIQUID_FUN` layers have **no** sprite render queue; `LiquidFun.emit({ layer: 'oil' })` subscribes its particles to the density splat. Density / compute / scale / feeder-kind enums are **ints** (`LAYER_FEEDER_KIND` lives in the layer config SAB).
 - `Layer.MAX_LAYERS = 16`, so valid IDs are 0-15. Mask is `Uint16`.
-- Shader-layer density RTs are viewport-sized. The worker may convert instance XY to screen pixels for that pass; tiling still uses world coordinates (`uTileWorld`). There is no public `space` / `uploadSpace` layer config.
+- Shader-layer density RTs are viewport-sized. The worker may convert instance XY to screen pixels for that pass; tiling uses world coordinates (`uTileWorld`).

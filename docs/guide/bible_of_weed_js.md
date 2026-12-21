@@ -1,6 +1,6 @@
 # WEED.js Quick Reference
 
-Engine-focused notes for the current `src/` architecture.
+The engine's API and how it works, section by section.
 
 ## Practical Limits
 
@@ -15,7 +15,7 @@ Engine-focused notes for the current `src/` architecture.
 | Spatial grid cells | No 65535 cap. The neighbor-cell cache is `Uint16` until `totalCells > 65535`, then `Uint32` |
 | Default max neighbors/entity | `128` (raise via `spatial.maxNeighbors` for dense flocks) |
 | Max entities/cell | `255` hard cap (`Uint8` count), `64` default |
-| Contact ring | `'auto'` default (`physics.contactRingCapacity`, N-478): `4×` body pools rounded up (`8192` floor) when any entity has `CollisionListener`, `256` without one. Overrun drops contacts; it is not a pair cap of 10000 |
+| Contact ring | `'auto'` default (`physics.contactRingCapacity`): `4×` body pools rounded up (`8192` floor) when any entity has `CollisionListener`, `256` without one. Overrun drops contacts; it is not a pair cap of 10000 |
 | Joint entity ids | Width 16 packs `(entityA << 16) \| entityB`. Width 32 stores `entityA` and `entityB` as two `Uint32` columns. The joint **slot** stack stays `Uint16` |
 | Collision layers | `32` (Uint32 bitmask) |
 | Audio mixer slots | `128` default (`audio.maxSlots`) |
@@ -85,7 +85,7 @@ Scene.config.lighting.sun.skyLight; // 0.3 (as a float32: 0.30000001192092896)
 
 `Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation (both radians, as every angle), intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
 
-Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. Such a write used to change the page's copy and none of the workers. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
+Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
 
 ### Scene boot lifecycle
 
@@ -100,8 +100,12 @@ After workers are ready, `Scene.init()` calls hooks in this order (workers still
 
 ```javascript
 class MyScene extends WEED.Scene {
+  static config = {
+    layers: { ground: { kind: WEED.LAYER_KIND.TILEMAP, zIndex: 0.5 } }, // the layer the tilemap goes on
+  };
+
   async preload() {
-    // scenery is declared in config.layers (LAYER_KIND.TILEMAP / COVER) or:
+    // A layer's config can name its scenery (tilemap: 'myTilemap'), or preload sets it:
     await WEED.Layer.ground.setTilemap('myTilemap', { scale: 1 });
   }
 
@@ -119,7 +123,7 @@ class MyScene extends WEED.Scene {
 }
 ```
 
-Do **not** branch on `_restorePayload` inside `create()`. Use `createNewGame` / `onLoadGame` instead.
+Do **not** check inside `create()` whether a save is being loaded. Use `createNewGame` / `onLoadGame` instead.
 
 `game.loadScene(url, { data })` hands parameters to the scene (level number, a menu choice): `this.data`, also the argument of `preload`, `create` and `createNewGame`. It lives on the main thread; entities get what they need through `spawnConfig` or a `SharedResource`. `scene.loadGame(slot)` remounts with the same `data`.
 
@@ -155,7 +159,7 @@ static assets = {
 };
 ```
 
-A scene loads its bake or the files declared beside it, never both: with `bigAtlas`, none of those `textures`, `spritesheets`, `LpcCharacters` and `AdobeAnimateAnimations` is downloaded, since the bake has their pictures and the characters' animations. They stay declared as the list the bake is made from. When that list changes (a texture added, a sheet renamed), the console asks for a new bake; a file changed under the same name does not show there. For that, the bake writes `bigAtlas.sources.json`, every file it read with its SHA-256: a test that hashes those files again can tell when the bake is older than its sources, as `demos/tests/lpcCrowdDemo.test.js` does. The same assets always pack the same way, so two bakes give the same files.
+A scene loads its bake or the files declared beside it, never both: with `bigAtlas`, none of those `textures`, `spritesheets`, `LpcCharacters` and `AdobeAnimateAnimations` is downloaded, since the bake has their pictures and the characters' animations. They stay declared as the list the bake is made from. When that list changes (a texture added, a sheet renamed), the console asks for a new bake; a file changed under the same name does not show there. For that, the bake writes `bigAtlas.sources.json`, every file it read with its SHA-256: a test that hashes those files again can tell when the bake is older than its sources. The same assets always pack the same way, so two bakes give the same files.
 
 `bigAtlas.bin` says where everything is and holds the characters' animation tables; what several characters have alike is in it once. `bigAtlas.webp` is the picture, without loss (a `.png` past 16 383 px a side, WebP's limit). A bake belongs to the engine version that made it: when the format changes, an older one does not load. Take `bigAtlas` out of the scene's `assets`, so it loads from its own files, and bake it again.
 
@@ -224,7 +228,7 @@ const reduced = AutoQuality.level > 0;
 
 - What it buys where the GPU sets the frame: on a Radeon iGPU at 1920 × 1080, a stress scene of self-shadowed renders and 16 lamps drew 38 frames a second as configured and 58 with `autoQuality`, settled at level 1 (the light at half resolution); with 64 lamps, 18 and 58, at level 4.
 - It reads only the time between the frames the renderer draws. A frame set by another worker (physics or the game's logic) gets no faster from fewer pixels: the levels go down and stay there, and the frames keep their rate. Turn it on where the GPU is what the frame waits for.
-- Each change of level makes the light's target again or resizes the canvas's pixels, a frame's hitch at most; with `autoQuality` off and `renderScale` 1 the renderer reads one word a frame and draws as before.
+- Each change of level makes the light's target again or resizes the canvas's pixels, a frame's hitch at most; with `autoQuality` off and `renderScale` 1 the renderer reads one word a frame and draws everything at full size.
 - The debug UI's GPU row shows the level (Quality).
 
 ### Static flowfields
@@ -397,7 +401,7 @@ this.adobeAnimComponent.setAsset('hero', 'idle', { anchorX: 0.454, anchorY: 0.94
   - `this.neighborCount`
   - `this.getNeighbor(i)`
   - `this.getAllNeighborIds()`
-  - Code that holds an index, not an instance (a `static tickAll`, a static hook), reads `Grid.getNeighborCount(i)` and `Grid.getNeighbor(i, k)` (`import { Grid } from '@weed.js/engine'`). A base class whose method more than four entity types inherit reads them too: past four types V8 stops inlining that method's `this.neighborCount` and `this.getNeighbor(k)`, about 20 ns a neighbour against Grid's 5 (2 to 4 ns while four types or fewer share it).
+  - Code that holds an index, not an instance (a `static tickAll`, a static hook), reads `Grid.getNeighborCount(i)` and `Grid.getNeighbor(i, k)` (`const { Grid } = WEED;`). A base class whose method more than four entity types inherit reads them too: past four types V8 stops inlining that method's `this.neighborCount` and `this.getNeighbor(k)`, about 20 ns a neighbour against Grid's 5 (2 to 4 ns while four types or fewer share it).
   - A neighbour can be dead: an entity that despawned stays in the others' lists until each is refreshed, up to 15 frames later (`spatial.neighborReuseMaxFrames`; up to 29 with `neighborTickInterval: 15`). Code that acts on a neighbour asks first: `if (Transform.active[n] === 0) continue;`.
   - An entity gets its list when it has a visualRange (`this.collider.visualRange > 0`): that is what a visualRange says, that its code reads its neighbours. Without one its `neighborCount` is 0. The lists exist from the game's first frame: the spatial workers build them before the start. Each list costs spatial time, so give a visualRange only to entities that read their neighbours, and keep it tight. (In a scene with walls, a light that casts gets a list too: its walls.)
   - Code that only sums its neighbours (a separation push, a flock's centre and heading, the nearest enemy) can ask the spatial workers for the sums instead: `static neighborAggregates` on the class, then one row of `NeighborAggregates` a tick instead of a read per neighbour ([Spatial hashing, "Neighbour aggregates"](./SPATIAL_HASHING.md#neighbour-aggregates)).
@@ -515,7 +519,7 @@ class Walker extends GameObject {
 
 What makes an instance on the ECS way: nothing it calls. `spawnIndex` sets the entity up by index (the config's engine keys through the component statics, a static `onSpawned(i, config)` for the rest; a class whose `onSpawned` is a method gets the instance that method runs on), FSM states get the index, every entity method has its component's static by index (`SpriteRenderer.setAlpha(i, a)`, `Collider.setRadius(i, r)`, `RigidBody.setVelocity(i, vx, vy)`, `Transform.setPosition(i, x, y)`, `AdobeAnimComponent.play(i, clip)`, `MeshRenderer.setTint(i, c)`) or GameObject's (`GameObject.setLayer(i, name)`, `GameObject.addDecoration(i, ...)`), a decoration's setters take its pool id (`Decoration.setAlpha(id, a)`), and `GameObject.get(i)` makes the instance where code asks for it. The statics and the methods do the same work and write the same columns, and the class of entity `i` comes from its type, so a static needs no instance to know which renderers or body the entity has. A decoration's pool id is a raw slot: `Decoration.setAlpha(id, a)` writes whatever decoration the slot holds now, where a facade kept from `Decoration.get(id)` stops writing once its decoration despawns.
 
-The pose is the exception: an entity's x, y, z, rotation, rotC and rotS are read straight from Transform's columns (`Transform.x[i]`) and written only with Transform's methods (`Transform.setPosition(i, x, y)`, `setX`, `setY`, `setZ`, `setRotation`, `setRotationCS`, `Transform.moveBy(i, dx, dy)`) or the entity's setters (`entity.x = v`, `entity.setPosition(x, y)`). They tell the engine the entity moved, and the frame that is drawn copies only the entities that moved, so a still world costs nothing to draw from. A pose written into a column by index (`Transform.x[i] += 1`) is seen by the game's logic but not drawn: the types declare the columns read-only, and the debug build warns once per class that does it. Every other column (alpha, scale, velocity, frame) is written by index as before.
+The pose is the exception: an entity's x, y, z, rotation, rotC and rotS are read straight from Transform's columns (`Transform.x[i]`) and written only with Transform's methods (`Transform.setPosition(i, x, y)`, `setX`, `setY`, `setZ`, `setRotation`, `setRotationCS`, `Transform.moveBy(i, dx, dy)`) or the entity's setters (`entity.x = v`, `entity.setPosition(x, y)`). They tell the engine the entity moved, and the frame that is drawn copies only the entities that moved, so a still world costs nothing to draw from. A pose written into a column by index (`Transform.x[i] += 1`) is seen by the game's logic but not drawn: the types declare the columns read-only, and the debug build warns once per class that does it. Every other column (alpha, scale, velocity, frame) is written by index directly.
 
 ```javascript
 const { Scene, GameObject, SpriteRenderer, Collider, CollisionListener, Transform, Decoration, Time } = WEED;
@@ -764,7 +768,7 @@ class Lift extends GameObject {
 Decorations parented to an entity are tracked in a **shared attachment table** (not on the pooled `GameObject` instance). You do **not** need `this._myDeco = this.addDecoration(...)`: read the index back with `getAttachedDecorationIndex(slot)` (below). A plain field set in `onSpawned` lives on the object of the worker that spawned the entity, and with two or more logic workers another worker may tick it (the debug build warns: [COMMON_MISTAKES.md](./COMMON_MISTAKES.md)); keep such a value in a component column, or pin the class. Never create a field lazily in `tick()` (`if (this._myDeco === undefined) ...`): a field added after construction changes the pooled object's hidden class and deoptimizes every tick that reads it.
 
 - `addDecoration(texture, localX, localY, scaleX, scaleY, innerZ, extra?)` → decoration **pool index** (or `-1` if spawn/attach failed). Order of attachment is the order of successful `addDecoration` calls while spawned.
-- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. Constants live in `configDefaults.js` / `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path and sort at `DECORATION_Y_SORT_SCALE − 1` (127 at the default scale), one above `DECORATION_INNER_Z_MAX`: the very top slot in the band is reserved for glow, not child decorations.
+- **innerZ** is signed, clamped to **`DECORATION_INNER_Z_MIN`..`DECORATION_INNER_Z_MAX`** (default scale **128** → **−127..126**). The entity sprite sorts at implicit **0**; **negative** `innerZ` draws **behind** the parent body. Under `renderer.ySort` an attached decoration takes its parent's own key: the parent sprite's foot line on the pose it is drawn at, rounded to a pixel, in its `zIndex` band (its drawn y when it has no sprite), so `innerZ` holds whatever the parent's anchor, sub-pixel position or physics interpolation. Without any layer that y-sorts, decorations get no key and draw in collect order. The constants are `WEED` exports (`DECORATION_Y_SORT_SCALE`, `DECORATION_INNER_Z_*`). Light glow sprites use a **separate** render path and sort at `DECORATION_Y_SORT_SCALE − 1` (127 at the default scale), one above `DECORATION_INNER_Z_MAX`: the very top slot in the band is reserved for glow, not child decorations.
 - **sortOffsetY** (`extra.sortOffsetY`; any `Decoration.spawn` config too): world px added to the y the decoration sorts at, which is its parent's sort line when attached (the parent's y, rounded to a pixel, for a parent with no sprite or a feet-anchored one) and its own y when world-owned. It does not move where it is drawn (`localX`/`localY`, `offsetX`/`offsetY`) or the point it is culled at (its own position, parent + local, with the `preRender.cullingRatio` margin widened by the largest reach any decoration of the pool has from its position to a corner of its sprite, so a tall one shows while any part of it is on screen), and it does not turn with the parent. A tall sprite cut into pieces can sort each piece at its foot: hang each piece of a wall column at its centre (`anchorY: 0.5`) and give it `sortOffsetY` = the column's base y − the entity's y. Default 0 (sorts with its parent). `Decoration.get(i).sortOffsetY` reads or changes it; the next frame sorts by it.
 - **skewX / skewY** (`extra.skewX`, `extra.skewY`; any `Decoration.spawn` config too): a shear of the scaled sprite about its anchor, `x += skewX·y` and `y += skewY·x` in world px. `skewY` alone draws a flat picture as a wall seen at an angle: its vertical lines stay vertical and its horizontal ones slant, so one texture can stand for a wall at any heading (`scaleX` sets how wide it looks). Together with `scaleX`/`scaleY` (and a negative scale to mirror) they draw any parallelogram, such as a floor tile or a roof at a heading. A sheared decoration does not turn or sway: its `rotation` and its `sway` are left out, and attached it hangs at its parent's position plus `localX`/`localY`, unturned (spawn and `setSkew` turn `inheritParentRotation` off), since its shear is drawn where a facing would be (the sprite shader reads a facing whose cosine is past 1.005 as a shear, as it does for `swaySkew`). Where it is culled and sorted does not change (its position, as without a shear), so keep the anchor at the piece's centre if it is large. Default 0. `Decoration.get(i).skewX`, `.skewY` and `.setSkew(x, y)` read or change it; (0, 0) draws it unturned, and its rotation can be set again.
 - **Drawn with its parent:** the GPU places an attached decoration where its parent is drawn, from the parent's pose of the frame (no worker places it). Its `localX`/`localY` are scaled and mirrored by the parent's drawn scale (its sprite's `scaleX`/`scaleY`, else an `.lpc` or Adobe Animate character's, the flip being the sign), then turned with the parent when `inheritParentRotation` is on, and its picture is scaled and mirrored with it: a flipped house keeps its graffiti where it was on the wall. Offsets (`offsetX`/`offsetY`) stay in world px. A parent whose sprite is a stretched square (a branch drawn as `_white` at its width and length) stretches its decorations too, so give their place and size divided by the stretch (`localY = -8 * along` on a branch stretched to `length / 8`) and they follow the parent as it grows.
@@ -840,7 +844,7 @@ Decoration.despawnMany(stains, stainCount);
 stainCount = 0;
 ```
 
-Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. A world-owned decoration on the entities' layer sways on the GPU as the renderer draws it, from the scene's clock: nothing is computed for one off screen, and an impulse starts when it is called. Every other decoration does the same (DX-GPUDECO): one in a custom layer, and an attached one, which the GPU places on its parent as it draws it. No worker computes a sway, and none places an attached decoration.
+Sway (`sway: true`) turns a decoration about its own anchor (`anchorX`/`anchorY`), on top of its `rotation` and, when attached with `inheritParentRotation`, its parent's: a branch anchored at its base sways about its base. `swaySkew: true` shears the sprite instead and ignores both rotations, so use `sway` for sprites drawn turned. `Decoration.get(i).sway = false` stops either, and `= true` starts the same one again. A world-owned decoration on the entities' layer sways on the GPU as the renderer draws it, from the scene's clock: nothing is computed for one off screen, and an impulse starts when it is called. Every other decoration does the same: one in a custom layer, and an attached one, which the GPU places on its parent as it draws it. No worker computes a sway, and none places an attached decoration.
 
 One-shot nudge (half sine 0→π, then settle): `Decoration.get(i).impulseSway(amplitude, frequency)` — same frequency scale as continuous sway (`dPhase/dt_ms = 0.002 * freq`). No-op if already looping or mid-impulse. Modes: `SWAY_OFF` / `SWAY_LOOP` / `SWAY_IMPULSE`.
 
@@ -876,7 +880,7 @@ Some lifecycle callbacks are expensive to check every frame for every entity. Th
 
 Tag components have no `ARRAY_SCHEMA` and allocate no `SharedArrayBuffer`. They exist purely as a declaration in `static components`. The logic worker reads this once at startup and stores per-type flags. The hot loop checks these flags -- not per-entity, but per-type -- so the branch predictor handles it with near-zero overhead.
 
-**Collision:** if no type in the scene has `CollisionListener`, `processCollisionCallbacks()` is skipped entirely (zero Set operations, zero iteration — including `isCollidingWith()`). When at least one type has the tag, logic drains the Box2D **contact ring** (begin/end + sensors), keys every live pair (Cantor `min,max`) into a per-worker Set so `isCollidingWith()` works during `tick()`, and dispatches enter/stay/exit only when at least one side listens (`collisionListenerByType`). Callback ownership is partitioned by `minEntity % totalLogicWorkers`; Set population is not. Entities need an active `Collider` (Box2D body with a shape) to show up in the ring — Collider-only entities get an **implicit static** body; RigidBody-only (shapeless) bodies never generate contacts. Toggle at runtime with `this.collider.active` / `this.rigidBody.active` (see [PHYSICS.md](./PHYSICS.md#rigidbody--collider-composition)). Compound extras use `Collider.replacePolygons` / `replacePolygonsFlat` and `physics.maxFixturePoolSize`. Contacts stay entity-keyed. Walls (`shadowCaster.setWall()`) walk the fixtures too (see Walls of compound bodies).
+**Collision:** if no type in the scene has `CollisionListener`, the logic workers skip contacts entirely (zero Set operations, zero iteration — `isCollidingWith()` included). When at least one type has the tag, logic drains the Box2D **contact ring** (begin/end + sensors), keys every live pair (Cantor `min,max`) into a per-worker Set so `isCollidingWith()` works during `tick()`, and dispatches enter/stay/exit only when at least one side's type lists `CollisionListener`. Callback ownership is partitioned by `minEntity % totalLogicWorkers`; Set population is not. Entities need an active `Collider` (Box2D body with a shape) to show up in the ring — Collider-only entities get an **implicit static** body; RigidBody-only (shapeless) bodies never generate contacts. Toggle at runtime with `this.collider.active` / `this.rigidBody.active` (see [PHYSICS.md](./PHYSICS.md#rigidbody--collider-composition)). Compound extras use `Collider.replacePolygons` / `replacePolygonsFlat` and `physics.maxFixturePoolSize`. Contacts stay entity-keyed. Walls (`shadowCaster.setWall()`) walk the fixtures too (see Walls of compound bodies).
 
 **Forced logic worker:** `static forceProcessOnLogicWorker = 1` (or the spawn field) makes `tick` / callbacks / `onSpawned` run only on that worker so a `SharedResource` has one writer. SoA is `GameObject.forceProcessOnLogicWorker` (`Int16`, −1 = stride). Not `this.logicWorker` (the API object).
 
@@ -886,11 +890,17 @@ Not a Component. One SAB per **class**, sized by the schema in `Scene.static.sha
 
 ```javascript
 class WorldGrid extends WEED.SharedResource {}
+class GameState extends WEED.SharedResource {}
 
 class DigScene extends WEED.Scene {
   static sharedResources = [
     [WorldGrid, { cells: { type: Float32Array, length: COLS * ROWS } }],
-    [GameState, { score: { type: Int32Array, mailbox: true } }], // Int32 mailbox; bare ctor = length 1, not a mailbox
+    [GameState, {
+      score: { type: Int32Array, mailbox: true }, // Int32 mailbox; bare ctor = length 1, not a mailbox
+      lives: { type: Int32Array, length: 4, mailbox: true }, // one slot per player
+      dirty: { type: Int32Array, mailbox: true },
+      head: { type: Int32Array, mailbox: true },
+    }],
   ];
 }
 ```
@@ -905,7 +915,7 @@ GameState.head.compareExchange(cur, next);
 GameState.score.view                    // raw Int32Array
 ```
 
-Import `WorldGrid` from the scene module (`game.loadScene('/path/to/digScene.js')`). Workers `import()` that file and `bindFromInit` attaches the views. Layout, bind, and teardown: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b. Worker init: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md).
+Import `WorldGrid` from the scene module (`game.loadScene('/path/to/digScene.js')`). Workers `import()` that file and attach the views to the class. Layout, bind, and teardown: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b. Worker init: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md).
 
 ### Custom workers (the game's own threads)
 
@@ -924,7 +934,7 @@ data that changes every frame through a `SharedResource`. Two writers on one fie
 ### Usage
 
 ```javascript
-import WEED from '/src/index.js';
+// No import: the page imported the engine, which defines WEED here and in every worker.
 const { GameObject, RigidBody, Collider, SpriteRenderer,
         CollisionListener, CameraInOutListener, Grab } = WEED;
 
@@ -983,7 +993,7 @@ In plain JavaScript, do **not** write a class field with that name (`health;` or
 ### Creating your own tag components
 
 ```javascript
-import { Component } from '/src/core/component.js';
+const { Component } = WEED;
 class MyTag extends Component {}
 export { MyTag };
 ```
@@ -1065,11 +1075,20 @@ The receiver's class is the address. An entity, the scene's code or the page sen
 `onMessage(data)` runs:
 
 ```javascript
+const { GameObject, Component, RigidBody, Collider, CollisionListener } = WEED;
+
 const HIT = 1;
 const hit = new Float64Array(3); // made once and reused: then sendFast makes nothing at all
 
+class Health extends Component {
+  static ARRAY_SCHEMA = { hp: Float32Array };
+}
+
 class Slime extends GameObject {
-  static components = [CollisionListener];
+  static components = [RigidBody, Collider, CollisionListener]; // contacts need a Collider with a shape
+  onSpawned() {
+    this.collider.radius = 10;
+  }
   onCollisionEnter(other) {
     if (!GameObject.is(other, Hero)) return;
     hit[0] = HIT;
@@ -1080,18 +1099,22 @@ class Slime extends GameObject {
 }
 
 class Hero extends GameObject {
-  static components = [Health, CollisionListener];
+  static components = [Health, RigidBody, Collider, CollisionListener];
+  onSpawned() {
+    this.collider.radius = 12;
+    this.health.hp = 100;
+  }
   onMessage(data) {
     if (data[0] === HIT) this.health.hp -= data[1]; // from sendFast: a Float64Array, valid during this call
     else if (data.quest) this.startQuest(data); // from send: its own copy, kept if it likes
-    if (this.health.hp <= 0) Arena.send({ event: 'died', score: this.health.score }); // to the page
+    if (this.health.hp <= 0) Arena.send({ event: 'died', hero: this.index }); // to the page
   }
 }
 
 class Arena extends WEED.Scene {
   static entities = [[Hero, 1], [Slime, 200]];
   onMessage(data) {
-    if (data.event === 'died') showGameOver(data.score); // the main thread, as the message arrives
+    if (data.event === 'died') showGameOver(data.hero); // the main thread, as the message arrives
   }
 }
 
@@ -1136,7 +1159,7 @@ Hero.send({ quest: 'rescue', reward: 50 }, heroIndex);
   5 460 of four or 1 820 of sixteen. A full inbox warns once and drops until it drains. While the game is paused, `send`
   messages wait in the receiving worker's queue, with no cap (debug mode warns past 10 000).
 - What they cost, in a storm of 32 000 messages of four numbers a frame among 4 000 entities on two logic workers
-  (`tests/bench/stressScenes/messageStormScene.js`, Chrome on a desktop CPU): with `sendFast` each logic worker spent
+  (Chrome on a desktop CPU): with `sendFast` each logic worker spent
   4 ms a frame sending, delivering and ticking, at 60 frames a second, and made no garbage; with `send` it spent 31
   and 47 ms, the workers fell to 29 and 10 frames a second, and each made about 2 MB of garbage a frame. `send` is for
   a few messages a frame; many go by `sendFast`.
@@ -1258,7 +1281,7 @@ this.hasComponent(Shield);     // tags count: CollisionListener, your own tags
 
 ## Layer System
 
-The engine renders everything through **layers**. Four built-in pipeline layers handle the default services. Custom layers add sprites, density, compute, or scenery (cover / tiling / tilemap). There is no default background slot — the scene declares scenery if it needs it.
+The engine renders everything through **layers**. Built-in pipeline layers handle the default services. Custom layers add sprites, density, compute, or scenery (cover / tiling / tilemap). There is no default background slot — the scene declares scenery if it needs it.
 
 ### Built-in Layers
 
@@ -1268,6 +1291,9 @@ The engine renders everything through **layers**. Four built-in pipeline layers 
 | `castedShadows` | 2 | The ShadowCasters' shadows (drawn in the light pass from the shadow maps; hiding it hides them) |
 | `entities` | 3 | Default entity rendering (main render queue) |
 | `lighting` | 4 | Point lights, ambient overlay |
+| `lightGlows` | 5 | The lights' halos, added over everything. Only with `lighting.lightGlow: 'add'`; with `'sorted'` (the default) the halos are drawn in the entity list and the scene has no such layer |
+
+`Layer.decals`, `Layer.castedShadows`, `Layer.entities` and `Layer.lighting` name the first four; the halos' layer is `Layer.get('lightGlows')`.
 
 All renderables (entities, particles, decorations, bullets) render on `entities` by default. You don't need to touch layers for most games.
 
@@ -1322,7 +1348,7 @@ static config = {
 
 A string `fragment` names an entry of `assets.shaders`; a file path as a string is not accepted (the `{ webgl, webgpu }` map holds the paths itself).
 
-Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySort`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
+Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySort`, they are ordered by Y as the `entities` layer is. Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
 
 Which blend a layer draws with depends on how many passes it takes. `blendMode` is always the blend of what lands on the screen:
 
@@ -1333,7 +1359,7 @@ Which blend a layer draws with depends on how many passes it takes. `blendMode` 
 | MESH layer with `alphaBySun` or `sunProjected` and no look | the fill into a render texture, composed once | the composite | the fill (default normal) |
 | Particle layer | one pass | that pass | — |
 
-So `fx: { blendMode: BLEND_MODES.ADD }` is an additive sprite layer, and `shader: { containerBlend }` is only for the pass into a render texture. (Up to 0.14, a layer drawn in one pass ignored `blendMode` and drew with `containerBlend`, normal by default.)
+So `fx: { blendMode: BLEND_MODES.ADD }` is an additive sprite layer, and `shader: { containerBlend }` is only for the pass into a render texture.
 
 The entities list sorts by `SpriteRenderer.zIndex` (larger is in front). `renderer.ySort` (default false) orders by Y inside the same zIndex. With both off and every zIndex at 0, the queue stays in emit order. Use small zIndex numbers with `ySort`: the two are packed in one 32-bit float, so past a zIndex of about 5 500 in a world 3 000 px high (1 600 in one of 10 000) entities a pixel or two apart in Y come out as level, and which is in front is no longer by Y. `lighting.lightGlow` (`'sorted'`, the default) puts each glow in the entity list right after its entity's sprite, so what stands in front covers it, and unshaded, so the night does not darken it (it turns the G-buffer and the unshaded pass on); `'add'` keeps them on the ADD mesh, over everything. With `'add'`, `lighting.lightGlowResolution` (default 0.5) is the size of the target the glows are drawn into against the canvas, added to the frame once: a halo is smooth, and half the size costs a quarter of its fill. 1 draws them onto the frame; `Layer.get('lightGlows').resolution` changes it at run time.
 
@@ -1377,10 +1403,10 @@ Layer.crt.visible = false;            // turns that pass off
   always writes the canvas. `blendMode` and `alpha` do not apply: a pass's output is the frame; mix in the shader.
 - **On top of everything:** SCREEN layers draw over every other layer. A layer with a `zIndex` at or over the lowest
   SCREEN layer is an error at load, and so is a SCREEN layer without `shader.fragment`. A HUD belongs in the page's DOM.
-- **Cost:** without a visible SCREEN layer the frame is drawn as before (one test a frame). With them, the frame is
+- **Cost:** without a visible SCREEN layer the frame is drawn straight to the screen (one test a frame). With them, the frame is
   drawn into a texture the size of the canvas and each pass is one full-screen draw.
 - A pass that copies (`gl_FragColor = texture2D(uTexture, vTextureCoord)`) leaves the frame exact on both backends,
-  pixel for pixel (`tests/bench/screenIdentityCheck.mjs`).
+  pixel for pixel.
 
 The Sun Street demo grades its frame by the hour and adds a vignette (`P` turns them off).
 
@@ -1499,8 +1525,7 @@ void main() {
 }
 ```
 
-The WGSL twin and a scene that runs it: `tests/bench/stressScenes/lightGallery/outline.wgsl`, the light gallery with
-`?outline=1`. A pass does not turn the G-buffer on: in a scene that draws none it reads the empty one.
+A pass does not turn the G-buffer on: in a scene that draws none it reads the empty one.
 
 ### LiquidFun buffer density (`LAYER_DENSITY_SOURCE`)
 
@@ -1530,8 +1555,7 @@ A scene that does not set `config.renderer.backend` draws with WebGL, unless it 
 ### Buffer density example
 
 ```javascript
-import { BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } from '/src/util/configDefaults.js';
-// or: WEED.enums.LAYER_DENSITY_SOURCE / LAYER_SPLAT_FALLOFF / LAYER_SCALE_MODE
+const { BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_SPLAT_FALLOFF, LAYER_SCALE_MODE } = WEED; // also on WEED.enums
 
 layers: {
   dulceDeLeche: {
@@ -1584,13 +1608,13 @@ Layer.get('dulceDeLeche').setSplatRadius(56); // live kernel size
 
 | Enum | Values | Role |
 |------|--------|------|
-| `LAYER_DENSITY_SOURCE` | `SPRITES` (`0`), `LIQUID_FUN` (`1`) — ints; config still accepts `'sprites'` / `'liquidFun'` | Who fills the density RT |
-| `LAYER_SPLAT_FALLOFF` | `QUADRATIC` (`0` active), `SMOOTHSTEP` / `GAUSSIAN` (reserved; normalize accepts, splat FS still uses quadratic in v1) | Soft-disk alpha curve |
+| `LAYER_DENSITY_SOURCE` | `SPRITES` (`0`), `LIQUID_FUN` (`1`) — ints | Who fills the density RT |
+| `LAYER_SPLAT_FALLOFF` | `QUADRATIC` (`0`); `SMOOTHSTEP` / `GAUSSIAN` are accepted and drawn as quadratic | Soft-disk alpha curve |
 | `LAYER_SCALE_MODE` | `LINEAR` (`0`), `NEAREST` (`1`) — Pixi string only at RT create | Pixi upsample filter when `resolution < 1` (not MSAA/FXAA) |
 | `LAYER_FEEDER_KIND` | `NONE` `BUILTIN` `SPRITES` `DENSITY` `COMPUTE` `MESH` — `Uint8` in layer config SAB | How a layer consumes subscriptions |
 | `LAYER_KIND` | `sprites` `cover` `static` `tiling` `tilemap` `density` `compute` `mesh` `particles` `screen` `decals` `shadows` `lighting` | Layer content / pipeline kind |
 
-v1 is an LF-only density layer (mixed sprites on the same layer are ignored). Debug Layers panel shows **Density: liquidFun**; shader `(none)` still bypasses the look pass and shows the raw density RT.
+A LiquidFun density layer draws LiquidFun particles only (sprites routed to it are ignored). Debug Layers panel shows **Density: liquidFun**; shader `(none)` bypasses the look pass and shows the raw density RT.
 
 #### Look-shader uniforms (`dulceDeLeche.wgsl` / similar fluid looks)
 
@@ -1606,10 +1630,10 @@ Density RT `uTexture.a` is the accumulated soft-disk coverage (ADD splat). The l
 
 Pipeline reminder:
 
-1. Splat pass: each particle adds a soft disk → `cl.rt` (density).
-2. Look pass: fullscreen frag samples density → colors + alpha → `cl.rtOut` → stage.
+1. Splat pass: each particle adds a soft disk to the layer's density render texture.
+2. Look pass: a fullscreen fragment samples the density → colors + alpha → a second render texture → the screen.
 
-MESH + look shader skips step 2's second RT: fill fans render to `cl.rt` in **world** space (camera is the reused RT transform), then the same NDC fullscreen look mesh sits on the stage and samples `cl.rt`. Sprites / density / compute keep the two-RT path.
+A MESH layer with a look shader skips step 2's second render texture: its meshes render into the density render texture in **world** space, and the fullscreen look samples it straight onto the screen. Sprites / density / compute keep the two-texture path.
 
 Tuning order that usually works: set `uCutoff` so the silhouette matches the physics blob, then `uRim` for edge width, then `uDepth` for core softness, then `uBodyAlpha` / `uEdgeAlpha` for transparency.
 
@@ -1644,7 +1668,7 @@ bundle has none of it.
 
 ### Scenery (cover / tiling / tilemap)
 
-Declare scenery in `config.layers`. The engine posts it to the renderer after workers are ready, before `preload()`; the renderer builds it while `preload()` and `create()` run, and the scene starts once it is built. No `Scene.setBackground`, no default background layer.
+Declare scenery in `config.layers`. The engine posts it to the renderer after workers are ready, before `preload()`; the renderer builds it while `preload()` and `create()` run, and the scene starts once it is built. There is no default background layer.
 
 ```javascript
 static config = {
@@ -1656,6 +1680,13 @@ static config = {
       zoomParallax: 0.35,
       margin: 0.2,
       zIndex: 0,
+    },
+    clouds: {
+      kind: LAYER_KIND.TILING,
+      texture: 'clouds',
+      tileScale: 0.5,
+      parallax: 0.35,
+      zIndex: 0.25,
     },
     ground: {
       kind: LAYER_KIND.TILEMAP,
@@ -1732,7 +1763,7 @@ onSpawned() {
 }
 ```
 
-Flip with `this.flipX = true` / `this.flipY` / `this.setFlip(x, y)` (Adobe clips too; also a spawn-config key: `{ flipX: true }`). A flip is independent of scale: `setScale(2)` keeps it and `this.scaleX` reads `2`. It is stored as the sign of the scale the renderer reads, so it costs nothing to draw. A negative `setScale` still mirrors, as before.
+Flip with `this.flipX = true` / `this.flipY` / `this.setFlip(x, y)` (Adobe clips too; also a spawn-config key: `{ flipX: true }`). A flip is independent of scale: `setScale(2)` keeps it and `this.scaleX` reads `2`. It is stored as the sign of the scale the renderer reads, so it costs nothing to draw. A negative `setScale` mirrors too.
 
 Sizes come from the sprite's first frame, the size the renderer scales. Call `setDisplaySize` after `setSprite` / `setSpritesheet` (it warns once per class otherwise). `fitToSprite` also sets the collider offset from the sprite anchor, so a sprite anchored at its feet gets a box that sits on the same feet. Polygon and chain colliders keep their shape.
 
@@ -1797,8 +1828,7 @@ class Walker extends GameObject {
 `SpriteRenderer.repeatX/Y` is the **world-px period** of one full texture repeat (`0` = stretch the atlas rect across the quad). Three modes:
 
 ```javascript
-import { SPRITE_TILE_MODE } from '/src/util/configDefaults.js';
-// or WEED.SPRITE_TILE_MODE / WEED.enums.SPRITE_TILE_MODE
+const { SPRITE_TILE_MODE } = WEED; // also WEED.enums.SPRITE_TILE_MODE
 
 this.setTileWorld(128);                    // wallpaper locked to the world (caves, walls)
 this.setTileLocal(128, 128, 0.25, 0.0);    // crop locked to the quad (rotating crates / debris)
@@ -1895,12 +1925,13 @@ floor: {
 ### Layer API Reference
 
 ```javascript
-// Direct property access (built-in + custom layers)
+// Direct property access (built-in + custom layers). Layer.<name> exists only for a layer the scene declares in
+// config.layers: water, lava, sky, clouds, ground, fx and trees below are such layers.
 Layer.entities                // built-in pipeline layer
 Layer.decals
-Layer.water                   // custom layer (dynamic property, set during init)
-Layer.lava                    // custom layer (dynamic property, set during init)
-Layer.sky                     // scenery layer if declared in config
+Layer.water                   // custom layer
+Layer.lava                    // custom layer
+Layer.sky                     // scenery layer
 
 // Fallback lookup (for dynamic/variable names)
 Layer.get('water')            // Layer instance or null
@@ -1922,8 +1953,7 @@ Layer.water.setUniform('uWaterColor', [0.05, 0.1, 0.95])
 Layer.water.getUniform('uThreshold')
 
 // Blend modes (numeric enum in the config, names on the Layer facade)
-import { BLEND_MODES } from '/src/util/configDefaults.js';
-// or: const { BLEND_MODES } = WEED.enums;
+const { BLEND_MODES } = WEED; // also WEED.enums.BLEND_MODES
 // NORMAL, ADD, MULTIPLY, SCREEN, ERASE, NORMAL_NPM, ADD_NPM, SCREEN_NPM, NONE, MIN, MAX: the modes this build draws
 // (Pixi's advanced modes, overlay, darken and the rest, are not registered and are not offered).
 Layer.fx.blendMode = 'add'            // any worker, by name; containerBlendMode and zIndex the same way
@@ -1969,7 +1999,6 @@ Layer.trees.ySort = false
 - Lower `resolution` for expensive shader layers (0.25-0.5 is usually fine for soft effects). Pair with `scaleMode: LAYER_SCALE_MODE.LINEAR` (default) for soft upsample; `NEAREST` looks blocky. Neither is MSAA — the RT is just smaller then stretched.
 - Disable `ySort` if visual order within the layer doesn't matter.
 - `getUniform()` returns a number for a scalar uniform (no allocation). For a vec/mat uniform it returns a new `Float32Array.subarray()` view on every call, so read it once and keep the view, or write with `setUniform`; do not call it per entity per frame.
-- The layer system uses the same `renderQueueLayout.js` as the main queue. One definition, no drift.
 
 ---
 
@@ -1993,7 +2022,7 @@ assets: {
 ### API
 
 ```javascript
-import { TileMap } from '/src/core/tileMap.js';
+const { TileMap } = WEED;
 
 // Direct property access (hot path -- zero lookups, zero allocations)
 TileMap.myTilemap.grass.getTileId(entity.x, entity.y)
@@ -2201,7 +2230,7 @@ const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // activ
 const customActive = Query.queryActiveEntitiesSlow([WEED.Transform, WEED.SpriteRenderer]); // explicit slow path
 ```
 
-These single-component queries are precomputed by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `LightOccluder`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by logic0: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
+These single-component queries are precomputed by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by the first logic worker: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
 
 ```javascript
 // Public utility helpers intentionally exposed on WEED
@@ -2251,7 +2280,7 @@ const box = Camera.getViewportBounds(); // axis-aligned world box around the tur
 ```
 
 What a turned camera changes:
-- `screenToWorld`, `worldToScreen` and `isOnScreen` account for the turn. The same math is in `src/util/viewBounds.js` (`viewScreenToWorld`, `viewWorldToScreen`, `viewWorldBounds`, `rotatedHalfExtents`) for code that has no `Camera`.
+- `screenToWorld`, `worldToScreen` and `isOnScreen` account for the turn.
 - `getViewportBounds()` returns the box around the turned view, so it is larger than the screen. Sprite culling tests the turned view itself; particle, decoration and glow culling still use this box.
 - `Camera.minX`, `maxX`, `minY`, `maxY` stay the unturned view's edges. Use `getViewportBounds()` for the area on screen.
 - The world-bounds clamp on the drawn camera is skipped while the angle is not 0, so a turned view can show past the world edge.
@@ -2360,7 +2389,7 @@ A circle on the floor is drawn `floorScaleY` times as tall as it is wide, so a l
 
 | View | `floorScaleY` |
 | --- | --- |
-| Straight down (zenithal) | `1` (round pools, the old behaviour) |
+| Straight down (zenithal) | `1` (round pools) |
 | From the side (`pitch: 0`), pools on the backdrop | `1` |
 | 3/4 top-down (people and walls drawn from the front) | about `0.7` |
 | 2:1 isometric / dimetric | `0.5` |
@@ -2408,8 +2437,7 @@ A thing never takes its own shadow from a map: each map keeps which entity cast 
 A whole scene (the light bench, `demos/lightBenchScene/`, is the same farm with its assets):
 
 ```javascript
-import WEED from '@weed.js/engine';
-
+// No import: the page imported the engine, which defines WEED here and in every worker.
 const { Scene, GameObject, SpriteRenderer, DirectionalSprite, ShadowCaster, LightEmitter } = WEED;
 
 // A barn rendered from 32 directions, with its height and normal maps: it casts its solid.
@@ -2567,7 +2595,6 @@ static assets = {
 - `isometricPrism: true` on a sheet whose frames are drawn in the camera's projection (or its `artCamera`'s) and each show a prism, a building or a crate: when the atlas loads, each frame's footprint and height are read from its picture (its bottom contour is the front of the footprint, out to the corners where the floor ends; the corner columns give the walls' height; the back edge is the front turned about the plan's centre), and its height and normal maps are made from them, so it casts its solid and takes light as one, as a render with maps does, with no numbers typed by hand. An eave, a cornice or an awning that juts out past the walls is drawn and lit but not read as a wall, and a ridge or a chimney does not stretch the plan. A pitched roof is cut flat at the eaves, and an L-shaped plan keeps the wing its front edge draws: `setBox`, `addLevel` or `setHull` stay the exact tools. A frame seen front-on (a wall within 3° of facing the camera) gets no prism, and the sheet warns once naming it: its outline cannot tell the wall's height from the roof's depth, so draw it turned 4° or more, or give its entity a volume by hand. It needs a camera that shows height (`config.camera`, or the sheet's `artCamera`), and it reads the pictures with that camera: when their front corners, taken to be square, say they were drawn for another one (their two floor edges' slopes give its `floorScaleY`, more than 15 % off), the sheet warns once with the number read, so a 2:1 picture in a scene of another camera with no `artCamera` is caught at load. A round plan, or one whose front corner is not square, can read wrong: it is a check, never a camera the engine takes; a sheet that brings maps of its own keeps them, and the option warns. The debug UI's 3D world shows each inferred footprint in its Solids layer. A picture does not show its back, so the inference guesses it (the front turned half a turn): a footprint written in the sheet's json wins over the inferred one, in the frame's entry (`"frames": { "house": { "frame": {…}, "pivot": {…}, "footprint": [[x, y], …] } }`) or in `meta.footprints` by the frame's place. It is read as the inferred one is: floor px around the frame's `pivot` (else its bottom middle), y towards the camera, on the floor of the sheet's `artCamera` (else the scene's), up to 16 vertices. The light's columns and `collider.fitToFootprint()` take it; the height and the maps stay the inferred ones. `collider.fitToFootprint()` makes a collider of it (Sprite size, above).
 - The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
 - They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (a bake writes `bigAtlas_maps.png` beside it, and `bigAtlas.bin` names it).
-- `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
 
 ### A floor in relief: `normalMap` and `heightMap` on a tilemap, a tiling or a static layer, a shader floor's `normalFragment`
 
@@ -2753,7 +2780,7 @@ class Tree extends GameObject {
 
 - The lathe is the frame's that the card would cast: the sprite's, or the one `setSprite({ frame })` gave before it, with that frame's scale and anchor. It follows the sprite's animation, mirror and scale, and its `Transform.z`. The atlas measures each frame's profile when it loads (16 rings from its foot to its top); a frame without one casts nothing.
 - `alphaCut: true` cuts the lathe by the picture's alpha as the camera sees it: light comes through where the crown has holes (more so when the light is low; from straight above, a crown's top and bottom cover each other's holes). `false`, the default, is the full lathe.
-- The lathe only casts: the sprite draws and takes light as before. It casts into the sun's and the lamps' shadow maps (`lighting.shadows`), WebGL and WebGPU, and a lamp is not shaded by its own entity's lathe.
+- The lathe only casts: the sprite draws and takes light as it would without it. It casts into the sun's and the lamps' shadow maps (`lighting.shadows`), WebGL and WebGPU, and a lamp is not shaded by its own entity's lathe.
 
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 
@@ -2797,20 +2824,6 @@ this.shadowCaster.opacity = 0.5;      // a paler shadow: half of what the wall s
 
 More in "Walls: which ones stop a light", below.
 
-**Coming from the old components.** They left with no stand-in:
-
-| Was | Now |
-| --- | --- |
-| `shadowCaster.setTexture(name, opts)` / `clearTexture()` | `setSprite({ frame: name, ...opts })` / `setSprite()` |
-| `shadowCaster.heightMultiplier = h` | `setSprite({ heightScale: h })` |
-| `shadowCaster.anchorOffsetX` / `anchorOffsetY` | `baseRadius`, or `setSprite({ anchorX, anchorY })` |
-| `VolumeShadowCaster` in the components, `volumeShadowCaster.setBox / addLevel / setHull` | `shadowCaster.setBox / addLevel / setHull`, with `lighting.maxVolumes` |
-| `LightOccluder` in the components (`block`) | `shadowCaster.setWall()`, `opacity`, in a scene with `lighting.walls: true` |
-| `lightOccluder.maskMode`, `lighting.maxOccluderSelfLit` | Nothing to set: a wall's own sprite is lit whole where a light reaches its edge (or, with `lighting.wallDepth`, that many px in from it) |
-| `lighting.raycasted: true` | `lighting.walls: true` (any camera) |
-
-The old members warn once, saying what replaces them, and do nothing; `lighting.raycasted` and `lighting.maxOccluderSelfLit` are named as retired keys.
-
 A render whose json carries a floor polygon a frame around its anchor (`meta.footprints`, or `meta.light3d.footprints`) casts its solid swept north to it, each cell at its own height, as a 3D object does (light passes under a table). A sheet without footprints keeps its columns down to the floor; the sheet's data decides, there is no switch.
 
 ### The lamps' shadows
@@ -2847,7 +2860,7 @@ Object.assign(this.lightEmitter, { radius: 330, color: 0xffcf8a, elevation: 75, 
 
 ### Depth that corrects the painter: `renderer.pixelDepth`
 
-The painter draws the entities back to front by their feet, so a long object is all in front of a person or all behind. With pixel depth each pixel of a sprite with a height map stands at its own place on the floor, `(screen y + heightScaleY × height) / floorScaleY`, each pixel of a face at its plane's, every other pixel at its sprite's foot, and a pixel that stands behind one already drawn is not drawn: a person walking around a table turned 45°, past a barn's corner or along a long wall, is in front of or behind each part of it. The painter's order still breaks ties, so sprites without maps draw as before.
+The painter draws the entities back to front by their feet, so a long object is all in front of a person or all behind. With pixel depth each pixel of a sprite with a height map stands at its own place on the floor, `(screen y + heightScaleY × height) / floorScaleY`, each pixel of a face at its plane's, every other pixel at its sprite's foot, and a pixel that stands behind one already drawn is not drawn: a person walking around a table turned 45°, past a barn's corner or along a long wall, is in front of or behind each part of it. The painter's order breaks ties, so sprites without maps draw in the painter's order.
 
 ```javascript
 static config = {
@@ -2948,7 +2961,7 @@ After the spawn, `Decoration.get(i)` reaches the same things: `setFaceNormal(x, 
 - `lighting.sun.skyLight` (0 to 1, default 0.4) is the share of the sun's light that comes from the sky and lights every face alike; the rest depends on where a face looks. `Sun.skyLight` changes it at run time. It lights sprites with maps the same way.
 - The light comes from `LightEmitter.elevation`: a face above it gets none. That height also shapes the pool on the floor. A light's `brightness` is its strength on a face as on the floor.
 - A face takes the place of its sprite's light, not of its colour: its texture should hold no light of its own.
-- Faces need the entities layer. Decorations on other layers are lit as the floor, and a sprite that is no face in front of a wall, like a person, takes the wall's place where it covers it, and is lit as before.
+- Faces need the entities layer. Decorations on other layers are lit as the floor, and a sprite that is no face in front of a wall, like a person, takes the wall's place where it covers it, and is lit as it would be without the wall.
 - A face casts no shadow: a lamp behind a house lights nothing on the side you see (those walls look away from it), but one wall does not shadow another. What casts is a `ShadowCaster` (a house's volume, `shadowCaster.setBox` or `setHull`), and with the shadow maps its shadow falls on faces.
 - With an oblique camera faces turn pixel depth on: each face writes its plane's depth (above).
 - The picture of the faces has the light pass's size, so `lighting.resolution` also sets how sharp the edge between two faces is.
@@ -3154,22 +3167,19 @@ A play on a paused channel returns -1 (one kept for later would burst at the res
 
 ## Scene and Engine Teardown
 
-**Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed via `_releaseBootAssets()`. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
+**Scene switch** (`game.loadScene('/path/to/nextScene.js')` or a Scene class): the previous scene's `destroy()` runs teardown — workers terminated, shared buffers released, `Layer.reset()`, `NavGrid.reset()` (MessageChannel port closed), sprite registries cleared, boot atlases/`ImageBitmap`s closed. `SoundManager.reset()` clears slots but **does not** close the `AudioContext` (avoids needing a new user gesture for audio on the next scene).
 
 **Workers kept across scene changes** (`keepWorkers`, default `true`): the spatial, logic, misc, pre-render and
 renderer workers are not terminated by a scene change. Each resets (the engine's state of the old scene let go: its classes'
 pools, registries, bindings, the names it put on the worker's global, a new worker object) and the next scene
 configures it again, so a menu → level or level → level change does not load and compile their code and kernels again.
 The renderer keeps its code and makes a new Pixi application (a new GPU context) on the next scene's canvas; the
-physics worker is still made new. What stays is the game's own module-level state: a `let` at
-the top of a game file, a static field a game class sets itself, in the workers as on the main thread (where it always
-stayed). A game that counts on a fresh module there resets it in `create()`, or passes `keepWorkers: false`.
+physics worker is made new. What stays is the game's own module-level state: a `let` at
+the top of a game file, a static field a game class sets itself, in the workers as on the main thread. A game that counts on a fresh module there resets it in `create()`, or passes `keepWorkers: false`.
 
 **Engine destroy** (`await game.destroy()`): destroys the active scene, terminates the workers kept for a next scene, then `SoundManager.dispose()` (closes `AudioContext` and disconnects the worklet), removes the canvas.
 
-Within a single page session, worker scripts are fetched once (`WORKER_CACHE_BUST` in `sceneWorkerBootstrap.js`); scene cycles reuse the browser's compiled-module cache.
-
-Smoke test: `node tests/bench/sceneCycleSmoke.mjs` (Playwright, heap + static leak checks).
+Within a single page session, worker scripts are fetched once; scene cycles reuse the browser's compiled-module cache.
 
 ---
 
@@ -3231,8 +3241,6 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Navigation: `enabled = false` by default
 - Logging: a game's `console.log` prints from every worker (`tick`, callbacks, module top level). The engine's own worker chatter stays off unless `debug.verboseWorkers: true`
 - Errors: when game code throws (`tick`, `tickAll`, `onSpawned`, a collision / hit / joint / shot callback), the worker keeps running. That entity misses that one call, the others still run, and the error is printed once with its class, index and phase; repeats are counted, not printed. The debug build lists them in a small panel; `scene.getEntityErrors()` returns them in any build. A throw in the scene's `update()`, on the page, is told the same way (with the scene's class and the phase `update`), and the next frame runs.
-
-See `src/util/configDefaults.js` for the canonical defaults.
 
 ---
 
@@ -3297,7 +3305,7 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
 - Rendering caps are finite too. One-shot warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps (from pre-render, the lighting worker or the renderer) mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
 - Tiled light culling: the light pass sorts its lights into screen tiles of 16 px, and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms), so the size is fixed at 16.
-- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); the shadows are cast from where the casters were two frames before (the lighting worker's delay), so at N the oldest a shadow gets is N + 1 frames; a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame, as before. `Scene.config.lighting.updateInterval` changes it while the game runs, from any thread (a quality menu): every worker follows from its next frame, which computes the light at once. It takes an integer from 1 to 60 and throws a RangeError for anything else (the key in `static config` is clamped instead). The debug UI's Light tab ("Light every N frames") writes it the same way.
+- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); the shadows are cast from where the casters were two frames before (the lighting worker's delay), so at N the oldest a shadow gets is N + 1 frames; a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame. `Scene.config.lighting.updateInterval` changes it while the game runs, from any thread (a quality menu): every worker follows from its next frame, which computes the light at once. It takes an integer from 1 to 60 and throws a RangeError for anything else (the key in `static config` is clamped instead). The debug UI's Light tab ("Light every N frames") writes it the same way.
   ```js
   lighting: { enabled: true, shadows: true, updateInterval: 2 },
   ```
@@ -3305,6 +3313,6 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
   // A quality menu: the light every frame on "high", every second frame on "medium".
   Scene.config.lighting.updateInterval = quality === 'high' ? 1 : 2;
   ```
-- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full channel drops or steals a voice on that channel; `droppedCount` counts plays that found no slot.
+- Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full channel drops or steals a voice on that channel; `SoundManager.getMetrics().dropped` counts the plays that were dropped.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.
 - Only add `CollisionListener` / `CameraInOutListener` to entity types that actually use the callbacks or `isCollidingWith()`. Without `CollisionListener` anywhere in the scene, the engine skips the entire collision callback/query pass.

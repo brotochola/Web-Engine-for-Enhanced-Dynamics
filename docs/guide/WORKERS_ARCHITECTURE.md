@@ -126,13 +126,12 @@ Details: [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)
 
 ### Physics Worker (0..1)
 
-Runs Box2D 3.2 and LiquidFun in WebAssembly: the module worker `src/box2d/physicsWorker.js`, which imports
-the glue `box2dWasm.js` (an ES module), `physicsHost.js` and `weedjsPost.js`. None is made when `physics.enabled` is `false` (see
+Runs Box2D 3.2 and LiquidFun in WebAssembly, in a module worker of its own. It is not made when `physics.enabled` is `false` (see
 [PHYSICS.md, scenes without Box2D](./PHYSICS.md#scenes-without-box2d)); the pose columns are then a plain shared buffer
 bound at init.
 
-After `box2dReady`, `Transform`'s x, y and rotation and `RigidBody`'s velocities and sleeping flag live in Box2D's
-memory (`bindBox2dHotFields`): every thread reads and writes those columns there.
+Once physics is ready, `Transform`'s x, y and rotation and `RigidBody`'s velocities and sleeping flag live in Box2D's
+memory: every thread reads and writes those columns there.
 
 **Each frame:**
 
@@ -160,7 +159,7 @@ it writes each linked child's pose), `Joint` and the command ring. It reads `Col
 writes the pose snapshot, the contact, hit and joint-break rings, LiquidFun's buffers, `physicsStats` and its
 frame-rate slot.
 
-Details: [PHYSICS.md](./PHYSICS.md), [box2d README](../../src/box2d/README.md)
+Details: [PHYSICS.md](./PHYSICS.md)
 
 ---
 
@@ -370,7 +369,7 @@ frames before.
 
 It reads the newest queue in place (its rows and its camera block), `renderQueueSync`, the component columns the pass
 reads (`Transform`, `LightEmitter`, `ShadowCaster`, `DirectionalSprite`, `FlashComponent`, `Collider`,
-`LightOccluder`, the fixture pool), the neighbor rows, the pose snapshot (without marking it taken), the sun and the
+the walls' columns, the fixture pool), the neighbor rows, the pose snapshot (without marking it taken), the sun and the
 lighting controls (the interval, and the renderer's request, which it clears). It writes the light slots and their state
 word, the walls' rows with their lists of lamps, its own regions (in the render-queue memory the stamp's scratch, the
 keyed sun frames, the casters' ways, its pack tables and results; with walls the visibility memory and the gather's
@@ -464,9 +463,9 @@ drawn the same way, their heads stopped where the misc worker says they ended.
 It writes `rendererStats`, its frame-rate slot, the queue's release word, its hold on a light slot (the light state
 word) and the lighting controls' request word, and clears the dirty flags it consumed.
 
-**Present:** after `PIXI.Application.init`, Weed takes `app.render` off the ticker and presents itself
-(`_presentStage`). WebGPU's swapchain `configure` lives in `_bindWebGpuSwapchain` (init, resize, `rebindSurface`).
-WebGL has no swapchain rebind.
+**Present:** after `PIXI.Application.init`, the engine takes `app.render` off the ticker and presents the frame
+itself. On WebGPU it configures the swapchain at init, on a resize and when the surface is bound again; WebGL has no
+swapchain to bind again.
 
 #### Presenting vs pause
 
@@ -679,14 +678,13 @@ Where `N = numberOfSpatialWorkers`, `L = numberOfLogicWorkers` and `C` the custo
 **Scene `destroy()`** (also runs when switching scenes via `loadScene`): terminates the workers. On a scene change with
 `keepWorkers` (the default) the spatial, logic, misc, pre-render, lighting and renderer workers are reset instead
 and wait in the engine's pool (`core/workerPool.js`) for the next scene's boot, which terminates those it does not take
-(a lighting worker, when the next scene has none): `AbstractWorker._resetForNextScene` releases the
-scene, clears the engine's module state (`util/engineModuleReset.js`, the same function the page's teardown runs: it
-runs the reset each engine module registered beside its own state, `util/sceneReset.js`) and the names the scene put on
-the worker global, and a new instance of the worker class takes the global's messages. The
+(a lighting worker, when the next scene has none): each kept worker releases the scene, clears the engine's module
+state (the same reset the page's teardown runs) and the names the scene put on the worker global, and a new instance of
+the worker class takes the global's messages. The
 renderer destroys its Pixi application, which loses its GPU context, and makes a new one on the next scene's canvas.
 Physics and the custom workers are always terminated. Then the scene runs `teardownSceneSharedState()`
-(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the misc worker's port) and
-`_releaseBootAssets()` (closes transferred `ImageBitmap`s and drops atlas references). `SoundManager.reset()` clears the
+(`Layer.reset()`, pool resets, registry clears), `NavGrid.reset()` (closes the misc worker's port), and
+closes the transferred `ImageBitmap`s and drops its atlas references. `SoundManager.reset()` clears the
 sound slots but keeps the `AudioContext` open.
 
 **`GameEngine.destroy()`**: destroys the active scene, terminates the workers kept in the pool, then
@@ -694,8 +692,6 @@ sound slots but keeps the `AudioContext` open.
 
 Worker script URLs use a single per-page cache-bust token (`WORKER_CACHE_BUST` in `sceneWorkerBootstrap.js`), so scene
 cycles within one session reuse compiled worker modules.
-
-Regression harness: `node tests/bench/sceneCycleSmoke.mjs`.
 
 ---
 

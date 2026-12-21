@@ -1,12 +1,12 @@
 # Physics pipeline
 
-Weed runs **Box2D 3.2.0** (the real C library, WASM + SIMD + pthreads) as Scene’s physics worker when `config.physics.enabled` is not `false` (the default): its entry [`physicsWorker.js`](../../src/box2d/physicsWorker.js) imports the Emscripten glue `src/box2d/box2dWasm.js` (an ES module) and [`physicsHost.js`](../../src/box2d/physicsHost.js), which makes the bridge [`weedjsPost.js`](../../src/box2d/weedjsPost.js). After `box2dReady`, `bindBox2dHotFields` points `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` at WASM HEAP — those fields are not in Weed SoA. **Facing truth is `Transform.rotC` / `Transform.rotS`** (native `b2Rot`); `Transform.rotation` is a derived angle (atan2) for API convenience — hot paths must not `Math.cos/sin(rotation)`. The `GameObject.rotation` setter is the radians **write boundary** (`syncRotCSFromAngle` + cmd-ring `SET_ROT_CS`); the ring never takes radians. `setRotationCS(c, s)` is the same write from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`); for a body the angle follows after the next step. Visual consumers (pre_render, particle parent-follow) do **not** sample live HEAP mid-step; they latch a post-step **pose publish** SAB (`poseDataA/B` + `poseSync`).
+WeedJS runs **Box2D 3.2.0** (the real C library, compiled to WebAssembly with SIMD and threads) in the scene's physics worker when `config.physics.enabled` is not `false` (the default). `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` read and write Box2D's own memory: nothing is copied between the engine and the solver each frame. **The facing is `Transform.rotC` / `Transform.rotS`** (the cosine and sine Box2D keeps); `Transform.rotation` is an angle derived from them (atan2), for convenience: hot code should not call `Math.cos/sin(rotation)`. The `rotation` setter takes radians; `setRotationCS(c, s)` writes the same from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`). For a body the angle follows after the next step. What gets drawn is the pose physics published after its last step, never a body halfway through one.
 
-Scenes that never need a solver set `physics.enabled: false` and skip WASM entirely — see [Scenes without Box2D](#scenes-without-box2d). Pose still binds once onto `Transform.x`; hot loops do not branch on the flag.
+Scenes that never need a solver set `physics.enabled: false` and load no WebAssembly — see [Scenes without Box2D](#scenes-without-box2d).
 
-Bundle builds (`npm run make_bundle`) put the physics worker, the glue and the gzipped `.wasm` into `WEED.Box2dWorkerSource`, so npm consumers don’t fetch a separate `dist/box2d/`. Rebuild notes: [src/box2d/README.md](../../src/box2d/README.md).
+The bundles carry the physics worker and its WebAssembly inside them: there is no separate file to host.
 
-This doc is about the **pipeline** (step, contacts, joints, invariants). Implementation: `src/box2d/physicsHost.js`, `src/box2d/weedjsPost.js`, `src/components/rigidBody.js`, `src/core/gameObject.js`, `src/core/joint.js`.
+This page is about the **pipeline** (step, contacts, joints, the rules they keep).
 
 Related: [Spatial hashing & neighbors](./SPATIAL_HASHING.md), [Workers architecture](./WORKERS_ARCHITECTURE.md), [Memory structure](./MEMORY_STRUCTURE.md), [LiquidFun fluids](./LIQUIDFUN.md).
 
@@ -14,7 +14,7 @@ Related: [Spatial hashing & neighbors](./SPATIAL_HASHING.md), [Workers architect
 
 ## Scenes without Box2D
 
-`config.physics.enabled` defaults **true**. `false` skips `box2dWasm.js`: no physics worker, no WASM HEAP, no physics→renderer port.
+`config.physics.enabled` defaults **true**. `false` starts no physics worker and loads no WebAssembly.
 
 ```js
 static config = {
@@ -22,36 +22,36 @@ static config = {
 };
 ```
 
-`this.x` / `Transform.x|y|rotation|rotC|rotS` bind **once** to a Weed SAB (`createWeedPosePayload` / `bindWeedPoseFields` in `box2dHotFields.js`, five float channels). After that bind, `Transform.x` is a `Float32Array`. Tick, `tickAll`, pre-render pack, and pixi pack read `Transform.x[i]` — they do not `if (physics.enabled)`. Pre-render already falls back to live `Transform` when `poseSync` never advances (`_latchPose` leaves `_poseX` null). That is the same path as a sprite with no `RigidBody` while physics is on.
+`this.x` and `Transform.x|y|rotation|rotC|rotS` then live in a shared buffer of the engine's own (`Transform.x` is a `Float32Array` either way), and every entity is drawn the way a sprite with no `RigidBody` is drawn in a physics scene.
 
-Still need the default (or `enabled: true`): `RigidBody` velocity HEAP (`vx/vy/ω/sleeping` stay `null`), `Collider`, `Joint`, `LiquidFun`, `Box2d.query*` / `explode`. Those APIs throw `physics worker absent`. Do not null-check `this.vx` in engine getters — that would tax every physics scene.
+These need physics on: `RigidBody`'s velocities (`vx`, `vy`, `angularVelocity`, `sleeping`), `Collider`, `Joint`, `LiquidFun`, `Box2d.query*` and `Box2d.explode`. The `Box2d` calls throw `physics worker absent` in a scene without it.
 
-This is not “skip `world.step` if nobody has a body”. An empty world with the default still boots WASM.
+Having no bodies does not turn physics off: a scene with the default and no body still starts the physics worker.
 
-Playable `bunnyMarkScene` sets the flag. Stress A (WASM beside `tickAll`) and D (solver tax) stay in `tests/bench/stressScenes/bunnyMarkStressScene.js`.
+The `bunnyMarkScene` demo sets the flag.
 
 ---
 
 ## RigidBody / Collider composition
 
-Box2D always attaches **shapes to a body**. Weed maps ECS components like Unity:
+Box2D always attaches **shapes to a body**. WeedJS maps ECS components like Unity:
 
 | Components               | Box2D body                                     | Contacts / rays (Box2D) | Notes                                                                                                               |
 | ------------------------ | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **RigidBody + Collider** | Dynamic or static (`RigidBody.static`) + shape | Yes                     | Same as classic Weed path                                                                                           |
-| **RigidBody only**       | Body **without shapes** (WASM `create_body`)   | No                      | Solver still integrates `vx/vy`, damping, gravity, joints. Ghost projectiles / flight FX. Unit mass when shapeless. |
+| **RigidBody + Collider** | Dynamic or static (`RigidBody.static`) + shape | Yes                     | The usual case                                                                                                      |
+| **RigidBody only**       | Body **without shapes**                        | No                      | Solver still integrates `vx/vy`, damping, gravity, joints. Ghost projectiles / flight FX. Unit mass when shapeless. |
 | **Collider only**        | **Implicit static** body + shape               | Yes                     | Walls, triggers, occluders. No force response.                                                                      |
 | **Neither**              | No Box2D body                                  | —                       | Transform (+ optional sprite bounds in spatial)                                                                     |
 
-Host sync (`weedjsPost.syncBodySlot`):
+What the components do to the body, at the next physics step:
 
-- `wantBody = entityActive && (rbActive || colActive)`
-- Create: RB-only → `create_body` (shapeless); Col-only → static, `create_body_box` / `create_body_circle` / `create_body_polygon` with its shape; both → the same creators, dynamic
-- Geometry dirty with Collider on a shapeless body → `body_set_shape_*` **creates** the shape (`body_add_shape_*`)
-- Collider removed while RigidBody stays → `body_clear_shapes`; body keeps integrating
-- Spawn / despawn / save restore: `bumpBodyGeneration` / body dirty if **either** component is present (not only both)
+- An active entity has a body when its `RigidBody` or its `Collider` is active.
+- RigidBody only: a body with no shape. Collider only: a static body with the collider's shape. Both: a dynamic body (or a static or kinematic one) with the shape.
+- A collider shape set on a shapeless body adds the shape to it.
+- The Collider turned off while the RigidBody stays: the shapes go, and the body keeps moving.
+- Spawn, despawn and a save restore rebuild the body when **either** component is present.
 
-**Weed game API** (do not call WASM `addShape` / `clearShapes` from gameplay):
+**From game code:**
 
 ```js
 this.collider.active = 0; // RB stays: body kept, shapes cleared (no contacts)
@@ -69,7 +69,7 @@ this.setLayer('terrain');
 this.bakeWorldTileToLocal(); // when the island goes dynamic
 ```
 
-A junior can get a visible MESH body without fixtures:
+A visible MESH body needs no fixture pool:
 
 ```js
 static config = {
@@ -103,29 +103,23 @@ this.setLayer('scenery');
 
 `setMesh(positions, indices, uvs)` — `indices` omitted fans from vertex 0 (convex). `uvs` omitted keeps `setTileWorld` / `setTileLocal`. `setVertices` rewrites positions when the count matches. `clearMesh` falls back to the collider fill. `visualOutset` does not move an explicit mesh.
 
-`replacePolygons` / `replacePolygonsFlat` write the [`ColliderFixture`](../../src/core/colliderFixture.js) pool (intrusive list per entity). Host `clear_shapes` + `body_add_shape_polygon` on `GEOMETRY` dirty. Going back to one shape (`makePolygon`, box, circle; or leaving a chain) clears the body first: `body_set_shape_*` replaces only one Box2D shape, so the other fixtures would stay as invisible colliders. A body that already has one shape is resized in place (its contacts carry over). Mass is the sum of fixture areas. Contacts still key by entity. `Ray` / spatial / debug walk every fixture. Walls (`shadowCaster.setWall()`, with `lighting.walls`) walk the fixtures too: a compound body stops light at its outline (see "Walls of compound bodies" in bible_of_weed_js.md).
+`replacePolygons` / `replacePolygonsFlat` take their fixtures from the scene's `ColliderFixture` pool (`physics.maxFixturePoolSize`, below), and the body's shapes are rebuilt at the next physics step. Going back to one shape (`makePolygon`, box, circle; or leaving a chain) removes the other fixtures from the body. A body that already has one shape is resized in place (its contacts carry over). Mass is the sum of fixture areas. Contacts still key by entity. `Ray` / spatial / debug walk every fixture. Walls (`shadowCaster.setWall()`, with `lighting.walls`) walk the fixtures too: a compound body stops light at its outline (see "Walls of compound bodies" in bible_of_weed_js.md).
 
-A SharedResource (one writer per field) pins its owner with `forceProcessOnLogicWorker: 1` so only `logic1` runs that entity’s `tick` / callbacks / `onSpawned`.
+A SharedResource (one writer per field) pins its owner with `forceProcessOnLogicWorker: 1` so only logic worker 1 runs that entity’s `tick` / callbacks / `onSpawned`.
 
-Collider's columns are one list, `COLLIDER_COLUMNS` in [`colliderLayout.js`](../../src/components/colliderLayout.js): `Collider.ARRAY_SCHEMA` is a copy of it and `physicsHost.js` binds the same bytes from it. A new column is appended there, never moved (the trailing `layerMask` / `feedBits` / `fixtureCount` included).
-
-Solid fill is a **render** component: `MeshRenderer` + a config layer with `kind: LAYER_KIND.MESH`. The packer reads `MeshRenderer.layerMask` (not `Collider.layerMask`). An explicit mesh (`setMesh` / `setPolygon` / `setPlane` / `setRope`) is the draw. Otherwise it fans fixtures, else the primary polygon / box (two tris) / display regular 8-gon for a physics circle. Circle physics stays a true circle. Tint multiplies an optional atlas tile (`setTexture` + `setTileWorld` / `setTileLocal`). `visualOutset` grows only the collider-fill fan. Per-vertex UVs ride a second instanced mesh; the collider-fill stride stays 18 floats. Look-shader MESH: one RT, world verts, camera on the RT transform — skip-pack still holds when the camera follows. Tint, alpha, texture, and tile bump `MeshRenderer.paintEpoch` (one Uint32). `visualOutset`, `setLayer` and a new size, shape or offset of the collider bump `outsetEpoch` and rebuild the fans. The fill stands where the collider does, its offset included. Same fixture revision, mesh topology revision, outset epoch, and presence: a pose-only frame uploads the pose table and does not walk geometry. A paint-only frame rewrites tint and tile on the resident tris (`packColliderFillPoseOnly`) and does not rebuild corners. `setVertices` and a same-size `setMesh` / `setRope` bump that entity's `vertGen` and a global `vertEpoch`; Pixi rewrites those triangles' corners and leaves every other mesh's corners in place. Look assets may be `{ webgl: '….frag', webgpu: '….wgsl' }`; `Scene` fetches the path for the active renderer backend.
+Solid fill is a **render** component: `MeshRenderer` + a config layer with `kind: LAYER_KIND.MESH`. The fill goes by `MeshRenderer.layerMask` (not `Collider.layerMask`). An explicit mesh (`setMesh` / `setPolygon` / `setPlane` / `setRope`) is the draw. Otherwise it fans the fixtures, else the primary polygon / box (two triangles) / a regular 8-gon drawn for a physics circle. Circle physics stays a true circle. Tint multiplies an optional atlas tile (`setTexture` + `setTileWorld` / `setTileLocal`). `visualOutset` grows only the collider fill. A MESH layer with a look shader draws in world space into one render texture, so a following camera does not make it pack its meshes again. The fill stands where the collider does, its offset included. Cost: a frame where only poses change uploads only the poses; a change of tint, alpha, texture or tile rewrites only the paint; `visualOutset`, `setLayer` and a new size, shape or offset of the collider rebuild that entity's fill; `setVertices` and a same-size `setMesh` / `setRope` rewrite only that mesh's corners. Look assets may be `{ webgl: '….frag', webgpu: '….wgsl' }`; the scene fetches the one for the active renderer backend.
 
 Scene knob: `physics.maxFixturePoolSize` (default `0`, same opt-in as `maxJoints`). This is the **global** extra-convex-shape pool for the whole scene, not “per body”.
 
-Setters write SoA and `markBodyDirty` with `LIFECYCLE|GEOMETRY|MASS` (Collider) or `LIFECYCLE|BODY_TYPE|MASS` (RigidBody) so `syncBodySlot` runs property sync (not LIFECYCLE-only, which only create/destroys).
+Collider and RigidBody setters reach the body at the next physics step. Those made inside `onSpawned` are gathered and sent once the hook returns, so a box still 0×0 halfway through the hook never makes a body, and a step never pairs a respawned entity with the body of its previous life.
 
-`GameObject.spawn` wraps `onSpawned` in `withBodyDirtyDeferred` so mid-hook Box 0×0 never creates a body. Spawn starts the body life (`advanceBodyGeneration`: generation, epoch, stale pose dropped) **before** it activates the entity and publishes `LIFECYCLE` **after**, so a physics step that sees the slot active already sees the new generation (activating first let one create the body under the old generation, then destroy and recreate it). That `LIFECYCLE` **always** publishes, even if a parent `onSpawned` is still deferred (child spawn). Despawn deactivates, then `bumpBodyGeneration` (advance + publish). `markBodyDirty(..., force)` is the same escape hatch for post-spawn `GEOMETRY|BODY_TYPE|FILTER` (demo: `TerrainIsland.syncPhysics`). Host `syncBodySlot`: if flags are more than `LIFECYCLE` alone, run `syncBodyProperties` on the create frame too — otherwise multi-fixture islands stay shapeless until a later remesh.
+Body type: `RigidBody.static` makes a static body, `RigidBody.kinematic` (`entity.isKinematic`, spawn key `isKinematic`) a kinematic one, else dynamic; the two flags exclude each other. `moveKinematicTo(x, y, rotation)` gives the body the velocity that brings it to that pose by the end of the frame's physics steps, and zeroes it after them; physics keeps the last target of the frame, and a paused frame places the body there. A kinematic child of a `transform.parent` tree is driven the same way to the pose its parent will have at the end of the steps; an ancestor's teleport places it.
 
-WASM sibling (`Box2d_3.2_C_-_liquidfun`): `create_body`, `body_add_shape_{box,circle,polygon}`, `body_set_chain`, `body_clear_shapes`. `box2d/` is a subtree of Box2D 3.2.0 (`BOX2D_UPSTREAM.txt`); the pose export is `patches/weed-state-export.patch`. Rebuild: `weedjs\build_for_weed.bat` → copies into `src/box2d/`. Correctness: `tests/node/rbColliderComposition.wasm.test.js` (WASM attach/detach); dirty-flag publish: `tests/node/box2dBodyJointSync.test.js`.
+A Collider always makes a Box2D body: there is no collider that only the spatial grid knows (dynamic bodies would tunnel through such walls).
 
-Body type: `RigidBody.static` makes a static body, `RigidBody.kinematic` (DX-KINEMATIC; `entity.isKinematic`, spawn key `isKinematic`) a kinematic one, else dynamic; the two flags exclude each other (`bodyTypeOf` in weedjsPost.js, for create and `BODY_TYPE` sync). `moveKinematicTo(x, y, rotation)` is ring op `MOVE_KINEMATIC`: physics keeps the last target of the frame, sets `v = (target − pos) / T` and `w = Δangle / T` before the frame's steps (T = their total time; a kinematic body's local centre is 0, so this is `b2Body_SetTargetTransform`) and zeroes them after; a paused frame places it. A kinematic child of a `transform.parent` tree is driven the same way to the pose its parent will have at the end of the steps (weedjsPost.js's `driveKinematicChildren`); an ancestor's teleport places it.
+`setVelocity` works on any entity with a body (RigidBody-only included). On a Collider-only static body velocity commands do nothing.
 
-**Not in v1:** Collider as Weed-grid-only without a Box2D body (would let dynamics tunnel “walls”).
-
-Command ring `setVelocity` works once `hasBody` (RB-only included). Col-only static: velocity commands are no-ops in the solver.
-
-Which commands a step takes (N-701): each logic frame starts with a `FRAME_MARK` in the ring, stamped with when the frame began (`poseSlots.js` `poseTimeOf`), before any of its commands. A step on the display's refresh passes a mark, and takes what follows it, only once that frame began half a frame or more before the step's own frame (`physicsHost.js` `frameMarkLimit`); a newer frame's mark and everything after it wait for the next step. So a step takes the whole logic frame of the refresh before and nothing of the one running beside it: a body moved by `this.x = …` every tick moves a tick a step. A fixed-rate or `noLimitFPS` frame, a lockstep step, the prime and a restore take every command.
+Which commands a step takes: each logic frame marks where its commands start, stamped with when the frame began. A step on the display's refresh takes a frame's commands only once that frame began half a frame or more before the step's own frame; a newer frame's commands wait for the next step. So a step takes the whole logic frame of the refresh before and nothing of the one running beside it: a body moved by `this.x = …` every tick moves a tick a step. A fixed-rate or `noLimitFPS` frame and a save restore take every command.
 
 ---
 
@@ -161,7 +155,7 @@ They map to Unity's `ForceMode.Acceleration`, `Force`, `VelocityChange` and `Imp
 
 **Once** happens on the next physics step. `applyImpulse` and `applyAngularImpulse` go through the command ring to Box2D's own impulse functions, so several impulses on one body in the same frame add up, even from different workers, and a point impulse turns the body about Box2D's own centre of mass. `this.vx` / `this.vy` show the result after that step. `addVelocity` changes `this.vx` / `this.vy` at once and sends the change itself, applied to the body's velocity when physics takes it (`scaleVelocity` likewise); use it for a body only one place writes to (a jump, a dash).
 
-Do not fake a one-shot kick with `addAcceleration`: how long it stays applied depends on how many physics steps run before the next tick, so the same jump can be four times higher on a hitch. `angularAccel` is an angular acceleration in rad/s² (it is multiplied by the body's inertia, N-4).
+Do not fake a one-shot kick with `addAcceleration`: how long it stays applied depends on how many physics steps run before the next tick, so the same jump can be four times higher on a hitch. `angularAccel` is an angular acceleration in rad/s² (it is multiplied by the body's inertia).
 
 Units are WeedJS units: pixels, seconds, and the mass Box2D solves with (`RigidBody.mass`, from the collider area unless you set it). An impulse is mass × px/s, a force mass × px/s². `applyImpulse(0, -650 * this.rigidBody.mass)` is the same jump as `addVelocity(0, -650)`.
 
@@ -181,7 +175,7 @@ may be replacing as you read it; `scaleVelocity(0.9)` and `addVelocity` apply th
 
 `clockData` is one `Float32`, default `1`. `Time.scale` writes it. `0` is a hitstop. A non-finite write is read back as `1`. A negative write is read back as `0`. A value above `4` is read back as `4` (`MAX_TIME_SCALE`).
 
-[`AbstractWorker.updateFrameTiming`](../../src/workers/abstractWorker.js) multiplies the sim step (`deltaTime` and `dtRatio`, and the accumulated sim clock) by that value. The physics host does the same to the seconds it steps, after the 1/20 s hitch cap, in both its own loop and a lockstep `step`. A frame longer than 1/30 s (a scale above 2 at 60 Hz, or `fixedFps` under 30) is split into up to 4 equal steps of at most 1/30 s, each an ordinary Box2D and LiquidFun step, so physics keeps pace with the scaled clock; contact events come out of every step, poses once per frame. Past 4 steps (a long hitch at scale 4) the frame is cut short. `Scene.update` and the sun day-cycle receive the scaled step. Free-cam uses the wall step.
+Every worker multiplies the sim step (`deltaTime` and `dtRatio`, and the accumulated sim clock) by that value. Physics does the same to the seconds it steps, after the 1/20 s hitch cap. A frame longer than 1/30 s (a scale above 2 at 60 Hz, or `fixedFps` under 30) is split into up to 4 equal steps of at most 1/30 s, each an ordinary Box2D and LiquidFun step, so physics keeps pace with the scaled clock; contact events come out of every step, poses once per frame. Past 4 steps (a long hitch at scale 4) the frame is cut short. `Scene.update` and the sun day-cycle receive the scaled step. Free-cam uses the wall step.
 
 Wall `STEP_MS` and FPS stay on `performance.now()` around the work. They do not become the scaled step. Keyboard, mouse, gamepad, and the audio mixer are not multiplied. `GameEngine.pause()` still freezes workers; it is not a time scale.
 
@@ -193,79 +187,44 @@ WEED.Time.scale = 1;
 
 ## Responsibilities (per frame)
 
-1. **Box2D step** — classic WASM host advances bodies in-process (`weedjsDoStep`); hot pose/vel (`Transform.x/y/rotation/rotC/rotS`, `RigidBody.vx/vy/angularVelocity/sleeping`) live on HEAP. World `maximumLinearSpeed` clamps in the solver. Body damping: `linearDamping` / `angularDamping`. Before `world.step`, physics snapshots prev pose into `RigidBody.px/py/pRotation`. After the step, it **publishes** live `Transform.x/y/rotC/rotS` for dense bodies into double-buffered `poseDataA/B` and bumps `poseSync[readyFrame]` (same Atomics idiom as the render queue).
-2. **Contacts** — Box2D owns narrowphase; fixture μ from `Collider.friction`.
-3. **Joints** — Weed `Joint` SAB (`addDistance` / `addRevolute` / `addPrismatic` / `addWeld` with body-local anchors) syncs to Box2D joints each step (`weedjsPost.syncJoints`). A prismatic joint does not spin: `axisAngle` is stored in the weld `linearHertz` column, translation limits reuse `lowerAngle` / `upperAngle`, and `maxMotorForce` reuses `maxMotorTorque`. Cap: `physics.maxJoints`, 65535 at most (the Joint lists hold 16-bit indices); Box2D's joint table is sized from it. Wheels stay `addRevolute` plus `motorSpeed`.
-4. **Stats** — write counters and timing into `physicsStats`.
+1. **Box2D step** — advances the bodies. `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` are Box2D's own memory. World `maximumLinearSpeed` clamps in the solver. Body damping: `linearDamping` / `angularDamping`. Before the step, physics keeps the previous pose in `RigidBody.px/py/pRotation`. After the step, it **publishes** every body's pose for drawing (below).
+2. **Contacts** — Box2D owns the narrow phase; a fixture's friction is `Collider.friction`.
+3. **Joints** — the engine's `Joint` pool (`addDistance` / `addRevolute` / `addPrismatic` / `addWeld` with body-local anchors) is synced to Box2D's joints each step. A prismatic joint does not spin: `axisAngle` is stored in the weld `linearHertz` column, translation limits reuse `lowerAngle` / `upperAngle`, and `maxMotorForce` reuses `maxMotorTorque`. Cap: `physics.maxJoints`, 65535 at most (the Joint lists hold 16-bit indices); Box2D's joint table is sized from it. Wheels stay `addRevolute` plus `motorSpeed`.
+4. **Stats** — counters and timings for the debug panel.
 
-The worker does **not** build the spatial grid and it does **not** read `neighborData`. Spatial lists are visual range for logic, lights, and `Ray`. Box2D owns contacts.
+The worker does **not** build the spatial grid and it does **not** read the neighbor lists. Spatial lists are visual range for logic, lights, and `Ray`. Box2D owns contacts.
 
 ### Display pose publish
 
-Live HEAP `Transform` mutates during solver substeps. Async readers must not sample it for sprites.
+Box2D's memory changes during the solver's substeps, so nothing draws from it directly. After each step physics copies every body's pose (`x`, `y`, `rotC`, `rotS`) into one of six shared slots and stamps it. Pre-render draws the newest slot whose step began half a frame or more before its own frame: the step of the refresh before (with `preRender.interpolation: true`, a blend of the last two). Physics never writes a slot pre-render or the renderer still holds: when none is free it skips that publish (the simulation keeps running, and the next publish carries the latest pose), so a sprite never jumps back to an older pose. Attached decorations, the walls' light sweep, the debug colliders and the compute layers use the same published poses. Before the first publish, a body is drawn from `Transform`.
 
-| Buffer                    | Layout                                                                      | Role                                                                      |
-| ------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `poseData` (6 slots)      | SoA `Float32` `x[N]`, `y[N]`, `rotC[N]`, `rotS[N]` (`N = totalEntityCount`) | Post-step display snapshot, frame f in slot `(f-1)%6` (`src/util/poseSlots.js`) |
-| `poseSync`                | `Int32[16]` (`POSE_SYNC`): ready, consumed, each slot's input stamp and step time, the renderer's frame | Writer stamps a slot and stores ready; pre_render picks a frame by its step time and stores it as consumed |
-
-- **Writer:** `weedjsPost.publishPose` after `world.step` (the Box2D module copies every slot that holds a body, x, y and the rotations that may have changed; no alloc). It copies the pose Box2D last exported for each body (`b2WeedExportedPose`, 16 bytes a slot that only the exports write), not the `Transform` columns: logic's setters write those before their command reaches physics, so a copy of them could show a teleport a step before Box2D applied it (N-712). The step's export compares a body with that pose too, so it writes a body's columns only when Box2D moved it, and a value logic wrote into a resting body's columns stays there until its command applies it. A command's axis that logic did not write (NaN: `set x` leaves y) is the body's own. The pose commands logic sends (its setters: `body_teleport`) move the body and that pose and write no column, as logic may have written its next value since; a body the step neither moved nor turned keeps its pose's bits (Box2D does not normalize its rotation again), and one that falls asleep has its pose written only if it changed. So a body moved by `this.x = this.x + …` every tick reads back what logic wrote. A body physics moves (by velocity or a contact) that logic also writes is written by both: the last to write wins.
-- **Readers:** `preRenderWorker` (entities / adobe / shadows / parented deco compose) consumes the newest frame whose step began half a frame or more before its own frame, the step of the refresh before (N-701; the newest under `preRender.interpolation`); physics skips a publish only into a slot pre-render or the renderer still holds; `miscWorker` parent-follow latches without consume; so does `lightingWorker` for the walls' sweep (`wallPoseLatch.js`: the newest publish at the sweep's start, its rows dropped if physics published twice past it during the sweep). Pixi compute pack and debug colliders pin the generation stamped as `Int32 poseReady` on the render-queue camera SAB (same slot as sprites; no `Atomics.load` of live `poseSync`).
-- **Boot:** `readyFrame === 0` → fall back to live `Transform`.
-- **Not** soft interpolation / `averaged*` — one coherent post-step snapshot per publish.
-
-#### Do not overwrite the in-use pose slot (CarScene rewind)
-
-Two independent `requestAnimationFrame` loops (physics vs pre_render/pixi) drift. At ~60 vs ~59.3 FPS they **lap about once a second**. Double-buffer without a gate: the third publish writes `poseFrame & 1` onto the buffer pre_render is still reading → sprites jump to the other generation (looks like last frame / rewind).
-
-**Correct gate** (`maybePublishPose` in `weedjsPost.js`): after `world.step`, skip **publish only** when `poseFrame > consumedFrame`. The sim keeps running; the next free slot gets the latest HEAP pose (at most a 1-frame _forward_ skip).
-
-**Wrong gate:** zero `dt` / skip `world.step` until consume. That couples physics to visual jitter → random freeze-then-catch-up. Worse than the rhythmic lap.
-
-`pre_render` queue backpressure (`renderQueueFrame > consumedFrame + 1`) is a _separate_ pixi lock. Do not tighten it to `> consumed` as a substitute for pose gating — that stalls packing, delays consume, and reintroduces hitch storms.
+The published pose is the one Box2D applied, not what logic wrote into the columns: a teleport (`this.x = …`) shows once physics has moved the body there, never a step early. A body moved by `this.x = this.x + …` every tick reads back what logic wrote. A body physics moves (by velocity or a contact) that logic also writes is written by both: the last to write wins.
 
 #### The camera follows the drawn pose
 
-A follow is eased in one place: pre-render's `latchCamera`, once a drawn frame, after it latched the pose it draws. It
-reads the follow words (from the logic frame it holds, N-701), takes the followed entity's drawn pose (`_displayPose`: a
-body's latched pose, else the logic frame's `Transform`) and moves the view's centre toward it, past the deadzone, plus
-the look-ahead, by `k = 1 − (1 − smoothing)^(dt / 16.67 ms)` (`dt`: sim ms since the last drawn frame, at most 100), so
-a smoothing closes the same share of the way a second at 60 Hz and at 144 Hz and 1 locks the view on the entity. A
-skipped publish holds the sprite and the view together: both read the same latched pose. The same step eases zoom toward
+A follow (`Camera.follow`, `Camera.followEntity`) is eased once a drawn frame, toward the followed entity's drawn pose
+(a body's published pose, else its `Transform`): the view's centre moves toward it, past the deadzone, plus the
+look-ahead, by `k = 1 − (1 − smoothing)^(dt / 16.67 ms)` (`dt`: sim ms since the last drawn frame, at most 100), so a
+smoothing closes the same share of the way a second at 60 Hz and at 144 Hz, and 1 locks the view on the entity. The
+sprite and the view always read the same pose, so a skipped publish holds both. The same step eases zoom toward
 `targetZoom` about the view's centre, and holds an unturned view to the world bounds.
 
-The look-ahead's velocity shares the sprite clock too: a body's `RigidBody` velocity through a 50 ms filter on the drawn
-frames (its live value changes between pose publishes, and a raw one shook the lead while the sprite sat still); an
-entity without a body (or a scene without physics), its drawn motion over the logic frames' sim clock.
-`lookAheadSec` is seconds of that velocity: `1` at fall speed (`vy` ~ gravity) is thousands of pixels of lead, not a
-"bit of padding".
+The look-ahead's velocity follows the drawn frames too: a body's `RigidBody` velocity through a 50 ms filter; for an
+entity without a body (or a scene without physics), its drawn motion. `lookAheadSec` is seconds of that velocity: `1` at
+fall speed (`vy` ~ gravity) is thousands of pixels of lead, not a "bit of padding".
 
-Pre-render publishes the view it drew into `cameraData[18..22]` under its own seqlock (`cameraData[23]`); the getters
-(`Camera.x/y/zoom/centerX…`), the screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`,
-`getViewportBounds`, through a per-realm cache keyed on both locks' counters, so `CameraInOutListener` enter/exit match
-what is drawn) and the misc worker's culls read it on every thread. A position set (`centerOn`, `setPosition`, the
-`x`/`y` setters, `clearFollowTarget`) or a zoom snap (`setZoom`, the `zoom` setter) bumps a generation in the words: the
-getters read the words until pre-render has drawn that generation, so a set is read back at once, and pre-render snaps to
-it. A set starts from the drawn view (`_adoptDrawn`), so a `setZoom` during a follow keeps the drawn centre.
-
-Every write of the words (zoom, x/y, the follow fields, the generations) takes the seqlock in `cameraData[16]`
-(`follow*`, the setters, `centerOn`, `setPosition`, `clearFollowTarget`, size re-clamps, free-cam zoom, save load);
-nested writes only count depth. A reader that meets a write keeps the last whole set it read. Nothing stores to a lock
-slot directly: a store landing during another thread's write would leave it odd for good.
+The getters (`Camera.x/y/zoom/centerX…`) and the screen helpers (`isOnScreen`, `worldToScreen`, `screenToWorld`,
+`getViewportBounds`) read the view that was drawn, on every thread, so `CameraInOutListener` enter and exit match the
+screen. A position set (`centerOn`, `setPosition`, the `x`/`y` setters, `clearFollowTarget`) or a zoom snap (`setZoom`,
+the `zoom` setter) is read back at once, and the next drawn frame snaps to it. A set starts from the drawn view, so a
+`setZoom` during a follow keeps the drawn centre.
 
 Speed zoom: write `Camera.targetZoom` (every tick if it changes) with the follow on. `setZoom` every tick snaps zoom and
 fights the ease.
 
-Debug colliders and the pixi compute pack follow **stamped `poseReady`** on the render-queue camera SAB (same generation
-sprites packed), not live HEAP / latest pose.
-
-Tests: `tests/node/pipelineBackpressure.test.js`, `tests/node/cameraFollowDrawn.test.js` (the follow on pre-render's
-real `latchCamera`: with and without a body or physics, 60 vs 144 Hz, smoothing 1, look-ahead, sets, zoom, deadzone),
-`tests/node/cameraFollowSeqlock.test.js`, `tests/node/drawnCameraCull.test.js`.
-
 ### Soft contact knobs
 
-`physics.contactHertz` (default 30) and `physics.contactDampingRatio` (default 0.7) are passed to the Box2D world (`b2WorldDef`) as its soft contact spring, and `physics.contactSpeed` (default 1000) caps the push-out speed. For stability also tune `subStepCount`, `linearDamping`, and `angularDamping`.
+`physics.contactHertz` (default 30) and `physics.contactDampingRatio` (default 0.7) are passed to the Box2D world as its soft contact spring, and `physics.contactSpeed` (default 1000) caps the push-out speed. For stability also tune `subStepCount`, `linearDamping`, and `angularDamping`.
 
 ### Collider shape types
 
@@ -276,9 +235,9 @@ real `latchCamera`: with and without a body or physics, 60 vs 144 Hz, smoothing 
 |   `2` | Polygon | Convex polygon: local verts/normals via `Collider.makePolygon`, max 8 verts; oriented by `Transform.rotation`.                               |
 |   `3` | Chain   | One-sided polyline via `Collider.setChain`. Open chains treat the first and last points as ghosts. Opt-in `physics.maxChainPoints`. No mass. |
 
-Numbers match WASM C `b2_game_shape_*` (Box2D language).
+The values are `ShapeType.Box`, `ShapeType.Circle`, `ShapeType.Polygon` and `ShapeType.Chain`.
 
-**Polygon skin.** On a Polygon (primary or compound fixtures), `Collider.radius` is the Box2D polygon radius: a rounded border around each hull, `0` = sharp. Set it **after** the shape is a polygon (`makePolygon` / `replacePolygons*`, then `collider.radius = 1`); a radius left from a circle is cleared when the shape becomes a polygon, and a polygon keeps its skin across re-shapes. Box2D weighs a skinned polygon by its vertices pushed out by `1.412·r`, so the host divides `RigidBody.mass` by that area (`polygonMassArea` in `weedjsPost.js`) and the body still weighs `RigidBody.mass`. The skin is physics-only: Weed's own rays, spatial queries and `pointInCollider` test the sharp hull. Small skins (about 1 px) seal seams between neighbouring triangles against fast particles.
+**Polygon skin.** On a Polygon (primary or compound fixtures), `Collider.radius` is the Box2D polygon radius: a rounded border around each hull, `0` = sharp. Set it **after** the shape is a polygon (`makePolygon` / `replacePolygons*`, then `collider.radius = 1`); a radius left from a circle is cleared when the shape becomes a polygon, and a polygon keeps its skin across re-shapes. Box2D weighs a skinned polygon by its vertices pushed out by `1.412·r`, so the engine divides `RigidBody.mass` by that area and the body still weighs `RigidBody.mass`. The skin is physics-only: Weed's own rays, spatial queries and `pointInCollider` test the sharp hull. Small skins (about 1 px) seal seams between neighbouring triangles against fast particles.
 
 The default is `0` (sharp hull). There is no scene or engine config key for it: the only control is `collider.radius`, per entity, in the same units as the other collider sizes. Fixtures of a compound polygon all use the entity's one radius. Negative values count as `0`. The Box2D body is built with this radius whenever its polygon shape is created or replaced.
 
@@ -288,22 +247,22 @@ Collider.makePolygon(this.index, [0, 0, 20, 0, 20, 20, 0, 20]);
 this.collider.radius = 1;
 ```
 
-Inertia (synced from collider geometry in `RigidBody.syncMassFromCollider`):
+Inertia (synced from the collider's geometry):
 
 - Circle: `I = 0.5 * m * r²`
 - Box: `I = m * (w² + h²) / 12`
 - Polygon: shoelace area mass; inertia about centroid (Box2D-style)
 - Static: `invInertia = 0`
 
-`angularDamping` is Box2D body angular damping. Sprite facing follows the **published** display pose via the render queue (not a mid-step HEAP sample). Spin settle uses `Collider.friction` + `angularDamping`.
+`angularDamping` is Box2D body angular damping. Sprite facing follows the **published** display pose. Spin settle uses `Collider.friction` + `angularDamping`.
 
 ### Sleeping
 
-Box2D owns sleep. Weed exposes one scene knob:
+Box2D owns sleep. The scene has one knob:
 
 | Knob       | Default | Role                                                                  |
 | ---------- | ------- | --------------------------------------------------------------------- |
-| `sleeping` | `true`  | Maps to `b2World_EnableSleeping`. When `false`, dynamics never sleep. |
+| `sleeping` | `true`  | Box2D's world sleeping. When `false`, dynamic bodies never sleep.     |
 
 ```javascript
 physics: {
@@ -311,17 +270,15 @@ physics: {
 }
 ```
 
-Passed on nested Box2D worker `WEEDJS_INIT` / `WEEDJS_CONFIG` via `PhysicsWorld.enableSleeping`. HEAP `RigidBody.sleeping` follows Box2D (debug Sleeping overlay / cell sleep). Statics can still mark spatial cells “asleep.”
+`RigidBody.sleeping` follows Box2D (the debug Sleeping overlay and cell sleep read it). Statics can still mark spatial cells “asleep.” Per body: `RigidBody.sleepThreshold` (below).
 
-Legacy Weed knobs (`sleepDuration`, `wakeUpThreshold`, `stillnessTime`, and the old unused scene `sleepThreshold`) are removed — they did nothing after Box2D took sleep ownership. Use world `physics.sleeping` and per-body `RigidBody.sleepThreshold` instead.
-
-Velocity commands trust Box2D: nonzero `SetLinearVelocity` / `SetAngularVelocity` wake; zero on a sleeper is a no-op.
+A nonzero velocity set (`setVelocity`, `angularVelocity`) wakes the body; a zero one on a sleeping body does nothing.
 
 World `maximumLinearSpeed` (scene `physics.maximumLinearSpeed`) clamps in the solver.
 
 ### Collision filtering
 
-Box2D sees the same rules Weed stores on `Collider`:
+Box2D sees the same rules WeedJS stores on `Collider`:
 
 1. **`collisionGroupIndex`** (Int32): same nonzero group — negative skips, positive always collides (overrides mask).
 2. Else **`collisionLayer` / `collisionMask`**: mutual bit checks.
@@ -330,32 +287,32 @@ See [Collision Filtering](./bible_of_weed_js.md#collision-filtering) in the bibl
 
 ### Triggers
 
-`Collider.isTrigger = 1` makes a collider a sensor: it reports its contacts (`onCollisionEnter`, `onCollisionExit`) and blocks nothing. Bodies and `BulletPool` bullets go through it, from outside and from inside; `Ray` queries still meet it.
+`Collider.isTrigger = 1` makes a collider a sensor: it reports its contacts (`onCollisionEnter`, `onCollisionExit`) and blocks nothing. Bodies and `BulletPool` bullets go through it, from outside and from inside; `Ray` queries still meet it. Changing `isTrigger` or `enableHitEvents` on a live entity makes its body again with the new setting, keeping its velocity.
 
 ### Restitution & contact hits
 
-- **`Collider.restitution`** — Box2D bounce coefficient (`0..1`, typically). Synced via `body_set_restitution` on create and whenever `Collider.friction`/`restitution` marks the body dirty (`BODY_DIRTY.FRICTION`).
-- **`Collider.enableHitEvents`** — opt-in per-shape hard-impact events (creation-time property: changing it on a live entity makes the body again, with its velocity; so does `Collider.isTrigger`). When enabled and the impact speed exceeds the world **hit-event threshold** (`physics.hitEventThreshold`, `PhysicsWorld.setHitEventThreshold`), Box2D emits a contact-hit event.
-- Hits are drained from a dedicated **contact-hit ring** (`box2dContactHitRing`, separate from the begin/end contact ring) by each logic worker and dispatched to `GameObject.onCollisionHit(otherIndex, px, py, nx, ny, approachSpeed)` on entities with a `CollisionListener`. Same worker-partition + generation-validation rules as begin/end contacts.
+- **`Collider.restitution`** — Box2D bounce coefficient (`0..1`, typically). Applied when the body is made and at the next step after `Collider.friction` or `restitution` changes.
+- **`Collider.enableHitEvents`** — opt-in per-shape hard-impact events (creation-time property: changing it on a live entity makes the body again, with its velocity; so does `Collider.isTrigger`). When enabled and the impact speed exceeds the world **hit-event threshold** (`physics.hitEventThreshold`), Box2D emits a contact-hit event.
+- Hits are drained from a dedicated **contact-hit ring** (separate from the begin/end contact ring) by each logic worker and dispatched to `GameObject.onCollisionHit(otherIndex, px, py, nx, ny, approachSpeed)` on entities with a `CollisionListener`. Same worker-partition + generation-validation rules as begin/end contacts.
 
 ### Per-body sleep threshold
 
-**`RigidBody.sleepThreshold`** overrides Box2D's default linear-velocity sleep threshold for that body (`body_set_sleep_threshold`); `0` (default) leaves Box2D's global default in place. Also settable live via `Scene`/`GameObject` commands (`Box2dCommandRing.enqueueSetSleepThreshold`), independent of the scene-wide `sleeping` on/off knob above.
+**`RigidBody.sleepThreshold`** overrides Box2D's default linear-velocity sleep threshold for that body; `0` (default) leaves Box2D's global default in place. It can be set on a live body too, independently of the scene-wide `sleeping` on/off knob above.
 
 ### Scene `physics` config: substeps
 
-- **`subStepCount`** — Box2D solver sub-step count per physics tick (`world.step(dt, subStepCount)`). Raise for stiffer stacking / joints at higher CPU cost. Minimum `1`.
-- **`awakeReorderInterval`** (default `30`; `0` turns it off) — every N steps Box2D puts its awake bodies back in body-id order: the same results, and the step reads memory in order (Predator crowd 2.5: physics −11.9 % at 30, its p95 and p99 lower too). The reorder runs on the physics workers and is spread over a few steps: at 38 000 awake bodies the step that starts it pays about 1.3 ms for the bodies, and the next four about 0.5 ms each for the contacts (one step of 6.5 ms before, which grew the frame tail) (E-322).
+- **`subStepCount`** — Box2D solver sub-step count per physics tick. Raise for stiffer stacking / joints at higher CPU cost. Minimum `1`.
+- **`awakeReorderInterval`** (default `30`; `0` turns it off) — every N steps Box2D puts its awake bodies back in body-id order: the same results, and the step reads memory in order (physics' step time about 12 % lower in a large crowd at 30). The reorder runs on the physics workers and is spread over a few steps: at 38 000 awake bodies the step that starts it pays about 1.3 ms for the bodies, and the next four about 0.5 ms each for the contacts.
 
-Contacts for gameplay callbacks come from a **sequenced contact ring** (`box2dContactRing`): nested `weedjsPost` publishes Box2D begin/end (+ sensor) records with body generations after each step; each logic worker keeps its own read cursor (no physics/logic lockstep). Stale generations and inactive entities are rejected; ring overrun clears local pair state. `physics.contactRingCapacity` defaults to `'auto'` (N-478): when any registered entity has `CollisionListener`, the scene sizes both the contact and hit rings from its body pools (`4×` entities with `RigidBody` or `Collider`, rounded up in steps of `4096` up to `65536` and `65536` above, with an `8192` floor); without a `CollisionListener`, both stay at `256`. Pass an explicit number (`>= 256`) to override.
+Contacts for gameplay callbacks come from a **sequenced contact ring**: after each step physics publishes Box2D's begin/end (+ sensor) records with each body's generation; each logic worker keeps its own read cursor, so physics never waits for logic. Records of a body's previous life and of inactive entities are dropped; a ring overrun clears the worker's pair state. `physics.contactRingCapacity` defaults to `'auto'`: when any registered entity has `CollisionListener`, the scene sizes both the contact and hit rings from its body pools (`4×` entities with `RigidBody` or `Collider`, rounded up in steps of `4096` up to `65536` and `65536` above, with an `8192` floor); without a `CollisionListener`, both stay at `256`. Pass an explicit number (`>= 256`) to override.
 
-Body create/destroy sync uses a **dirty bitset + generation** (`box2dBodySync`), not `queryActiveEntities`. Command writes use an **MPSC sequence-slot ring** (`box2dCommandRing`).
+Commands from every logic worker (setters, impulses, teleports) go to physics through one shared ring, in order.
 
 ---
 
 ## Gameplay QueryAABB
 
-On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborData`, does **not** replace spatial workers).
+On-demand Box2D broadphase query for entity ids (beside the spatial neighbor lists; it does **not** replace the spatial workers).
 
 | Caller               | API                                                 | Blocking                                                 |
 | -------------------- | --------------------------------------------------- | -------------------------------------------------------- |
@@ -370,17 +327,16 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 | Logic (an entity)    | `Box2d.castRayClosestNextFrame` / `castRayAllNextFrame(entity, id, ox, oy, dx, dy, filter?)` | No wait, as above |
 
 - `out` must be `Int32Array` (`queryAABB` / `overlapCircle`). Each entity appears once, however many of its shapes overlap. Return value = entities found; written slots = `min(count, out.length)`.
-- The WASM collects at most 512 bodies per query (`get_query_capacity`) and stops looking once it has them. A query that reaches it warns once, and the bodies past it are not listed: query a smaller area. `castRayAll` reports one hit per shape the ray crosses, so a compound body can appear more than once.
-- `overlapCircle` / `castRayAll` fill the WASM query slots / hits (same buffers as closest ray). `castRayAll` copies the first four floats per hit (`entity`, `fraction`, `hitX`, `hitY`).
-- Single-flight SAB (`box2dQueryAabb` / overlap / castAll): one outstanding query of each kind process-wide; concurrent callers serialize.
-- Physics services pending queries in `doStep` after command drain (and when `dt==0` so paused worlds still answer), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`; the time a burst of queries spends waiting for the caller's next one is a wait, not part of it.
+- Physics collects at most 512 bodies per query and stops looking once it has them. A query that reaches it warns once, and the bodies past it are not listed: query a smaller area. `castRayAll` reports one hit per shape the ray crosses, so a compound body can appear more than once.
+- `castRayAll` reports four values per hit (`entity`, `fraction`, `hitX`, `hitY`).
+- One query of each kind is in flight at a time across the whole game; concurrent callers take turns.
+- Physics answers pending queries in its step, after it applied the frame's commands (a paused world still answers), and between steps: every query kind arms a wake, so a request posted after the step's service point is answered as soon as physics is idle instead of at the next frame. That time is the physics stat `QUERY_WAKE_MS`, outside `STEP_MS`; the time a burst of queries spends waiting for the caller's next one is a wait, not part of it.
 - A burst of sync queries is drained in one go. In the step, after each answer physics spins, then sleeps up to 2 ms for the caller's next request, so one caller's stream of casts stays one burst (up to 1024 requests). In the wake it only spins about 0.1 ms; a later request is the next wake's. Many rays per tick: use `castRayClosestBatch`, one round trip for up to 4096.
 - Optional `filter`: `{ categoryBits, maskBits }`, Box2D's query filter: a shape is found when its category is in `maskBits` and its own mask holds `categoryBits`. Defaults `1` (layer 0) and `0xFFFFFFFF`; a `0` in either finds nothing, as in Box2D and `Ray`.
-- **A sync query makes logic wait for physics.** Since v0.21.0 physics steps while logic runs and does not wait for
-  logic's frame. It answers between its steps and at one point inside each, never in the middle of the solver: a logic
-  worker that asks while physics steps waits for the step to end, up to about one physics step a frame. In
-  `liquidFunQueryStressScene` (48 LiquidFun queries a tick on a fluid) logic waited 5.34 ms a frame, against 1.28 ms in
-  v0.20.0, when physics still waited for logic. With many queries a frame, or a heavy physics step, ask with the
+- **A sync query makes logic wait for physics.** Physics steps while logic runs and does not wait for logic's frame.
+  It answers between its steps and at one point inside each, never in the middle of the solver: a logic worker that
+  asks while physics steps waits for the step to end, up to about one physics step a frame (48 LiquidFun queries a
+  tick on a large fluid made logic wait about 5 ms a frame). With many queries a frame, or a heavy physics step, ask with the
   `...Async` form instead (`queryAABBAsync`, `overlapCircleAsync`, `castRayClosestAsync`, `castRayAllAsync`, LiquidFun's
   `queryAABBAsync` and `rayCastAsync`): it returns a Promise at once, on the main thread and on logic workers alike,
   and the answer comes when physics gives it, for a later tick (example below). On one worker, use one form per query:
@@ -397,13 +353,11 @@ On-demand Box2D broadphase query for entity ids (parallel to spatial `neighborDa
 - Demo self-check: [`demos/box2dQueryAabbScene/box2dQueryAabbScene.js`](../../demos/box2dQueryAabbScene/box2dQueryAabbScene.js).
 
 ```javascript
-import { GameObject, Box2d } from '@weed.js/engine';
+const { GameObject, Box2d } = WEED;
 
 // Sync: the answer now. If physics is mid-step, this logic worker waits for the step to end.
 export class Mine extends GameObject {
-  onSpawned() {
-    this.near = new Int32Array(32);
-  }
+  near = new Int32Array(32); // scratch for the answer: each worker's own is fine
 
   tick() {
     if (Box2d.overlapCircle(this.x, this.y, 40, this.near) > 0) this.despawn();
@@ -412,11 +366,12 @@ export class Mine extends GameObject {
 
 // Async: logic goes on; `near` and `nearCount` change when physics answers, read in a later tick.
 export class Radar extends GameObject {
-  onSpawned() {
-    this.near = new Int32Array(64);
-    this.nearCount = 0;
-    this.asking = false;
-  }
+  // Its fields carry state from one tick to the next: one logic worker runs every radar, so they stay on one object.
+  static forceProcessOnLogicWorker = 0;
+
+  near = new Int32Array(64);
+  nearCount = 0;
+  asking = false;
 
   tick() {
     if (this.asking) return; // one question in flight at a time
@@ -461,7 +416,7 @@ ring of the worker's own, the answers come back in it, and `hits` is the worker'
   names the `...Async` form to use.
 
 ```javascript
-import { GameObject, Box2d, LiquidFun, RigidBody, Collider } from '@weed.js/engine';
+const { GameObject, Box2d, LiquidFun, RigidBody, Collider } = WEED;
 
 const AHEAD = 0; // the game's own request ids
 const AROUND = 1;
@@ -469,10 +424,10 @@ const WALLS = { categoryBits: 1, maskBits: 1 << 3 }; // made once, not per query
 
 export class Dog extends GameObject {
   static components = [RigidBody, Collider];
+  // `wet` is read in later ticks: one logic worker runs every dog, so the field stays on one object.
+  static forceProcessOnLogicWorker = 0;
 
-  onSpawned() {
-    this.wet = false;
-  }
+  wet = false;
 
   tick() {
     Box2d.castRayClosestNextFrame(this.index, AHEAD, this.x, this.y, this.vx * 0.5, this.vy * 0.5, WALLS);
@@ -492,7 +447,7 @@ export class Dog extends GameObject {
 
 ### LiquidFun QueryAABB / RayCast
 
-Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
+The same pattern, for particle indices.
 
 | Caller | API                                         | Blocking                    |
 | ------ | ------------------------------------------- | --------------------------- |
@@ -502,13 +457,13 @@ Same single-flight SAB pattern for particle indices (`liquidFunQuerySab`).
 
 See [LiquidFun](./LIQUIDFUN.md). Demo: [`demos/liquidFunQueryScene`](../../demos/liquidFunQueryScene/liquidFunQueryScene.js).
 
-With `debug.collectDetailedStats`, physics stats include `LIQUIDFUN_MS` (fluid solve inside `step_world`). `BOX2D_MS` is still the full `world.step` wall time.
+With `debug.collectDetailedStats`, physics stats include `LIQUIDFUN_MS` (the fluid's share of the step). `BOX2D_MS` is the whole step's wall time.
 
 ---
 
 ## Mass, `invMass` and `invInertia`
 
-Box2D owns contacts and the mass it solves with: the physics host turns `RigidBody.mass` into a shape density (mass over collider area, `densityForEntity` in `weedjsPost.js`), so `mass` is what changes how a body moves. `invMass` and `invInertia` are derived columns kept for game code, such as impulse maths or the car demo's `inertia / mass` steering compensation; the engine writes them and does not read them.
+Box2D owns contacts and the mass it solves with: the engine turns `RigidBody.mass` into a shape density (mass over collider area), so `mass` is what changes how a body moves. `invMass` and `invInertia` are derived columns kept for game code, such as impulse maths or the car demo's `inertia / mass` steering compensation; the engine writes them and does not read them.
 
 **Invariant:** For every **dynamic** body that participates in physics, `mass` and `invMass` must be valid after spawn / `onSpawned`:
 
@@ -530,7 +485,7 @@ RigidBody.syncMassFromCollider(entityIndex);
 
 ## Joints (Box2D-mapped)
 
-Joints live in a **SharedArrayBuffer** pool (`Joint`), shared with main + workers. Types: distance / revolute / prismatic / weld. Attachment: `localAnchorA/B` (body local; default COM). Authored via `Joint.addDistance` / `addRevolute` / `addPrismatic` / `addWeld`.
+Joints live in a **SharedArrayBuffer** pool (`Joint`), shared with main + workers. Types: distance / revolute / prismatic / weld. Attachment: `localAnchorA/B` (body local; default COM). Authored via `Joint.addDistance` / `addRevolute` / `addPrismatic` / `addWeld`. Despawning an entity removes its joints, after its `onDespawned`.
 
 At `entityIdWidth` 16 the pair is one packed `Uint32`: `(entityA << 16) | entityB`. At width 32 the same slot stores `entityA` and `entityB` as two `Uint32` columns, so an id past 65535 does not alias. The joint slot free-list stays `Uint16` either way.
 
@@ -546,26 +501,26 @@ Physics sync iterates the dense active list (`activeIndices` / `activeCount`), n
 
 **Thread safety:** atomic free list + a short lock on add/remove (a worker that finds it taken spins briefly, then sleeps until it is free).
 
-**Capacity:** `maxJoints` up to 65535; Box2D's joint table is sized from it (N-310).
+**Capacity:** `maxJoints` up to 65535; Box2D's joint table is sized from it.
 
 ### Sync
 
-`weedjsPost.syncJoints` after `syncBodies` and `drainCommands` (pose commands land on Box2D bodies before weld create): create/destroy/recreate Box2D joints via `create*_joint_local`. Change detection uses `Joint.revision`, not float fingerprints: its low half counts the joints made in and removed from the slot, its high half the changes to a live one. `Joint.update` of a limit, a motor, a length or a spring changes the live Box2D joint, which keeps its impulses, and does nothing when the values are the ones it has, so a wheel's motor can be set every frame. New anchors or a new `axisAngle` make the joint again. Live WASM handles tracked via a dense list (no full `maxJoints` sweep). Failed creates (`handle === -2`) retry only after the slot is made again.
+Each step, after the bodies and the frame's commands (so a teleport lands before a weld is made), physics makes, removes and remakes Box2D joints to match the pool. It finds what changed by `Joint.revision`: its low half counts the joints made in and removed from the slot, its high half the changes to a live one. `Joint.update` of a limit, a motor, a length or a spring changes the live Box2D joint, which keeps its impulses, and does nothing when the values are the ones it has, so a wheel's motor can be set every frame. New anchors or a new `axisAngle` make the joint again. A joint Box2D fails to make is tried again only after the slot is made again.
 
 ### Break thresholds
 
-`Joint.addDistance` / `addRevolute` / `addPrismatic` / `addWeld` accept `forceThreshold` / `torqueThreshold` (default `Infinity` — never breaks). On successful create, `weedjsPost` wires them via `joint_configure(handle, weedJointIndex, forceThreshold, torqueThreshold)`. When Box2D reports the joint exceeded a threshold, `weedjsPost` destroys the WASM joint and publishes a **joint-break ring** (`box2dJointBreakRing`) record. The logic worker that reads it takes the joint out of the pool, as `Joint.remove` does, before any callback. Logic workers other than worker 0 drain the ring only when at least one entity type has **`JointBreakListener`**; they dispatch `GameObject.onJointBreak(jointIndex, entityA, entityB)` only to listening types on A and/or B (same worker-partition + generation rules as contacts). Hits stay on `CollisionListener`; breaks use `JointBreakListener`. Demo: **Weld Break** scene (`demos/weldBreakScene/weldBreakScene.js`) — welded stacks + particle burst on snap.
+`Joint.addDistance` / `addRevolute` / `addPrismatic` / `addWeld` accept `forceThreshold` / `torqueThreshold` (default `Infinity` — never breaks). When Box2D reports that a joint exceeded a threshold, physics destroys the Box2D joint and publishes a record on the **joint-break ring**. The logic worker that reads it takes the joint out of the pool, as `Joint.remove` does, before any callback. Logic workers other than worker 0 drain the ring only when at least one entity type has **`JointBreakListener`**; they dispatch `GameObject.onJointBreak(jointIndex, entityA, entityB)` only to listening types on A and/or B (same worker-partition + generation rules as contacts). Hits stay on `CollisionListener`; breaks use `JointBreakListener`. Demo: **Weld Break** scene (`demos/weldBreakScene/weldBreakScene.js`) — welded stacks + particle burst on snap.
 
 ### Explosions
 
-`Box2d.explode({ x, y, radius, impulsePerLength, maskBits })` or positional `(x, y, radius, impulsePerLength, maskBits?)` enqueues a radial impulse (`Box2dCommandRing.enqueueExplode`); the physics worker applies it via `PhysicsWorld.explode` with `falloff = 0.5 * radius`. Non-finite values / `radius <= 0` are a no-op — a number passed as the first argument used to destructure into `undefined` and write **NaN** into the command ring, which Box2D turns into a melted solver (`contact buffer exceeded`, bodies at NaN, objects vanish). WASM correctness: `tests/node/worldExplode.wasm.test.js`. `Box2d.getMovedBodies()` returns live SAB views of entities that moved last physics step.
+`Box2d.explode({ x, y, radius, impulsePerLength, maskBits })` or positional `(x, y, radius, impulsePerLength, maskBits?)` queues a radial impulse; the physics worker applies it at its next step with `falloff = 0.5 * radius`. Non-finite values and `radius <= 0` do nothing. `Box2d.getMovedBodies()` returns live shared views of the entities that moved in the last physics step.
 
 ---
 
 ## Physics memory (`physics.wasmMemoryMB`)
 
 Box2D and LiquidFun run in one WebAssembly memory, shared by the physics worker and its helper threads,
-and every Weed worker reads body poses straight out of it. `physics.wasmMemoryMB` sets its size:
+and every engine worker reads body poses straight out of it. `physics.wasmMemoryMB` sets its size:
 
 ```js
 static config = {
@@ -593,8 +548,8 @@ worker warns once in the console.
 **Running out.** Box2D stops, and the scene shows "Box2D ran out of memory: physics.wasmMemoryMB is N MB.
 Raise physics.wasmMemoryMB in the scene config". Physics does not resume: raise the size and reload.
 
-**Measured** (2026-10-24, `tests/bench/box2dMemorySurvey.mjs`; peak after an 8 s run, 15 s for the churn
-scenes; the size is the peak × 1.25 on the 16/32/48/64/96/128/192/256/… ladder):
+**Measured** in the engine's demo and stress scenes (peak after an 8 s run, 15 s for the churn scenes; the size is
+the peak × 1.25 on the 16/32/48/64/96/128/192/256/… ladder):
 
 | Scene | Bodies | Contacts | Peak | Size |
 | --- | ---: | ---: | ---: | ---: |
@@ -620,38 +575,35 @@ scene allocates. A dense pile of 60,000 bodies needs several hundred MB; measure
 
 ## GC and allocations (physics worker)
 
-- Hot pose/vel/sleeping bound to WASM HEAP (`bindBox2dHotFields`) — not allocated in Weed SoA.
-- Display pose publish copies dense-body `x/y/rotC/rotS` into pre-bound `poseData` typed views (no per-step heap objects).
-- Command ring handlers hoisted once in `weedjsPost` (no per-step `{}`).
-- Joint sync uses typed arrays + revision ints only; no per-joint heap objects in the hot path.
-- Contact callbacks: logic drains the contact ring; begin/end apply helpers are instance methods (no per-frame closures).
+The physics worker allocates nothing a step: the pose, the velocities, the published poses, the commands, the joints
+and the contacts all live in typed arrays, and logic reads the contact ring with no per-frame closures.
 
 ---
 
 ## Worker stats
 
-Written to per-worker stats SABs via indices in `src/util/workersUtils.js`. DebugUI Performance tab shows **Step** (`STEP_MS`) first after the worker name, then **FPS**.
+Each worker writes its stats to shared memory. The debug UI's Performance tab shows **Step** (`STEP_MS`) first after the worker name, then **FPS**.
 
 | Key       | Meaning                                                                                                                                                                                                                                                                                                                                                                 |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FPS`     | How often the loop woke up: `1000 / ms` between the start of this tick and the start of the previous one. The Performance tab averages the last 60 samples. Backpressure skips are cheap wake-ups and pull the average up. Not `1000 / STEP_MS`.                                                                                                                        |
-| `STEP_MS` | Wall ms for that frame’s work only (not idle to next rAF/`fixedFps`). Physics: around `weedjsDoStep`. Other workers: around `AbstractWorker.update()`. Main: around `Scene.updateInternal()` (`Scene.mainStepMs`). Audio: worklet `process()` wall ms (`SoundManager` process SAB). Load% is this number against 16.7 ms (a 60 Hz frame), not against the measured FPS. |
-| `MSG_MS`  | Time spent handling incoming messages this frame (ms); see `AbstractWorker`                                                                                                                                                                                                                                                                                             |
+| `STEP_MS` | Wall ms for that frame’s work only (not idle to next rAF/`fixedFps`). Physics: around its step. Other workers: around their frame's update. Main thread: around the scene's update (`scene.mainStepMs`). Audio: the worklet's `process()` wall ms. Load% is this number against 16.7 ms (a 60 Hz frame), not against the measured FPS. |
+| `MSG_MS`  | Time spent handling incoming messages this frame (ms)                                                                                                                                                                                                                                                                                                                   |
 
-Physics-only fields on `physicsStats` (`PHYSICS_STATS`):
+Physics-only stats:
 
 | Key                                          | Meaning                                                              |
 | -------------------------------------------- | -------------------------------------------------------------------- |
-| `BODY_COUNT`                                 | Nested weedjs: dense Box2D bodies after `syncBodies`                 |
-| `JOINT_COUNT`                                | Nested weedjs: `world.getJointCount()` (WASM joint table high-water) |
-| `CONTACT_BEGIN` / `CONTACT_END`              | Box2D contact begin/end event counts this step (`EVENT_HEADER`)      |
+| `BODY_COUNT`                                 | Box2D bodies after this step's body sync                             |
+| `JOINT_COUNT`                                | Box2D's joint count (its joint table's high-water mark)              |
+| `CONTACT_BEGIN` / `CONTACT_END`              | Box2D contact begin/end event counts this step                       |
 | `SENSOR_BEGIN` / `SENSOR_END`                | Box2D sensor begin/end event counts this step                        |
-| `WEED_JOINTS`                                | Dense active count from Weed `Joint` SAB (when joints enabled)       |
-| `COMMAND_OVERFLOW_TOTAL`                     | Commands dropped by a full MPSC command ring (cumulative). The first drop also warns once: raise `physics.commandRingCapacity` |
-| `CONTACT_DROPPED` / `SENSOR_DROPPED`         | WASM export drops + contact-ring overrun counter                     |
-| `HEAP_USED_KB` / `HEAP_HIGH_WATER_KB`        | Box2D's live bytes (dlmalloc `uordblks`), and their highest value this session |
+| `WEED_JOINTS`                                | Active joints in the `Joint` pool (when joints are enabled)          |
+| `COMMAND_OVERFLOW_TOTAL`                     | Commands dropped by a full command ring (cumulative). The first drop also warns once: raise `physics.commandRingCapacity` |
+| `CONTACT_DROPPED` / `SENSOR_DROPPED`         | Events Box2D dropped, plus contact-ring overruns                     |
+| `HEAP_USED_KB` / `HEAP_HIGH_WATER_KB`        | Box2D's live heap bytes, and their highest value this session        |
 | `MEMORY_PEAK_KB`                             | The highest point Box2D's memory reached: static data, stacks and heap, fragmentation included. Size `physics.wasmMemoryMB` from this |
-| `BODY_SYNC_*` / `JOINT_SYNC_*` / `COMMAND_*` | Nested subphase timings and change counts                            |
+| `BODY_SYNC_*` / `JOINT_SYNC_*` / `COMMAND_*` | Timings and change counts of the step's phases                       |
 
 With capped FPS (~60), prefer **Step** over FPS to compare worker load. Every worker also writes `WAIT_MS` (wall ms blocked on a sibling inside the step) and `IDLE_MS` (wall ms between frames, not part of `STEP_MS`). Layout and strides: MEMORY_STRUCTURE.md, section 11.
 
@@ -659,14 +611,4 @@ With capped FPS (~60), prefer **Step** over FPS to compare worker load. Every wo
 
 ## Config assumptions
 
-- **`settings.gravity.x` / `y`** are expected to be real numbers. Avoid leaving them `undefined` if your scene merges partial config; missing values can propagate **NaN** into integration.
-
----
-
-## AbstractWorker message queue (shared concern)
-
-All workers extend `AbstractWorker`. Incoming `onmessage` uses an **array queue** drained synchronously (with `await` inside handlers preserved), instead of chaining a new `Promise` per message. That reduces **microtask / Promise churn** under bursty messaging.
-
-Inter-worker `handleWorkerMessage` attaches `_fromWorker` **in place** on object payloads when possible, avoiding `{ ...data }` copies.
-
-See `src/workers/abstractWorker.js`.
+- **`physics.gravity.x` / `y`** (px/s²) are expected to be real numbers. Avoid leaving them `undefined` if your scene merges partial config; missing values can propagate **NaN** into integration.
