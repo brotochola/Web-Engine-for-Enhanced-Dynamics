@@ -72,6 +72,13 @@ before it stores the new one, compares them bit for bit four lanes at a time, an
 x and y, turned for the rotation and z. In the capture, 24 000 still children: 54 → 3.6 µs. In parentStress with
 40 000 still parents and 8 children each, logic went from 5.5 to 3.9 ms, in all four pairs.
 
+**Bodies copied whole (E-695).** The copy of each logic frame took every class with a body whole, every frame,
+because physics moves bodies and nothing marked them. The row planned to move every reader of a body's pose in that
+copy to physics' ring. A smaller route: physics already lists the bodies each step moved (the spatial grid reads
+that list), so after each publish it sets their marks, and the copy takes bodies by their marks like everything
+else. In predatorCrowd's profile the whole copy (23 ms a second) went and the copy by marks costs 16: logic 2.22 →
+2.01 ms a frame. ballsHeavy, bound by physics, did not notice the marks.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache

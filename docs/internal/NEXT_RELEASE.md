@@ -45,6 +45,10 @@ In the next release (since v0.23.0):
   children now compares each one's new pose with the old one and marks only those that changed. parentStress with
   360 000 entities under still parents: logic 5.5 → 3.9 ms a frame (−29 %). With moving parents nothing changes; children
   whose ids are not consecutive pay about a nanosecond more each in the walk. No API change.
+- **Bodies that did not move are not copied** (E-695). Logic's copy of each frame for pre-render took every body's pose
+  every frame, because physics moved bodies without marking them. Physics now marks the bodies it moved after each
+  step, and the copy takes only those: in Predator about 300 bodies of 15 300 move in a frame. predatorCrowd without
+  drawing: logic 2.22 → 2.01 ms a frame; physics pays nothing measurable for the marks. No API change.
 - **Box2D takes half the machine's logical CPUs unless the game sets a count** (E-663). `physics.numberOfPhysicsWorkers`
   left unset is now half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when it is unknown): 2 threads on a
   2-core / 4-thread laptop, 4 from 8 logical CPUs up, so most desktops see no change. Every worker starts its frame on
