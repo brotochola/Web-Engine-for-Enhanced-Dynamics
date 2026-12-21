@@ -29,7 +29,7 @@ import { COMPOSE_LATE, beginLogicFrame, claimBitOf, endLogicFrame } from '../../
 import { Messages } from '../../src/core/messages.js';
 import { bindPhysicsComponents } from '../../src/box2d/physicsHost.js';
 import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
-import { useChildKernelOnPhysics } from '../helpers/childKernel.mjs';
+import { useChildKernelOnPhysics, usePlaceKernelOnPhysics } from '../helpers/childKernel.mjs';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
 // any depth, with a body or without one, with physics or without. N-711: logic writes each body-less child's pose at the
@@ -769,9 +769,12 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
   moveBody(car.index, 100, 0, Math.PI / 2);
   physics.step();
 
-  // The latched pose: the car's previous publish at (0, 0) facing 0, this one at (100, 0) facing pi/2, drawn halfway.
+  // The latched pose: the car's previous publish at (0, 0) facing 0, this one at (100, 0) facing pi/2, drawn halfway. In
+  // Box2D's memory, as the published pose is (the children kernel reads it there).
+  const malloc = physics.fn('malloc');
+  const column = () => new Float32Array(physics.memory.buffer, (malloc(N * 4 + 8) + 7) & ~7, N);
   const pose = (x, y, c, s) => {
-    const arrays = [new Float32Array(N), new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+    const arrays = [column(), column(), column(), column()];
     arrays[0][car.index] = x;
     arrays[1][car.index] = y;
     arrays[2][car.index] = c;
@@ -788,8 +791,7 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
   pre._rbActive = RigidBody.active;
   pre.interpolatePhysicsPose = true;
   pre._poseAlpha = 0.5;
-  pre._childMark = new Uint8Array(N); // what init sizes
-  pre._childMarkedCount = 0;
+  usePlaceKernelOnPhysics(pre, physics, N); // what init binds
   try {
     const parent = new Float64Array(4);
     pre._displayPose(car.index, parent);
@@ -829,8 +831,8 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
     pre._rbActive = saved.rb;
     pre.interpolatePhysicsPose = saved.interp;
     pre._poseAlpha = saved.alpha;
+    pre._bindChildPlace(null);
     pre._childMark = saved.mark;
-    pre._childMarkedCount = 0;
   }
 });
 

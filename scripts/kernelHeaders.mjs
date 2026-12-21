@@ -28,6 +28,7 @@ export const KERNEL_HEADERS = [
   { header: 'childComposeTable.h', list: 'CHILD_COMPOSE_SLOTS', prefix: '', count: 'SLOT_COUNT' },
   { header: 'facingScanTable.h', list: 'FACING_SCAN_SLOTS', prefix: 'F_', count: 'F_SLOT_COUNT' },
   { header: 'screenScanTable.h', list: 'SCREEN_SCAN_SLOTS', prefix: 'S_', count: 'S_SLOT_COUNT' },
+  { header: 'childPlaceTable.h', list: 'CHILD_PLACE_SLOTS', prefix: 'T_', count: 'T_SLOT_COUNT' },
   { header: 'animScanTable.h', list: 'ANIM_SCAN_SLOTS', prefix: 'A_', count: 'A_SLOT_COUNT' },
   { header: 'lpcEventTable.h', list: 'LPC_EVENT_SLOTS', prefix: 'V_', count: 'V_SLOT_COUNT' },
 ];

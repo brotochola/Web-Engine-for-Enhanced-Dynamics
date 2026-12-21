@@ -295,6 +295,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
     if (collect) new Uint8Array(memory.buffer, r.logicPoseHeader.byte, r.logicPoseHeader.bytes).fill(0);
     // WS-5: every entity off screen, as a scene's buffer of its own starts (the same reason).
     if (collect) new Uint8Array(memory.buffer, r.screenSeen.byte, r.screenSeen.bytes).fill(0);
+    // WS-7: and no child's local pose copied in any frame.
+    if (collect) new Uint8Array(memory.buffer, r.captureLocals.byte, r.captureLocals.bytes).fill(0);
     return {
       memory,
       buffer: memory.buffer,
@@ -595,6 +597,10 @@ function collectLayout(r, collect) {
       : null,
     // WS-5: the screen pass's seen bytes (screenScanClient.js screenSeenView), -1 without a listener class.
     screenSeenByte: block(r.screenSeen),
+    // WS-7: pre-render's children passes' region (childPlaceLayout.js childPlaceViews).
+    childPlaceByte: r.childPlace.byte,
+    // N-714, WS-7: the captured children's local poses (logicCapture.js bindCaptureLocals; buffers.captureLocals).
+    captureLocalsByte: r.captureLocals.byte,
   };
 }
 

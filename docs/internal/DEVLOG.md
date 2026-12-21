@@ -51,6 +51,14 @@ that one, the same hook in the same order, and asks the kernel to go on. The byt
 moved into the engine's shared memory, so the kernel reads them where they are. With 350 000 listeners logic went
 from 8.3 to 2.4 ms a frame (−71 %).
 
+**Children placed the way logic composes them (WS-7).** A child is an entity riding on another: a gun in a hand, a
+turret on a tank. Every frame pre-render worked out where each child goes, in doubles, while logic had already
+composed the same pose in floats. The two disagreed in the last bit, so a scene at rest with turned children never
+looked still to pre-render and was drawn again every frame. Both passes now run in one kernel, four children of a
+parent at a time, with logic's arithmetic in the same order: the rows agree with logic's to the bit, the still frame
+holds again, and the passes cost 74 to 84 % less. Pre-render in the children stress scene went from 2.08 to 1.59 ms a
+frame (−23 %). The children's data moved into the engine's shared memory: about 110 bytes an entity.
+
 
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
 

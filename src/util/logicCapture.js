@@ -204,23 +204,27 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
 
 /**
  * N-714, both sides: each slot's local pose columns on `buffer` (a SharedArrayBuffer of captureLocalBytes for the
- * capture's entities; the scene's buffers.captureLocals); none with a buffer too small or none (nothing copied, and
- * pre-render composes every child with its live local pose).
+ * capture's entities, or a view of that many bytes: WS-7, the scene's buffers.captureLocals, the captureLocals region of
+ * the engine block); none with a buffer too small or none (nothing copied, and pre-render composes every child with its
+ * live local pose).
  * @param {NonNullable<ReturnType<typeof bindCapture>>} capture
- * @param {ArrayBufferLike | null} buffer
+ * @param {ArrayBufferLike | ArrayBufferView | null} buffer
  */
 export function bindCaptureLocals(capture, buffer) {
   const n = capture.slots[0].x.length;
   const stride = localStride(n);
   const fits = !!buffer && buffer.byteLength >= captureLocalBytes(n);
+  const view = !!buffer && ArrayBuffer.isView(buffer);
+  const base = view ? buffer.byteOffset : 0;
+  const store = view ? buffer.buffer : buffer;
   for (let s = 0; s < CAPTURE_SLOTS; s++) {
     const slot = capture.slots[s];
-    const at = s * LOCAL_COLUMNS * stride;
-    slot.localX = fits ? new Float32Array(buffer, at, n) : new Float32Array(0);
-    slot.localY = fits ? new Float32Array(buffer, at + stride, n) : new Float32Array(0);
-    slot.localRotation = fits ? new Float32Array(buffer, at + stride * 2, n) : new Float32Array(0);
-    slot.localZ = fits ? new Float32Array(buffer, at + stride * 3, n) : new Float32Array(0);
-    slot.localFrame = fits ? new Int32Array(buffer, at + stride * 4, n) : new Int32Array(0);
+    const at = base + s * LOCAL_COLUMNS * stride;
+    slot.localX = fits ? new Float32Array(store, at, n) : new Float32Array(0);
+    slot.localY = fits ? new Float32Array(store, at + stride, n) : new Float32Array(0);
+    slot.localRotation = fits ? new Float32Array(store, at + stride * 2, n) : new Float32Array(0);
+    slot.localZ = fits ? new Float32Array(store, at + stride * 3, n) : new Float32Array(0);
+    slot.localFrame = fits ? new Int32Array(store, at + stride * 4, n) : new Int32Array(0);
   }
 }
 

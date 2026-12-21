@@ -87,6 +87,8 @@ export const STRESS = [
   'dxCaptureScene', 'light3dCompareScene', 'keyedPackStressScene',
   // Characters of layers (.lpc).
   'lpcCrowdScene',
+  // Children under bodies (DX-PARENT): logic's walk, pre-render's children passes (WS-7).
+  'parentStressScene',
 ].map((n) => `/tests/bench/stressScenes/${n}.js`);
 
 /** Runner flags a scene needs to show its load. */

@@ -5,7 +5,6 @@
 import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { decorationZoomAlpha } from '../util/decorationZoom.js';
 import { Transform as TransformImport, LINK_LIST_SEQ, LINK_LIST_COUNT, LINK_DRAW_FRAME, LINK_LIVES_ENDED } from '../components/transform.js';
-import { entityIdNone } from '../util/entityIdWidth.js';
 import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
 import { LightEmitter as LightEmitterImport } from '../components/lightEmitter.js';
@@ -46,6 +45,8 @@ import { bindGpuPack } from '../render/gpuPackClient.js';
 import { bindPainterRadix } from '../render/painterRadixClient.js';
 import { keyedCastersLive } from '../render/shadowPack.js';
 import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
+import { bindChildPlace, writeComposeColumns, writeRowColumns } from './childPlaceClient.js';
+import { PLACE_ALOFT, PLACE_ANGLE, PLACE_ANGLE_CHILD, PLACE_MARKED, PLACE_MOVED, PLACE_TURNED } from '../core/childPlaceLayout.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
@@ -117,7 +118,7 @@ const PERSIST_REST = 60;
 const POSE_SEEN_ALOFT = 2;
 const POSE_SEEN_TURNED = 4;
 const POSE_SEEN = POSE_SEEN_ALOFT | POSE_SEEN_TURNED;
-// N-722: a pose's z, rotC and rotS as the float32 columns hold them, read back as their bits (_notePose, _placeChildren):
+// N-722: a pose's z, rotC and rotS as the float32 columns hold them, read back as their bits (_notePose; childPlace.c too):
 // a z word not 0 is a z that is not +0 (-0 and NaN included), a turn word ((rotC's bits ^ ONE_BITS) | rotS's bits) not 0
 // a turn that is not (1, +0), with no compare of -0 or NaN and no division. ONE_BITS: 1.0f's bits.
 const POSE_F32 = new Float32Array(3);
@@ -445,21 +446,21 @@ class PreRenderWorker extends AbstractWorker {
         // Physics pose publish latch (mirror renderQueueSync)
         this._rbActive = null;
         // DX-PARENT: the children logic publishes (Transform.childList; N-711), composed each frame from their parent's
-        // drawn pose (_composeChildren): 1 where _displayPose gives that pose (sized at init), and, made with the first
-        // child, [x, y, rotC, rotS] per entity, [localRotation, its cos, its sin] per entity, and this frame's children.
+        // drawn pose (_composeChildren) by the children passes' kernel (WS-7, wasm/childPlace.c; null without the collect's
+        // regions: no child composed), in its region of the engine block (childPlaceLayout.js), bound at init: 1 where
+        // _displayPose gives that pose, the pose (float32 columns, as logic's walk composes), and this frame's children.
+        this._childPlace = null;
         this._childMark = new Uint8Array(0);
-        this._childPose = new Float64Array(0);
-        this._childTurn = new Float64Array(0);
-        // N-714: [localX, localY, localZ] per entity as _composeChildren took them, which _placeChildren places with.
-        this._childLocal = new Float64Array(0);
+        this._childPoseX = new Float32Array(0);
+        this._childPoseY = new Float32Array(0);
+        this._childPoseC = new Float32Array(0);
+        this._childPoseS = new Float32Array(0);
         this._childMarked = new Int32Array(0);
         this._childMarkedCount = 0;
-        // The parent's drawn pose while a child is composed.
-        this._childParentPose = Float64Array.of(0, 0, 1, 0);
-        // N-700: the parent's pose as its row was collected ([x, y, rotC, rotS, z], _drawnPose), and the child's composed
-        // from it, while _placeChildren moves a child's row to where its parent was drawn.
-        this._childRowParent = Float64Array.of(0, 0, 1, 0, 0);
-        this._childRowPose = Float64Array.of(0, 0, 1, 0);
+        // The kernel's results words, the children it hands back for their row's sort key, and such a child's pose.
+        this._childResults = new Int32Array(0);
+        this._childBack = new Int32Array(0);
+        this._childSortPose = Float64Array.of(0, 0, 1, 0);
 
         // Pose smoothing (preRender.interpolation) - self-measured physics-step
         // timing, no cross-worker config needed. Computed once per tick in
@@ -889,11 +890,13 @@ class PreRenderWorker extends AbstractWorker {
         }
         const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
         // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
-        const [emitBound, collectBound, painterBound, packBound] = await Promise.all([
+        const childPlaceOn = !!collectLayout && (collectLayout.entities | 0) === this.globalEntityCount;
+        const [emitBound, collectBound, painterBound, packBound, childPlaceBound] = await Promise.all([
             bindPreRenderEmit(data.renderQueueMemory, emitLayout),
             collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
             painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
             packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
+            childPlaceOn ? bindChildPlace(data.renderQueueMemory, collectLayout) : null,
         ]);
         this._emitWasm = emitBound;
         this._keyedFrames = emitLayout.keyHeaderByte >= 0;
@@ -907,6 +910,8 @@ class PreRenderWorker extends AbstractWorker {
         // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
         // memory (the scene lays them out whenever the emit reads sprites or glows).
         this._collectWasm = collectBound;
+        // WS-7: the children passes' kernel and its region.
+        this._bindChildPlace(childPlaceBound);
         // E-702: the row index the collect writes (_drawnPose's), an entity's row of the main collector this frame.
         this._spriteRowOf = collectLayout
             ? new Int32Array(emitBuffer, collectLayout.rowOfByte, collectLayout.entities | 0)
@@ -2438,12 +2443,10 @@ class PreRenderWorker extends AbstractWorker {
         }
         // DX-PARENT: a child where its parent is drawn (_composeChildren), not its live pose. A body is never a child.
         if (this._childMark[idx] === 1) {
-            const cp = this._childPose;
-            const at = idx * 4;
-            out[0] = cp[at];
-            out[1] = cp[at + 1];
-            out[2] = cp[at + 2];
-            out[3] = cp[at + 3];
+            out[0] = this._childPoseX[idx];
+            out[1] = this._childPoseY[idx];
+            out[2] = this._childPoseC[idx];
+            out[3] = this._childPoseS[idx];
             return;
         }
         out[0] = Transform.x[idx];
@@ -2464,7 +2467,8 @@ class PreRenderWorker extends AbstractWorker {
      * local pose of then made (N-701); one under a body, at any depth, still follows its drawn parent, with the local
      * pose logic copied into that frame for it (N-714: the live one, which logic animating it each tick has moved on
      * since, drew it a tick or two ahead of its parent); a child the frame has none for (no frame held, or not under a
-     * body when it was captured), with its live local pose.
+     * body when it was captured), with its live local pose. WS-7: in the kernel (wasm/childPlace.c, its JavaScript
+     * tests/reference/childPlaceJs.mjs), in floats as logic's walk composes (N-711), the parent's pose rounded once.
      */
     _composeChildren() {
         const words = Transform.links;
@@ -2472,91 +2476,56 @@ class PreRenderWorker extends AbstractWorker {
         const count = (seq & 1) === 0 ? Atomics.load(words, LINK_LIST_COUNT) : 0;
         const marked = this._childMarkedCount;
         if (count === 0 && marked === 0) return;
-        const mark = this._childMark;
-        const markedList = this._childMarked;
-        for (let k = 0; k < marked; k++) mark[markedList[k]] = 0;
+        const b = this._childPlace;
+        if (b === null) return;
         this._childMarkedCount = 0;
-        if (count === 0) return;
-        const n = mark.length;
-        if (this._childPose.length !== n * 4) {
-            this._childPose = new Float64Array(n * 4);
-            this._childTurn = new Float64Array(n * 3).fill(NaN);
-            this._childLocal = new Float64Array(n * 3);
-            this._childMarked = new Int32Array(n);
-        }
+        // The list's end; none (only last frame's marks taken off) where a column is not in the kernel's memory.
         const list = Transform.childList;
-        const parent = Transform.parent;
-        const active = Transform.active;
-        // A parent drawn apart from Transform's columns: a body (held), else every parent (live: active, tested first).
-        const rb = this._rbActive;
-        const drawnApart = this._captureBound ? (rb ? rb : mark) : active;
-        const localX = Transform.localX;
-        const localY = Transform.localY;
-        const localRot = Transform.localRotation;
-        const localZ = Transform.localZ;
-        // N-714: the held frame's local poses, for the children logic copied them for in that frame (-1: none held).
-        const held = this._captureBound ? this._heldFrame : -1;
-        const heldAt = this._heldLocalFrame;
-        const heldX = this._heldLocalX;
-        const heldY = this._heldLocalY;
-        const heldRot = this._heldLocalRot;
-        const heldZ = this._heldLocalZ;
-        const loc = this._childLocal;
-        const cp = this._childPose;
-        const turn = this._childTurn;
-        const out = this._childMarked;
-        const pose = this._childParentPose;
-        const none = entityIdNone;
-        const end = count < list.length ? count : list.length;
-        let m = 0;
-        for (let k = 0; k < end; k++) {
-            const c = list[k];
-            if (!(c >= 0 && c < n)) continue;
-            const p = parent[c];
-            if (!(p < none) || active[c] !== 1 || active[p] !== 1) continue;
-            if (drawnApart[p] !== 1 && mark[p] !== 1) continue;
-            this._displayPose(p, pose);
-            let lx;
-            let ly;
-            let lr;
-            let lz;
-            if (heldAt[c] === held) {
-                lx = heldX[c];
-                ly = heldY[c];
-                lr = heldRot[c];
-                lz = heldZ[c];
-            } else {
-                lx = localX[c];
-                ly = localY[c];
-                lr = localRot[c];
-                lz = localZ[c];
-            }
-            const t = c * 3;
-            loc[t] = lx;
-            loc[t + 1] = ly;
-            loc[t + 2] = lz;
-            if (lr !== turn[t]) {
-                turn[t] = lr;
-                turn[t + 1] = Math.cos(lr);
-                turn[t + 2] = Math.sin(lr);
-            }
-            const pc = pose[2];
-            const ps = pose[3];
-            const lc = turn[t + 1];
-            const ls = turn[t + 2];
-            const at = c * 4;
-            cp[at] = pose[0] + pc * lx - ps * ly;
-            cp[at + 1] = pose[1] + ps * lx + pc * ly;
-            cp[at + 2] = pc * lc - ps * ls;
-            cp[at + 3] = ps * lc + pc * ls;
-            mark[c] = 1;
-            out[m++] = c;
-        }
+        let end = count < list.length ? count : list.length;
+        if (end !== 0 && !writeComposeColumns(b, this, Transform)) end = 0;
+        const alpha = this._poseAlpha;
+        let e = b.compose(b.tableByte, 0, end, marked, b.composeMode, alpha);
+        while (e < end) e = this._composeChildFar(b, e, end, alpha);
+        const m = this._childResults[PLACE_MARKED];
         this._childMarkedCount = m;
         memoryFence();
         if (Atomics.load(words, LINK_LIST_SEQ) === seq) return;
+        const mark = this._childMark;
+        const out = this._childMarked;
         for (let k = 0; k < m; k++) mark[out[k]] = 0;
         this._childMarkedCount = 0;
+    }
+
+    /**
+     * WS-7: the compose stopped at list entry e, a child whose localRotation is past musl's reduction (2^20 pi/2 rad):
+     * Math's cos and sin of it into the kernel's cache, and the compose on from there.
+     */
+    _composeChildFar(b, e, end, alpha) {
+        const res = this._childResults;
+        const c = res[PLACE_ANGLE_CHILD];
+        POSE_U32[0] = res[PLACE_ANGLE];
+        const lr = POSE_F32[0];
+        const region = b.region;
+        region.turn[c] = lr;
+        region.cos[c] = Math.cos(lr);
+        region.sin[c] = Math.sin(lr);
+        return b.compose(b.tableByte, e, end, 0, b.composeMode, alpha);
+    }
+
+    /** WS-7: the children passes' kernel (childPlaceClient.js bindChildPlace) and its region's columns, or none. */
+    _bindChildPlace(b) {
+        this._childPlace = b;
+        this._childMarkedCount = 0;
+        if (b === null) return;
+        const region = b.region;
+        this._childMark = region.mark;
+        this._childPoseX = region.poseX;
+        this._childPoseY = region.poseY;
+        this._childPoseC = region.poseC;
+        this._childPoseS = region.poseS;
+        this._childMarked = region.marked;
+        this._childResults = region.results;
+        this._childBack = region.back;
     }
 
     /**
@@ -2564,87 +2533,44 @@ class PreRenderWorker extends AbstractWorker {
      * was collected (_drawnPose; a parent this frame does not draw, its display pose), after the sprite collect. The
      * collect kernel draws a child at its live Transform, composed elsewhere from the parent's live pose (by physics
      * after its step until N-711, by logic at the end of its frame since): not the pose the collect read a body-less
-     * parent at, nor the latched or interpolated pose a body is drawn at, so a moving child stood a frame off its parent. In the list's order, a parent before its children:
-     * a grandchild follows its parent's new row. _childPose takes the pose too, for what is drawn with a child later (its
-     * halo, its decorations, an Adobe root). A row it changes clears _collectSame; at rest the two agree to the bit (the
-     * same sums over the same float32 words), so a still frame stays the frame Pixi keeps. N-714: with the local pose
-     * _composeChildren took (_childLocal, _childTurn), the held frame's for a child under a body.
+     * parent at, nor the latched or interpolated pose a body is drawn at, so a moving child stood a frame off its parent.
+     * In the list's order, a parent before its children: a grandchild follows its parent's new row. The child's pose
+     * columns take the pose too, for what is drawn with a child later (its halo, its decorations, an Adobe root). A row it
+     * changes clears _collectSame; at rest the two agree to the bit (WS-7: the kernel composes in floats in logic's walk's
+     * order, from the same float32 words), so a still frame stays the frame Pixi keeps. N-714: with the local pose
+     * _composeChildren took, the held frame's for a child under a body.
      */
     _placeChildren() {
-        const list = this._childMarked;
-        const count = this._childMarkedCount;
-        const parent = Transform.parent;
-        const loc = this._childLocal;
-        const rb = this._rbActive;
-        const turn = this._childTurn;
-        const cp = this._childPose;
-        const from = this._childRowParent;
-        const pose = this._childRowPose;
-        const px = this._collectPx;
-        const py = this._collectPy;
-        const prc = this._collectRotC;
-        const prs = this._collectRotS;
-        const pz = this._collectZ;
-        const rowIndex = this._renderableIndex;
-        const rowType = this._renderableType;
-        // E-702: the collect's row index (_drawnPose's), and the rows this frame wrote: it writes none.
+        const b = this._childPlace;
+        // _drawnPose's row index (E-702), which the kernel reads.
+        this._rowIndexAsked = true;
+        if (!this._rowIndexByKernel && this._renderableCount > this._rowsIndexedTo) this._indexRows();
+        if (!writeRowColumns(b, this, SpriteRenderer)) return;
+        const back = b.place(b.tableByte, this._childMarkedCount, b.placeMode, this._poseAlpha, Y_SORT_K);
+        const res = this._childResults;
+        if (res[PLACE_MOVED] !== 0) this._collectSame = false;
+        if (res[PLACE_ALOFT] !== 0) this._poseSeen |= POSE_SEEN_ALOFT;
+        if (res[PLACE_TURNED] !== 0) this._poseSeen |= POSE_SEEN_TURNED;
+        if (back !== 0) this._placeChildrenBack(back);
+    }
+
+    /**
+     * WS-7: the sort keys of the rows _placeChildren's kernel moved and handed back: a piece root's (type 6), a sprite's
+     * whose frame is not resolved yet (_storeEntitySortY resolves it).
+     */
+    _placeChildrenBack(back) {
+        const list = this._childBack;
         const rowOf = this._spriteRowOf;
-        const rows = this._renderableCount;
-        const sortY = this._entitySortY;
-        let moved = false;
-        // E-687, E-688: the z and turn words of the rows it writes, or-ed (N-722: into _poseSeen once, after the loop).
-        let aloftWords = 0;
-        let turnWords = 0;
-        for (let k = 0; k < count; k++) {
+        const pose = this._childSortPose;
+        for (let k = 0; k < back; k++) {
             const c = list[k];
-            // A child given a body since logic published the list is drawn at its body's pose, as _displayPose says.
-            if (rb && rb[c]) continue;
-            this._drawnPose(parent[c], from);
-            const pc = from[2];
-            const ps = from[3];
-            const t = c * 3;
-            const lx = loc[t];
-            const ly = loc[t + 1];
-            const lc = turn[t + 1];
-            const ls = turn[t + 2];
-            const x = from[0] + pc * lx - ps * ly;
-            const y = from[1] + ps * lx + pc * ly;
-            const rc = pc * lc - ps * ls;
-            const rs = ps * lc + pc * ls;
-            const at = c * 4;
-            cp[at] = x;
-            cp[at + 1] = y;
-            cp[at + 2] = rc;
-            cp[at + 3] = rs;
-            const r = c < rowOf.length ? rowOf[c] : -1;
-            if (r < 0 || r >= rows || rowIndex[r] !== c) continue;
-            const type = rowType[r];
-            if (type !== 0 && type !== 6) continue;
-            const z = from[4] + loc[t + 2];
-            if (px[r] === Math.fround(x) && py[r] === Math.fround(y) && prc[r] === Math.fround(rc) &&
-                prs[r] === Math.fround(rs) && pz[r] === Math.fround(z)) continue;
-            px[r] = x;
-            py[r] = y;
-            prc[r] = rc;
-            prs[r] = rs;
-            pz[r] = z;
-            POSE_F32[0] = z;
-            POSE_F32[1] = rc;
-            POSE_F32[2] = rs;
-            aloftWords |= POSE_U32[0];
-            turnWords |= (POSE_U32[1] ^ ONE_BITS) | POSE_U32[2];
-            moved = true;
-            if (type === 6 || sortY) {
-                pose[0] = x;
-                pose[1] = y;
-                pose[2] = rc;
-                pose[3] = rs;
-                this._storeEntitySortY(type, c, pose, this._renderableY, r);
-            }
+            const r = rowOf[c];
+            pose[0] = this._childPoseX[c];
+            pose[1] = this._childPoseY[c];
+            pose[2] = this._childPoseC[c];
+            pose[3] = this._childPoseS[c];
+            this._storeEntitySortY(this._renderableType[r], c, pose, this._renderableY, r);
         }
-        if (moved) this._collectSame = false;
-        if (aloftWords !== 0) this._poseSeen |= POSE_SEEN_ALOFT;
-        if (turnWords !== 0) this._poseSeen |= POSE_SEEN_TURNED;
     }
 
     /**

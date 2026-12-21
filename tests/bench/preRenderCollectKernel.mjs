@@ -10,7 +10,7 @@
  * and `useSortY` point the worker at them, as its pose latch and Y-sort do.
  */
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
-import { Transform } from '../../src/components/transform.js';
+import { LINK_WORDS, Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
@@ -21,6 +21,8 @@ import {
   CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, bindCaptureLocals, captureLocalBytes, captureSlotBytes,
 } from '../../src/util/logicCapture.js';
 import { bindPreRenderCollect } from '../../src/workers/preRenderCollectClient.js';
+import { bindChildPlace } from '../../src/workers/childPlaceClient.js';
+import { childPlaceBytes } from '../../src/core/childPlaceLayout.js';
 
 /**
  * E-691: where a scene keeps each column (the `engine` layout). Columns of one block: a component's (laySchema lays
@@ -91,10 +93,12 @@ function engineOffsets(parts) {
  * each column starts one cache line past its 64-byte boundary (E-113's queue layout), else on the boundary (at a count
  * that is a multiple of 1 024, a multiple of 4 KB apart). `engine` (E-691): each where a scene lays it, by this tree's
  * layout (engineOffsets). `capture` (N-714): Transform.life and the logic frames' capture (logicCapture.js: its header
- * and slots) last, as `capture`, with its children's local poses in a buffer of their own (bindCaptureLocals, as the
- * scene's buffers.captureLocals).
+ * and slots) last, as `capture`, with its children's local poses (bindCaptureLocals) in a region of the memory, as the
+ * scene's buffers.captureLocals (WS-7). After every other column, WS-7's: Transform's link columns (parent, at the width
+ * `wide` says, none; the local pose; the child list; Transform.links a plain array) and the children passes' region
+ * (bindChildren binds their kernel there).
  */
-export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false, engine = false, capture = false } = {}) {
+export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false, engine = false, capture = false, wide = false } = {}) {
   const parts = [
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
     ['rotC', Float32Array, n], ['rotS', Float32Array, n], ['z', Float32Array, n],
@@ -123,6 +127,10 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ...Array.from({ length: CAPTURE_SLOTS }, (_, s) => [`captureSlot${s}`, Uint8Array, capture ? captureSlotBytes(n) : 0]),
     // E-702: the row index the collect writes beside each row (the collectRowOf region), last: the others keep their places.
     ['rowOf', Int32Array, n],
+    // WS-7: the children passes' columns and region, after it.
+    ['parent', wide ? Uint32Array : Uint16Array, n], ['localX', Float32Array, n], ['localY', Float32Array, n],
+    ['localRotation', Float32Array, n], ['localZ', Float32Array, n], ['childList', Int32Array, n],
+    ['captureLocals', Uint8Array, capture ? captureLocalBytes(n) : 0], ['childPlace', Uint8Array, childPlaceBytes(n)],
   ];
   let top = 64;
   let offsets = {};
@@ -147,6 +155,13 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   Transform.rotC = v.rotC;
   Transform.rotS = v.rotS;
   Transform.z = v.z;
+  Transform.parent = v.parent.fill(wide ? 0xffffffff : 0xffff);
+  Transform.localX = v.localX;
+  Transform.localY = v.localY;
+  Transform.localRotation = v.localRotation;
+  Transform.localZ = v.localZ;
+  Transform.childList = v.childList;
+  Transform.links = new Int32Array(LINK_WORDS);
   SpriteRenderer.active = v.sActive;
   SpriteRenderer.renderVisible = v.sVisible;
   SpriteRenderer.boundsHalfW = v.halfW;
@@ -179,9 +194,9 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   if (capture) {
     Transform.life = v.life;
     ring = bindCapture(memory.buffer, offsets.captureHeader, Array.from({ length: CAPTURE_SLOTS }, (_, s) => offsets[`captureSlot${s}`]), n);
-    bindCaptureLocals(ring, new SharedArrayBuffer(captureLocalBytes(n)));
+    bindCaptureLocals(ring, v.captureLocals);
   }
-  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, rowOfByte: offsets.rowOf, tableByte: offsets.table, resultsByte: offsets.results } };
+  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, rowOfByte: offsets.rowOf, tableByte: offsets.table, resultsByte: offsets.results, childPlaceByte: offsets.childPlace } };
 }
 
 /** AdobeAnimComponent with the columns the roots' collect reads on that memory. */
@@ -195,6 +210,11 @@ export function rootComponent({ views: v }) {
 /** The worker's collect kernel on that memory, as its init binds it from the render-queue layout. */
 export function bindCollect(m) {
   return bindPreRenderCollect(m.memory, m.layout);
+}
+
+/** WS-7: the worker's children passes' kernel on that memory and its region, as its init binds them. */
+export async function bindChildren(pre, m) {
+  pre._bindChildPlace(await bindChildPlace(m.memory, m.layout));
 }
 
 /**

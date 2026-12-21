@@ -32,6 +32,7 @@
 #define INLINE static inline __attribute__((always_inline))
 
 #include "idRuns.h"
+#include "spriteSortLine.h"
 
 /* The column table: COLLECT_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
 #include "gen/preRenderCollectTable.h"
@@ -44,14 +45,6 @@ enum { MODE_BODIES = 1, MODE_SORT_Y = 2 };
 
 /* `v || 0` on a number: 0, -0 and NaN become +0. */
 INLINE float or0(float v) { return (v == 0.0f || v != v) ? 0.0f : v; }
-
-/* Math.round: the nearest integer, halves toward +Infinity, -0 for [-0.5, -0]. */
-INLINE double js_round(double v) {
-  double r = __builtin_floor(v);
-  if (v - r >= 0.5) r += 1.0;
-  if (r == 0.0 && v < 0.0) r = -0.0;
-  return r;
-}
 
 typedef struct {
   const uint16_t *list16;
@@ -214,18 +207,9 @@ INLINE pose_t display_pose(const cols_t *k, uint32_t i, int bodies, double alpha
   return p;
 }
 
-/* spriteSortFootY (src/util/sortIndexByKey.js) for a sprite that is not feet-anchored. */
+/* spriteSortFootY (src/util/sortIndexByKey.js) for a sprite that is not feet-anchored (spriteSortLine.h). */
 INLINE double foot_y(const cols_t *k, uint32_t i, double poseY, double rc, double rs, double w, double h) {
-  const double ax = k->anchorX[i];
-  const double ay = k->anchorY[i];
-  const double sy = k->scaleY[i];
-  const double ox = (0.5 - ax) * w * (double)k->scaleX[i];
-  const double oy = sy < 0 ? -ay * h * sy : (1 - ay) * h * sy;
-  if (k->inherit && !k->inherit[i]) {
-    rc = k->faceC[i];
-    rs = k->faceS[i];
-  }
-  return poseY + ox * rs + oy * rc;
+  return sprite_foot_y(k->anchorX, k->anchorY, k->scaleX, k->scaleY, k->inherit, k->faceC, k->faceS, i, poseY, rc, rs, w, h);
 }
 
 /* DX-ONEPATH: collector row n's pose, its four words compared with the ones they overwrite, the bits that differ into
