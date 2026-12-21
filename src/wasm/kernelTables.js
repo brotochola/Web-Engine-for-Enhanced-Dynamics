@@ -355,6 +355,18 @@ export const FACING_SCAN_SLOTS = [
   'vy', // f32: RigidBody.vy
 ];
 
+/** wasm/screenScan.c's (WS-5: the screen pass's scan, src/core/screenScanClient.js), its logic worker's table. */
+export const SCREEN_SCAN_SLOTS = [
+  // The worker's slice of the logicScan region (logicScanLayout.js).
+  'ids', // u32: the chunk of the type's list the kernel tests
+  'active', // u8: Transform.active
+  'x', // f32: Transform.x
+  'y', // f32: Transform.y
+  'seen', // u8: on screen when onScreenEnter / onScreenExit last told it (logicWorker.js previousScreenVisibility)
+  'visited', // u32, the kernel's: the active ids up to the one it stopped at
+  'on', // u32, the kernel's: whether the one it stopped at is on screen (1) or off (0)
+];
+
 /**
  * wasm/animScan.c's (WS-4: the animation-end pass's scan, src/core/animScanClient.js), a table per kind: sprites
  * (SpriteRenderer), Adobe clips (AdobeAnimComponent), .lpc actions (LpcAnimComponent).
