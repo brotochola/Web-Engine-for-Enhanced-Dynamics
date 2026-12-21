@@ -33152,10 +33152,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3043"
+      ],
+      "result": "Physics marks the bodies its step moved (markMovedForCapture); a class with a body is copied by its marks; predatorCrowd no draw logic 2.22 -> 2.01 ms, the whole copy 23.1 ms/s gone; physics unchanged",
       "kind": "speed",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "E-695",
       "area": "prerender",
       "title": "N-701's capture still copies every RigidBody entity's pose each logic frame (after E-692: Predator's 15 300 persons of 17 500 live), though pre-render draws bodies from physics' pose ring: the copy stays only because pre-render reads a body's pose from the slot in several places",
@@ -61610,6 +61612,19 @@
         "ac4f7059",
         "69012fa9",
         "03cd8edb"
+      ]
+    },
+    {
+      "id": "R-3043",
+      "date": "2026-12-20",
+      "time": "22:50",
+      "timeFrom": "recorded",
+      "title": "Kept as hygiene with a gain: physics marks the bodies it moved, so the capture copies no still body (predatorCrowd logic 2.22 -> 2.01 ms without drawing)",
+      "verdict": "kept-hygiene",
+      "text": "Done another way than the row's plan (the readers of a body's pose moved to the ring pose): physics marks the bodies it moved for logic's capture, so a class with a body is copied by its marks instead of whole, and every reader of the slot keeps reading it. After each publish of the moved list (B7's gathered list or the step's, and the teleports-only publish), weedjsPost calls box2dMovedBodies.js markMovedForCapture: Transform._poseMoved and _poseTurned set to 1 for every entity listed (a store of 1 only, as logic's pose methods; the capture clears them as it takes them). physicsHost hands the two mark columns to the worker with the link views. logicWorker's _bindCaptureSources copies whole only the entities of no class. Commit cabc1148 on 81a66fff, merged as fc998193.\n\nPremise (sceneAb v0.22.0 against 022c37d5, predatorCrowd, no draw, --profile; R-3036's run): copySpan, the whole copy of the classes with a body, 17.8-18.9 ms a second on logic0 and 6.5-7.0 on logic1.\n\n- predatorCrowd without drawing (sceneAb --a 81a66fff --b cabc1148, 3 pairs, --profile): logic 2.22 → 2.01 ms (median; pairs +2.5, −12, −9.5 %), copySpan 23.1 ms a second → gone, the copy by marks (capture_marked_span) 16.2: about −0.12 ms a frame on logic. Pre-render 5.21 → 5.22; physics 9.10 → 10.09 by the median, pairs −15 to +18 % (the battle's own spread), and no mark cost in its profile.\n- Drawn (runPredatorAbab --vs 81a66fff --hyp-rev cabc1148 --full-rev, headed Chrome on the GTX 1650): Predator logic 0.881 → 0.750 ms, predatorCrowd 1.947 → 1.771 (both below the 6 ms floor, pairs noisy with the battles); ballsHeavy (physics owner) 7.070 → 6.966 ms (−1.5 %): the marks cost physics nothing.\n- Tests: captureMarksFromPhysics.test.js (markMovedForCapture marks each listed body and nothing else; the physics worker on the shipped WASM marks the body gravity moved, not a static one, and keeps another writer's mark; fails without the call). Suites on the lane: lint 0, test:node 5341 pass (4 skipped), test:demos 228.\n- A slot's body pose can now be a capture behind physics when physics publishes after logic's capture took the marks (the next capture copies it); the whole copy read Box2D's channels mid-step as well. Bodies are drawn from physics' ring, so only the slot's readers (the culls, shadows aloft, the debug overlay) see that frame.\nKept as hygiene with a gain: nothing worse anywhere; logic −0.12 ms a frame in predatorCrowd by the profile, below the floor in every scene measured.",
+      "commits": [
+        "cabc1148",
+        "fc998193"
       ]
     }
   ],
