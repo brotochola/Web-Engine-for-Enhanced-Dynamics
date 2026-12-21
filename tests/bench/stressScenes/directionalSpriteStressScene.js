@@ -46,7 +46,13 @@ export class DirectionalSpriteStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 1024, maxNeighbors: 0, noLimitFPS: false },
     // ?tickInterval= (wanderer.js): past 1 the types tick every N frames, which needs staggered updates.
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false, staggeredUpdates: TICK_INTERVAL > 1 },
-    physics: { enabled: BODIES, gravity: { x: 0, y: 0 }, noLimitFPS: false },
+    // ?bodies=1: Box2D's own heap grows with the body count (the default 128 MB ran out at 200 000 bodies), 2 KB a body.
+    physics: {
+      enabled: BODIES,
+      gravity: { x: 0, y: 0 },
+      noLimitFPS: false,
+      wasmMemoryMB: BODIES ? Math.min(2048, Math.max(128, Math.ceil(N / 500))) : 128,
+    },
     particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', noLimitFPS: false, ySort: false, maxVisibleRenderables: N },
     preRender: { skipCull: true, noLimitFPS: false },

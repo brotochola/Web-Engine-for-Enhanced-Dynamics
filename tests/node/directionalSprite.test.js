@@ -450,6 +450,9 @@ test('the logic worker resolves after the ticks and tells the entity once per ch
     _resolveBucketDirections: logic._resolveBucketDirections,
     _resolveForcedDirections: logic._resolveForcedDirections,
     _resolveListDirections: logic._resolveListDirections,
+    // WS-1: no scan kernel (the JavaScript loops).
+    _facingScan: null,
+    _facingScanTables: new Int32Array([-1, -1]),
     _entityThrew: () => assert.fail('threw'),
     // E-528: no type has a static onDirectionChanged.
     staticHooks: createStaticHookTables(256),
@@ -497,6 +500,9 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
     _resolveBucketDirections: logic._resolveBucketDirections,
     _resolveForcedDirections: logic._resolveForcedDirections,
     _resolveListDirections: logic._resolveListDirections,
+    // WS-1: no scan kernel (the JavaScript loops).
+    _facingScan: null,
+    _facingScanTables: new Int32Array([-1, -1]),
     _entityThrew: () => assert.fail('threw'),
   };
   RigidBody.vx.fill(40, 0, 4);
