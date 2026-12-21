@@ -143,6 +143,17 @@ import {
   staticFlowfieldFromJSON,
 } from './staticFlowfieldFile.js';
 import { onSceneReset, onSceneResetStatics } from '../util/sceneReset.js';
+import { FRAME_WALL } from './timeScale.js';
+
+/**
+ * A pending request's clock: the frame's wall time (E-174's FRAME_WALL, ms since the epoch), the wall clock where no
+ * frame loop runs. Its age is checked once a frame for each agent still waiting for its answer: a performance.now()
+ * there (170-320 ns) was 58 % of navStress' logic at 25 856 agents, for a retry of 250 ms.
+ */
+function pendingNowMs() {
+  const w = FRAME_WALL[0];
+  return w === w ? w : performance.timeOrigin + performance.now();
+}
 
 /**
  * SST-10: a static flowfield's cells in shared memory, copied there once on the page. Every worker's init message then
@@ -578,7 +589,7 @@ export class NavGrid {
   static _isPendingRequestFresh(entry, currentVersion) {
     if (!entry || typeof entry !== 'object') return false;
     if (entry.version !== currentVersion) return false;
-    return (performance.now() - entry.requestedAt) < this._PENDING_REQUEST_RETRY_MS;
+    return (pendingNowMs() - entry.requestedAt) < this._PENDING_REQUEST_RETRY_MS;
   }
 
   static _rememberPendingRequest(map, key, version) {
@@ -591,7 +602,7 @@ export class NavGrid {
     map.delete(key);
     map.set(key, {
       version,
-      requestedAt: performance.now(),
+      requestedAt: pendingNowMs(),
     });
   }
 
