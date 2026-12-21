@@ -116,6 +116,15 @@ export const LAMP_SHIFT = queryNumber('lampShift', 0);
 /** `?worldFloor=1`: a procedural floor (a worldRect layer) over the ground; `?worldFloorCache=0` paints it every frame (E-504). */
 export const WORLD_FLOOR = queryNumber('worldFloor', 0) === 1;
 export const WORLD_FLOOR_CACHE = queryNumber('worldFloorCache', 1) === 1;
+/**
+ * E-703: `?panX=` and `?panY=` (world px): the camera moves that far from the centre, evenly over `?panFrames=` frames
+ * (default 90), then holds; `?panFrom=end` starts it there instead, held from the first frame. The two captures of a
+ * cached worldRect floor (`?worldFloor=1`): the picture scrolled frame by frame against the one painted whole there.
+ */
+export const PAN_X = queryNumber('panX', 0);
+export const PAN_Y = queryNumber('panY', 0);
+export const PAN_FRAMES = Math.max(1, queryNumber('panFrames', 90));
+export const PAN_FROM_END = query('panFrom') === 'end';
 /** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: its shadow maps and light pass take the wide G-buffer ids. */
 export const IDS32 = queryNumber('ids32', 0) === 1;
 export const stressSceneConfig = {
@@ -275,6 +284,19 @@ export class DxCaptureScene extends Scene {
         DxCaptureShade.spawn({ x: 400 + i * 120, y: 300 + i * 40, alpha: SHADE_MESH_ALPHA });
       }
     }
-    Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
+    this.panFrame = PAN_FROM_END ? PAN_FRAMES : 0;
+    this.placeCamera();
+  }
+
+  /** The camera at the pan's frame (`?panX=`, `?panY=`): the centre at 0, the pan's end from PAN_FRAMES on. */
+  placeCamera() {
+    const k = Math.min(this.panFrame, PAN_FRAMES) / PAN_FRAMES;
+    Camera.centerOn(WORLD_W * 0.5 + PAN_X * k, WORLD_H * 0.5 + PAN_Y * k);
+  }
+
+  update() {
+    if ((PAN_X === 0 && PAN_Y === 0) || this.panFrame >= PAN_FRAMES) return;
+    this.panFrame++;
+    this.placeCamera();
   }
 }
