@@ -6,6 +6,30 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
+
+**The map is done (E-679).** Every stress scene was pushed until a frame missed 60 FPS, on the GTX 1650 and on the
+Radeon iGPU, with WebGL and with WebGPU (docs/internal/reports/EDGE_MAP_2026-12.md). Then the whole trace kit ran at
+each GTX edge on current code: a CPU profile of the worker that broke, its garbage, its deopts, its tiers and the GPU's
+draws. Most edges are WebAssembly kernels, Box2D or the scene's own code. Two were plain engine JavaScript.
+
+**Agents waiting for a path (E-704).** In the navigation scene, 58 % of logic's frame went to one check: is this
+agent's path request still fresh? Each waiting agent asked the clock (`performance.now()`, a few hundred nanoseconds)
+every frame. Now it reads the frame's own wall time, which the worker already keeps. Logic went from 10.0 to 3.2 ms a
+frame, and the scene holds 101 888 agents instead of 25 856.
+
+**A queue that did not help (E-705).** At the particle scene's edge, 63 % of the renderer went to the list of GPU
+particles to draw: one word per particle, written and sent again from the first call that changed. I made the list a
+queue on its ring, so that calls ending oldest first would only move its head. All the films looked the same, and the
+renderer did not get faster. In that scene each shot is two muzzle flashes that live 50 ms and sparks that live up to
+100 ms, mixed together. A flash ends while older sparks still live, so the first change is near the start of the list
+on almost every frame. A queue helps only effects that end in the order they were emitted, and those scenes are limited
+by the GPU, not the renderer. The change was not kept.
+
+**A scorch in the wrong place (N-723).** On WebGPU, LPC Blast's explosion marks also showed up at the top left of the
+world. A shared picture's changed rectangle was uploaded with its corner in the size argument, where WebGPU ignores
+it, so every rectangle landed at the texture's origin. The corner now goes in the destination's `origin`.
+
 ## Monday 21 December 2026 — A Floor That Scrolls Instead of Being Painted
 
 **The barrio's last look (DX-BARRIOS).** Parque Chas at its edges: 40 000 people by day on the GTX 1650, a whole

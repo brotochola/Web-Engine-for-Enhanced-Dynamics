@@ -3,7 +3,17 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.23.0):
+In the next release (since v0.24.0): nothing yet.
+
+In v0.24.0 (since v0.23.0):
+
+**In short.** Logic copies less of each frame for pre-render. The copy is a WebAssembly SIMD kernel, a position moves
+without its rotation, and still children, still bodies and a still world cost almost nothing (bunnyMark's logic −18 %
+and −13 %, parentStress −29 %). Box2D takes half the machine's logical CPUs by default, so a 2-core laptop holds more
+of Predator. A cached floor under a moving camera is shifted instead of painted again (the barrio's GPU frame −28 to
+−32 % on an integrated GPU). Agents waiting for a path stopped reading the clock (navStress holds four times the agents).
+The free camera keeps the point you move it to and eases its wheel zoom in one place. On WebGPU, explosion scorches are
+drawn where they hit. No API change.
 
 - **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
   (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
