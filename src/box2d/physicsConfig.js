@@ -10,6 +10,22 @@ const CONTACT_RING_FALLBACK_CAPACITY = 65536;
 const CONTACT_RING_MIN_CAPACITY = 256;
 
 /**
+ * E-663: Box2D's threads (the physics worker among them) when the game does not choose: half the logical CPUs, the
+ * physical cores where each runs two threads, from 1 to 4. All the engine's workers start on the vsync, so a pool
+ * thread takes a core another worker needs. On a 2-core / 4-thread laptop (i7-7500U) 2 threads held Predator's crowd
+ * 0.75 where 4 held 0.7 (4 broke on physics' tail), and tied with 4 in ballsHeavy and freeBodies (R-3039, R-3040). On a
+ * 16-thread Ryzen 7 4800H fewer than 4 lowered Predator's capacity (R-2873). `logicalCpus` 0 (unknown) gives 4.
+ * @param {number} logicalCpus navigator.hardwareConcurrency
+ * @returns {number}
+ */
+function defaultPhysicsWorkerCount(logicalCpus) {
+  var cpus = logicalCpus | 0;
+  if (cpus <= 0) return 4;
+  var half = cpus >> 1;
+  return half < 1 ? 1 : half > 4 ? 4 : half;
+}
+
+/**
  * What the physics worker simulates with. configDefaults.js PHYSICS_DEFAULTS
  * documents these keys and adds the engine-side ones (enabled, pools, fps).
  */
@@ -21,7 +37,8 @@ const PHYSICS_SIM_DEFAULTS = Object.freeze({
   lengthUnitsPerMeter: 100,
   contactSpeed: 1000,
   maximumLinearSpeed: 50000,
-  numberOfPhysicsWorkers: 4,
+  // This machine's (defaultPhysicsWorkerCount): every realm of one page reads the same count.
+  numberOfPhysicsWorkers: defaultPhysicsWorkerCount(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 0),
   contactRingCapacity: 'auto',
   // DX-QUERYHOOK: the physics queries a logic worker may ask a frame with the ...NextFrame calls ('auto': 1024 when a
   // type defines onPhysicsQuery, else none; the scene resolves it).
@@ -241,6 +258,7 @@ export {
   BOX2D_MAX_WORKERS,
   PHYSICS_SIM_DEFAULTS,
   defaultContactRingCapacity,
+  defaultPhysicsWorkerCount,
   defaultQueryRingCapacity,
   physicsWorkerCount,
   stepSpinPays,

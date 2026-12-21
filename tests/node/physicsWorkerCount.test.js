@@ -93,3 +93,17 @@ test('the bundle smoke page sets the current key', () => {
   assert.ok(!/box2dWorkerCount/.test(page));
   assert.match(page, /numberOfPhysicsWorkers: box2dWorkers > 0 \? box2dWorkers : 4/);
 });
+
+// E-663. With no count from the game, Box2D gets half the logical CPUs, 1 to 4: two threads held more of Predator than
+// four on a 2-core / 4-thread laptop and tied in the physics-bound scenes (R-3039, R-3040); four were best on 16 (R-2873).
+test('an unset worker count is half the logical CPUs, 1 to 4', () => {
+  const { defaultPhysicsWorkerCount, PHYSICS_SIM_DEFAULTS } = hostConfig;
+  const byCpus = [0, 1, 2, 3, 4, 6, 8, 12, 16, 32].map((n) => [n, defaultPhysicsWorkerCount(n)]);
+  assert.deepEqual(byCpus, [[0, 4], [1, 1], [2, 1], [3, 1], [4, 2], [6, 3], [8, 4], [12, 4], [16, 4], [32, 4]]);
+  assert.equal(defaultPhysicsWorkerCount(undefined), 4, 'unknown');
+  // This realm's default is its machine's, and the validator gives it to a config that sets none.
+  const here = defaultPhysicsWorkerCount(globalThis.navigator ? globalThis.navigator.hardwareConcurrency : 0);
+  assert.equal(PHYSICS_SIM_DEFAULTS.numberOfPhysicsWorkers, here);
+  assert.equal(validatePhysicsConfig(null, {}).numberOfPhysicsWorkers, here);
+  assert.equal(validatePhysicsConfig(null, { numberOfPhysicsWorkers: 3 }).numberOfPhysicsWorkers, 3, 'a set count stays');
+});
