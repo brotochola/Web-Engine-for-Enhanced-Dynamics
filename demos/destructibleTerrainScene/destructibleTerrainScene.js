@@ -53,7 +53,6 @@ export class DestructibleTerrainScene extends Scene {
     },
 
     physics: {
-      numberOfPhysicsWorkers: 4,
       subStepCount: 4,
       noLimitFPS: false,
       gravity: { x: 0, y: 1800 },

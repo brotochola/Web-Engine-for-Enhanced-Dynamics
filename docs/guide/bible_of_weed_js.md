@@ -1006,7 +1006,8 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 | `customWorkerHost` | 0..8 | A game's own worker class (`static customWorkers`), off the frame's path: no frame waits for it |
 | `AudioMixerProcessor` (worklet) | 1 | Real-time PCM mixing on the audio thread via SAB |
 
-Box2D spreads each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them). How a
+Box2D spreads each step over `physics.numberOfPhysicsWorkers` threads (the physics worker among them; by default half the
+machine's logical CPUs, 1 to 4: 2 on a 2-core / 4-thread laptop, 4 from 8 logical CPUs up). How a
 frame flows between the workers, and what each one reads and writes: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md).
 
 ---

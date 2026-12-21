@@ -26,7 +26,8 @@ writer, so the hot paths take no locks.
 | `audioMixerProcessor`      |     1 | No             | An AudioWorklet on the browser's audio thread that mixes the sounds                       |
 | `customWorkerHost`         |  0..8 | **Yes**        | A game's own worker class (`static customWorkers`), off the frame's path                   |
 
-Box2D splits each step over `physics.numberOfPhysicsWorkers` threads (default 4, the physics worker among them); the
+Box2D splits each step over `physics.numberOfPhysicsWorkers` threads (the physics worker among them; by default half the
+machine's logical CPUs, 1 to 4: 2 on a 2-core / 4-thread laptop, 4 from 8 logical CPUs up); the
 others only solve. Short-lived workers also run while a scene loads (the atlas worker packs the atlas, a tilemap worker
 parses each Tiled map), and `weed-sw.js`, a service worker, adds the headers SharedArrayBuffer needs on hosts that
 cannot send them. None of these takes part in a frame.
