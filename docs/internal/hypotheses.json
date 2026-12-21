@@ -33386,6 +33386,22 @@
       ],
       "statusText": "Filed 2026-12-21 from DX-BARRIOS' final pass (E-504's own next: a camera that pans re-paints only the strip that comes into view).",
       "next": "Paint the cached target at the camera snapped to whole screen pixels (the sprites already snap with a nearest atlas, N-302), keep two targets, and when only the position moved copy the old one shifted by the whole-pixel delta and paint the exposed strips (the paint mesh over strip rectangles in world space); zoom, roll, canvas, uniforms or pictures changed: paint whole, as now. Captures: the scrolled picture against a whole paint at the same snapped camera, 0 pixels apart (WebGL, WebGPU, both GPUs); then glFrameRecorder on the barrio (pan=40) on both GPUs, and the Radeon's view edge (runCapacity barrioView)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [
+        "R-3053"
+      ],
+      "result": "",
+      "kind": "bug",
+      "area": "render webgpu",
+      "status": "kept-hygiene",
+      "id": "N-723",
+      "title": "On WebGPU a Layer.updateTexture rectangle went up at the picture's top left: lpcBlast's scorch drawn in blocks there",
+      "aliases": [],
+      "statusText": "Seen by the owner 2026-12-21 03:37 in lpcBlast ?backend=webgpu (the map addendum's run): explosion scorch in wrong places, blocks with straight edges at the top left.",
+      "next": "Fixed in 3ffcb929: the corner in writeTexture's destination origin."
     }
   ],
   "records": [
@@ -61748,6 +61764,15 @@
       "title": "DX-BARRIOS closed: the final pass done (R-3050), E-703 kept from it",
       "verdict": "kept",
       "text": "Closed: the plan's last stage, the final pass on this PC (GTX 1650 + Radeon iGPU), is done. R-3050 holds its findings: the people edge is physics' and spatial's, as on every crowd scene, and those go to stage 4 of BACKLOG_END_PLAN; the floor was half the GPU frame. Of the pass's findings only the floor met the bar (a frame lost or a gain of 10 % or more): E-703 kept (R-3051, c777ba00), the barrio's GPU frame under a drifting camera -28 % on the Radeon with WebGL and -32 % with WebGPU. The relief costs nothing measurable; the demo's walkingLook allocations (GC 3-6 % of a logic worker) stay noted, under the bar. R-1335 (the houses' outer outline) stays the owner's, outside main."
+    },
+    {
+      "id": "R-3053",
+      "date": "2026-12-21",
+      "time": "03:48",
+      "timeFrom": "recorded",
+      "title": "WebGPU picture rectangles at their place: writeTexture's origin (lpcBlast's scorch)",
+      "verdict": "kept",
+      "text": "Fixed (3ffcb929). uploadSharedImage passed the rectangle's x and y inside writeTexture's copy size, where WebGPU ignores them, so every Layer.updateTexture rectangle on WebGPU landed at (0, 0) of the picture; compute layers' picture uploads share the path. WebGL and whole-picture uploads were right, which is why it stayed hidden until lpcBlast and Blastforge drew on WebGPU (12a416cf). The corner now goes in the destination's origin. A stand-in queue with WebGPU's copy rules (tests/node/sharedTextureUploadGpu.test.js) puts packed and direct rectangles at their place; both cases fail on the old code. lpcBlast ?backend=webgpu filmed beside HEAD on the GTX: the top-left corner's mean brightness 26 / 41 / 7 across the film before, 15 / 15 / 14 after; test:node 5361/5361, test:demos 228/228."
     }
   ],
   "leads": [
