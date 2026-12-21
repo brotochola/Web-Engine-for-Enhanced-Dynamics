@@ -34,6 +34,17 @@ lanes that each still branch. Misc went from 10.8 to 8.4 ms a frame (−22 %) at
 **Water that is all on screen (WS-8).** LiquidFun's particles off the screen could be culled four at a time, but in the
 water scene the camera sees the whole tank: none is off screen. The kernel was never written.
 
+**Baking the atlas's normal maps in C (WS-9).** When a scene loads, the atlas bakes each sprite's maps: it fixes the
+outline of the height map, then derives the normals from the heights pixel by pixel. Both loops now run in a
+WebAssembly kernel, four pixels of a row at a time, and write the same bytes as before. A cold bake of the heights set
+went from 330 to 230 ms (−30 %): the outline fix from 44 to 14 ms, the normals from 111 to 45 ms. Copying the normals
+out of the kernel cost as much as computing them, so the page reads them where the kernel left them.
+
+**A neighbour test that was not worth its own export (WS-10).** The spatial worker's gather could test four ids' ranges
+at a time. It was 11 % faster in the dense case but a little slower with Boids in every run, and the whole spatial
+frame did not move. It was not kept.
+
+
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
 
 **The map is done (E-679).** Every stress scene was pushed until a frame missed 60 FPS, on the GTX 1650 and on the

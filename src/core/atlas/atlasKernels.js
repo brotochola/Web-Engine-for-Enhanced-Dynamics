@@ -1,11 +1,13 @@
-// The atlas's WebAssembly kernels (E-604 the packer, E-605 the frame scan) are in engine.wasm. The page compiles it once and
-// sends the module to the atlas worker (assetWorkerClient.js): this file never names engine.wasm, which would put a second
-// copy of it in the worker's bundle. A pack without a worker (the inspector, the bake) uses the page's own.
+// The atlas's WebAssembly kernels (E-604 the packer, E-605 the frame scan, WS-9 the bake's pixel loops) are in
+// engine.wasm. The page compiles it once and sends the module to the atlas worker (assetWorkerClient.js): this file never
+// names engine.wasm, which would put a second copy of it in the worker's bundle. A pack without a worker (the inspector,
+// the bake) uses the page's own.
 //
-// Each kernel has an instance and a memory of its own (a sheet's pixels, a bin), made for a build and let go after it.
+// Each kernel has an instance and a memory of its own (a sheet's pixels, a bin, a frame's maps), made for a build and let
+// go after it.
 
-/** An instance each: maxRectsPacker.js's bin, frameScan.js's sheet. */
-const NAMES = ['packer', 'frameScan'];
+/** An instance each: maxRectsPacker.js's bin, frameScan.js's sheet, bakeLoops.js's frame. */
+const NAMES = ['packer', 'frameScan', 'bake'];
 /** The most pages the kernels' memory import takes (wasm/modules.json maxMemoryPages). */
 const MAX_PAGES = 32768;
 const PAGE_BYTES = 65536;

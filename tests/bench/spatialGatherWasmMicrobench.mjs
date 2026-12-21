@@ -29,10 +29,11 @@
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/spatialGatherWasmMicrobench.mjs --variants base,wasm,ordered --rounds 5
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/spatialGatherWasmMicrobench.mjs --variants wasm,wasm-f32,wasm-f32x4 --rounds 5
- *   node tests/bench/spatialGatherWasmMicrobench.mjs --variant wasm [--config predator|rebuild] [--check] [--output path]
+ *   node tests/bench/spatialGatherWasmMicrobench.mjs --variant wasm [--config predator|rebuild|boids] [--check] [--output path]
  *
  * predator: Predator's spatial settings (skin 0.01, 30 frames, stagger 15) and drift, 3 workers.
  * rebuild: every list rebuilt every frame (skin 0, stagger 1): the gather's own cost.
+ * boids: rebuild in Boids' regime, small cells of about two ids (spatialGatherSnapshot.mjs GATHER_CONFIGS).
  * --check: the checksum frames only, no timing.
  * --cell-ids (E-295's ceiling): the entities numbered in home-cell order (setupSpatialKernel's cellOrderIds), so
  *   neighbours' poses, markers and rows sit near each other, as a layout that kept entities by place would hold them.
@@ -42,6 +43,7 @@
 import { Grid } from '../../src/core/grid.js';
 import { isCli, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import { lockstepGather, loadGatherF32, newGatherStats } from './spatialGatherTolerance.mjs';
+import { GATHER_CONFIGS } from './spatialGatherSnapshot.mjs';
 import { setupSpatialKernel } from './spatialWorkerMicrobench.mjs';
 import { machineState, wasmTier } from './wasmKernelHelpers.mjs';
 
@@ -64,7 +66,7 @@ async function main() {
   const config = String(args.config || 'predator');
   const v = GATHER_VARIANTS[variant];
   if (!v) throw new Error(`unknown variant ${variant} (${Object.keys(GATHER_VARIANTS).join(', ')})`);
-  const spatial = config === 'rebuild' ? { neighborReuseSkin: 0, neighborTickInterval: 1 } : config === 'predator' ? {} : null;
+  const spatial = GATHER_CONFIGS[config];
   if (!spatial) throw new Error(`unknown config ${config}`);
   const perCell = args['per-cell'] !== undefined ? { maxEntitiesPerCell: Number(args['per-cell']) } : {};
   const k = await setupSpatialKernel({
