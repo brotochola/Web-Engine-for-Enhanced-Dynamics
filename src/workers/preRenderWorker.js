@@ -431,10 +431,14 @@ class PreRenderWorker extends AbstractWorker {
         this._displayPoseOut = Float64Array.of(0, 0, 1, 0);
         // N-678: what an entity's attached decorations and its light's halo are drawn at this frame (_drawnPose: the
         // pose its sprite was collected at): [x, y, rotC, rotS, z]; per entity, the main collector's row of its sprite or
-        // piece root this frame (valid below _rowsIndexedTo, which _indexRows moves as the collect writes rows; sized
-        // with the first frame that reads one).
+        // piece root this frame (the collect's region of the memory, bound at init; a row is its entity's only while it
+        // is below _renderableCount and holds that entity). E-702: the collect kernel writes it beside each row in a
+        // frame whose collect follows one that asked a drawn pose (_rowIndexAsked), and _writeRenderable beside each row
+        // the JS writes; in another frame _indexRows builds it from the rows below _rowsIndexedTo as _drawnPose needs it.
         this._drawnPoseOut = Float64Array.of(0, 0, 1, 0, 0);
         this._spriteRowOf = EMPTY_I32;
+        this._rowIndexByKernel = false;
+        this._rowIndexAsked = false;
         this._rowsIndexedTo = 0;
         this.backpressure = true;
 
@@ -903,6 +907,10 @@ class PreRenderWorker extends AbstractWorker {
         // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
         // memory (the scene lays them out whenever the emit reads sprites or glows).
         this._collectWasm = collectBound;
+        // E-702: the row index the collect writes (_drawnPose's), an entity's row of the main collector this frame.
+        this._spriteRowOf = collectLayout
+            ? new Int32Array(emitBuffer, collectLayout.rowOfByte, collectLayout.entities | 0)
+            : EMPTY_I32;
         // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
         this._capture = collectLayout
             ? bindCapture(data.renderQueueMemory.buffer, collectLayout.logicPoseHeaderByte | 0, collectLayout.logicPoseBytes,
@@ -1179,6 +1187,7 @@ class PreRenderWorker extends AbstractWorker {
         this.shadowsUpdatedThisFrame = 0;
         this._renderableCount = 0;
         this._rowsIndexedTo = 0;
+        this._rowIndexByKernel = false;
         this._entitySortY = this._entityYSort();
         this._decorationZoomAlpha = decorationZoomAlpha(this._frameCameraZoom, this.decorationFadeStartZoom, this.decorationHideZoom);
         this._emitWriteCount = 0;
@@ -1529,6 +1538,9 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRefused('the render-queue memory has no collect regions');
             return;
         }
+        // E-702: the kernel writes the row index while drawn poses are asked (some were since the last collect).
+        this._rowIndexByKernel = this._rowIndexAsked;
+        this._rowIndexAsked = false;
         if (!writeCollectColumns(this._collectWasm, this, Transform, SpriteRenderer, Collider, ShadowCaster)) {
             this._collectRefused('a column it reads is outside the render-queue memory');
             return;
@@ -1881,14 +1893,18 @@ class PreRenderWorker extends AbstractWorker {
      * with an entity (its attached decorations' parent row, its light's halo) takes this, not a read of its own: logic and
      * physics run beside pre-render's frame (E-661), so a later read of Transform could see their next frame, and the
      * decoration and the halo drew a frame ahead of their sprite. For a body the latched pose, never Box2D's live heap.
+     * E-702: its row from the row index (_spriteRowOf: the last row of its sprite or piece root written this frame), which
+     * the collect kernel writes beside each row in a frame after one that asked this (_rowIndexAsked), else _indexRows
+     * builds here. An entry an earlier frame left names a row this frame did not write for it.
      * @param {number} e
      * @param {Float64Array} out
      */
     _drawnPose(e, out) {
-        if (this._renderableCount > this._rowsIndexedTo) this._indexRows();
+        this._rowIndexAsked = true;
+        if (!this._rowIndexByKernel && this._renderableCount > this._rowsIndexedTo) this._indexRows();
         const rowOf = this._spriteRowOf;
         const r = e < rowOf.length ? rowOf[e] : -1;
-        if (r >= 0 && r < this._rowsIndexedTo && this._renderableIndex[r] === e) {
+        if (r >= 0 && r < this._renderableCount && this._renderableIndex[r] === e) {
             const t = this._renderableType[r];
             if (t === 0 || t === 6) {
                 out[0] = this._collectPx[r];
@@ -1905,13 +1921,13 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * N-678. The main collector's rows written since the last call, each sprite's or piece root's under its entity in
-     * _spriteRowOf (a row an entity: other layers go to their own collectors). Runs only in a frame that draws something
-     * with an entity (_drawnPose's first call), once over each row.
+     * _spriteRowOf (a row an entity: other layers go to their own collectors), in a frame whose collect kernel did not
+     * write them (E-702: the first frame that asks a drawn pose after frames that asked none). Runs only in a frame that
+     * draws something with an entity (_drawnPose), once over each row.
      */
     _indexRows() {
         const to = this._renderableCount;
-        let rowOf = this._spriteRowOf;
-        if (rowOf.length < this.globalEntityCount) rowOf = this._spriteRowOf = new Int32Array(this.globalEntityCount);
+        const rowOf = this._spriteRowOf;
         const type = this._renderableType;
         const index = this._renderableIndex;
         for (let r = this._rowsIndexedTo; r < to; r++) {
@@ -2130,6 +2146,9 @@ class PreRenderWorker extends AbstractWorker {
             this._collectRotS[writeIdx] = pose[3];
             this._collectZ[writeIdx] = Transform.z[index];
             this._notePose(writeIdx);
+            // E-702: its row in the row index, as the collect kernel stores the rows it writes (_drawnPose).
+            const rowOf = this._spriteRowOf;
+            if (index < rowOf.length) rowOf[index] = writeIdx;
             // Drawn Y, whole pixels. A raw pose[1] key changes bits on a
             // fraction of a pixel and the painter swaps two sprites that
             // did not cross. Read only under Y-sort (E-98), and by an Adobe root's pieces.
@@ -2568,6 +2587,9 @@ class PreRenderWorker extends AbstractWorker {
         const pz = this._collectZ;
         const rowIndex = this._renderableIndex;
         const rowType = this._renderableType;
+        // E-702: the collect's row index (_drawnPose's), and the rows this frame wrote: it writes none.
+        const rowOf = this._spriteRowOf;
+        const rows = this._renderableCount;
         const sortY = this._entitySortY;
         let moved = false;
         // E-687, E-688: the z and turn words of the rows it writes, or-ed (N-722: into _poseSeen once, after the loop).
@@ -2594,9 +2616,8 @@ class PreRenderWorker extends AbstractWorker {
             cp[at + 1] = y;
             cp[at + 2] = rc;
             cp[at + 3] = rs;
-            const rowOf = this._spriteRowOf;
             const r = c < rowOf.length ? rowOf[c] : -1;
-            if (r < 0 || r >= this._rowsIndexedTo || rowIndex[r] !== c) continue;
+            if (r < 0 || r >= rows || rowIndex[r] !== c) continue;
             const type = rowType[r];
             if (type !== 0 && type !== 6) continue;
             const z = from[4] + loc[t + 2];
@@ -2673,7 +2694,8 @@ class PreRenderWorker extends AbstractWorker {
         this._emitWriteCount = writeCount;
         this._renderableCount = 0;
         this._poseSeen = 0;
-        // N-678: the emit moved rows up over others; no row is read as an entity's drawn pose past here.
+        // N-678: the emit moved rows up over others; no row is read as an entity's drawn pose past here (none is below
+        // the count).
         this._rowsIndexedTo = 0;
     }
 

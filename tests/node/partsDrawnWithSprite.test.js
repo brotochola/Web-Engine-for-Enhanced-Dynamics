@@ -7,9 +7,11 @@
 //
 // Logic's tick is put where its thread put it: after the collect wrote the sprite's row, before the halo's row and the
 // parents list. It moves the mover 20 px right and 10 px down, turns it a quarter and lifts it 4 px.
+// E-702: the sprite's row written by the collect kernel too, which stores it in the row index _drawnPose reads.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
@@ -102,6 +104,8 @@ async function setup() {
   Transform.rotC = new Float32Array(m.buffer, pose + 12 * N, N);
   Transform.rotS = new Float32Array(m.buffer, pose + 16 * N, N);
   Transform.z = new Float32Array(m.buffer, m.layout.collect.transformByte, N);
+  // In the memory too, as the collect kernel reads it (E-702's frames through the kernel).
+  Transform.active = new Uint8Array(m.buffer, m.layout.collect.transformByte + 4 * N, N);
   if (!w._emitWasm || !w._emitWasm.texturesReady) throw new Error('the emit kernel did not bind');
   for (let i = 0; i < N; i++) {
     Transform.active[i] = 1;
@@ -150,10 +154,41 @@ function logicTick() {
 }
 
 /**
- * One frame of pre-render's, in update()'s order: the sprite's collect, the light's halo (_collectEntityGlow, at the end
- * of the entities' collect), the parents list, the emit. `between` runs after the sprite's row is written.
+ * E-702: the entities' collect as update() runs it, through the collect kernel (the cull off), which writes the sprite's
+ * row and, as a drawn pose was asked since the collect before, its entry in the row index; `between` runs where logic's
+ * tick lands, after the kernel and before the halo pass that ends the collect (_collectEntityGlow). The index starts with
+ * a stale entry for the mover.
  */
-function frame(w, between) {
+function collectByKernel(w, between) {
+  const visualRange = Collider.visualRange;
+  const glow = Object.getPrototypeOf(w)._collectEntityGlow;
+  w.cameraData = new Float32Array(16);
+  w._skipCullMode = 1;
+  // The scene has no Collider columns in the memory.
+  Collider.visualRange = null;
+  w._spriteRowOf[E] = 5;
+  w._collectEntityGlow = function (...a) {
+    between();
+    return glow.apply(this, a);
+  };
+  try {
+    w.collectVisibleEntities();
+  } finally {
+    delete w._collectEntityGlow;
+    Collider.visualRange = visualRange;
+  }
+  assert.equal(w._collectTableWritten, true, 'the kernel took the frame');
+  assert.equal(w._rowIndexByKernel, true, 'a drawn pose was asked: the kernel writes the row index');
+  assert.equal(w._spriteRowOf[E], 0, 'the kernel indexed the sprite\'s row');
+  assert.equal(w._rowsIndexedTo, 0, 'the JS did not walk the rows');
+}
+
+/**
+ * One frame of pre-render's, in update()'s order: the sprite's collect, the light's halo (_collectEntityGlow, at the end
+ * of the entities' collect), the parents list, the emit. `between` runs after the sprite's row is written. `kernel`: the
+ * sprite's row by the collect kernel (collectByKernel), else by the JS (collectRenderable).
+ */
+function frame(w, between, kernel = false) {
   const lights = Query.queryActiveEntities;
   const counts = DecorationPool._attachedDecorationCount;
   Query.queryActiveEntities = () => Uint32Array.of(E);
@@ -163,9 +198,13 @@ function frame(w, between) {
     w.selectWriteBuffers();
     w._renderableCount = 0;
     w._bindCollectPoses();
-    w.collectRenderable(0, E);
-    between();
-    w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
+    if (kernel) {
+      collectByKernel(w, between);
+    } else {
+      w.collectRenderable(0, E);
+      between();
+      w._collectEntityGlow(Transform.x, Transform.y, 1, 0, 0, 0, 1000, 0, 1000);
+    }
     w._poseLists.writeParentPoses();
     w._poseLists.writeLightPoses();
     w.buildRenderQueue(1000 / 60);
@@ -250,4 +289,26 @@ test('N-687: a light\'s pose for its pool is where its entity\'s sprite was coll
   logicTick();
   const next = frame(w, () => {});
   assert.deepEqual(next.light, [240, 220, 0, 1], 'the next frame: where the sprite is drawn then');
+});
+
+test('E-702: with the sprite\'s row written by the collect kernel, its halo, its parent row and its light\'s pose stand at it, though logic moved it since', async () => {
+  // The row index is the kernel's (stored beside the row), not one the JS builds from the rows: a drawn pose was asked
+  // the frame before.
+  const w = await setup();
+  w._rowIndexAsked = true;
+  const { sprite, halo, parent, light } = frame(w, logicTick, true);
+  const P = PARENT_POSE;
+  assert.deepEqual([sprite.x, sprite.y, sprite.rotC, sprite.rotS, sprite.z], [200, 200, 1, 0, 0], 'the sprite: the pose it was collected at');
+  assert.deepEqual([halo.x, halo.y, halo.z], [200 + LIGHT_OFFSET_X, 200, 0], 'the halo: the light\'s offset from the sprite\'s pose');
+  assert.deepEqual([parent[P.X], parent[P.Y], parent[P.ROT_C], parent[P.ROT_S], parent[P.Z]], [200, 200, 1, 0, 0],
+    'its decorations\' parent: the sprite\'s pose and z');
+  assert.deepEqual(light, [200, 200, 1, 0], 'its light\'s pool: the sprite\'s pose');
+  // The next frame (the first asked its drawn poses), the mover where logic's ticks left it (turned a quarter: the halo's
+  // offset points down).
+  logicTick();
+  const next = frame(w, () => {}, true);
+  assert.deepEqual([next.sprite.x, next.sprite.y, next.sprite.z], [240, 220, 8]);
+  assert.deepEqual([next.halo.x, next.halo.y, next.halo.z], [240, 220 + LIGHT_OFFSET_X, 8]);
+  assert.deepEqual([next.parent[P.X], next.parent[P.Y], next.parent[P.ROT_S], next.parent[P.Z]], [240, 220, 1, 8]);
+  assert.deepEqual(next.light, [240, 220, 0, 1]);
 });

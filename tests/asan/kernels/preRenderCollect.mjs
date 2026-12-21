@@ -56,6 +56,8 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
     ['oY', Float32Array, maxItems], ['oType', Uint8Array, maxItems], ['oIndex', Int32Array, maxItems],
     ['oX', Float32Array, maxItems], ['oPy', Float32Array, maxItems], ['oRc', Float32Array, maxItems], ['oRs', Float32Array, maxItems],
     ['oZ', Float32Array, maxItems],
+    // E-702: the row index the collect writes beside each row, one int32 an entity.
+    ['rowOf', Int32Array, n],
   ];
   const v = {};
   for (const [name, Ctor, len] of parts) v[name] = len > 0 || name.startsWith('frame') ? session.alloc(Ctor, len, name) : null;
@@ -91,6 +93,7 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
   pre._collectZ = v.oZ;
+  pre._spriteRowOf = v.rowOf;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   const layout = {
@@ -346,7 +349,7 @@ function collectCase(S, c, k) {
       };
       const roots = Uint16Array.from({ length: n }, (_, i) => n - 1 - i);
       const v = m.views;
-      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ];
+      const outputs = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs, v.oZ, v.rowOf];
       const run = (fns) => {
         for (const o of outputs) bytesOf(o).fill(0);
         bytesOf(kernel.results).fill(0xa5);
@@ -373,7 +376,7 @@ function collectCase(S, c, k) {
       if (asanCalls === 0) mismatch = 'the worker called no kernel';
       else if (got.state !== want.state) mismatch = `the collectors' counts differ: ${got.state} / the shipped kernel ${want.state}`;
       else {
-        const names = ['y', 'type', 'index', 'x', 'pose y', 'rotC', 'rotS', 'z'];
+        const names = ['y', 'type', 'index', 'x', 'pose y', 'rotC', 'rotS', 'z', 'row index'];
         for (let i = 0; i < outputs.length && !mismatch; i++) {
           const at = firstDifference(got.outs[i], want.outs[i]);
           if (at >= 0) mismatch = `the collector's ${names[i]} column differs from the shipped kernel's at byte ${at}`;
