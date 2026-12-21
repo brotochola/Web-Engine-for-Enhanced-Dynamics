@@ -33527,11 +33527,12 @@
       "date": "2026-12-21",
       "refs": [],
       "records": [
-        "R-3063"
+        "R-3063",
+        "R-3064"
       ],
       "result": "",
       "kind": "speed",
-      "status": "blocked",
+      "status": "open",
       "id": "E-711",
       "area": "logic",
       "title": "A .lpc action's step events: a next-event time per character, and the scan in the kernel (logic; no number on record; stops after the premise for a design review)",
@@ -62085,6 +62086,15 @@
       "commits": [
         "2821a13e"
       ]
+    },
+    {
+      "id": "R-3064",
+      "date": "2026-12-21",
+      "time": "15:53",
+      "timeFrom": "recorded",
+      "title": "WS-6 unblocked by the owner: build the next-event column and the SIMD scan, fastest exact form; the onAnimationEvent API and DX stay as they are",
+      "verdict": "note",
+      "text": "Owner, 2026-12-21: build WS-6, as fast as it can be. The public API and DX stay exactly as they are: the onAnimationEvent hook, with no polling method.\n\n- The alternatives we discussed and set aside:\n  - A level poll such as doesFrameHaveEvent(i) in the tick. An event step lasts 55 to 160 ms in m01, which is 3 to 10 ticks, so the poll fires several times. A frame longer than the step misses the event.\n  - An edge poll, passed(i, name).\n- The design in R-3063 is unblocked: a next-event column appended to LpcAnimComponent.ARRAY_SCHEMA, an internal column like eventStart and eventUnits, plus the SIMD kernel.\n- The lane also measures an early skip of clips with no event at all. Today such a clip still costs 5.35 of the 6.43 ms at 100 000 characters.\n- It runs in the ws/logic lane after WS-4 and reuses wasm/animScan.c. WS-5 moved to a lane of its own (ws/screen)."
     }
   ],
   "leads": [

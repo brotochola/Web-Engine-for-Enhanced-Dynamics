@@ -11,7 +11,7 @@ Written 2026-12-21 at the owner's ask; started the same day. Rows `WS-1` to `WS-
 | WS-3 (bullet_tick moves four bullets at a time in an empty cell, misc) | kept (as a scalar test) | R-3062 | misc 10.79 -> 8.42 ms (-22 %) in bulletStormScene at 150 000 bullets |
 | WS-4 (the animation-end pass skips what cannot end, logic) | open | | |
 | WS-5 (onScreenEnter / onScreenExit: the kernel finds who crossed the edge, logic) | open | | |
-| WS-6 (a .lpc action's step events: a next-event time per character, logic) | blocked (waits for review) | R-3063 | today 6.43 ms a frame at 100 000 characters; the design expects about 0.5 ms; needs a new LpcAnimComponent column (a types change) |
+| WS-6 (a .lpc action's step events: a next-event time per character, logic) | open (the owner unblocked it on 2026-12-21: build it, fastest exact form, API unchanged) | R-3063, R-3064 | today 6.43 ms a frame at 100 000 characters; the design expects about 0.5 ms |
 | WS-7 (pre-render places the children of drawn parents in a kernel) | blocked (waits for review) | R-3060 | place 0.28 ms + compose 0.36 ms at 12 000 children, 27 % of pre-render's step |
 | WS-8 (LiquidFun's particles off the screen culled four at a time, pre-render) | dropped (Gate 1) | R-3059 | 0.0 % of particles off screen; the gate needs 30 % |
 | WS-9 (the atlas bake's pixel loops in a SIMD kernel, load time) | open | | |
