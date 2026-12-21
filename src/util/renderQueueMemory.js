@@ -293,6 +293,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
     const memory = place ? place.memory : new WebAssembly.Memory({ initial: map.pages, maximum: map.pages, shared: true });
     // N-701: the logic capture's header starts with no frame (a block of Box2D's memory may hold a last scene's words).
     if (collect) new Uint8Array(memory.buffer, r.logicPoseHeader.byte, r.logicPoseHeader.bytes).fill(0);
+    // WS-5: every entity off screen, as a scene's buffer of its own starts (the same reason).
+    if (collect) new Uint8Array(memory.buffer, r.screenSeen.byte, r.screenSeen.bytes).fill(0);
     return {
       memory,
       buffer: memory.buffer,
@@ -591,6 +593,8 @@ function collectLayout(r, collect) {
           events: collect.visibility.events | 0,
         }
       : null,
+    // WS-5: the screen pass's seen bytes (screenScanClient.js screenSeenView), -1 without a listener class.
+    screenSeenByte: block(r.screenSeen),
   };
 }
 

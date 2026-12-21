@@ -7,7 +7,7 @@
 /** The ids a kernel call takes: a chunk of the list (and the most it writes to `out`). */
 export const SCAN_CHUNK = 4096;
 /** Column tables a slice holds (a kernel's table for one component), and each one's u32 slots. */
-export const SCAN_TABLES = 4;
+export const SCAN_TABLES = 8;
 export const SCAN_TABLE_SLOTS = 16;
 
 /** A cache line: `ids` and `out` each start on one, a line past the end of what comes before. */
