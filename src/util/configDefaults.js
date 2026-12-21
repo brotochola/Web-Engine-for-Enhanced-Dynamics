@@ -345,7 +345,10 @@ export const PHYSICS_DEFAULTS = Object.freeze({
   contactSpeed: SIM.contactSpeed,
   /** Hard linear speed clamp (px/s). */
   maximumLinearSpeed: SIM.maximumLinearSpeed,
-  /** Box2D solver workers, including the physics worker. Clamped to BOX2D_MAX_WORKERS. */
+  /**
+   * Box2D solver workers, including the physics worker. Clamped to BOX2D_MAX_WORKERS. Unset: half the machine's logical
+   * CPUs, 1 to 4 (defaultPhysicsWorkerCount, E-663): 2 on a 2-core / 4-thread laptop, 4 from 8 logical CPUs up.
+   */
   numberOfPhysicsWorkers: SIM.numberOfPhysicsWorkers,
   /**
    * SPMC contact/sensor/hit event ring capacity. 'auto' (default, N-478) sizes it from the scene's

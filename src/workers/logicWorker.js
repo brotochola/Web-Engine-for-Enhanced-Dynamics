@@ -31,7 +31,7 @@ import {
 } from '../core/entityHooks.js';
 import { Joint } from '../core/joint.js';
 import { FSM } from '../core/fsm.js';
-import { HAS_BODY, HAS_COLLIDER, noteEntityType, typeBitsOf } from '../core/entityTypes.js';
+import { noteEntityType, typeBitsOf } from '../core/entityTypes.js';
 import { Mouse } from '../core/mouse.js';
 import {
   Transform,
@@ -4544,9 +4544,9 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * N-701: where Transform's columns the capture copies are (bound again when Transform's columns are), and the
-   * scene's class ranges it looks for live entities in (setCaptureRanges). E-692: with its marks; a class with a body
-   * (physics moves it, unmarked) or of no known type is copied whole, and the next captures copy every live pose (the
-   * columns bound again may hold moves no mark tells of).
+   * scene's class ranges it looks for live entities in (setCaptureRanges). E-692: with its marks; a class of no known
+   * type is copied whole, and the next captures copy every live pose (the columns bound again may hold moves no mark
+   * tells of). E-695: a class with a body by its marks too: physics marks the bodies it moved (markMovedForCapture).
    */
   _bindCaptureSources() {
     this._captureX = Transform.x;
@@ -4557,7 +4557,7 @@ class LogicWorker extends AbstractWorker {
     if (sources === null) return;
     const classes = this.registeredClasses.map((c) => {
       const bits = typeBitsOf(c.entityType);
-      return { startIndex: c.startIndex, endIndex: c.endIndex, copyWhole: bits === 0 || (bits & (HAS_BODY | HAS_COLLIDER)) !== 0 };
+      return { startIndex: c.startIndex, endIndex: c.endIndex, copyWhole: bits === 0 };
     });
     setCaptureRanges(this._capture, classes);
     wholeCaptures(this._capture);

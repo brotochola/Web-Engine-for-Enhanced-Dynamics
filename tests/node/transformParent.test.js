@@ -240,9 +240,14 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
       // E-699: then the turned marks (rotation and z), a byte each on 8 bytes.
       assert.equal(Transform._poseTurned.byteOffset, lifeEndEnd + 2 * ((n + 7) & ~7), 'the turned marks after the pending slots');
       assert.equal(Transform._poseTurned.length, n);
-      const end = Transform._poseTurned.byteOffset + ((n + 7) & ~7);
+      // E-701: then the pending summary, a byte a chunk of 4 096 entities, on 8 bytes.
+      const chunks = Math.ceil(n / 4096);
+      assert.equal(Transform._posePendingChunks.byteOffset, lifeEndEnd + 3 * ((n + 7) & ~7), 'the summary after the turned marks');
+      assert.equal(Transform._posePendingChunks.length, chunks);
+      const end = Transform._posePendingChunks.byteOffset + ((chunks + 7) & ~7);
       assert.equal(end, sab.byteLength, 'the region ends the block getBufferSize sized');
-      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4 + 3 * ((n + 7) & ~7));
+      assert.equal(linkRegionLayout(n).bytes,
+        LINK_WORDS * 4 + n * 16 + LINK_ORPHAN_CAP * 4 + 3 * ((n + 7) & ~7) + ((chunks + 7) & ~7));
     }
   } finally {
     bindEntityIdWidth(16);

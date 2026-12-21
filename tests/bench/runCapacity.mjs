@@ -43,6 +43,9 @@
  * all draw on the same one. --warmup-ms, --duration-ms; --budget-ms (16.7), --fps-min (59), --tail p99|p95; --start,
  * --min, --max, --step, --growth (2), --resolution (0.05), --confirm (1), --max-trials (16); --json <file> (default
  * tests/results/capacity-runs/<stamp>/<scene>.json, beside each run's own JSON; raw results are not kept).
+ * On Windows each run also samples the processor's clock and the hottest thermal zone (cpuClock.mjs): its line and its
+ * trial say "clock 55 % of base (low 48), 97 °C, THROTTLED" when heat or power held the run under 70 % of base, and the
+ * summary warns; --no-cpu-clock leaves the sampler off.
  * scripts/nightlyCapacity.mjs runs the reference set and keeps one line a scene in a history file.
  */
 import { execFileSync } from 'node:child_process';
@@ -55,6 +58,7 @@ import { formatHistMs } from './frameTotalsWindow.mjs';
 
 // N-320: "≥127.9" at the histogram's ceiling; an A/B side whose src/ predates it prints plain numbers.
 const HIST_CEILING_MS = frameTotals.HIST_CEILING_MS ?? Infinity;
+import { describeCpuClock, startCpuClock, summarizeCpuClock } from './cpuClock.mjs';
 import { repoRoot, runIntegratedWithRetry } from './measureLib.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 
@@ -909,7 +913,8 @@ export function localStamp(d = new Date()) {
  * @param {object} def a CAPACITY_SCENES entry (or one built from --scene-path)
  * @param {{ root?: string, runDir: string, rule?: object, warmupMs?: number, durationMs?: number, start?: number,
  *   growth?: number, resolution?: number, confirm?: number, maxTrials?: number, channel?: string|null,
- *   backend?: string|null, log?: (s: string) => void }} opts
+ *   backend?: string|null, cpuClock?: boolean, log?: (s: string) => void }} opts (cpuClock: false leaves the clock
+ *   sampler off)
  */
 export async function measureCapacity(def, opts) {
   const rule = { ...DEFAULT_RULE, ...(opts.rule || {}) };
@@ -930,6 +935,7 @@ export async function measureCapacity(def, opts) {
     const query = sceneQuery(def, load, { backend: reach.backend });
     const out = path.join(opts.runDir, `${def.key}-t${String(index).padStart(2, '0')}-${def.knob}${load}.json`);
     log(`--- ${stamp()} ${def.key} run ${index} (${purpose}): ${query}`);
+    const clock = opts.cpuClock === false ? null : startCpuClock();
     const res = runIntegratedWithRetry({ path: def.path, exportName: def.exportName }, out, {
       root,
       warmupMs,
@@ -939,9 +945,11 @@ export async function measureCapacity(def, opts) {
       query,
       ...(reach.channel ? { extraArgs: ['--channel', reach.channel] } : {}),
     });
+    // The clock over the window and the run's last seconds (the samples carry no phase; the teardown reads high).
+    const cpuClock = clock ? summarizeCpuClock(await clock.stop(), { endMs: Date.now(), windowMs: durationMs + 5000 }) : null;
     if (!res.ok) {
       log(`[capacity] ${def.key} ${def.knob}=${fmtLoad(load)}: FAIL (run error: ${res.error})`);
-      return { pass: false, error: res.error, judgement: null };
+      return { pass: false, error: res.error, judgement: null, cpuClock };
     }
     const j = judgeRun(res.report, rule);
     // Where the runs draw: said at the first run, and again whenever a run drew somewhere else.
@@ -949,8 +957,8 @@ export async function measureCapacity(def, opts) {
     if (ranOn !== lastRanOn) log(`[capacity] ${lastRanOn ? 'NOW ' : ''}${ranOn}`);
     lastRanOn = ranOn;
     log(`[capacity] ${def.key} ${def.knob}=${fmtLoad(load)} (${fmtLoad(def.entities(load))} ${def.entitiesNote}): ` +
-      describeJudgement(j));
-    return { pass: j.pass, judgement: j };
+      describeJudgement(j) + (cpuClock ? ` | ${describeCpuClock(cpuClock)}` : ''));
+    return { pass: j.pass, judgement: j, cpuClock };
   };
 
   const s = await searchCapacity({
@@ -1040,7 +1048,9 @@ export function summarizeSearch(
       worstP99: t.result?.judgement?.critical?.p99Ms ?? null,
       worstP95: t.result?.judgement?.critical?.p95Ms ?? null,
       broke: t.pass ? null : t.result?.judgement?.limiting ? describeReason(t.result.judgement.limiting) : t.error ? `error: ${t.error.slice(0, 200)}` : null,
+      cpuClock: t.result?.cpuClock ?? null,
     })),
+    throttledRuns: s.trials.filter((t) => t.result?.cpuClock?.throttled).length,
     warmupMs,
     durationMs,
     runs: s.trials.length,
@@ -1101,7 +1111,11 @@ export function formatCapacity(sum) {
       `(${c.p95Ms?.worker}), p99 ${c.p99Ms?.ms} (${c.p99Ms?.worker})`);
   }
   lines.push('runs: ' + sum.trials.map((t) => `${fmtLoad(t.load)} ${t.pass ? 'pass' : 'FAIL'}${t.purpose === 'confirm' ? ' (again)' : ''}` +
-    (t.broke ? ` [${t.broke}]` : '')).join(', '));
+    (t.broke ? ` [${t.broke}]` : '') + (t.cpuClock?.throttled ? ' (THROTTLED)' : '')).join(', '));
+  if (sum.throttledRuns > 0) {
+    lines.push(`WARNING: ${sum.throttledRuns} of ${sum.runs} runs ran THROTTLED (the processor under 70 % of its base clock, ` +
+      'heat or power): this capacity is the hot machine\'s, not the code\'s');
+  }
   lines.push(`${sum.runs} runs, ${sum.minutes} min`);
   return lines.join('\n');
 }
@@ -1179,6 +1193,7 @@ async function main() {
     resolution: args.resolution !== undefined ? Number(args.resolution) : undefined,
     confirm: args.confirm !== undefined ? Number(args.confirm) : undefined,
     maxTrials: args['max-trials'] !== undefined ? Number(args['max-trials']) : undefined,
+    cpuClock: !args['no-cpu-clock'],
     ...reach,
   });
   const record = { date: new Date().toISOString(), sha: tree.sha, dirty: tree.dirty, rev: tree.rev, ...sum };

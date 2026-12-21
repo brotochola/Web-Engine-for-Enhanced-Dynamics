@@ -63,6 +63,7 @@ export function createWeedjsPost(Module) {
   const publishContactHit = Box2dContactHitRing.publishContactHit;
   const publishJointBreak = Box2dJointBreakRing.publishJointBreak;
   const publishMovedBodies = Box2dMovedBodies.publishMovedBodies;
+  const markMovedForCapture = Box2dMovedBodies.markMovedForCapture;
   const bindMovedBodies = Box2dMovedBodies.bindMovedBodies;
 
   const MAX_POLY_VERTS = MAX_POLYGON_VERTICES;
@@ -1685,6 +1686,9 @@ export function createWeedjsPost(Module) {
   let pendingTeleportBits = null;
   let pendingTeleportList = null;
   let pendingTeleportCount = 0;
+  // E-695: logic's capture marks (Transform's link region), set for each body a publish lists (markMovedForCapture).
+  let captureMoved = new Uint8Array(0);
+  let captureTurned = new Uint8Array(0);
 
   function markTeleportMoved(entity) {
     const e = entity | 0;
@@ -3135,6 +3139,7 @@ export function createWeedjsPost(Module) {
         pendingTeleportBits,
       );
     }
+    markMovedForCapture(captureMoved, captureTurned);
     if (pendingTeleportCount > 0 && pendingTeleportBits) {
       for (let i = 0; i < pendingTeleportCount; i++) {
         pendingTeleportBits[pendingTeleportList[i]] = 0;
@@ -3691,6 +3696,8 @@ export function createWeedjsPost(Module) {
     pendingTeleportList = new Uint32Array(entityCount);
     pendingTeleportCount = 0;
     bindChildLinks(data.links, entityCount);
+    captureMoved = data.links && data.links.moved ? data.links.moved : new Uint8Array(0);
+    captureTurned = data.links && data.links.turned ? data.links.turned : new Uint8Array(0);
 
     const ready = world.getReadyPayload();
     bindStateChannels(ready, entityCount);
@@ -3803,6 +3810,7 @@ export function createWeedjsPost(Module) {
     maybePublishPose();
     if (typeof publishMovedBodies === 'function') {
       publishMovedBodies(null, null, 0, pendingTeleportList, pendingTeleportCount, pendingTeleportBits);
+      markMovedForCapture(captureMoved, captureTurned);
     }
     if (pendingTeleportCount > 0 && pendingTeleportBits) {
       for (let i = 0; i < pendingTeleportCount; i++) pendingTeleportBits[pendingTeleportList[i]] = 0;

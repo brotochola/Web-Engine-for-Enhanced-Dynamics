@@ -12,8 +12,8 @@
  *   bunny     bunnyMark C: one class of 100 000 bunnies, every one live
  *
  *   node tests/bench/logicCaptureMicrobench.mjs [--case predator|bunny] [--entities N] [--moved F]
- *     [--layout scattered|clustered] [--motion move|turn|both] [--children N [--local-writes]] [--sample-ms 3] [--reps 5]
- *     [--output path]
+ *     [--layout scattered|clustered] [--motion move|turn|both] [--children N [--local-writes] [--child-marks]]
+ *     [--sample-ms 3] [--reps 5] [--output path]
  *
  * --entities N: one class of N entities, every one live (bunny's shape at another count): a multiple of 1 024 puts
  * the columns and the slots a multiple of 4 KB apart.
@@ -37,6 +37,10 @@
  * after such a write copies at every capture; without it, only in its first captures (the spawn's writes).
  * E-700: the mark columns lie where the engine lays them (Transform's link region, the block on a cache line); the report
  * gives each one's first byte past a line (marksAt: moved, pending, turned).
+ * --child-marks (E-698): every child marked moved and turned before every capture (a byte each, in the timed loop), as
+ * ChildLinks.compose marked them after its walk whether or not their pose changed; the marks are bound without --moved
+ * too. Against the same command without it (and --moved 0, so the marks are bound): the children under still parents,
+ * marked only when their pose changes.
  * No life ended between captures (life kept).
  * --sample-ms (E-700): each of the --reps samples lasts at least that long (3 ms, the kernels' floor): a still world's
  * capture takes microseconds, and a difference of a few per cent needs longer samples.
@@ -50,7 +54,7 @@ async function main() {
   const classes = name === 'entities' ? [['Entity', Number(args.entities), Number(args.entities)]] : CASES[name];
   if (!classes) throw new Error(`--case ${name}: predator or bunny`);
   const opts = { moved: args.moved, layout: args.layout === 'clustered' ? 'clustered' : 'scattered', motion: args.motion,
-    children: args.children, localWrites: args['local-writes'] === true };
+    children: args.children, localWrites: args['local-writes'] === true, childMarks: args['child-marks'] === true };
   const s = setupCapture(classes, 0x0701, opts);
   const small = setupCapture([['Warm', 64, 48]], 0x0701, opts);
   const wasm = (await bindWasm(s)) && (await bindWasm(small));
@@ -59,7 +63,7 @@ async function main() {
   const marksAt = s.marks ? [s.T._poseMoved, s.T._posePending, s.T._poseTurned].map((c) => c.byteOffset % 64) : null;
   const movedNote = opts.moved !== undefined
     ? `, ${s.movers.length} ${s.motion} ${opts.layout}${s.marks ? `, marks at line+${marksAt.join('/')}` : ', no marks in this tree'}${wasm ? ', wasm' : ''}` : '';
-  const childNote = s.children > 0 ? `, ${s.children} children under bodies${s.childLocals ? '' : ', no child locals in this tree'}${s.localWrites !== null ? ', local writes' : ''}` : '';
+  const childNote = s.children > 0 ? `, ${s.children} children under bodies${s.childLocals ? '' : ', no child locals in this tree'}${s.localWrites !== null ? ', local writes' : ''}${s.childMarks.length > 0 ? ', marked every capture' : ''}` : '';
   const t = timeIt(`capture ${name} (${s.n} slots, ${s.live} live${movedNote}${childNote})`, () => captureOnce(s),
     { iterations: 50, warmup: 20, minMs: args['sample-ms'], reps: args.reps });
   // The checksum: every slot's pose columns as the last captures left them.
@@ -72,7 +76,7 @@ async function main() {
     moved: opts.moved !== undefined ? Number(opts.moved) : null, layout: opts.moved !== undefined ? opts.layout : null,
     motion: opts.moved !== undefined ? s.motion : null,
     movers: s.movers.length, marks: s.marks, marksAt, wasm, children: s.children, childLocals: s.childLocals,
-    localWrites: s.localWrites !== null,
+    localWrites: s.localWrites !== null, childMarks: s.childMarks.length,
     msPerCapture: t.ms / t.iterations, capturesPerSec: t.opsPerSec, checksum: sum,
   };
   console.log(`  ${(report.msPerCapture * 1000).toFixed(1)} µs a capture | checksum ${sum}`);

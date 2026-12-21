@@ -35,6 +35,10 @@ export const MOTIONS = ['move', 'turn', 'both'];
  * opts.children (N-714): that many body-less children, entities 0, 1, ..., four under each parent with a body (the
  * entities after them), in the published child list with a local pose each, as parentStressScene links them: a tree
  * whose capture takes the children (bindCaptureChildren) copies the local pose of each child under a body.
+ * opts.childMarks (E-698): every child marked moved and turned before every capture, as ChildLinks.compose marked them
+ * after its walk before E-698 (markChildren: a byte each, both groups, over the child list), whether or not its pose
+ * changed (since E-698 the walk marks a child only when its pose changes); the marks are bound without opts.moved
+ * too (no movers then).
  * opts.localWrites (N-714): a local pose is written before every capture (the word LINK_LOCAL_WRITES set, as
  * Transform's local setters set it), so a tree that copies the children's local poses only after such a write copies
  * them at every capture; without it, only in the first captures (the spawn's writes). A tree without the word: no-op.
@@ -55,7 +59,8 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
   // E-692's marks, where the engine lays them (E-700): Transform's link region (transformLayout.js bindLinkRegion), after
   // Transform's columns (16-bit ids), the block on a cache line as the render-queue memory lays its regions: the moved
-  // byte of each entity, the slots' pending bits, E-699's turned byte (rotation and z). Last, so a change of the
+  // byte of each entity, the slots' pending bits, E-699's turned byte (rotation and z), E-701's byte a chunk of entities
+  // (the slots any of its entities is pending in) on a tree that lays it. Last, so a change of the
   // region's padding moves nothing else; 128 bytes more than the columns and the region for that padding.
   const transformByte = (at + 63) & ~63;
   const transformColumnBytes = laySchema(TRANSFORM_COLUMNS, schemaEntry, n, 0, null, null);
@@ -75,6 +80,7 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     _poseMoved: new Uint8Array(0),
     _posePending: new Uint8Array(0),
     _poseTurned: new Uint8Array(0),
+    _posePendingChunks: new Uint8Array(0),
   };
   const ranges = [];
   let start = 0;
@@ -110,8 +116,8 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
   const capture = bindCapture(buffer, header, slots, n);
   if (typeof LogicCapture.setCaptureRanges === 'function') LogicCapture.setCaptureRanges(capture, ranges);
   let movers = new Int32Array(0);
-  if (opts.moved !== undefined) {
-    const fraction = Math.max(0, Math.min(1, Number(opts.moved)));
+  if (opts.moved !== undefined || opts.childMarks === true) {
+    const fraction = Math.max(0, Math.min(1, Number(opts.moved ?? 0)));
     const list = [];
     for (const liveOnes of movable) {
       if (opts.layout === 'clustered') {
@@ -128,6 +134,8 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
       T._poseMoved = links.moved;
       T._posePending = links.pending;
       T._poseTurned = links.turned;
+      // E-701: the slots pending a chunk of entities, on a tree whose link region lays it.
+      if (links.pendingChunks !== undefined) T._posePendingChunks = links.pendingChunks;
     }
   }
   const sources = captureSources(capture, T);
@@ -136,19 +144,23 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
   // E-699: a tree whose sources take the turned marks too (three mark columns); before it, a turn marks moved.
   const turned = marks && sources.length > 18 ? T._poseTurned : T._poseMoved;
   const motion = MOTIONS.includes(opts.motion) ? opts.motion : 'move';
-  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, turned, motion, marks, memory, ...children };
+  // E-698: the child list markChildren walks (children 0..c-1, as bindChildren lists them), or none.
+  const childMarks = marks && opts.childMarks === true ? children.list : new Int32Array(0);
+  return { n, live, T, capture, sources, ranges, movers, moved: T._poseMoved, turned, motion, marks, memory, childMarks,
+    ...children };
 }
 
 /**
  * N-714, opts.children: `count` body-less children (entities 0..count-1), four under each parent with a body (count,
  * count + 1, ...), every one live, in the published list (Transform.childList, LINK_LIST_COUNT) with a random local pose.
- * Handed to bindCaptureChildren when the tree has it. Returns { children, childLocals, localWrites } (childLocals: it had
- * it; localWrites: the link words, whose LINK_LOCAL_WRITES captureOnce sets before each capture, or null).
+ * Handed to bindCaptureChildren when the tree has it. Returns { children, childLocals, localWrites, list } (childLocals:
+ * it had it; localWrites: the link words, whose LINK_LOCAL_WRITES captureOnce sets before each capture, or null; list:
+ * the children, E-698's opts.childMarks).
  */
 function bindChildren(capture, T, n, count, rng, writes) {
   const want = Math.floor(Number(count) || 0);
   const c = Math.max(0, Math.min(want, Math.floor((n * 4) / 5)));
-  if (c === 0) return { children: 0, childLocals: false, localWrites: null };
+  if (c === 0) return { children: 0, childLocals: false, localWrites: null, list: new Int32Array(0) };
   const parent = n > 65535 ? new Uint32Array(n).fill(0xffffffff) : new Uint16Array(n).fill(0xffff);
   const body = new Uint8Array(n);
   const list = new Int32Array(n);
@@ -179,7 +191,8 @@ function bindChildren(capture, T, n, count, rng, writes) {
   const word = TransformLayout.LINK_LOCAL_WRITES;
   // The spawn's writes (the spawn keys localX, ...), as a scene's children are linked.
   if (word !== undefined) cols.links[word] = TransformLayout.LOCAL_WRITE_CAPTURES;
-  return { children: c, childLocals: bound, localWrites: writes && word !== undefined ? cols.links : null };
+  return { children: c, childLocals: bound, localWrites: writes && word !== undefined ? cols.links : null,
+    list: list.subarray(0, c) };
 }
 
 const clock = Float64Array.of(0);
@@ -235,6 +248,13 @@ export function captureOnce(s) {
         rotS[i] += 1;
       }
     }
+  }
+  // E-698: every child marked, both groups, as ChildLinks.compose's markChildren marked them after the walk before E-698.
+  const childMarks = s.childMarks;
+  for (let k = 0; k < childMarks.length; k++) {
+    const c = childMarks[k];
+    moved[c] = 1;
+    turned[c] = 1;
   }
   // N-714: a local pose written in the frame (Transform's local setters set the word).
   if (s.localWrites !== null) s.localWrites[TransformLayout.LINK_LOCAL_WRITES] = TransformLayout.LOCAL_WRITE_CAPTURES;

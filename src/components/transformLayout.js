@@ -72,13 +72,24 @@ export const LINK_WORDS = 12;
 export const LOCAL_WRITE_CAPTURES = 3;
 /** The orphan ring's entries (a power of two). More orphans in one step wait for the next one. */
 export const LINK_ORPHAN_CAP = 1024;
+/**
+ * E-701: entities a chunk of the capture's pending summary is 1 << this (4 096; wasm/captureMarks.c's CHUNK, a
+ * multiple of its blocks of sixteen).
+ */
+export const PENDING_CHUNK_SHIFT = 12;
+
+/** E-701: the pending summary's bytes for `count` entities, a byte a chunk (PENDING_CHUNK_SHIFT). */
+export function pendingChunkCount(count) {
+  return ((count | 0) + (1 << PENDING_CHUNK_SHIFT) - 1) >> PENDING_CHUNK_SHIFT;
+}
 
 /**
  * The link region's parts for `count` entities, in bytes from the region's start (which is 8-aligned, after the
  * columns): the words, the life of each child's parent when it was linked (Int32), the published child list (Int32),
  * the orphan ring (Int32, LINK_ORPHAN_CAP), each entity's life (Int32), the pre-render frame each entity's life last
  * ended in (Int32), then (E-692) each entity's moved mark (x, y) and its capture's pending slots, then (E-699) its
- * turned mark (rotation, z) (a byte each, on 8 bytes: logicCapture.js).
+ * turned mark (rotation, z) (a byte each, on 8 bytes: logicCapture.js), then (E-701) a byte a chunk of entities, the
+ * slots any entity of the chunk may be pending in (pendingChunkCount, on 8 bytes).
  * @param {number} count
  */
 export function linkRegionLayout(count) {
@@ -91,7 +102,11 @@ export function linkRegionLayout(count) {
   const moved = lifeEnd + n * 4;
   const pending = moved + ((n + 7) & ~7);
   const turned = pending + ((n + 7) & ~7);
-  return { parentLife, list, orphans, life, lifeEnd, moved, pending, turned, bytes: turned + ((n + 7) & ~7) };
+  const pendingChunks = turned + ((n + 7) & ~7);
+  return {
+    parentLife, list, orphans, life, lifeEnd, moved, pending, turned, pendingChunks,
+    bytes: pendingChunks + ((pendingChunkCount(n) + 7) & ~7),
+  };
 }
 
 /**
@@ -116,5 +131,6 @@ export function bindLinkRegion(buffer, count, byteOffset, columnBytes) {
     moved: new Uint8Array(buffer, at + layout.moved, n),
     pending: new Uint8Array(buffer, at + layout.pending, n),
     turned: new Uint8Array(buffer, at + layout.turned, n),
+    pendingChunks: new Uint8Array(buffer, at + layout.pendingChunks, pendingChunkCount(n)),
   };
 }

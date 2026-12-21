@@ -31527,7 +31527,7 @@
       "id": "E-663",
       "kind": "speed",
       "area": "workers",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "Engine thread counts under the cores' count: with no waits between workers (R-2869) they all start on the vsync and share the cores; fewer physics and spatial threads cut predatorCrowd's CPU a frame 26 %",
       "aliases": [
@@ -31544,7 +31544,10 @@
       "records": [
         "R-2871",
         "R-2873",
-        "R-2898"
+        "R-2898",
+        "R-3039",
+        "R-3040",
+        "R-3042"
       ],
       "result": "",
       "statusText": "R-2898 (WPR, v0.21.0): with every worker running at once the same instructions run 10-50 % slower (Pixi's sprite pack -47/-51 %), no thread waits for a core, cross-CCX moves +78 %: fewer threads at once is the lever for E-669. R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
@@ -32098,7 +32101,8 @@
       "records": [
         "R-2930",
         "R-2957",
-        "R-3037"
+        "R-3037",
+        "R-3044"
       ],
       "result": "",
       "id": "E-679",
@@ -33149,10 +33153,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3043"
+      ],
+      "result": "Physics marks the bodies its step moved (markMovedForCapture); a class with a body is copied by its marks; predatorCrowd no draw logic 2.22 -> 2.01 ms, the whole copy 23.1 ms/s gone; physics unchanged",
       "kind": "speed",
-      "status": "open",
+      "status": "kept-hygiene",
       "id": "E-695",
       "area": "prerender",
       "title": "N-701's capture still copies every RigidBody entity's pose each logic frame (after E-692: Predator's 15 300 persons of 17 500 live), though pre-render draws bodies from physics' pose ring: the copy stays only because pre-render reads a body's pose from the slot in several places",
@@ -33264,10 +33270,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3041"
+      ],
+      "result": "Children marked in the walk kernel only when their composed pose changes; parentStress 360 000 entities under still parents logic 5.50 -> 3.93 ms (-29 %, 4/4), moving parents flat",
       "kind": "speed",
-      "status": "open",
+      "status": "kept",
       "id": "E-698",
       "area": "logic",
       "title": "ChildLinks marks every body-less child moved every frame (markChildren, a JavaScript pass after childCompose.c's walk), so logic's capture copies every child each frame even under a still parent: mark in childCompose.c, only when the composed pose differs from the stored one",
@@ -33318,10 +33326,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3045"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "kept-kernel",
       "id": "E-701",
       "area": "logic",
       "title": "Since E-699 logic's capture scans three bytes an entity in a still world (the moved and turned marks, the pending bits): 52 → 83 µs a capture at 400 000 entities, and +4–8 % where entities move and turn each frame; a pending summary per chunk of 4 096 entities (the capture's alone) would let a chunk with nothing pending read only its marks",
@@ -61560,6 +61570,88 @@
       "title": "ray's hasLineOfSight −3 to −5 % is N-679 (Box2D's edges in the walk, kept); spawnPath's 10-30 ns a spawn too noisy to place on the ASUS, priced; E-693 answered",
       "verdict": "answered",
       "text": "E-693's last two kernels, on the ASUS (i7-7500U, Node 24, nothing else running; kernelAb's way: src/ from each revision, the kernels main's, one process a run, the order rotating by round).\n- **The ray kernel is bimodal by process here**: every run lands in a slow or a fast mode about 18 % apart (cast 2.33 or 2.75 M/s, hasLineOfSight about 3.05 or 3.57 M/s), whatever the revision. Pinning the runs to one thread per physical core (`start /affinity 5`) does not change it. So every comparison below is a mode's median against the same mode's.\n- **hasLineOfSight: N-679 (e5172810).** 16 rounds, 1f8cc907 (its parent) → e5172810 → f1b9c509 (spatial-lane's tip): slow mode 3.02 → 2.92 → 2.92 M/s, fast mode 3.56 → 3.45 → 3.44 (−3 % in each); cast and linecastBetweenEntities flat at that commit. A 10-point chain v0.22.0 → dfc7b2dd (5 rounds) puts the same step at the spatial-lane merge (edda86dd), the one that carries N-679; v0.22.0 → dfc7b2dd pinned, 12 rounds: hasLineOfSight −4 % (fast) / −5 % (slow), linecastBetweenEntities −3 / −2.5 %, cast and castAll flat. N-679 made line_of_sight's walk hold each cell to the grid (bodies outside the world are listed in the border cells) and pass over a shape that holds the ray's start, Box2D's results: about 10 ns a ray, kept. cast's −3 to −5 % on the VMs does not show on this Kaby Lake (flat in both modes at all 10 points); not split further.\n- **spawnPath: not placeable on this machine.** The ASUS reads it 4 000 to 7 300 ops/s from run to run (±20 %, pinned or not, no modes), so the VMs' 3 to 8 % cannot be put on a commit here (60 runs over 10 points, then 24 pinned at v0.22.0 and dfc7b2dd: medians within noise). Priced instead from the VMs: +2 to +8 µs an op of 256 spawns, 10 to 30 ns a spawn; a frame that spawns 1 000 entities pays 10 to 30 µs. Left unsplit; the next measure:all says whether it grows.\n- With R-3032 (particleShot), R-3035 (auditFix) and R-3036 (pre-render, E-702 filed), every move of the v0.23.0 check is named or priced: E-693 answered."
+    },
+    {
+      "id": "R-3039",
+      "date": "2026-12-20",
+      "time": "20:49",
+      "timeFrom": "recorded",
+      "title": "The ASUS (4 logical CPUs): Predator holds crowd 0.75 with 2 physics threads, 0.7 with 4 or 1 (physics' tail at 4, its solve at 1)",
+      "verdict": "note",
+      "text": "**note.** Predator's capacity on the ASUS (i7-7500U, 2 cores / 4 logical CPUs, HD 620, WebGL) by Box2D's thread count, `?physicsWorkers=4|2|1` (Predator's default is 4 on every machine), runCapacity.mjs at 5d992445, warm-up 60 s, the usual rule (p99 ≤ 16.7 ms on every worker, ≥ 59 fps), each edge run twice:\n- **4 threads: crowd 0.7 (11 200).** 0.75 breaks on physics' tail (p99 69.3, p95 38.9 ms), 0.85 too (p99 89.4) (R-3037).\n- **2 threads: crowd 0.75 (12 000)**, one step more. At 0.75: spatial0 6.44 mean / 10.9 p99, physics 2.24 / 6.12, pre-render 4.35 / 6.87, renderer 2.94 / 4.69, logic0 1.21, logic1 1.77, lighting 0.50 (ms). 0.8 breaks on spatial0 (p99 41.0, p95 32.6), 0.85 too (p99 44.4).\n- **1 thread: crowd 0.7 (11 200).** spatial0 is lighter at 0.7 (p99 9.3 against 10.1 with 4 and 11.3 with 2), but 0.75 breaks on physics itself (p99 30.9, p95 26.6 ms: one thread no longer solves the step in a frame); 0.85 breaks on spatial0 (p99 28.5).\n- Reading: with all the engine's workers starting on the vsync (about 19.6 ms of work a frame at 0.75, 9 threads beside Chrome's own) on 4 logical CPUs, Box2D's 4 pool threads take cores the other workers need: physics' mean stays near 2.3 ms while its tail jumps. Two pool threads is the best count here; on the 16-CPU Ryzen four is (R-2873: fewer threads lowered Predator's capacity). Both fit a default of half the logical CPUs (the physical cores where SMT is 2), at most 4: 2 on this laptop, 4 on the Ryzen."
+    },
+    {
+      "id": "R-3040",
+      "date": "2026-12-20",
+      "time": "21:05",
+      "timeFrom": "recorded",
+      "title": "The ASUS's physics-bound scenes tie at 2 and 4 physics threads (ballsHeavy 7 500, freeBodies 32 000): half the logical CPUs, 1 to 4, fits both machines",
+      "verdict": "note",
+      "text": "**note.** The physics-bound scenes on the ASUS (4 logical CPUs, HD 620, WebGL), Box2D's thread count by the bench page's `?physicsWorkers=` (the scenes' own count is the engine's 4), runCapacity.mjs at 5d992445, each edge run twice:\n- **ballsHeavy (balls falling into a pile, contacts): 7 500 with 4 threads, 7 500 with 2.** 4: 8 000 fails (physics p99 20.5 ms), 7 500 holds (14.2 / 14.9). 2: 8 000 held once (16.3) and failed its confirm (20.0), 8 500 fails (20.8), 7 500 holds (15.9 / 16.3).\n- **freeBodies (bodies that move and never touch): 32 000 with 4 threads, 32 000 with 2.** 4: 33 000 fails (16.75), 32 000 holds (14.9 / 14.8). 2: 33 000 fails (17.5), 32 000 holds (14.0 / 14.8).\n- With R-3039 (Predator 0.7 with 4, 0.75 with 2): on this 2-core laptop two pool threads are never worse and hold a step more of Predator. On the 16-CPU Ryzen four are better (R-2873). A default of half the logical CPUs, 1 to 4, gives each machine its better count."
+    },
+    {
+      "id": "R-3041",
+      "date": "2026-12-20",
+      "time": "21:24",
+      "timeFrom": "recorded",
+      "title": "Kept: childCompose.c marks a child only when its pose changes (capture 54 -> 3.6 us at 24 000 still children; parentStress logic -29 %)",
+      "verdict": "kept",
+      "text": "Lane e698-lane: 39d7cd20 (tools: logicCaptureMicrobench --child-marks, childComposeMicrobench --still, parentStressScene ?still=1), 39a4b80f (the change). childCompose.c marks a child only when the bits of its composed x/y (moved) or rotC/rotS/z (turned) differ from the stored ones: SIMD per lane in the group store (i32x4 ne, bitmask), scalar in the one-entry store, a store of 1 only (another logic worker may mark at the same time). ChildLinks.markChildren is gone.\n\nPremise (Node, PC shared, median of 3, --moved 0): logic's capture with 24 000 children under still parents, marked every capture as markChildren did, 54.0 µs against 3.6 unmarked; 104 857 children, 367.3 against 15.5 µs.\n\nWalk kernel (childComposeMicrobench --layout engine, base = kernel + markChildren, µs a frame): the consecutive paths flat (pairs 4096 moving 21.53 → 21.57; fan 24000 still 135.97 → 132.11, marked 24 000 → 0); the lane-by-lane path (children whose ids are not consecutive: depth ≥ 2, interleaved spawns) +10 to 15 % (chain 4096 moving 40.94 → 46.90, still 41.12 → 45.01; interleaved pairs 43.81 → 49.09), about 1 to 1.5 ns a child for the five extra gathers.\n\nScenes (runPredatorAbab --vs 39d7cd20 --hyp-rev 39a4b80f --full-rev, owner logic, headed Chrome on the GTX 1650; 39d7cd20 is the base plus the bench-only tool commit, so both sides have ?still):\n- parentStress still=1 parents=24000 children=8 (216 000 entities): logic 3.854 → 2.767 ms, 4 pairs of 4 (−23 to −26 %), below the 6 ms floor.\n- still=1 parents=8000 children=8 depth=3 (grandchildren, the lane-by-lane path): logic 5.863 → 4.725 ms, 4 of 4, below the floor.\n- parents=6000 children=8, moving (the guard): logic 1.541 → 1.472 ms, pre-render 6.916 → 6.912 (−0.1 %), nothing worse.\n- still=1 parents=40000 children=8 (360 000 entities), to reach the floor: logic 5.496 → 3.927 ms (−28.5 %), 4 pairs of 4; spatial 6.290 → 6.172 (−3.5 %), pre-render 10.636 → 10.588 (+0.7 %). Logic still read under 6 ms (the work grows slower than the count); no further sitting, since four sittings agree pair by pair and none could change the verdict.\nMerged into main as 06827b24. Kept: logic −20 to −29 % wherever children stand under still parents, nothing worse with moving ones.\n\nSuites on the lane: lint 0, test:node 5339 pass (4 skipped, 0 fail), test:demos 228/228.",
+      "commits": [
+        "39d7cd20",
+        "39a4b80f",
+        "06827b24"
+      ]
+    },
+    {
+      "id": "R-3042",
+      "date": "2026-12-20",
+      "time": "21:37",
+      "timeFrom": "recorded",
+      "title": "Merged: an unset numberOfPhysicsWorkers is half the logical CPUs, 1 to 4 (Predator 11 200 -> 12 000 on the ASUS; 8 CPUs and up keep 4)",
+      "verdict": "kept",
+      "text": "**kept, merged (ac4f7059, the owner's OK 2026-12-20: \"dale, hacé que use 2 hilos en la asus\").** `physics.numberOfPhysicsWorkers` left unset is half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when unknown): `defaultPhysicsWorkerCount` in src/box2d/physicsConfig.js, PHYSICS_SIM_DEFAULTS' value, exported beside physicsWorkerCount. A game that sets a count keeps it.\n- Why: every engine worker starts its frame on the vsync (no waits since E-661), and on 4 logical CPUs Box2D's 4 threads took cores the others needed: physics' mean stayed near 2.3 ms while its tail jumped to 69 ms one knob step past the edge.\n- Measured on the ASUS (i7-7500U, 2 cores / 4 threads, HD 620, WebGL), capacity at 60 FPS, each edge run twice: Predator 0.7 (11 200) with 4 threads, 0.75 (12 000) with 2, 0.7 with 1 (R-3039); ballsHeavy 7 500 and freeBodies 32 000 with 4 and with 2 (R-3040). On the 16-thread Ryzen fewer than 4 lowered Predator's capacity (R-2873): the rule keeps 4 there, and on any machine with 8 logical CPUs or more.\n- The demos that set 4 (balls, Predator, destructibleTerrain, landing, planetPhysics) take the engine's count unless their URL sets one (`?physicsWorkers=`, balls' `?numberOfPhysicsWorkers=`).\n- Suites on the ASUS (4 logical CPUs, so the default resolved to 2) over 81a66fff with the change: test:node 5 340 pass 0 fail (4 skipped), test:demos 228/228; eslint clean on the changed files.\n- Not measured: a 4-core machine without SMT (it gets 2 as well). GitHub's 4-vCPU runners get 2 too, so measure:all's physics numbers move at the next release for that reason.\n- Left of E-663: a thread count by load (fewer pool threads while the step is short), not designed.",
+      "commits": [
+        "ac4f7059",
+        "69012fa9",
+        "03cd8edb"
+      ]
+    },
+    {
+      "id": "R-3043",
+      "date": "2026-12-20",
+      "time": "22:50",
+      "timeFrom": "recorded",
+      "title": "Kept as hygiene with a gain: physics marks the bodies it moved, so the capture copies no still body (predatorCrowd logic 2.22 -> 2.01 ms without drawing)",
+      "verdict": "kept-hygiene",
+      "text": "Done another way than the row's plan (the readers of a body's pose moved to the ring pose): physics marks the bodies it moved for logic's capture, so a class with a body is copied by its marks instead of whole, and every reader of the slot keeps reading it. After each publish of the moved list (B7's gathered list or the step's, and the teleports-only publish), weedjsPost calls box2dMovedBodies.js markMovedForCapture: Transform._poseMoved and _poseTurned set to 1 for every entity listed (a store of 1 only, as logic's pose methods; the capture clears them as it takes them). physicsHost hands the two mark columns to the worker with the link views. logicWorker's _bindCaptureSources copies whole only the entities of no class. Commit cabc1148 on 81a66fff, merged as fc998193.\n\nPremise (sceneAb v0.22.0 against 022c37d5, predatorCrowd, no draw, --profile; R-3036's run): copySpan, the whole copy of the classes with a body, 17.8-18.9 ms a second on logic0 and 6.5-7.0 on logic1.\n\n- predatorCrowd without drawing (sceneAb --a 81a66fff --b cabc1148, 3 pairs, --profile): logic 2.22 → 2.01 ms (median; pairs +2.5, −12, −9.5 %), copySpan 23.1 ms a second → gone, the copy by marks (capture_marked_span) 16.2: about −0.12 ms a frame on logic. Pre-render 5.21 → 5.22; physics 9.10 → 10.09 by the median, pairs −15 to +18 % (the battle's own spread), and no mark cost in its profile.\n- Drawn (runPredatorAbab --vs 81a66fff --hyp-rev cabc1148 --full-rev, headed Chrome on the GTX 1650): Predator logic 0.881 → 0.750 ms, predatorCrowd 1.947 → 1.771 (both below the 6 ms floor, pairs noisy with the battles); ballsHeavy (physics owner) 7.070 → 6.966 ms (−1.5 %): the marks cost physics nothing.\n- Tests: captureMarksFromPhysics.test.js (markMovedForCapture marks each listed body and nothing else; the physics worker on the shipped WASM marks the body gravity moved, not a static one, and keeps another writer's mark; fails without the call). Suites on the lane: lint 0, test:node 5341 pass (4 skipped), test:demos 228.\n- A slot's body pose can now be a capture behind physics when physics publishes after logic's capture took the marks (the next capture copies it); the whole copy read Box2D's channels mid-step as well. Bodies are drawn from physics' ring, so only the slot's readers (the culls, shadows aloft, the debug overlay) see that frame.\nKept as hygiene with a gain: nothing worse anywhere; logic −0.12 ms a frame in predatorCrowd by the profile, below the floor in every scene measured.",
+      "commits": [
+        "cabc1148",
+        "fc998193"
+      ]
+    },
+    {
+      "id": "R-3044",
+      "date": "2026-12-20",
+      "time": "23:00",
+      "timeFrom": "recorded",
+      "title": "The ASUS throttles on heat from 22:30: 97 °C in 4 s, clock 55 % of base; its map column paused",
+      "verdict": "note",
+      "text": "**The ASUS throttles on heat from 2026-12-20 ~22:30: its map column is paused.** Predator crowd 0.75 (12 000), WebGL on\nthe HD 620, 60 s warm-up, one trial each, ABAB:\n\n| run | revision | worst p99 |\n|---|---|---|\n| A1 | 53cd5a82 (main) | spatial0 31.2 ms |\n| B1 | 5d992445 (the afternoon's, `physicsWorkers=2`) | spatial0 44.4 ms |\n| A2 | 53cd5a82 | physics 78.3 ms |\n| B2 | 5d992445 | physics 50.7 ms |\n\nAt 20:43 the same 5d992445 run passed 0.75 twice (spatial0 10.9 ms; R-3040), so the code is not the cause. With the\nprocessor's clock and the ACPI zone's temperature logged every second beside a run: 67 °C idle, 96-97 °C within\n4 s of load, then the clock falls from 120 % of base to 55-57 % (about 1.5 GHz) and stays there for the whole\nmeasured window; with turbo off (PERFBOOSTMODE 0) 97 °C in 18 s and 48-50 %, worse (turbo restored). Windows'\nown limit counters stay flat (passive limit 100 %, no throttle reason): the processor slows itself at its thermal\nlimit. Idle, it cools fast (62 → 58 °C in 6 s), so the fan turns. At 19:59 bunnyMark 100 000 drawing held 82-88 % of base, its\nshared 15 W the only limit (R-3033).\n\nWhy: an ASUS number taken from about 22:30 on is a 1.5 GHz machine's; R-3037's capacities (Predator 0.7, lpcCrowd\n84 000) and R-3039/R-3040 stand, measured before. Next: the owner checks the laptop's airflow; before trusting a new\nASUS number, log the clock beside it."
+    },
+    {
+      "id": "R-3045",
+      "date": "2026-12-20",
+      "time": "23:15",
+      "timeFrom": "recorded",
+      "title": "A pending summary per chunk of 4 096 entities: a still chunk reads only its marks",
+      "verdict": "kept-kernel",
+      "text": "e701-lane: 02c7dd8a (bench tool: logicCaptureCases hands the capture the summary when the link region lays it) and 8917a37c on 8c4b7700; main merged in at 66ac9df4 (N-714, E-698, E-663: one import line in logicCapture.js, engine.wasm rebuilt); merged into main as 3861efc6. A byte a chunk of 4 096 entities appended to Transform's link region (Transform._posePendingChunks): bit s, an entity of the chunk may be pending for slot s, either group; set for every slot where marks are taken (wasm/captureMarks.c, logicCapture.js takeMarks), cleared for slot s only when a span covered the whole chunk. A chunk clear for s runs a marks-only loop (pending read only under a mark; no fence, no copy pass when none taken); otherwise E-699's loop.\n\n- Node kernel (the agent's, logicCaptureMicrobench 40 ms × 7, ABBA, base 02c7dd8a): 400k still 57.1 → 32.0 µs (−44 %, 8/8), 1 % clustered 68.2 → 42.3 (−39 %), 100 % moving 1 358 → 1 364 (tie), moving and turning 2 774 → 2 768; 60k still 7.41 → 5.01 (−33 %). The 400k still gain hung on V8's layout of the one function in Node (four forms: −11, −27, −44, −2 %).\n- Chrome kernel, the row's judge (chromeKernel logicCapture.mjs, installed Chrome 159, main 7356a66a against the merged lane 66ac9df4, A B A B, 7 reps × 60 captures, median of the 14 reps, the PC shared with the map between runs): 400 000 still 105.7 → 67.9 µs (−36 %; pairs −38, −26 %), 1 % clustered 117.4 → 85.7 (−27 %), 100 % moving 1 669.5 → 1 718.4 (+2.9 %; pairs +3, −0 %), moving and turning 3 438.9 → 3 373.1 (−1.9 %), 60 000 still 9.9 → 7.8 (−21 %), 1 % clustered 12.8 → 10.1 (−21 %), 100 % moving 216.5 → 207.5 (−4.2 %). E-699 had cost the still world +59 %; this takes back about that much.\n- Scenes (runPredatorAbab --vs 53cd5a82 --hyp-rev 66ac9df4 --full-rev, owner logic, headed Chrome on the GTX 1650): bunnyMark 400 000 logic 7.004 → 7.034 ms (+1.4 %, 3/4 worse, cv 2/4 %: inside the bar), pre-render −1.1 %; roam 600 000 still 0.9 logic 2.128 → 1.941 ms (below the floor), pre-render 21.591 → 20.760 (−2.3 %, 0/4 worse); Predator logic 1.146 → 1.146.\n- Tests: the chunked random model, a still chunk skipped, a mark after the skip reaching every slot, a partial span keeping its summary; suites on the merged lane: lint 0, test:node 5343 pass (4 skipped), test:demos 228.\nKept as a kernel change: the still world's capture back near E-697's, nothing worse where everything moves; the scenes it touches do not see 25 µs a capture.",
+      "commits": [
+        "02c7dd8a",
+        "8917a37c",
+        "3861efc6"
+      ]
     }
   ],
   "leads": [

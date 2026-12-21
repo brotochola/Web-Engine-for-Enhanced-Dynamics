@@ -40,6 +40,26 @@ In the next release (since v0.23.0):
   the same frame as everything else drawn from logic, no jump. Costs nothing while local poses stand still, about 9 ns
   a child under a body in a frame that writes one; the scenes measured are unchanged. Writes through
   `Transform.localX[i]` (no setter) still draw the live pose. No API change.
+- **Children under still parents cost logic nothing** (E-698). Every body-less child was marked moved each frame, so
+  logic's copy of the frame for pre-render copied every child even when nothing moved. The WebAssembly walk that places
+  children now compares each one's new pose with the old one and marks only those that changed. parentStress with
+  360 000 entities under still parents: logic 5.5 → 3.9 ms a frame (−29 %). With moving parents nothing changes; children
+  whose ids are not consecutive pay about a nanosecond more each in the walk. No API change.
+- **Bodies that did not move are not copied** (E-695). Logic's copy of each frame for pre-render took every body's pose
+  every frame, because physics moved bodies without marking them. Physics now marks the bodies it moved after each
+  step, and the copy takes only those: in Predator about 300 bodies of 15 300 move in a frame. predatorCrowd without
+  drawing: logic 2.22 → 2.01 ms a frame; physics pays nothing measurable for the marks. No API change.
+- **A still world's copy reads only its marks again** (E-701). Since E-699 the copy of each frame read three bytes an
+  entity even when nothing moved. Now it keeps a byte for each 4 096 entities that says whether any of them still has a
+  copy pending; a block with none reads only its marks. In Chrome, 400 000 entities standing still: 106 → 68 µs a frame
+  (−36 %), back where E-697 left it; with everything moving, unchanged. The scenes measured do not see it. No API change.
+- **Box2D takes half the machine's logical CPUs unless the game sets a count** (E-663). `physics.numberOfPhysicsWorkers`
+  left unset is now half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when it is unknown): 2 threads on a
+  2-core / 4-thread laptop, 4 from 8 logical CPUs up, so most desktops see no change. Every worker starts its frame on
+  the vsync, and on 4 logical CPUs Box2D's four threads took cores the other workers needed. On an i7-7500U laptop
+  (Intel HD 620) Predator held 11 200 characters at 60 FPS with 4 threads and 12 000 with 2; ballsHeavy (7 500 balls)
+  and freeBodies (32 000 bodies) held the same with either. A game that sets the count keeps it. The demos that set 4
+  now leave it to the engine (`?physicsWorkers=` still sets it). The key is the same; only its default changed.
 
 In v0.23.0 (since v0.22.0):
 
