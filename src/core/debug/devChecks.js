@@ -454,13 +454,14 @@ function poseDiffers(Transform, slot, e, from, to) {
 }
 
 /**
- * After logic's capture published a frame (logicWorker.js _captureFrame): a window of its entities copied by marks (no
- * body), live in it and not marked since, against the slot. One that differs was written into Transform's columns
- * without the method that marks it (Transform.x[i] = v), so no capture copies it: it is not drawn where logic has it
- * (E-699: each mark's group of columns against that mark, x and y against _poseMoved, the rest against _poseTurned). A
- * write on another thread may land between its value and its mark, so a class is named once one entity showed on two
- * turns of the window in a row (a write the capture missed stays missed until a method writes it). Not run after a late
- * capture (logicWorker.js): the other logic workers are mid-tick then.
+ * After logic's capture published a frame (logicWorker.js _captureFrame): a window of its entities copied by marks, live
+ * in it, not marked since and with no body made (physics writes those and marks them itself, E-695), against the slot.
+ * One that differs was written into Transform's columns without the method that marks it (Transform.x[i] = v), so no
+ * capture copies it: it is not drawn where logic has it (E-699: each mark's group of columns against that mark, x and y
+ * against _poseMoved, the rest against _poseTurned). A write on another thread may land between its value and its
+ * mark, so a class is named once one entity showed on two turns of the window in a row (a write the capture missed
+ * stays missed until a method writes it). Not run after a late capture (logicWorker.js): the other logic workers are
+ * mid-tick then.
  * @param {object} Transform the component (its columns, _poseMoved and _poseTurned)
  * @param {object} capture logicCapture.js bindCapture's
  */
@@ -488,6 +489,9 @@ export function poseWritesAfterCapture(Transform, capture) {
     if (c < 0 && turned[e] === 0) c = poseDiffers(Transform, slot, e, TURNED_FROM, POSE_NAMES.length);
     // A mark that landed since the compare: the write was a method's.
     if (c < 0 || (c < TURNED_FROM ? moved[e] : turned[e]) !== 0) continue;
+    // E-695: physics writes a body's pose on its own thread and marks it after its step's publish, so a moving body is
+    // read between the two on turn after turn. Physics owns a body's pose: bodies are left out.
+    if (bodyMade(e)) continue;
     const last = poseMissAt[e];
     poseMissAt[e] = posePass;
     if (last === 0 || last !== posePass - 1) continue;

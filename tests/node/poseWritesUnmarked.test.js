@@ -172,3 +172,34 @@ test('E-699: a turn written with its mark is not named, nor a move written with 
     resetWarnOnce();
   }
 });
+
+test('E-695: a body physics moves, caught between its write and its mark on every turn, is not named', async () => {
+  resetWarnOnce();
+  setDevChecks(true);
+  // Entity 5 has its body made; 6 is of the same class without one.
+  setDevLookups(() => 'Ball', (e) => e === 5);
+  try {
+    const { T, capture, capture1 } = await makeWorld();
+    const warned = [];
+    for (let turn = 0; turn < 4; turn++) {
+      // Physics wrote the body's pose on its own thread; its marks land after its step's publish, past the window.
+      T.x[5] = 1000 + turn;
+      T.rotS[5] = turn / 8;
+      warned.push(...checkTurns(T, capture, 1));
+      T._poseMoved[5] = 1;
+      T._poseTurned[5] = 1;
+      assert.equal(capture1(), true);
+    }
+    assert.deepEqual(warned, []);
+    // A pose written into a column of an entity without a body is still named.
+    T.x[6] = 4321;
+    assert.equal(capture1(), true);
+    const named = checkTurns(T, capture);
+    assert.equal(named.length, 1, named.join('\n'));
+    assert.match(named[0], /Ball wrote Transform\.x\[i\] directly/);
+  } finally {
+    setDevChecks(false);
+    setDevLookups(null, null, null);
+    resetWarnOnce();
+  }
+});
