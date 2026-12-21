@@ -79,6 +79,12 @@ that list), so after each publish it sets their marks, and the copy takes bodies
 else. In predatorCrowd's profile the whole copy (23 ms a second) went and the copy by marks costs 16: logic 2.22 →
 2.01 ms a frame. ballsHeavy, bound by physics, did not notice the marks.
 
+**A summary for each 4 096 entities (E-701).** E-699 split the copy's marks in two, so a world standing still
+read three bytes an entity a frame instead of two. Now one byte per block of 4 096 entities says whether any slot of
+the ring still lacks one of them. A block with nothing pending runs a loop that reads only its marks, with no fence and
+no copy pass. In Node, the gain at 400 000 still entities depended on how V8 laid out the one function: four shapes
+of the same loops read −11, −27, −44 and −2 %. Chrome, which decides, read −36 %, back to where E-697 left it.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache

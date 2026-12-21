@@ -49,6 +49,10 @@ In the next release (since v0.23.0):
   every frame, because physics moved bodies without marking them. Physics now marks the bodies it moved after each
   step, and the copy takes only those: in Predator about 300 bodies of 15 300 move in a frame. predatorCrowd without
   drawing: logic 2.22 → 2.01 ms a frame; physics pays nothing measurable for the marks. No API change.
+- **A still world's copy reads only its marks again** (E-701). Since E-699 the copy of each frame read three bytes an
+  entity even when nothing moved. Now it keeps a byte for each 4 096 entities that says whether any of them still has a
+  copy pending; a block with none reads only its marks. In Chrome, 400 000 entities standing still: 106 → 68 µs a frame
+  (−36 %), back where E-697 left it; with everything moving, unchanged. The scenes measured do not see it. No API change.
 - **Box2D takes half the machine's logical CPUs unless the game sets a count** (E-663). `physics.numberOfPhysicsWorkers`
   left unset is now half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when it is unknown): 2 threads on a
   2-core / 4-thread laptop, 4 from 8 logical CPUs up, so most desktops see no change. Every worker starts its frame on

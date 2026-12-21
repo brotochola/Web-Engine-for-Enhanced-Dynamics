@@ -15,10 +15,11 @@ POSE writers: a row's z and turn words in one register), `N-716` (closed: the fr
 by every position set), `N-717` (the free camera's wheel zoom eased once, in the drawn camera, about a zoom anchor),
 `E-691` (each column a line past the one before: no 4K aliasing; kernels −1 to −16.5 %, scenes neutral), `N-714` (a
 child under a body drawn with its drawn frame's local pose: no 1-2 tick jump), `E-698` (children marked only when
-their pose changes: logic −29 % under still parents), `E-695` (physics marks the bodies it moved: the copy takes no still body), `E-663` (Box2D's threads by default half the logical CPUs, 1 to
+their pose changes: logic −29 % under still parents), `E-695` (physics marks the bodies it moved: the copy takes no still body), `E-701` (a pending summary
+per chunk: a still world's copy −36 % in Chrome), `E-663` (Box2D's threads by default half the logical CPUs, 1 to
 4: Predator 11 200 → 12 000 on a 2-core laptop, 4 kept from 8 CPUs up).
-**Next:** `E-701` (a pending summary per chunk, so a still world scans only its marks), on its own branch (`E-700` dropped: aligning the marks bought nothing); then
-`E-702` (the collect kernel writes the row index pre-render's drawn poses read);
+**Next:** `E-702` (the collect kernel writes the row index pre-render's drawn poses read), on its own branch (`E-700`
+dropped: aligning the marks bought nothing);
 at low priority, after the rest (the owner, R-3028 and R-3029): `N-715` (warm-up deopts only) and `E-523` (pays only on
 tile-based GPUs). `E-657` waits for the owner's choice. The map of edges (`E-679`) runs its Radeon
 cells. `DX-BARRIOS` waits for the owner's word. `N-716` item 3 answered: the owner keeps the held-key getters
