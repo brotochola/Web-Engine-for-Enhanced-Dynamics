@@ -1,4 +1,4 @@
-import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '/demos/blastforgeScene/blastGround.js';
+import { GROUND_LAYER, ScorchMap, groundLayer, scorchSchema } from '/demos/blastforgeScene/blastGround.js';
 
 const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, SharedResource, LAYER_KIND, BLEND_MODES, PARTICLE_EASE, rng } = WEED;
 
@@ -194,7 +194,6 @@ export class SmokeCrowdScene extends Scene {
       tree: '/demos/blastforgeScene/textures/tree.png',
       smokePuff: '/demos/img/smokePuff.png',
     },
-    shaders: { ...groundAssets.shaders },
   };
 
   static entities = [[Walker, 400], [Tree, 64], [Smoker, 1]];

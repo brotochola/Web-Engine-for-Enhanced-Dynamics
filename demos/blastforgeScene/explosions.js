@@ -92,7 +92,7 @@ export function explosionLayers({ pixelZoom, palette }) {
       scaleMode: LAYER_SCALE_MODE.NEAREST,
       blendMode: BLEND_MODES.NORMAL,
       shader: {
-        fragment: 'explosionField',
+        fragment: { webgl: here('shaders/explosionField.frag'), webgpu: here('shaders/explosionField.wgsl') },
         containerBlend: BLEND_MODES.ADD, // overlapping puffs add up into the field
         uniforms: {
           uLayerResolution: { value: resolution, type: 'f32' },
@@ -117,28 +117,18 @@ export function explosionLayers({ pixelZoom, palette }) {
       scaleMode: LAYER_SCALE_MODE.NEAREST,
       blendMode: BLEND_MODES.NORMAL,
       // Under a look shader a sorted layer's pixels are placed as they are blended: 'normal' or 'add'.
-      shader: { fragment: 'crispPixels', containerBlend: BLEND_MODES.NORMAL },
+      shader: {
+        fragment: { webgl: here('shaders/crispPixels.frag'), webgpu: here('shaders/crispPixels.wgsl') },
+        containerBlend: BLEND_MODES.NORMAL,
+      },
     },
   };
 }
 
-/** Textures and shaders the layers need, for a scene's static assets. */
+/** The texture the layers need, for a scene's static assets (the layers name their shaders, a file per backend). */
 export const explosionAssets = {
   textures: {
     [GLOW_TEXTURE]: here('textures/softCircle.png'),
-  },
-  shaders: {
-    explosionField: here('shaders/explosionField.frag'),
-    crispPixels: here('shaders/crispPixels.frag'),
-  },
-};
-
-/** The same, with the look shaders in WGSL: for a scene on WebGPU (the landing page). */
-export const explosionAssetsWgsl = {
-  textures: explosionAssets.textures,
-  shaders: {
-    explosionField: here('shaders/explosionField.wgsl'),
-    crispPixels: here('shaders/crispPixels.wgsl'),
   },
 };
 

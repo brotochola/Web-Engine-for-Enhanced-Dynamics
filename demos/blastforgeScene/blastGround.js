@@ -1,4 +1,5 @@
-// blastGround.js – Blastforge's ground: the lab's four grounds, painted per world pixel (shaders/blastGround.frag), and
+// blastGround.js – Blastforge's ground: the lab's four grounds, painted per world pixel (shaders/blastGround.frag on
+// WebGL, blastGround.wgsl on WebGPU), and
 // what blasts do to it: the light they cast, the shockwave that bends it, the haze over a hot fireball, and the scorch
 // they leave. The field layer (explosionField.frag) takes the same lights and waves, so smoke and dust are lit and bent
 // with the ground under them.
@@ -10,7 +11,6 @@
 // The scorch is a picture of the whole ground in ScorchMap's shared memory, one texel per scorchCell() world px:
 // blasts add Blastforge's soft gray circles to it, and the ground shader bands it into three dark steps. The panel's
 // Clear asks the worker to empty it (ScorchMap.clear), so the worker stays its one writer.
-
 
 const { Layer, SharedResource } = WEED;
 
@@ -28,6 +28,7 @@ const WAVE_SLOTS = 6;
 const HEAT_SLOTS = 4;
 const SCORCH_CIRCLES = 28; // the first 6 make the core
 const FIELD_LAYER = 'explosionField'; // explosions.js
+const SHADERS = '/demos/blastforgeScene/shaders/';
 
 const LIGHT_NAMES = Array.from({ length: LIGHT_SLOTS }, (_, i) => `uLight${i}`);
 const WAVE_NAMES = Array.from({ length: WAVE_SLOTS }, (_, i) => `uWave${i}`);
@@ -86,16 +87,14 @@ export function groundLayer({ worldWidth, worldHeight, zIndex = 0 }) {
   return {
     zIndex,
     shader: {
-      fragment: 'blastGround',
+      // The renderer's backend picks the file: the two are the same ground line by line.
+      fragment: { webgl: `${SHADERS}blastGround.frag`, webgpu: `${SHADERS}blastGround.wgsl` },
       worldRect: { width: worldWidth, height: worldHeight },
       textures: [{ name: 'scorch', format: 'r8unorm', size: { width: map.width, height: map.height } }],
       uniforms,
     },
   };
 }
-
-/** The ground's shader, for a scene's static assets.shaders. */
-export const groundAssets = { shaders: { blastGround: '/demos/blastforgeScene/shaders/blastGround.frag' } };
 
 // ---------------------------------------------------------------------------
 // Slots, on the worker that calls explode()

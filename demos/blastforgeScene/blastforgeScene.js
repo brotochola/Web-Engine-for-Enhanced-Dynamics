@@ -15,6 +15,7 @@
 // Knobs (query parameters of the page):
 //   ?chaos=<n>   n blasts a second all over the view, from the first frame, always in the same places: many blasts
 //                overlapping among the props, with no mouse (films, measures)
+//   ?backend=webgpu   draws on WebGPU (default WebGL): every look shader has its WGSL twin
 
 import {
   FIELD_LAYER,
@@ -27,7 +28,7 @@ import {
 } from './explosions.js';
 import { PRESETS } from './explosionPresets.js';
 import { BlastTuning, tunedPreset } from './blastTuning.js';
-import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from './blastGround.js';
+import { GROUND_LAYER, ScorchMap, groundLayer, scorchSchema } from './blastGround.js';
 
 const { Scene, GameObject, SpriteRenderer, SharedResource, Mouse, Keyboard, Camera, Layer } = WEED;
 
@@ -38,6 +39,7 @@ const PIXEL_ZOOM = 2;
 const AUTO_BLAST_EVERY_MS = { min: 1100, max: 2400 };
 /** ?chaos=: blasts a second, and the presets they take in turn (all of the fire palette: the layer has one palette). */
 const CHAOS_PER_SECOND = Math.max(0, parseFloat(WEED.params?.get('chaos') ?? '') || 0);
+const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const CHAOS_PRESETS = ['fireball', 'grenade', 'barrel', 'chain', 'napalm'].map((key) => PRESETS[key]);
 /** The LPC frame guide's layer, over everything. */
 const GUIDE_LAYER = 'guide';
@@ -198,9 +200,8 @@ export class BlastforgeScene extends Scene {
     worldHeight: WORLD_HEIGHT,
     // Nothing here collides, so the scene runs without Box2D: no physics worker, no WASM.
     physics: { enabled: false },
-    // The look shaders are GLSL. Nearest sampling keeps textures as hard pixels. The y-sort orders the props, and
-    // the blasts among them.
-    renderer: { backend: 'webgl', atlasScaleMode: 'nearest', ySort: true },
+    // Nearest sampling keeps textures as hard pixels. The y-sort orders the props, and the blasts among them.
+    renderer: { backend: BACKEND, atlasScaleMode: 'nearest', ySort: true },
     particle: {
       decals: true, // landed debris (the ground keeps the scorch marks: blastGround.js)
       decalsResolution: 1, // one decal texel per world pixel
@@ -230,7 +231,6 @@ export class BlastforgeScene extends Scene {
       ...explosionAssets.textures,
       lpcFrame: '/demos/blastforgeScene/textures/lpcFrame.png',
     },
-    shaders: { ...explosionAssets.shaders, ...groundAssets.shaders },
   };
 
   async create() {

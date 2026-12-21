@@ -52,6 +52,7 @@
 //   ?allActions=1               every action of the files loaded, none excluded (to weigh what excludedActions saves)
 //   ?lamps=<n>                  street lamps (default 6, at most 64): past 6 they stand in rows inside the arena
 //   ?shadowsPerLight=<n>        the people's shadows one lamp may cast (default 96)
+//   ?backend=webgpu             draws on WebGPU (default WebGL): every look shader has its WGSL twin
 
 import {
   explode,
@@ -61,7 +62,7 @@ import {
   updateExplosions,
 } from '../blastforgeScene/explosions.js';
 import { PRESETS } from '../blastforgeScene/explosionPresets.js';
-import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
+import { GROUND_LAYER, ScorchMap, groundLayer, scorchSchema } from '../blastforgeScene/blastGround.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
 import { bleedInFlight, bleedOnHit, bleedOnLanding, burstIntoGibs, goreLayers, readyToBurst } from './gore.js';
 
@@ -87,6 +88,7 @@ export const ACTIONS_PLAYED = ['idle', 'walk', 'fall_forward', 'blast_launch', '
 export const EXCLUDED_ACTIONS = allActionsBut(ACTIONS_PLAYED);
 /** ?allActions=1: no action excluded. */
 const ALL_ACTIONS = WEED.params?.get('allActions') === '1';
+const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 /**
  * The scene's LpcCharacters for the ?people= parameter: a comma list of some of the 47, `all`, or (nothing, or no name
@@ -822,9 +824,9 @@ export class LpcBlastScene extends Scene {
   static config = {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
-    // As Blastforge: GLSL look shaders, hard pixels, and the y-sort that orders the people and each blast among them.
+    // As Blastforge: hard pixels, and the y-sort that orders the people and each blast among them.
     // Physics stays on with its defaults (no gravity: a top-down floor).
-    renderer: { backend: 'webgl', atlasScaleMode: 'nearest', ySort: true },
+    renderer: { backend: BACKEND, atlasScaleMode: 'nearest', ySort: true },
     // Box2D's contact-hit events (Person.onCollisionHit) faster than the lowest speed the panel's "Bleed on a hit past"
     // offers: the knob picks among them. People walking into each other meet at 48 px/s at most, under it.
     physics: { hitEventThreshold: KNOBS.bleedHitSpeed.min },
@@ -872,7 +874,6 @@ export class LpcBlastScene extends Scene {
   static assets = {
     LpcCharacters: PEOPLE_ASSETS,
     textures: { ...explosionAssets.textures, tallLight: '/demos/img/tallLight.png' },
-    shaders: { ...explosionAssets.shaders, ...groundAssets.shaders },
   };
 
   async create() {
