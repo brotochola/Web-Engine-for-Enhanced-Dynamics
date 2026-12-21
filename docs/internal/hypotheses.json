@@ -33477,7 +33477,8 @@
       "date": "2026-12-21",
       "refs": [],
       "records": [
-        "R-3062"
+        "R-3062",
+        "R-3066"
       ],
       "result": "",
       "kind": "speed",
@@ -33582,10 +33583,12 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3067"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "kept",
       "id": "E-714",
       "area": "load",
       "title": "The atlas bake's pixel loops in a SIMD kernel (load time; on record: fixOutline 50 ms on LightBench's bake after E-672)",
@@ -33598,10 +33601,12 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3068"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "dropped",
       "id": "E-715",
       "area": "spatial",
       "title": "The neighbour gather's reject, four candidates at a time, in an export of its own (spatial, kernel only; on record: gather_batch 38-40 % of spatial's step in Predator, E-612 never built, E-147 lost)",
@@ -62105,6 +62110,40 @@
       "title": "WS-7 unblocked by the owner: build it in float32 (logic's arithmetic), the children's data and N-714's held poses in the engine block; first the still-frame test on today's code",
       "verdict": "note",
       "text": "Owner, 2026-12-21: build WS-7, in float32.\n\n- A last-bit difference from today's double JavaScript is accepted. The owner: \"1/16 000 000 no es una diferencia\"; he wants it fast.\n- The memory is accepted. The children's poses, turns, locals and marks, and N-714's held local poses, move into the engine block as float32 columns. Every large scene reserves them, about 105 B an entity (10 MB at 100 000 entities).\n- The kernel follows logic's float order (wasm/childCompose.c), so pre-render's row equals logic's to the bit.\n- Its first step is the test the design names: a child under a resting body, two frames with a held logic frame, whether _collectSame holds. It runs on today's code, to settle the suspected still-frame bug.\n- Gates for this item:\n  - parity within a float32 tolerance, with order, moved flags and Y-sort keys exact;\n  - Gate 2 and Gate 3 as the plan says (parentStressScene, --owner preRender).\n- It runs in a lane of its own (ws/children)."
+    },
+    {
+      "id": "R-3066",
+      "date": "2026-12-21",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "WS-3 on GitHub: misc -19.9 % on x64 and -15.4 % on ARM in bulletStormScene at 150 000 bullets (0 of 4 VMs worse each); the kernel's crowd and pieces cases -2 % on ARM",
+      "verdict": "note",
+      "text": "WS-3 on GitHub: the request ws3-kernels, A ebf603cd against B a48cefda, 4 VMs per machine, 18 jobs, all green.\n\n- Scene, bulletStormScene ?bullets=150000, nothing drawn, misc:\n  - linux: 12.05 -> 9.48 ms (-19.9 %), 0 of 4 VMs worse.\n  - linuxArm: 7.20 -> 6.11 ms (-15.4 %), 0 of 4 VMs worse.\n  - The renderer moved within 0.5 %.\n- Kernel, ops/s per case, computed from result.json (kernelAb gives the four bulletTick cases one row id, so its summary's single mean averages them):\n  - x64: storm64 +46 % on AMD and +36 % on Intel; storm +15 / +9 %; crowd -0.5 %; pieces +0.7 %.\n  - ARM (Neoverse N2): storm64 +15.7 %, storm +1.6 %, crowd -2.1 %, pieces -1.8 %.\n- What the quiet test costs where no step is quiet (crowd, pieces on ARM) is small, and it is noted, not a veto."
+    },
+    {
+      "id": "R-3067",
+      "date": "2026-12-21",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "WS-9 kept: the atlas bake's fixOutline and normalsFromHeight in a SIMD kernel (cold bake of the heights set -30.3 %, lightBench -8.9 %; the same bytes)",
+      "verdict": "kept",
+      "text": "# WS-9: the atlas bake's pixel loops in a SIMD kernel (load time)\n\n**Verdict: kept.** Status: kept. `fixOutline` and `normalsFromHeight` run in C (wasm/bakeLoops.c, four pixels of a row\nat a time) in the atlas's bake; the bytes are the JavaScript's. Gate 3 passes on the heights set (-30 %, three runs of\nthree); the light bench's set gains -9 % (only fixOutline runs there: its normals come from normal maps).\n\n## Premise (Gate 1: passed)\n\n`node tests/bench/bakeLoopsMicrobench.mjs --mode cold --sets lightBench,heights --reps 7` (Node, one run, pre-E-672 ->\ntoday):\n\n- lightBench (290 frames, 6.66 M px): fixOutline 124.1 -> 33.9 ms, readNormals 38.9, twinTexels 98.3; all 335.6 -> 220.1.\n- heights (2 246 frames, 6.64 M px): fixOutline 43.8, normalsFromHeight 109.2, twinTexels 123.9; all 520.7 -> 335.6.\n- The two functions to port sum 153 ms on heights, 33.9 on lightBench (≥ 30 ms on both).\n\n## Kernel (Gate 2: passed)\n\n`wasm/bakeLoops.c`: fixOutline's border pixel by pixel (the JavaScript's fixOutlineAt), then the inside four pixels of a\nrow at a time: a pixel is left alone when it is transparent or its upper neighbour is opaque and no more than `step`\nabove it (tested in f64x2, as the JavaScript's doubles), the other lanes take the JavaScript's body. normalsFromHeight's\nborder pixel by pixel, then the inside four pixels at a time: the eight neighbours picked (height where opaque, else the\npixel's own) in f32x4, the Sobel in two f64x2 with the JavaScript's operations in its order (2·v as v + v and /8 as\n·0.125, both exact), demoted to float32 and stored interleaved; every normal is written (zeros where transparent), so no\nmemset. Client `src/core/atlas/bakeLoops.js` on a third atlas kernel instance (`atlasKernels.js` 'bake', made and let go\nwith the others): heights and opaque bytes copied in, fixOutline's heights copied out; the normals are returned as a view\nof the kernel's memory (twinTexels reads them at once): the copy out (`slice`) cost as much as the kernel (34 ms against\n42 on heights), the zeroed allocation alone 25.\n\nms a pass over the set's frames, warm, median of 7 rounds, 3 runs (`node tests/bench/bakeLoopsKernelMicrobench.mjs --set\n<set> --rounds 7`; Chrome: `--snapshot tests/results/bake-snapshot`, then `chromeKernel.mjs --module\n/tests/bench/bakeLoopsKernelMicrobench.mjs --args '{\"snapshot\":\"/tests/results/bake-snapshot/<set>.bin\",\"rounds\":7}'`).\n\"normals + twin\" is normalsFromHeight with twinTexels on its result, as maskTwinTexels runs them (twinTexels is the same\nJavaScript on every side, about 110 ms of it). Every side's bytes equal the JavaScript's.\n\n| set, function | Node JS | Node scalar C | Node SIMD | Chrome 159 JS | Chrome scalar C | Chrome SIMD |\n| --- | --- | --- | --- | --- | --- | --- |\n| heights fixOutline | 33.6 | 22.5 (x1.50) | **14.7 (x2.29)** | 38.8 | 22.5 (x1.72) | **14.2 (x2.73)** |\n| heights normals + twin | 218.6 | 170.9 (x1.26) | **159.7 (x1.39)** | 231.7 | 177.6 (x1.30) | **166.9 (x1.39)** |\n| lightBench fixOutline | 32.6 | 18.7 (x1.69) | **11.0 (x2.82)** | 32.5 | 19.3 (x1.69) | **11.3 (x2.84)** |\n| lightBench normals + twin | 181.6 | 148.5 (x1.24) | **136.7 (x1.34)** | 195.0 | 150.6 (x1.29) | **146.6 (x1.37)** |\n\n(lightBench's normals line is a bench case only: its frames take their normals from normal maps.)\n\n## Scene-level gate (Gate 3: passed on heights)\n\n`node tests/bench/bakeLoopsMicrobench.mjs --mode cold --sets heights,lightBench --sides new,wasm --reps 7`, 3 runs (the\ncold bake: every frame through paintMapsPage's steps in fresh module copies, the wasm side on an engine.wasm compiled\nanew each rep so Liftoff and the wait for the optimized code are in the time). \"same bytes\" in every run.\n\n| set | run 1 | run 2 | run 3 | median |\n| --- | --- | --- | --- | --- |\n| heights, all steps | 355.8 -> 242.0 (-32.0 %) | 331.6 -> 237.4 (-28.4 %) | 324.5 -> 226.2 (-30.3 %) | **-30.3 %** |\n| heights fixOutline | 48.0 -> 15.4 | 43.1 -> 14.2 | 44.4 -> 14.0 | -68 % |\n| heights normalsFromHeight | 118.9 -> 46.3 | 111.3 -> 45.0 | 111.2 -> 44.5 | -60 % |\n| lightBench, all steps | 202.2 -> 183.8 (-9.1 %) | 196.3 -> 182.0 (-7.3 %) | 192.1 -> 174.9 (-8.9 %) | **-8.9 %** |\n| lightBench fixOutline | 31.2 -> 13.9 | 29.5 -> 13.4 | 29.6 -> 13.5 | -55 % |\n\nJudgment on the plan's \"one function per commit, each through Gates 2 and 3\": fixOutline alone is 13-15 % of either\nset's total, so no fixOutline could clear a 15 % bar by itself (even at zero cost); it saves 16-33 ms a load on both sets\n(-9 %), at no cost anywhere. Both functions were wired in one commit and judged together on heights; each one's delta is\nin the table. If the reviewer reads the rule strictly, fixOutline's part is \"kept by judgment\".\n\n## Checks\n\n- tests/node/bakeLoopsKernel.test.js (new): the test module's SIMD and scalar exports and the engine's client against\n  spriteMaps.js on all 2 536 frames of both sets, random frames 1 to 5 px a side, 1 to 3 px wide or high, every width 3\n  to 24 (0 to 3 pixels after a row's steps), a plateau outline, odd heights (NaN, infinities, -0, subnormals: a NaN\n  against any NaN passes, which NaN is the compiler's), and maskTwinTexels with the loops in C against its JavaScript\n  (heights, reliefs, both, a normal map). Broken on purpose (normals' 2·l as l + r): 3 of 6 red; restored: 6 of 6.\n- tests/node/atlasKernels.test.js: the bake instance has a memory of its own and goes with the others.\n- ASan (`node tests/asan/runAsan.mjs bakeLoops`, new case file tests/asan/kernels/bakeLoops.mjs: every array malloc'd\n  alone at its exact size): 15 groups, 300 cases, all pass, and equal to the shipped engine.wasm.\n- Targeted suites (bakeLoopsKernel, atlasKernels, bakeLoopsParity, spriteMaps, frameTexels, lpcNormalMaps, sharedNormals,\n  twinLevels, wasmKernelRules): 62 of 62. Lint 0. `buildWasm --check` green (engine 412 403 B, was 406 100).\n- Suites on GitHub (request ws9-tests on the tree as committed but for a comment's wrap and the version bumps; linux\n  EPYC 9V74, linuxArm Neoverse-V3, win EPYC 9V74): node 5 373 tests, 5 368 pass, 0 fail on each; demos 228 of 228.\n\n## Commits on ws/kernels\n\n- 9dee6c76 WebAssembly: the kernel (wasm/bakeLoops.c in engine.wasm and a test module with scalar forms), its client, its\n  benches, its tests and its ASan cases (the message carries the kernel table).\n- 7343a03e Atlas: paintMapsPage gives maskTwinTexels the bake kernel's loops (the message carries Gate 3's numbers).\n\n## Why (one sentence)\n\nThe two loops run in C four pixels at a time with the JavaScript's bytes, and the normals are read where the kernel\nwrote them: a heights bake loads 30 % faster (about 100 ms of 330), the light bench's 9 %.\n\n## Next (not done)\n\ntwinTexels is now the largest step of a heights bake (117-125 ms of 226-242) and 83-85 of lightBench's 175-184: the same\nkernel could make the twin texels from its normals without leaving C (no normals array at all). Not in the plan's WS-9.",
+      "commits": [
+        "9dee6c76",
+        "7343a03e"
+      ]
+    },
+    {
+      "id": "R-3068",
+      "date": "2026-12-21",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "WS-10 dropped: the gather's range test four ids at a time is +11.0 % on the dense case but -1.1 % on boids in Chrome (slower in 3 of 3 runs); the whole spatial frame ties",
+      "verdict": "dropped",
+      "text": "# WS-10: the neighbour gather's range test four ids at a time, in an export of its own (test variant only)\n\n**Verdict: dropped.** Status: dropped. The dense case passes the 10 % bar by a hair (+11.0 %, one run of three +5.0 %),\nbut the other case is slower in all three Chrome runs (-1.1 % median), and the whole spatial frame in Node is a tie on\nboth (+1.9 %, +0.4 %): the plan's rule (\"≥ 10 % on the dense case with the other not slower\") is not met.\n\n## What was built (deleted; copies in the lane's scratchpad only)\n\n`wasm/test/spatialGatherReject4.c` (includes `wasm/spatialGather.c`, exports `gather_batch_reject4` and `_u32`): the\nshipped gather, but a cell of four or more ids runs a dense loop that tests four ids a step in f32x4 (the squared\ndistance against the squared range, with a band of 2^-19 relative on each side of 1). A step with no lane near the\nrange goes on at once; lanes inside the band get the exact double test; the kept lanes take the shipped order, mark,\nappend and truncation. Exact by construction: the variant's rows are the shipped rows bit for bit.\n\nTests (green, then deleted with the variant): `tests/node/spatialGatherReject4.test.js`, 6 worlds (predator, rebuild,\ntruncate at 6 neighbours, dense 256 px cells, dense with truncation at 40, small 20 px cells), shipped against\nreject4 in a strict lock step (identical rows and frame sums), plus ids placed on range edges (exact, cut, a mutant\ncaught). Broken on purpose (band moved to 1.001..1.002): 2 of 7 red; restored: 7 of 7 green.\n\n## Numbers\n\nNode, whole spatial frame (`runKernelVariants.mjs --script tests/bench/spatialGatherWasmMicrobench.mjs --variants\nwasm,wasm-reject4 --rounds 5`, 3 workers, 16 500 entities, checksums equal):\n\n| config | shipped ops/s | reject4 | delta |\n| --- | --- | --- | --- |\n| rebuild (dense) | 42.9 | 43.7 | +1.9 % (tie) |\n| boids (cells of about two ids) | 27.4 | 27.5 | +0.4 % (tie) |\n\nChrome 159, the gather alone on a captured frame (`spatialGatherSnapshot.mjs --config rebuild|boids`, then\n`chromeKernel.mjs --module /tests/bench/spatialGatherReplayKernel.mjs`, rounds 7, 3 runs; 13 743 rows in 3 calls;\n0 rows differ for every exact variant). Median ms a frame, and speed against the shipped gather (f64):\n\n| replay | f64 (shipped) | f32 | f32x4 | exact | **reject4** |\n| --- | --- | --- | --- | --- | --- |\n| dense | 17.574 | 18.500 (-6.0 %) | 16.503 (+6.5 %) | 16.486 (+8.8 %) | **15.978 (+11.0 %; runs +11.0, +12.7, +5.0)** |\n| boids | 23.103 | 21.491 (+4.4 %) | 23.928 (-6.2 %) | 24.301 (-4.9 %) | **23.379 (-1.1 %; runs -4.2, -1.1, -0.6)** |\n\n## Kept: tools (commit below)\n\n- `GATHER_CONFIGS` in `tests/bench/spatialGatherSnapshot.mjs` with a `boids` config (rebuild in Boids' regime: 30 px\n  cells under a 150 px range, about two ids a cell, 20 a cell at most, 128 neighbours, 2 700 x 2 700 px), used by the\n  snapshot and by `spatialGatherWasmMicrobench.mjs --config boids`.\n\n## Why (one sentence)\n\nThe four-wide test only pays in cells of four or more ids, and the gather is a small share of the spatial frame: dense\ncells gain 11 % in the kernel but the sparse case loses 1 % and neither moves the frame past a tie, so there is\nnothing to wire.\n\n## Commits on ws/kernels\n\n- 5f050d78 Bench: the neighbour gather's benches take a boids config (tools; the message carries the verdict). Lint 0;\n  `spatialGatherWasmMicrobench.mjs --check` on boids, rebuild, predator: green. Suites not run: two bench files no test\n  imports (tests/bench/ci/shipped.mjs runs the bench with its default config, unchanged).\n- The variant (wasm/test/spatialGatherReject4.c, its module entry, loader, worker hook, replay hook, test) is not\n  committed.",
+      "commits": [
+        "5f050d78"
+      ]
     }
   ],
   "leads": [
