@@ -32,7 +32,8 @@
         "wasm/atlasPack.c",
         "wasm/atlasFrameScan.c",
         "wasm/childCompose.c",
-        "wasm/captureMarks.c"
+        "wasm/captureMarks.c",
+        "wasm/facingScan.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -112,7 +113,8 @@
         "compose_children_mixed",
         "compose_children_u32",
         "compose_children_mixed_u32",
-        "capture_marked_span"
+        "capture_marked_span",
+        "facing_stand_scan"
       ],
       "maxMemoryPages": 32768
     },
@@ -229,6 +231,17 @@
       "output": "tests/fixtures/wasm/captureMarks.wasm",
       "exports": [
         "capture_marked_span"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "facingScan",
+      "source": "wasm/facingScan.c",
+      "output": "tests/fixtures/wasm/facingScan.wasm",
+      "exports": [
+        "facing_stand_scan"
       ],
       "maxMemoryPages": 32768,
       "test": true,
