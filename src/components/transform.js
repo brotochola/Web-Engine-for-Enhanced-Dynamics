@@ -148,6 +148,12 @@ export class Transform extends Component {
    * bit 3 + s (E-699), its rotation and z.
    */
   static _posePending = new Uint8Array(0);
+  /**
+   * E-701: a byte a chunk of 4 096 entities (transformLayout.js PENDING_CHUNK_SHIFT), the capture's alone: bit s, an
+   * entity of the chunk may have bit s or 3 + s of _posePending set (clear: none has, and a capture into slot s reads
+   * only the chunk's marks).
+   */
+  static _posePendingChunks = new Uint8Array(0);
   /** The child list logic publishes (LINK_LIST_COUNT entries, under LINK_LIST_SEQ), which pre-render composes. */
   static childList = new Int32Array(0);
   /** Children the child walk found orphaned (their parent despawned), for logic0 to despawn (LINK_ORPHAN_HEAD / TAIL). */
@@ -189,6 +195,7 @@ export class Transform extends Component {
     Transform._poseMoved = links.moved;
     Transform._posePending = links.pending;
     Transform._poseTurned = links.turned;
+    Transform._posePendingChunks = links.pendingChunks;
   }
 
   static clearArrays() {
@@ -213,6 +220,7 @@ export class Transform extends Component {
     Transform._poseMoved = new Uint8Array(0);
     Transform._posePending = new Uint8Array(0);
     Transform._poseTurned = new Uint8Array(0);
+    Transform._posePendingChunks = new Uint8Array(0);
   }
 
   /**

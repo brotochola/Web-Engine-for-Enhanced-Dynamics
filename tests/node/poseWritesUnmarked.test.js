@@ -25,7 +25,8 @@ async function makeWorld() {
     return b;
   };
   const cols = { x: take(f), y: take(f), rotC: take(f), rotS: take(f), z: take(f), life: take(f), active: take(N) };
-  const marks = { moved: take(N), pending: take(N), turned: take(N) };
+  // E-701: and the pending summary, a byte for the one chunk.
+  const marks = { moved: take(N), pending: take(N), turned: take(N), chunks: take(1) };
   const header = take(CAPTURE_HEADER_BYTES);
   const slots = [];
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(N)));
@@ -43,6 +44,7 @@ async function makeWorld() {
     _poseMoved: new Uint8Array(buffer, marks.moved, N),
     _posePending: new Uint8Array(buffer, marks.pending, N),
     _poseTurned: new Uint8Array(buffer, marks.turned, N),
+    _posePendingChunks: new Uint8Array(buffer, marks.chunks, 1),
   };
   for (let i = 0; i < N; i++) T.x[i] = i * 10;
   const capture = bindCapture(buffer, header, slots, N);
