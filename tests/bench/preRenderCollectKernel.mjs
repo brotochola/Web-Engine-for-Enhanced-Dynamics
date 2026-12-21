@@ -15,16 +15,86 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
-import { COLLECT_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { COLLECT_TABLE_SLOTS, layoutRegions } from '../../src/util/wasmMemoryMap.js';
+import { laySchema } from '../../src/util/schemaLayout.js';
+import {
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, bindCapture, bindCaptureLocals, captureLocalBytes, captureSlotBytes,
+} from '../../src/util/logicCapture.js';
 import { bindPreRenderCollect } from '../../src/workers/preRenderCollectClient.js';
+
+/**
+ * E-691: where a scene keeps each column (the `engine` layout). Columns of one block: a component's (laySchema lays
+ * them), the queue's (renderQueueLayout's rule, a line past a line), a capture slot's or a published pose slot's (packed:
+ * logicCapture.js and the pose publish lay them, their layouts not the tree's column rule). A column not named here is a
+ * region of its own.
+ */
+const ENGINE_BLOCKS = {
+  capture: ['x', 'y', 'rotC', 'rotS', 'z', 'tActive'],
+  spriteRenderer: ['sActive', 'sVisible', 'halfW', 'halfH', 'sheet', 'mask', 'anchorX', 'anchorY', 'scaleX', 'scaleY', 'inherit', 'faceC', 'faceS'],
+  collider: ['visualRange'],
+  textures: ['frameW', 'frameH'],
+  pose: ['px', 'py', 'pc', 'ps'],
+  prevPose: ['qx', 'qy', 'qc', 'qs'],
+  queue: ['oX', 'oPy', 'oRc', 'oRs', 'oZ'],
+  adobeAnim: ['rActive', 'rVisible', 'rHalfW', 'rHalfH', 'rScaleX', 'rScaleY', 'rMask'],
+};
+const PACKED_BLOCKS = new Set(['capture', 'pose', 'prevPose']);
+
+/**
+ * E-691: the parts' offsets as a scene lays them, by the tree's own rules: each block a region of layoutRegions after a
+ * guard line, a component's columns by laySchema. The capture slot (x, y, rotC, rotS, z, its life, active: each 8-aligned,
+ * captureSlotBytes's) and the pose slots stay packed; the queue's columns take renderQueueLayout's line past a line.
+ */
+function engineOffsets(parts) {
+  const blockOf = {};
+  for (const [block, names] of Object.entries(ENGINE_BLOCKS)) for (const name of names) blockOf[name] = block;
+  const blocks = new Map();
+  for (const part of parts) {
+    const block = blockOf[part[0]] ?? part[0];
+    if (!blocks.has(block)) blocks.set(block, []);
+    blocks.get(block).push(part);
+  }
+  const rel = {};
+  const regions = [{ name: '_guard', owner: 'bench', bytes: 64 }];
+  for (const [block, cols] of blocks) {
+    let end = 0;
+    if (PACKED_BLOCKS.has(block)) {
+      for (const [name, Ctor, len] of cols) {
+        end = (end + 7) & ~7;
+        if (name === 'tActive') end += (cols[0][2] * 4 + 7) & ~7; // the capture slot's life, then active
+        rel[name] = end;
+        end += len * Ctor.BYTES_PER_ELEMENT;
+      }
+    } else if (block === 'queue') {
+      for (const [name, Ctor, len] of cols) {
+        if (end > 0) end = ((end + 63) & ~63) + 64;
+        rel[name] = end;
+        end += len * Ctor.BYTES_PER_ELEMENT;
+      }
+    } else {
+      const schema = {};
+      for (const [name, Ctor, len] of cols) schema[name] = { type: Ctor, length: len };
+      end = laySchema(schema, (spec) => spec, 1, 0, null, null);
+      laySchema(schema, (spec) => spec, 1, 0, new ArrayBuffer(end), (name, view) => { rel[name] = view.byteOffset; });
+    }
+    regions.push({ name: block, owner: 'bench', bytes: end });
+  }
+  const map = layoutRegions(regions);
+  const offsets = {};
+  for (const [block, cols] of blocks) for (const [name] of cols) offsets[name] = map.regions[block].byte + rel[name];
+  return { offsets, top: map.bytes };
+}
 
 /**
  * One memory with every collect column for `n` entities and a `maxItems` collector, bound on the components
  * and on `pre`. `mask`: SpriteRenderer.layerMask exists; `visualRange`: Collider.visualRange exists. `skew`:
- * each column starts one cache line past its 64-byte boundary (E-113's queue layout), else on the boundary, as
- * the components' columns lie (at a count that is a multiple of 1 024, a multiple of 4 KB apart).
+ * each column starts one cache line past its 64-byte boundary (E-113's queue layout), else on the boundary (at a count
+ * that is a multiple of 1 024, a multiple of 4 KB apart). `engine` (E-691): each where a scene lays it, by this tree's
+ * layout (engineOffsets). `capture` (N-714): Transform.life and the logic frames' capture (logicCapture.js: its header
+ * and slots) last, as `capture`, with its children's local poses in a buffer of their own (bindCaptureLocals, as the
+ * scene's buffers.captureLocals).
  */
-export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false } = {}) {
+export function collectMemory(pre, n, maxItems, { mask = true, visualRange = true, frames = 64, skew = false, engine = false, capture = false } = {}) {
   const parts = [
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
     ['rotC', Float32Array, n], ['rotS', Float32Array, n], ['z', Float32Array, n],
@@ -48,13 +118,21 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['rScaleX', Float32Array, n], ['rScaleY', Float32Array, n], ['rMask', Uint16Array, n],
     // The ids the cull's screen keeps (E-618), last for the same reason.
     ['kept', Uint32Array, n],
+    // N-714: the logic frames' capture, which pre-render points Transform at while it holds a frame.
+    ['life', Int32Array, capture ? n : 0], ['captureHeader', Uint8Array, capture ? CAPTURE_HEADER_BYTES : 0],
+    ...Array.from({ length: CAPTURE_SLOTS }, (_, s) => [`captureSlot${s}`, Uint8Array, capture ? captureSlotBytes(n) : 0]),
   ];
   let top = 64;
-  const offsets = {};
-  for (const [name, Ctor, len] of parts) {
-    top = ((top + 63) & ~63) + (skew ? 64 : 0);
-    offsets[name] = len > 0 ? top : 0;
-    top += len * Ctor.BYTES_PER_ELEMENT;
+  let offsets = {};
+  if (engine) {
+    ({ offsets, top } = engineOffsets(parts));
+    for (const [name, , len] of parts) if (len === 0) offsets[name] = 0;
+  } else {
+    for (const [name, Ctor, len] of parts) {
+      top = ((top + 63) & ~63) + (skew ? 64 : 0);
+      offsets[name] = len > 0 ? top : 0;
+      top += len * Ctor.BYTES_PER_ELEMENT;
+    }
   }
   const pages = Math.ceil(top / 65536) + 1;
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
@@ -94,7 +172,13 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectZ = v.oZ;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
-  return { memory, views: v, offsets, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
+  let ring = null;
+  if (capture) {
+    Transform.life = v.life;
+    ring = bindCapture(memory.buffer, offsets.captureHeader, Array.from({ length: CAPTURE_SLOTS }, (_, s) => offsets[`captureSlot${s}`]), n);
+    bindCaptureLocals(ring, new SharedArrayBuffer(captureLocalBytes(n)));
+  }
+  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
 }
 
 /** AdobeAnimComponent with the columns the roots' collect reads on that memory. */

@@ -129,6 +129,8 @@ import { TIME_ORIGIN } from '../util/frameClock.js';
 import { poseTimeOf } from '../util/poseSlots.js';
 import {
   bindCapture,
+  bindCaptureChildren,
+  bindCaptureLocals,
   captureSources,
   setCapturePaused,
   setCaptureRanges,
@@ -356,6 +358,10 @@ class LogicWorker extends AbstractWorker {
     this._captureLife = new Int32Array(0);
     // E-692: the marks it was bound with (Transform._poseMoved): bound again with the columns.
     this._captureMoved = new Uint8Array(0);
+    // N-714: the child list and the bodies' column the capture copies the children's local poses by (bound again when
+    // either is).
+    this._captureChildList = new Int32Array(0);
+    this._captureBody = EMPTY_BYTES;
 
     // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
     // reading stopped (a published count), and whether it said it fell behind.
@@ -696,6 +702,8 @@ class LogicWorker extends AbstractWorker {
       : null;
     // E-697: the capture copies the marked poses with engine.wasm's kernel (before its sources are bound).
     if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
+    // N-714: the children's local poses it copies, in the scene's buffer of them.
+    if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
   }
 
   shouldReportReadyAfterInit() {
@@ -4488,7 +4496,8 @@ class LogicWorker extends AbstractWorker {
    * frame's vsync (frameVsyncStart), or 0 in a lockstep frame (pre-render takes it as it comes). E-197: with the input
    * logic0 acted on in the frame (STAMP_LOGIC, stored before its frame end: a worker's frame begun since drops the copy).
    * E-692: it copies the poses of the entities marked moved (and of the classes with a body, whole); `late` (another
-   * worker may still be writing its frame) copies every live one.
+   * worker may still be writing its frame) copies every live one. N-714: and the local pose of each body-less child
+   * under a body (_bindCaptureChildren), which pre-render composes such a child with on its parent's drawn pose.
    * @param {Int32Array|null} claim
    * @param {number} claimed
    * @param {boolean} late
@@ -4505,6 +4514,9 @@ class LogicWorker extends AbstractWorker {
     }
     const sources = this._captureSources;
     if (sources.length === 0) return;
+    if (this._captureChildList !== Transform.childList || this._captureBody !== (RigidBody.active || EMPTY_BYTES)) {
+      this._bindCaptureChildren();
+    }
     const time = this._injectedDeltaTime > 0 ? 0 : poseTimeOf(TIME_ORIGIN + this.frameVsyncStart());
     // The count of lives ended before the copy (logicCapture.js livesEndedSince).
     const livesEnded = Atomics.load(Transform.links, LINK_LIVES_ENDED);
@@ -4549,6 +4561,17 @@ class LogicWorker extends AbstractWorker {
     });
     setCaptureRanges(this._capture, classes);
     wholeCaptures(this._capture);
+  }
+
+  /**
+   * N-714: the columns the capture copies the local pose of each body-less child under a body from (logicCapture.js
+   * bindCaptureChildren): Transform's child list, parents and local pose, and RigidBody.active (none: nothing copied).
+   */
+  _bindCaptureChildren() {
+    const body = RigidBody.active || EMPTY_BYTES;
+    this._captureChildList = Transform.childList;
+    this._captureBody = body;
+    bindCaptureChildren(this._capture, Transform, body);
   }
 
   /** N-711: this worker's ChildLinks on Transform's link region and the body columns a child's kind is read from. */

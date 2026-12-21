@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 20 December 2026 (night) — Two Physics Threads on a Two-Core Laptop
+
+**The ASUS again.** The old test laptop (i7-7500U: two cores, four threads, 15 W; Intel HD 620; one stick of DDR4)
+was formatted, stripped of Windows' background work, and given WeedJS. Its edges at 60 FPS, WebGL: Predator 11 200
+civilians and soldiers, lpcCrowd 84 000 characters. The GTX 1650 machine holds about four times Predator's crowd and
+twice lpcCrowd's characters. What broke first was not the GPU. In Predator it was physics' tail: at 11 200 its
+step took 2.4 ms on average and 6 ms at the 99th percentile; at 12 000 one frame in a hundred took 69 ms. In lpcCrowd
+it was logic's tail, with no garbage collection inside its long frames: the same code as in a normal frame, running
+slower.
+
+**Four threads for four CPUs was too many (E-663).** Since the workers stopped waiting for each other (E-661), they all
+start their frame on the vsync. Predator asks for about a dozen threads, and Box2D's four were taking cores the others
+needed. With two Box2D threads Predator held 12 000 instead of 11 200. With one, physics could not solve the step in a
+frame anymore. The physics-only scenes held the same with two threads as with four: ballsHeavy 7 500 balls, freeBodies
+32 000 bodies. On the 16-thread Ryzen, fewer than four had lowered Predator's capacity. So a game that does not choose
+now gets half the machine's logical CPUs, from 1 to 4: two on the laptop, four from 8 logical CPUs up.
+
+**The kernels that slowed in v0.23.0 (E-693).** measure:all had flagged five kernels slower than v0.22.0 on two machines
+or more. textureUnion and pictureUpload (−15 to −27 %) pay F13's wake-up notify on the texture's change record twice
+an operation, about 25 to 50 ns each: a texture is marked a few times a frame at most. hasLineOfSight (−3 to −5 %) is
+N-679, the rays made to agree with Box2D's: the walk now holds each cell to the grid, so bodies outside the world are
+met. It shows on the laptop too, once each run is compared with runs of its own speed: the laptop runs that kernel at
+one of two speeds, about 18 % apart, decided per process. spawnPath's 10 to 30 ns a spawn could not be pinned to a
+commit: the laptop reads it ±20 % from one run to the next.
+
 ## Sunday 20 December 2026 (evening) — The Free Camera Zooms in One Place
 
 **The wheel's zoom (N-717).** The free camera, the one a scene turns on with `Camera.setFree(true)` to pan with WASD
@@ -26,12 +51,26 @@ clamp.
 vector registers. In the run of four, V8 kept the third one on the stack, a store and a load each run. One register
 holds both now. In the kernel, 700 000 sprites: 3.20 → 3.03 ms; the scenes, bound by other work, are unchanged.
 
-**Columns a line apart (E-691), not merged yet.** Each column now starts a cache line past the line after the one
+**Columns a line apart (E-691).** Each column now starts a cache line past the line after the one
 before, so two columns never share an address modulo 4 KB. Before, with an entity count that was a multiple of 1 024,
 a store to one column and a load from another could look alike to the processor, and the load waited (4K aliasing).
 In the kernels: preRenderEmit at 16 384 sprites −16.5 %, collect −1 to −3.5 %. In the scenes it is neutral. A first
-keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise. It waits for the
-owner's word.
+keyedPack run of 4 pairs read +4 % and 8 pairs read +1 to +2 %, worse in half the pairs: noise.
+
+**A turret one tick ahead, then none jumping (N-714).** The turret that orbits its hull in parentFollowScene, the hull
+with a body, was drawn one tick ahead of its hull in 351 frames of 481 and two in 130, up to 2.4 px. The hull is drawn
+from physics' pose; pre-render placed the turret on it with the local pose logic had written last, which could be a
+frame past the one held. Now logic copies the local pose of each child under a body into the frame it captures, for
+three captures after a local write, and pre-render uses that copy. The probe reads one tick in all 481 frames, 1.2 px at
+worst: that tick is the hull's, whose teleport physics takes a step later; with no body it reads 0. A child whose
+locals stand still copies nothing. parentStress with 54 000 entities: pre-render +1.0 %, inside the noise.
+
+**Children that did not move were copied anyway (E-698).** Since E-692 logic copies only the entities marked as
+moved into the frame pre-render draws. But ChildLinks marked every body-less child, every frame, after the walk that
+places them: under a still parent all of them were copied again. Now the walk (childCompose.c) loads each child's pose
+before it stores the new one, compares them bit for bit four lanes at a time, and marks only what changed: moved for
+x and y, turned for the rotation and z. In the capture, 24 000 still children: 54 → 3.6 µs. In parentStress with
+40 000 still parents and 8 children each, logic went from 5.5 to 3.9 ms, in all four pairs.
 
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 

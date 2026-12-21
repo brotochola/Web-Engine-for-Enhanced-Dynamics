@@ -85,7 +85,6 @@ export class PlanetPhysicsScene extends Scene {
     },
 
     physics: {
-      numberOfPhysicsWorkers: 4,
       subStepCount: 4,
       noLimitFPS: false,
       // Radial gravity is applied per body; the world well stays off.

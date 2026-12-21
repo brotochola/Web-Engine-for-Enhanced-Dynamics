@@ -286,8 +286,11 @@ export class PredatorScene extends WEED.Scene {
       // overflowed (E-546: forces and body changes lost, physics at 15 steps a second behind the logic's commands), so
       // past 2.5 the ring is twice as big (4 MB).
       commandRingCapacity: predatorCrowd() > 2.5 ? 131072 : 65536,
-      // E-319: `?physicsWorkers=<n>` (1 to 8) sets Box2D's thread count, to weigh 3, 4 or more at crowd 2.5.
-      numberOfPhysicsWorkers: Math.min(8, Math.max(1, Math.trunc(predatorNumberParam('physicsWorkers', 4)))),
+      // E-319: `?physicsWorkers=<n>` (1 to 8) sets Box2D's thread count, to weigh 3, 4 or more at crowd 2.5. Without it the
+      // engine chooses: half the machine's logical CPUs, 1 to 4 (E-663: 2 on a 2-core laptop held more of this scene than 4).
+      ...(predatorSearchParam('physicsWorkers') != null
+        ? { numberOfPhysicsWorkers: Math.min(8, Math.max(1, Math.trunc(predatorNumberParam('physicsWorkers', 4)))) }
+        : {}),
       // E-322: `?awakeReorder=<n>` puts Box2D's awake bodies back in body id order every n steps (0: never); without it,
       // the engine's default (30).
       ...(predatorSearchParam('awakeReorder') != null

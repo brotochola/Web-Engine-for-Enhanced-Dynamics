@@ -22,6 +22,8 @@ function ballsNumberParam(name, fallback) {
   const n = raw == null ? NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
+/** Box2D's thread count from the URL, or 0 for the engine's own. */
+const BALLS_PHYSICS_WORKERS = ballsNumberParam('numberOfPhysicsWorkers', 0);
 
 export class BallsScene extends Scene {
   // ========================================
@@ -56,14 +58,9 @@ export class BallsScene extends Scene {
 
     // Physics configuration
     physics: {
-      // E-04b. Readable from the URL so the Box2D worker-count sweep can run
-      // without editing the scene per arm. The default is unchanged (4), so the
-      // scene behaves exactly as it did before.
-      //
-      // This is a harness affordance, not a bench patch: the key is optional, the
-      // fallback is the shipped value, and the scene is not edited per sitting the
-      // way `HOW_WE_MEASURE` forbids for a bench to close a pair.
-      numberOfPhysicsWorkers: ballsNumberParam('numberOfPhysicsWorkers', 4),
+      // E-04b. `?numberOfPhysicsWorkers=<n>` sets Box2D's thread count, so a worker-count sweep runs without editing the
+      // scene per arm. Without it the engine chooses (half the machine's logical CPUs, 1 to 4).
+      ...(BALLS_PHYSICS_WORKERS > 0 ? { numberOfPhysicsWorkers: BALLS_PHYSICS_WORKERS } : {}),
       subStepCount: 4,
       noLimitFPS: false,
       // The spawn burst queues about 18 000 commands at once: 32 768 holds them.

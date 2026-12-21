@@ -333,5 +333,7 @@ export const CHILD_COMPOSE_SLOTS = [
   // Transform's.
   'parent', // u16 (u32 with wide ids): the entity followed
   'active', 'life', 'parentLife', 'x', 'y', 'rotation', 'rotC', 'rotS', 'localX', 'localY', 'localRot', 'z', 'localZ',
+  // E-698: u8 per entity, Transform._poseMoved and _poseTurned (the link region's): set where the walk changed a pose.
+  'moved', 'turned',
   'none', // a value: the parent column's none (0xffff, 0xffffffff with wide ids)
 ];

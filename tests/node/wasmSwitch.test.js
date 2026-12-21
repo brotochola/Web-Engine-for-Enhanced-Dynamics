@@ -239,12 +239,16 @@ test('the worker that sorts has its painter state in the render-queue memory (W1
 
 test('the Weed pose payload binds at a byte offset of a shared buffer', async () => {
   const { createWeedPosePayload, bindWeedPoseFields } = await import('../../src/box2d/box2dHotFields.js');
-  const sab = new SharedArrayBuffer(64 + 10 * 20);
+  const { layChannels } = await import('../../src/util/schemaLayout.js');
+  // E-691: the five channels a cache line apart (10 floats are 40 bytes, so each next one starts 128 bytes on).
+  const layout = layChannels(10, 5, 4);
+  assert.deepEqual(layout.offsets, [0, 128, 256, 384, 512]);
+  const sab = new SharedArrayBuffer(64 + layout.bytes);
   const p = createWeedPosePayload(10, sab, 64);
   bindWeedPoseFields(p);
   assert.equal(Transform.x.buffer, sab);
   assert.equal(Transform.x.byteOffset, 64);
-  assert.equal(Transform.rotS.byteOffset, 64 + 4 * 10 * 4);
+  assert.equal(Transform.rotS.byteOffset, 64 + 512);
   const own = createWeedPosePayload(10);
-  assert.deepEqual(own.channelOffsets, [0, 10, 20, 30, 40]);
+  assert.deepEqual(own.channelOffsets, [0, 32, 64, 96, 128]);
 });
