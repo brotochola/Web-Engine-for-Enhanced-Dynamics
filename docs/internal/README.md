@@ -22,7 +22,7 @@ per chunk: a still world's copy −36 % in Chrome), `E-702` (the collect kernel 
 whole pixels under a moving camera, only the new strip painted: the barrio's GPU frame −28 % WebGL, −32 % WebGPU on the
 Radeon iGPU), `N-723` (WebGPU picture rectangles at their place: lpcBlast's scorch), `E-704` (a pending nav request aged by
 the frame's time: navStress logic −68 %, 25 856 → 101 888 agents).
-**Next:** the release (v0.24.0, measure:all against v0.23.0), then the [JS → WebAssembly + SIMD plan](./JS_TO_WASM_SIMD_PLAN.md) (started 2026-12-21). The map of edges
+**Next:** the release (v0.24.0, measure:all against v0.23.0). The [JS → WebAssembly + SIMD plan](./JS_TO_WASM_SIMD_PLAN.md) is done (2026-12-21, in v0.24.0): `E-706`, `E-708` to `E-712` and `E-714` kept (logic −14 to −71 % in their scenes, misc −22 %, pre-render −23 %, the atlas bake −30 %), `E-707`, `E-713` and `E-715` dropped; R-3057 to R-3073. The map of edges
 (`E-679`) is answered ([report](./reports/EDGE_MAP_2026-12.md)); its stage-4 kit on main gave `E-704` (kept) and `E-705`
 (rejected: particleEmit's calls end out of order, so a queue for the ring's list moved nothing). `E-523` parked by the owner (R-3049: it pays only on
 tile-based GPUs). `N-715` answered (warm-up deopts only); `E-700` dropped (aligning the marks bought

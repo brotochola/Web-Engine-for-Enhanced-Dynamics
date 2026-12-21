@@ -6,6 +6,15 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 21 December 2026 (evening) — v0.24.0: Logic Looks Only at What Changed
+
+v0.24.0 gathers the days since v0.23.0. The frame logic hands pre-render copies only what moved: a SIMD copy, a
+position apart from its rotation, still children, still bodies and a still world left out (the entries of 20
+December). Box2D's threads fit a two-core laptop and the free camera zooms in one place (the night of the 20th). A
+cached floor scrolls instead of being painted again (the 21st). The traces at the stress scenes' edges found the
+agents that read the clock (the morning of the 21st). And the JS → WebAssembly + SIMD plan (the next entry): seven
+loops that looked at every entity every frame now ask a kernel for the few that need work. No API change.
+
 ## Monday 21 December 2026 (afternoon) — Loops That Hand the Boring Part to WebAssembly
 
 **One loop at a time (JS_TO_WASM_SIMD_PLAN.md).** Ten JavaScript loops that still walk every entity every frame were
@@ -75,6 +84,11 @@ loop, logic went from 10.0 to 4.0 ms a frame (−60 %). On the way the lane foun
 had become a fixed address in the first 64 KB of memory, which Box2D or the render queue own: with a big crowd it
 overwrote Transform.active. The lanes now stay in registers, and a test checks that the kernel writes nothing but the
 columns it is given.
+
+**No kernel keeps a stack frame.** That bug could not be seen in the built module: the optimizer turns a stack pointer
+nobody writes into a constant, so the frame becomes a fixed address and the module looks clean. The compiler sees it,
+so the build now asks it to refuse any kernel function with a stack frame and to name it. A test builds two kernels
+broken on purpose, one with a local array and one with a static, and both are refused.
 
 
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges

@@ -13,7 +13,10 @@ and −13 %, parentStress −29 %). Box2D takes half the machine's logical CPUs 
 of Predator. A cached floor under a moving camera is shifted instead of painted again (the barrio's GPU frame −28 to
 −32 % on an integrated GPU). Agents waiting for a path stopped reading the clock (navStress holds four times the agents).
 The free camera keeps the point you move it to and eases its wheel zoom in one place. On WebGPU, explosion scorches are
-drawn where they hit. No API change.
+drawn where they hit. Seven loops that looked at every entity every frame now ask a WebAssembly SIMD kernel which few
+need work: onScreenEnter / onScreenExit −71 %, .lpc step events −60 %, characters that stand facing −21 %, animation
+ends −14 % (logic), bullets over empty floor −22 % (misc), children of drawn parents −23 % (pre-render, and a scene at
+rest is still again), the atlas's normal-map bake −30 % at load. No API change.
 
 - **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
   (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
@@ -90,6 +93,36 @@ drawn where they hit. No API change.
   read the browser's clock every frame to know whether to ask again. It now reads the frame's time, noted once a frame.
   navStress (agents with a new target every frame), GTX 1650: logic 10.0 → 3.2 ms a frame at 25 856 agents, and the
   scene holds 101 888 agents at 60 FPS instead of 25 856. No API change.
+- **onScreenEnter / onScreenExit ask only who crossed the edge** (E-710). Every frame logic asked the camera about
+  every listener, though almost none crosses the screen's edge in a frame. A WebAssembly kernel now tests four ids at a
+  time, in doubles with the camera's own arithmetic, and stops at the first one that crossed; the hook runs as before,
+  in the same order. The bytes that remember who was on screen moved into the engine's shared memory. 350 000
+  listeners: logic 8.25 → 2.42 ms a frame (−71 %). No API change.
+- **A .lpc character's step events cost only when one is due** (E-711). onAnimationEvent is unchanged. Each .lpc
+  character now keeps the time of its next step with an event (`LpcAnimComponent.eventNext`, reset by play, loop,
+  turn, asset and restore), and a kernel skips, sixteen at a time, everyone whose next event has not come.
+  lpcCrowdScene with 100 000 characters shooting in a loop: logic 9.96 → 4.02 ms a frame (−60 %). No API change.
+- **Characters that stand cost the facing pass almost nothing** (E-706). A directional character that faces its
+  velocity and stands keeps the direction it had; a kernel now hands the facing pass only the ids that may turn, four at
+  a time, and backs off for up to 32 chunks when most of them move. 200 000 characters with bodies, 97 % standing:
+  logic 11.37 → 8.98 ms a frame (−21 %); GitHub's x64 and ARM machines −15 % and −13 %. No API change.
+- **The animation-end pass skips what loops** (E-709). A type that listens for onAnimationEnd made logic test the
+  clock of every animated entity every frame. A kernel reads the loop byte of sixteen entities at a time; only those
+  that play once get the clock test. lpcCrowdScene with 100 000 characters listening for ends: logic 7.49 → 6.39 ms a
+  frame (−14 %). No API change.
+- **A bullet over empty floor casts no ray** (E-708). Each bullet cast a ray along its step. When the step stays in
+  one grid cell with nothing in it, the bullet now moves on without the ray (two thirds of the steps in the bullet
+  storm). bulletStormScene with 150 000 bullets: misc 10.79 → 8.42 ms a frame (−22 %), the same hits; −20 % and −15 %
+  on GitHub's x64 and ARM machines. No API change.
+- **Children of drawn parents are placed in one kernel, the way logic composes them** (E-712). Pre-render placed each
+  child in doubles while logic composed the same pose in floats, so the two differed in the last bit: a scene at rest
+  with turned children was drawn again every frame. Both passes now run in one WebAssembly kernel, four children of a
+  parent at a time, with logic's arithmetic: the rows match logic's to the bit and a still scene stays still. The
+  passes cost 74–84 % less; parentStressScene's pre-render 2.08 → 1.59 ms a frame (−23 %). About 110 bytes an entity
+  of shared memory more, and engine.wasm 32 KB larger. No API change.
+- **The atlas bakes its normal maps in WebAssembly** (E-714). At load, each sprite's height map has its outline fixed
+  and its normals derived pixel by pixel; both loops now run in a kernel, four pixels of a row at a time, and write the
+  same bytes. A cold bake of the heights set 330 → 230 ms (−30 %). No API change.
 
 In v0.23.0 (since v0.22.0):
 
