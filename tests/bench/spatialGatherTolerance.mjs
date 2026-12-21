@@ -1,7 +1,8 @@
 /**
- * The tolerance of a float32 candidate gather (wasm/test/spatialGatherF32.c) against the shipped double one
- * (WASM_HYPOTHESES "Open decisions" 5, Q5). Used by spatialGatherWasmMicrobench's float32 variants for their
- * checksum and by tests/node/spatialGatherF32.test.js.
+ * The tolerance of a float32 candidate gather against the double one (WASM_HYPOTHESES "Open decisions" 5, Q5): the
+ * shipped gather since WS-10c (wasm/spatialGather.c) and the test variants (wasm/test/spatialGatherF32.c), against the
+ * double gather it replaced (wasm/test/spatialGatherDouble.c). Used by spatialGatherWasmMicrobench's variants for their
+ * checksum and by tests/node/spatialGatherF32.test.js and spatialGatherRangeBand.test.js.
  *
  * Every variant walks the same cells in the same order (the per-entity setup stays in double), so a row is
  * the same subsequence of the same walk except where the range test disagrees: a flip, a candidate only one
@@ -23,6 +24,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 
 export const EDGE_REL = 2 ** -20;
@@ -34,12 +36,11 @@ export function loadGatherF32(memory) {
   return loadWasmKernel('spatialGatherF32', F32_URL, memory, F32_EXPORTS);
 }
 
-/** WS-10's combination (wasm/test/spatialGatherCombo.c): the range test in float32, four ids at a time in a cell of four
- * or more. */
-export const COMBO_URL = pathToFileURL(path.resolve(import.meta.dirname, '../fixtures/wasm/spatialGatherCombo.wasm'));
-export const COMBO_EXPORTS = ['gather_batch_combo'];
-export function loadGatherCombo(memory) {
-  return loadWasmKernel('spatialGatherCombo', COMBO_URL, memory, COMBO_EXPORTS);
+/** The double gather the shipped one replaced (WS-10c, wasm/test/spatialGatherDouble.c): the tolerance's reference. */
+export const DOUBLE_URL = pathToFileURL(path.resolve(import.meta.dirname, '../fixtures/wasm/spatialGatherDouble.wasm'));
+export const DOUBLE_EXPORTS = ['gather_batch_double', 'gather_batch_double_u32'];
+export function loadGatherDouble(memory) {
+  return loadWasmKernel('spatialGatherDouble', DOUBLE_URL, memory, DOUBLE_EXPORTS);
 }
 
 /**
@@ -69,6 +70,8 @@ export function lockstepGather(worker, { reference, variant, keep = 'reference',
   const ref = reference || shipped;
   const buffer = g.marker.buffer;
   const count = worker.globalEntityCount | 0;
+  // The lists and rows hold ids of the thread's bound width (16 or 32 bits).
+  const Ids = EntityIdArray();
   const markerBefore = new Int32Array(g.marker.length);
   const markerRef = new Int32Array(g.marker.length);
   const problem = (s) => {
@@ -79,8 +82,8 @@ export function lockstepGather(worker, { reference, variant, keep = 'reference',
     const n = args[ARG.rebuilds];
     const maxN = args[ARG.maxNeighbors];
     const stride = 1 + maxN;
-    const list = new Uint16Array(buffer, args[ARG.rebuildByte], n);
-    const cand = new Uint16Array(buffer, args[ARG.candByte], count * stride);
+    const list = new Ids(buffer, args[ARG.rebuildByte], n);
+    const cand = new Ids(buffer, args[ARG.candByte], count * stride);
     const truncated = new Uint8Array(buffer, args[ARG.truncatedByte], count);
     const pos = new Float32Array(buffer, args[ARG.posByte], count * 4);
     const range = new Float32Array(buffer, args[ARG.rangeByte], count);
@@ -100,7 +103,7 @@ export function lockstepGather(worker, { reference, variant, keep = 'reference',
     const cellsVar = variant(...args);
     stats.calls++;
 
-    /** dx * dx + dy * dy against er * er in double, as the shipped gather has them: the relative gap. */
+    /** dx * dx + dy * dy against er * er in double, as the double gather has them: the relative gap. */
     const relGap = (a, b) => {
       const vr = range[a];
       const searchRange = vr + 2 * (vr * skinFrac);
