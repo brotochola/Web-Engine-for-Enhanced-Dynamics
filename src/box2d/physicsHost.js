@@ -493,6 +493,9 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
           life: state.transformLinks.life,
           list: state.transformLinks.list,
           orphans: state.transformLinks.orphans,
+          // E-695: logic's capture marks, which physics sets for the bodies it moved.
+          moved: state.transformLinks.moved,
+          turned: state.transformLinks.turned,
         }
         : null,
       views: {
