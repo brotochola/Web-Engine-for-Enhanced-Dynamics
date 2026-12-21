@@ -25,7 +25,7 @@ fs.mkdirSync(path.join(work, 'link'), { recursive: true });
 const obj = path.join(work, 'trigQ2.o');
 const linked = path.join(work, 'link', 'trigQ2.wasm');
 const out = path.join(dir, 'trigQ2.wasm');
-execFileSync(exe('clang'), [...CLANG_FLAGS.filter((f) => f !== '-Werror'), '-Wno-unused-variable', '-I', path.join(dir, 'shim'), '-I', musl, '-c', path.join(dir, 'trigQ2.c'), '-o', obj], { stdio: 'inherit' });
+execFileSync(exe('clang'), [...CLANG_FLAGS.filter((f) => f !== '-Werror' && f !== '-Wframe-larger-than=0'), '-Wno-unused-variable', '-I', path.join(dir, 'shim'), '-I', musl, '-c', path.join(dir, 'trigQ2.c'), '-o', obj], { stdio: 'inherit' });
 execFileSync(exe('wasm-ld'), [...LINK_FLAGS, '--stack-first', '-z', 'stack-size=65536', `--max-memory=${8192 * 65536}`, '-o', linked, obj], { stdio: 'inherit' });
 execFileSync(exe('wasm-opt'), [...OPT_FLAGS, linked, '-o', out], { stdio: 'inherit' });
 console.log(`trigQ2.wasm ${fs.statSync(out).size} bytes`);

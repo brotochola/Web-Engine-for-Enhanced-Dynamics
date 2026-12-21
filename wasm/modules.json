@@ -36,7 +36,8 @@
         "wasm/facingScan.c",
         "wasm/bakeLoops.c",
         "wasm/screenScan.c",
-        "wasm/childPlace.c"
+        "wasm/childPlace.c",
+        "wasm/animScan.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -122,7 +123,11 @@
         "bake_normals_from_height",
         "screen_change_scan",
         "place_compose",
-        "place_rows"
+        "place_rows",
+        "sprite_end_scan",
+        "clip_end_scan",
+        "lpc_event_scan",
+        "lpc_event_scan_shared"
       ],
       "maxMemoryPages": 32768
     },
@@ -261,6 +266,20 @@
       "output": "tests/fixtures/wasm/screenScan.wasm",
       "exports": [
         "screen_change_scan"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "animScan",
+      "source": "wasm/animScan.c",
+      "output": "tests/fixtures/wasm/animScan.wasm",
+      "exports": [
+        "sprite_end_scan",
+        "clip_end_scan",
+        "lpc_event_scan",
+        "lpc_event_scan_shared"
       ],
       "maxMemoryPages": 32768,
       "test": true,

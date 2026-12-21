@@ -78,6 +78,10 @@ export class LpcAnimComponent extends Component {
     // DX-LPCFACING: where it looks and the direction drawn, as DirectionalSprite's (the facing core's columns).
     ...FACING_COLUMNS,
     ...DIRECTION_COLUMNS,
+    // WS-6: the clock unit of the next step with an event at or after eventUnits, in the clip and loop it plays
+    // (animationClips.js lpcNextEventUnit; 0xffffffff none ahead, 0 not known: the event scan looks at it). The logic
+    // worker writes it after it told; every setter that changes the clip or the loop writes 0.
+    eventNext: Uint32Array,
   };
 
   /** @internal DX-LPCFACING: an entity faces through one component on the facing core (collectComponents checks). */
@@ -391,8 +395,12 @@ function finishPassAt(i, asset) {
 
 /** Entity i's loop flag; a loop that stops looping finishes the pass it is in. */
 function setLoopAt(i, asset, loop) {
-  if (!loop && LpcAnimComponent.loop[i] !== 0) finishPassAt(i, asset);
-  LpcAnimComponent.loop[i] = loop ? 1 : 0;
+  const flag = loop ? 1 : 0;
+  if (LpcAnimComponent.loop[i] === flag) return;
+  if (!loop) finishPassAt(i, asset);
+  LpcAnimComponent.loop[i] = flag;
+  // WS-6: the steps ahead are another loop's.
+  LpcAnimComponent.eventNext[i] = 0;
 }
 
 function pauseAt(i) {
@@ -424,6 +432,8 @@ function turnAt(i, d) {
   const clip = clipOf(asset, LpcAnimComponent.actionId[i], d);
   if (clip < 0) return;
   LpcAnimComponent.clipId[i] = clip;
+  // WS-6: another clip's steps (the clock kept).
+  LpcAnimComponent.eventNext[i] = 0;
   LpcAnimComponent.applyClipBounds(i);
 }
 
@@ -465,6 +475,8 @@ function playAt(i, action, loop) {
   if (clip < 0) return;
   LpcAnimComponent.clipId[i] = clip;
   LpcAnimComponent.loop[i] = (loop === undefined ? clipLoops(asset, clip) : loop) ? 1 : 0;
+  // WS-6: another clip or loop.
+  LpcAnimComponent.eventNext[i] = 0;
   // The same action, playing, keeps its phase (a turn); paused, or another action, it starts from its first frame.
   if (!same || LpcAnimComponent.playing[i] === 0) {
     LpcAnimComponent.playing[i] = 1;
@@ -499,6 +511,8 @@ function setAssetAt(i, assetName, action, options) {
   C.playing[i] = o.playing === false ? 0 : 1;
   // Its first clip, for an action it does not have: the clip the last character played is another one's here.
   C.clipId[i] = 0;
+  // WS-6: another character (its first play may start where the last one's did: the same ms with a stopped clock).
+  C.eventNext[i] = 0;
   startClipAt(i, 0);
   // DX-LPCFACING (the owner, 2026-12-09): a character starts facing the camera; the game writes facing after.
   resetFacing(C, i);

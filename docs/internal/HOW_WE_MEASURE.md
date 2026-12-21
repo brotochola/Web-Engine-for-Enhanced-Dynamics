@@ -345,8 +345,8 @@ Engine kernels in C (`wasm/`, built by `scripts/buildWasm.mjs` with pinned flags
 - **Time TurboFan, not Liftoff** (`warmWasm` and `wasmTier` in `wasmKernelHelpers.mjs`).
 - **One boundary call per batch.** A JS-to-WASM call costs nanoseconds; a kernel called per entity loses.
 - **Kernels own no memory.** One import, the shared memory; scratch comes in by pointer from a JS layout
-  (`wasmMemoryMap.js`). `buildWasm.mjs --check` enforces it, and the coexistence test checks that each
-  kernel writes only its regions.
+  (`wasmMemoryMap.js`). `buildWasm.mjs --check` enforces it (the compiler refuses a stack frame, which
+  the built binary cannot show), and the coexistence test checks that each kernel writes only its regions.
 - **Parity** is bit-exact when that is free and a stated tolerance otherwise; `tests/node/*Wasm.test.js`
   boot real workers and compare frame by frame.
 - **Every kernel gets the optimization pass,** shipped ones included: build flags, SIMD, float32 where the

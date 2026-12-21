@@ -59,6 +59,19 @@ parent at a time, with logic's arithmetic in the same order: the rows agree with
 holds again, and the passes cost 74 to 84 % less. Pre-render in the children stress scene went from 2.08 to 1.59 ms a
 frame (−23 %). The children's data moved into the engine's shared memory: about 110 bytes an entity.
 
+**Animations that cannot end this frame are not asked (WS-4).** A type that listens for onAnimationEnd made logic
+look at every animated entity every frame, though almost all of them loop. Now a kernel reads the loop byte of sixteen
+entities at a time and only those that play once get the clock test; the rest of today's code runs on the few left.
+In a crowd of 100 000 .lpc characters that listen for ends, logic went from 7.5 to 6.4 ms a frame (−14 %).
+
+**Footsteps that know when the next one comes (WS-6).** onAnimationEvent stays exactly as it was. Underneath, each
+.lpc character now remembers when its next step with an event comes (a column of its own, reset by play, loop, turn,
+asset and restore), and a kernel skips everyone whose next event has not come yet. In a crowd of 100 000 shooting in a
+loop, logic went from 10.0 to 4.0 ms a frame (−60 %). On the way the lane found that a kernel's two small local arrays
+had become a fixed address in the first 64 KB of memory, which Box2D or the render queue own: with a big crowd it
+overwrote Transform.active. The lanes now stay in registers, and a test checks that the kernel writes nothing but the
+columns it is given.
+
 
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
 

@@ -9,6 +9,12 @@ export const SCAN_CHUNK = 4096;
 /** Column tables a slice holds (a kernel's table for one component), and each one's u32 slots. */
 export const SCAN_TABLES = 8;
 export const SCAN_TABLE_SLOTS = 16;
+/**
+ * The tables' places: WS-1's facing scan has 0 (DirectionalSprite) and 1 (LpcAnimComponent); WS-4's end scan three from
+ * END_SCAN_TABLE (sprites, Adobe clips, .lpc actions); WS-6's .lpc event scan EVENT_SCAN_TABLE.
+ */
+export const END_SCAN_TABLE = 2;
+export const EVENT_SCAN_TABLE = 5;
 
 /** A cache line: `ids` and `out` each start on one, a line past the end of what comes before. */
 const LINE = 64;

@@ -9,9 +9,9 @@ Written 2026-12-21 at the owner's ask; started the same day. Rows `WS-1` to `WS-
 | WS-1 (the facing pass skips standing entities, logic) | kept | R-3061 | logic 11.37 -> 8.98 ms (-20.9 %) at 200 000 bodies, 97 % standing |
 | WS-2 (emit_rows writes four plain sprite rows at a time, pre-render) | dropped (Gate 1) | R-3058 | plain runs 11.9 % of rows (bunny mix), 0.0 % (Predator); the gate needs 50 % |
 | WS-3 (bullet_tick moves four bullets at a time in an empty cell, misc) | kept (as a scalar test) | R-3062 | misc 10.79 -> 8.42 ms (-22 %) in bulletStormScene at 150 000 bullets |
-| WS-4 (the animation-end pass skips what cannot end, logic) | open | | |
+| WS-4 (the animation-end pass skips what cannot end, logic) | kept | R-3071 | logic 7.485 -> 6.393 ms (-14.3 %) in lpcCrowdScene ?ends=1 at 100 000 |
 | WS-5 (onScreenEnter / onScreenExit: the kernel finds who crossed the edge, logic) | kept | R-3069 | logic 8.254 -> 2.417 ms (-70.7 %) at 350 000 listeners |
-| WS-6 (a .lpc action's step events: a next-event time per character, logic) | open (the owner unblocked it on 2026-12-21: build it, fastest exact form, API unchanged) | R-3063, R-3064 | today 6.43 ms a frame at 100 000 characters; the design expects about 0.5 ms |
+| WS-6 (a .lpc action's step events: a next-event time per character, logic) | kept (the owner unblocked it: fastest exact form, API unchanged) | R-3063, R-3064, R-3072 | logic 9.958 -> 4.018 ms (-59.7 %) in lpcCrowdScene ?events=1 at 100 000 |
 | WS-7 (pre-render places the children of drawn parents in a kernel) | kept (float32, the owner's call) | R-3060, R-3065, R-3070 | the passes -74..-84 % in Chrome; preRender 2.077 -> 1.590 ms (-23.4 %) in parentStressScene; the still frame holds again |
 | WS-8 (LiquidFun's particles off the screen culled four at a time, pre-render) | dropped (Gate 1) | R-3059 | 0.0 % of particles off screen; the gate needs 30 % |
 | WS-9 (the atlas bake's pixel loops in a SIMD kernel, load time) | kept | R-3067 | cold bake of the heights set -30.3 % (lightBench -8.9 %), the same bytes |
