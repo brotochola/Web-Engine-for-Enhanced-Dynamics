@@ -229,6 +229,11 @@ function clearActiveFlags(array, count) {
   }
 }
 
+/** Whether a class of the scene lists CameraInOutListener (onScreenEnter / onScreenExit). */
+function listensToScreen(scene) {
+  return (scene.registeredClasses || []).some((r) => r.class._componentList?.includes(CameraInOutListener));
+}
+
 function initializeCoreEntityAndComponentBuffers(scene) {
   const { buffers, config, componentPools } = scene;
   const totalEntityCount = scene.totalEntityCount;
@@ -270,8 +275,9 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   }
 
   // onScreenEnter / onScreenExit: whether each entity was on screen when a logic worker last looked. Shared, because the
-  // worker that ticks an entity changes as the entities of its class come and go.
-  buffers.screenVisibilityData = scene.registeredClasses.some((r) => r.class._componentList?.includes(CameraInOutListener))
+  // worker that ticks an entity changes as the entities of its class come and go. WS-5: the engine block's screenSeen
+  // region where it has one (screenScanClient.js screenSeenView), else a buffer of its own.
+  buffers.screenVisibilityData = listensToScreen(scene) && !(scene.renderQueueMemory?.layout.collect?.screenSeenByte >= 0)
     ? new SharedArrayBuffer(totalEntityCount)
     : null;
 
@@ -706,6 +712,8 @@ export function renderQueueMemorySpec(scene) {
         logicWorkers: config.logic?.numberOfLogicWorkers | 0,
         bullets,
         visibility,
+        // WS-5: the screen pass's seen bytes, where its scan reads them.
+        screenSeen: listensToScreen(scene),
       }
     : null;
   // W10: the painter sort's state for the worker that sorts the main queue (preRender.sortSprites, which the

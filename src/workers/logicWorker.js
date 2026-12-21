@@ -86,6 +86,7 @@ import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
 import { loadFacingScanKernel, writeFacingScanTable } from '../core/facingScanClient.js';
+import { loadScreenScanKernel, screenSeenView, writeScreenScanTable } from '../core/screenScanClient.js';
 import { SCAN_CHUNK } from '../core/logicScanLayout.js';
 import { Box2d } from '../core/box2d.js';
 import {
@@ -312,6 +313,9 @@ const NO_VELOCITY = new Float32Array(0);
 const NO_BODY = new Uint8Array(0);
 /** WS-1: the most chunks a type resolves without the scan kernel before it tries the kernel again. */
 const SCAN_WAIT_MAX = 32;
+/** WS-5: what _bindScreenScan saw where Transform's columns are not bound yet. */
+const NO_POSE = new Float32Array(0);
+const NO_ACTIVE = new Uint8Array(0);
 
 class LogicWorker extends AbstractWorker {
   constructor(selfRef) {
@@ -368,6 +372,15 @@ class LogicWorker extends AbstractWorker {
     this._facingScanVx = new Float32Array(0);
     this._facingScanDs = new Uint8Array(0);
     this._facingScanLpc = new Uint8Array(0);
+    // WS-5: the screen pass's scan kernel (screenScanClient.js; null without the engine block's logicScan region), its
+    // table's byte offset (-1: the JavaScript loop) and the columns it was written for (written again when one changes:
+    // physics binds Transform's pose on Box2D's memory at box2dReady).
+    this._screenScan = null;
+    this._screenScanTable = -1;
+    this._screenScanActive = new Uint8Array(0);
+    this._screenScanX = new Float32Array(0);
+    this._screenScanY = new Float32Array(0);
+    this._screenScanSeen = new Uint8Array(0);
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
     // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
     this._capture = null;
@@ -693,8 +706,9 @@ class LogicWorker extends AbstractWorker {
 
     this._listMergeScratch = new (EntityIdArray())(1 + (this.globalEntityCount || 1));
     // 0 (off screen) for every slot, as a spawn leaves it: the first frame tells the visible ones onScreenEnter. Shared
-    // by the logic workers; no type lists CameraInOutListener: empty.
-    this.previousScreenVisibility = new Uint8Array(data.buffers?.screenVisibilityData || 0);
+    // by the logic workers; no type lists CameraInOutListener: empty. WS-5: in the engine block where it has the region.
+    this.previousScreenVisibility = screenSeenView(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
+      data.buffers?.screenVisibilityData || null);
 
     // Note: Game-specific scripts and components are loaded automatically by AbstractWorker.initializeCommonBuffers()
     // All entity classes and components are now available in the worker's global scope with SharedArrayBuffer connections
@@ -714,6 +728,8 @@ class LogicWorker extends AbstractWorker {
     await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
     this._childKernel = await loadChildComposeKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
     this._facingScan = await loadFacingScanKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
+      this.workerIndex);
+    this._screenScan = await loadScreenScanKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
       this.workerIndex);
     // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
     const collect = data.renderQueueLayout?.collect || null;
@@ -959,7 +975,8 @@ class LogicWorker extends AbstractWorker {
           // type with tick() checks each entity after its tick, as before.
           const needsScreenCallbacks = hasCameraListener && needsTick;
           if (hasCameraListener && !needsTick) {
-            this.screenTypes.push({ activeList: EntityClass._activeList, entityType, countsVisits: !hasTickAll });
+            // WS-5: the scan's back-off (_scanScreenList): chunks left to look at without the kernel, and the next wait.
+            this.screenTypes.push({ activeList: EntityClass._activeList, entityType, countsVisits: !hasTickAll, scanSkip: 0, scanWait: 1 });
           }
           if (hasTickAll && !needsTick) {
             const rawInterval = EntityClass.tickInterval;
@@ -2099,6 +2116,10 @@ class LogicWorker extends AbstractWorker {
     const myIndex = this.workerIndex;
     const forced = GameObject.forceProcessOnLogicWorker;
     const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
+    // WS-5: the scan kernel's table (-1: the JavaScript loop), written again when a column it names moved. Without the
+    // camera's words every entity is on screen (Camera.isOnScreen): the loop.
+    if (this._screenScan !== null) this._bindScreenScan();
+    const table = Camera._data ? this._screenScanTable : -1;
     let counted = 0;
     for (let t = 0; t < types.length; t++) {
       const info = types[t];
@@ -2129,25 +2150,114 @@ class LogicWorker extends AbstractWorker {
           from = range.start;
           to = range.end;
         }
-        let idx = from;
-        for (;;) {
-          try {
-            for (; idx < to; idx++) {
-              const e = list[1 + idx];
-              if (transformActive[e] === 0) continue;
-              this.checkScreenVisibility(e, null);
-              visited++;
-            }
-            break;
-          } catch (error) {
-            this._entityThrew(error, list[1 + idx], 'onScreenEnter / onScreenExit');
-            idx++;
-          }
-        }
+        visited = table >= 0
+          ? this._scanScreenList(list, from, to, table, info, transformActive)
+          : this._screenListLoop(list, from, to, transformActive);
       }
       if (info.countsVisits) counted += visited;
     }
     return counted;
+  }
+
+  /** The screen pass's loop over ids from..to of a type's active list (no kernel): the entities visited. */
+  _screenListLoop(list, from, to, transformActive) {
+    let visited = 0;
+    let idx = from;
+    for (;;) {
+      try {
+        for (; idx < to; idx++) {
+          const e = list[1 + idx];
+          if (transformActive[e] === 0) continue;
+          this.checkScreenVisibility(e, null);
+          visited++;
+        }
+        break;
+      } catch (error) {
+        this._entityThrew(error, list[1 + idx], 'onScreenEnter / onScreenExit');
+        idx++;
+      }
+    }
+    return visited;
+  }
+
+  /** WS-5: the screen scan's table (writeScreenScanTable), written again when a column it names is another. */
+  _bindScreenScan() {
+    const active = Transform.active ?? NO_ACTIVE;
+    const x = Transform.x ?? NO_POSE;
+    const y = Transform.y ?? NO_POSE;
+    const seen = this.previousScreenVisibility;
+    if (active === this._screenScanActive && x === this._screenScanX && y === this._screenScanY
+      && seen === this._screenScanSeen) return;
+    this._screenScanActive = active;
+    this._screenScanX = x;
+    this._screenScanY = y;
+    this._screenScanSeen = seen;
+    this._screenScanTable = writeScreenScanTable(this._screenScan, active, x, y, seen);
+  }
+
+  /**
+   * WS-5: a listener type's ids from..to of its active list through the scan kernel, a chunk at a time. The kernel finds
+   * the next entity that crossed the view's edge (what checkScreenVisibility would tell), whether it is on screen, and
+   * counts the active ones before it; _tellScreenChange tells it, in the loop's try; the kernel goes on from the next id
+   * with what the hook
+   * left: the view read again before every call (a hook may move the camera; one that turns it sends the rest to the
+   * loop), and the rest of the chunk copied again when the hook changed the type's list (its version moved). So the
+   * same entities are told in the same order as _screenListLoop tells them. Where a chunk tells more than half its ids
+   * (the camera leapt), the type's next chunks go through the loop, 1, 2, 4 ... 32 of them, before it tries again
+   * (`type`'s scanSkip and scanWait, kept between frames). The entities visited, as the loop counts them.
+   */
+  _scanScreenList(list, from, to, table, type, transformActive) {
+    const k = this._screenScan;
+    const chunk = k.ids;
+    const words = k.table;
+    const visitedWord = k.visited;
+    const onWord = k.on;
+    const versions = GameObject.typeListVersions;
+    const entityType = type.entityType;
+    let visited = 0;
+    let pos = from;
+    while (pos < to) {
+      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+      if (type.scanSkip > 0) {
+        type.scanSkip--;
+        visited += this._screenListLoop(list, pos, end, transformActive);
+        pos = end;
+        continue;
+      }
+      const n = end - pos;
+      chunk.set(list.subarray(1 + pos, 1 + end));
+      let version = versions !== null ? versions[entityType] : 0;
+      let at = 0;
+      let told = 0;
+      for (;;) {
+        const view = Camera._drawnView();
+        if (view.rotation) return visited + this._screenListLoop(list, pos + at, to, transformActive);
+        const hit = k.scan(table, at, n, view.zoom, view.x, view.y, Camera._canvasWidth, Camera._canvasHeight);
+        visited += words[visitedWord];
+        if (hit >= n) break;
+        told++;
+        try {
+          this._tellScreenChange(chunk[hit], words[onWord]);
+        } catch (error) {
+          visited--;
+          this._entityThrew(error, list[1 + pos + hit], 'onScreenEnter / onScreenExit');
+        }
+        at = hit + 1;
+        if (versions === null || versions[entityType] !== version) {
+          // The hook changed the type's list: the rest of the chunk copied again from it.
+          chunk.set(list.subarray(1 + pos + at, 1 + end), at);
+          version = versions !== null ? versions[entityType] : 0;
+        }
+      }
+      if (told * 2 > n) {
+        type.scanSkip = type.scanWait;
+        type.scanWait = type.scanWait < SCAN_WAIT_MAX ? type.scanWait * 2 : SCAN_WAIT_MAX;
+      } else {
+        type.scanWait = 1;
+      }
+      pos = end;
+    }
+    return visited;
   }
 
   /**
@@ -3945,6 +4055,28 @@ class LogicWorker extends AbstractWorker {
         break;
       } catch (error) {
         this._entityThrew(error, calling, 'onCollisionStay');
+      }
+    }
+  }
+
+  /**
+   * WS-5: checkScreenVisibility's tell for an entity the screen scan found active and crossed: `currentlyVisible` is the
+   * kernel's Camera.isOnScreen of it (the same doubles, on the view read just before), so only the compare-exchange and
+   * the hook are left.
+   * @param {number} entityIndex
+   * @param {number} currentlyVisible 1 on screen, 0 off
+   */
+  _tellScreenChange(entityIndex, currentlyVisible) {
+    const seen = this.previousScreenVisibility;
+    const wasVisible = seen[entityIndex];
+    if (currentlyVisible !== wasVisible && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
+      const type = Transform.entityType[entityIndex];
+      const onScreen = (currentlyVisible === 1 ? this.staticHooks.onScreenEnter : this.staticHooks.onScreenExit)[type];
+      if (onScreen !== null) {
+        onScreen.call(this._entityClassByType[type], entityIndex);
+      } else {
+        const target = this.gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
+        if (target !== null) noteScreenVisibility(currentlyVisible, wasVisible, target);
       }
     }
   }
