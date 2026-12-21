@@ -31545,7 +31545,8 @@
         "R-2871",
         "R-2873",
         "R-2898",
-        "R-3039"
+        "R-3039",
+        "R-3040"
       ],
       "result": "",
       "statusText": "R-2898 (WPR, v0.21.0): with every worker running at once the same instructions run 10-50 % slower (Pixi's sprite pack -47/-51 %), no thread waits for a core, cross-CCX moves +78 %: fewer threads at once is the lever for E-669. R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
@@ -61570,6 +61571,15 @@
       "title": "The ASUS (4 logical CPUs): Predator holds crowd 0.75 with 2 physics threads, 0.7 with 4 or 1 (physics' tail at 4, its solve at 1)",
       "verdict": "note",
       "text": "**note.** Predator's capacity on the ASUS (i7-7500U, 2 cores / 4 logical CPUs, HD 620, WebGL) by Box2D's thread count, `?physicsWorkers=4|2|1` (Predator's default is 4 on every machine), runCapacity.mjs at 5d992445, warm-up 60 s, the usual rule (p99 ≤ 16.7 ms on every worker, ≥ 59 fps), each edge run twice:\n- **4 threads: crowd 0.7 (11 200).** 0.75 breaks on physics' tail (p99 69.3, p95 38.9 ms), 0.85 too (p99 89.4) (R-3037).\n- **2 threads: crowd 0.75 (12 000)**, one step more. At 0.75: spatial0 6.44 mean / 10.9 p99, physics 2.24 / 6.12, pre-render 4.35 / 6.87, renderer 2.94 / 4.69, logic0 1.21, logic1 1.77, lighting 0.50 (ms). 0.8 breaks on spatial0 (p99 41.0, p95 32.6), 0.85 too (p99 44.4).\n- **1 thread: crowd 0.7 (11 200).** spatial0 is lighter at 0.7 (p99 9.3 against 10.1 with 4 and 11.3 with 2), but 0.75 breaks on physics itself (p99 30.9, p95 26.6 ms: one thread no longer solves the step in a frame); 0.85 breaks on spatial0 (p99 28.5).\n- Reading: with all the engine's workers starting on the vsync (about 19.6 ms of work a frame at 0.75, 9 threads beside Chrome's own) on 4 logical CPUs, Box2D's 4 pool threads take cores the other workers need: physics' mean stays near 2.3 ms while its tail jumps. Two pool threads is the best count here; on the 16-CPU Ryzen four is (R-2873: fewer threads lowered Predator's capacity). Both fit a default of half the logical CPUs (the physical cores where SMT is 2), at most 4: 2 on this laptop, 4 on the Ryzen."
+    },
+    {
+      "id": "R-3040",
+      "date": "2026-12-20",
+      "time": "21:05",
+      "timeFrom": "recorded",
+      "title": "The ASUS's physics-bound scenes tie at 2 and 4 physics threads (ballsHeavy 7 500, freeBodies 32 000): half the logical CPUs, 1 to 4, fits both machines",
+      "verdict": "note",
+      "text": "**note.** The physics-bound scenes on the ASUS (4 logical CPUs, HD 620, WebGL), Box2D's thread count by the bench page's `?physicsWorkers=` (the scenes' own count is the engine's 4), runCapacity.mjs at 5d992445, each edge run twice:\n- **ballsHeavy (balls falling into a pile, contacts): 7 500 with 4 threads, 7 500 with 2.** 4: 8 000 fails (physics p99 20.5 ms), 7 500 holds (14.2 / 14.9). 2: 8 000 held once (16.3) and failed its confirm (20.0), 8 500 fails (20.8), 7 500 holds (15.9 / 16.3).\n- **freeBodies (bodies that move and never touch): 32 000 with 4 threads, 32 000 with 2.** 4: 33 000 fails (16.75), 32 000 holds (14.9 / 14.8). 2: 33 000 fails (17.5), 32 000 holds (14.0 / 14.8).\n- With R-3039 (Predator 0.7 with 4, 0.75 with 2): on this 2-core laptop two pool threads are never worse and hold a step more of Predator. On the 16-CPU Ryzen four are better (R-2873). A default of half the logical CPUs, 1 to 4, gives each machine its better count."
     }
   ],
   "leads": [
