@@ -9,9 +9,10 @@
 
 import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
-import { CAPTURE_HEADER_BYTES, captureSlotBytes } from './logicCapture.js';
+import { CAPTURE_HEADER_BYTES, captureLocalBytes, captureSlotBytes } from './logicCapture.js';
 import { childWalkBytes } from '../core/childWalkLayout.js';
 import { logicScanBytes } from '../core/logicScanLayout.js';
+import { childPlaceBytes } from '../core/childPlaceLayout.js';
 import { layChannels, nextColumnByte } from './schemaLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
@@ -353,6 +354,14 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     // WS-5: onScreenEnter / onScreenExit's seen bytes, one an entity (logicWorker.js previousScreenVisibility), where the
     // screen scan reads them (screenScanClient.js); only when a class lists CameraInOutListener.
     regions.push({ name: 'screenSeen', owner: 'logic (every worker: the seen bytes)', bytes: collect.screenSeen ? e : 0 });
+    regions.push(
+      // WS-7: pre-render's children passes (childPlaceLayout.js; childPlaceClient.js): each child's drawn pose, turn, local
+      // pose and mark, its lists, results and table.
+      { name: 'childPlace', owner: 'pre-render (its children passes)', bytes: childPlaceBytes(e) },
+      // N-714, WS-7: the local poses each logic frame's capture copies of the children under a body (logicCapture.js
+      // bindCaptureLocals, the scene's buffers.captureLocals), which the children passes' kernel reads.
+      { name: 'captureLocals', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureLocalBytes(e) },
+    );
   }
   if (painter) {
     // W10: a painter state per worker that sorts; Pixi's and pre-render's are apart, they may sort at once.
