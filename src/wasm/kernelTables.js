@@ -162,6 +162,9 @@ export const COLLECT_SLOTS = [
   // ShadowCaster.active, which the aloft walks alone read (collect_sprites_aloft; the JS takes them where the scene has
   // casters).
   'cCasts',
+  // E-702: per entity, the row the collect wrote for its sprite or piece root this frame (int32), stored beside the row:
+  // pre-render's _spriteRowOf, which its _drawnPose reads (the collectRowOf region).
+  'oRowOf',
 ];
 
 /** wasm/preRenderEmit.c's. */

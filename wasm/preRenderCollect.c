@@ -19,7 +19,12 @@
    (collect_plain).
    E-618: with the cull on, collect_screen first leaves out of the list the sprites clearly off the view, and the walk takes
    the ids it kept.
-   E-598: collect_roots is _collectPieceRoots' loop: the characters of pieces (Adobe Animate and .lpc), one row each. */
+   E-598: collect_roots is _collectPieceRoots' loop: the characters of pieces (Adobe Animate and .lpc), one row each.
+   E-702: beside each row it writes, the row under its entity in the row index (O_ROW_OF, pre-render's _spriteRowOf), which
+   _drawnPose reads where a halo, a light, an attached decoration or a child needs the pose its entity was collected at:
+   the JS walked every row of the frame to build it (N-678's _indexRows, which stays for a frame the kernel does not
+   index). A run of four consecutive ids is one store. O_ROW_OF is 0 in a frame that asks no drawn pose (BunnyMark): the
+   store is a stream of its own (1 MB at 250 000 sprites, a tenth of the collect's traffic), so the walks test it. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 #include "anyBits.h"
@@ -64,6 +69,7 @@ typedef struct {
   uint8_t *oType;
   int32_t *oIndex;
   float *oX, *oPy, *oRc, *oRs, *oZ;
+  int32_t *rowOf;
   int32_t *res;
   const uint8_t *rb;
   const float *px, *py, *pc, *ps;
@@ -105,6 +111,7 @@ INLINE cols_t columns(uint32_t table) {
   k.oRc = PTR(float, O_ROT_C);
   k.oRs = PTR(float, O_ROT_S);
   k.oZ = PTR(float, O_Z);
+  k.rowOf = PTR(int32_t, O_ROW_OF);
   k.res = PTR(int32_t, RESULTS);
   k.rb = PTR(const uint8_t, B_ACTIVE);
   k.px = PTR(const float, P_X);
@@ -304,6 +311,7 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
     k->oY[n] = key;
     k->oType[n] = 0;
     k->oIndex[n] = (int32_t)i;
+    if (k->rowOf) k->rowOf[i] = n;
     res[0] = n + 1;
   } else {
     res[2] = 1;
@@ -468,6 +476,8 @@ INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, run_
   wasm_v128_store(k->oY + n, wasm_f32x4_splat(keyY));
   __builtin_memset(k->oType + n, 0, 4);
   wasm_v128_store(k->oIndex + n, ids);
+  /* E-702: ids i .. i + 3 at rows n .. n + 3. */
+  if (k->rowOf) wasm_v128_store(k->rowOf + i, wasm_i32x4_add(wasm_i32x4_splat((int32_t)n), wasm_i32x4_make(0, 1, 2, 3)));
   return 1;
 }
 
@@ -664,6 +674,7 @@ uint32_t collect_roots(uint32_t table, uint32_t from, uint32_t count, uint32_t m
       k.oY[n] = (float)(js_round(p.y) * sortK);
       k.oType[n] = 6;
       k.oIndex[n] = (int32_t)i;
+      if (k.rowOf) k.rowOf[i] = n;
       res[0] = n + 1;
     } else {
       res[2] = 1;

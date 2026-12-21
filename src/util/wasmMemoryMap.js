@@ -300,6 +300,9 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'collectList', owner: 'pre-render', bytes: e * 4 },
       // E-618: the ids of that list the cull's screen keeps.
       { name: 'collectKept', owner: 'pre-render', bytes: e * 4 },
+      // E-702: per entity, the main collector's row of its sprite or piece root this frame, which the collect writes beside
+      // the row (pre-render's _spriteRowOf, read by its _drawnPose).
+      { name: 'collectRowOf', owner: 'pre-render', bytes: e * 4 },
       { name: 'collectTable', owner: 'pre-render', bytes: COLLECT_TABLE_SLOTS * 4 },
       { name: 'collectResults', owner: 'pre-render', bytes: 16 },
       // N-701: the logic frames' capture (logicCapture.js): its header and three slots of Transform's pose, life and

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { customLayerCollector, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, collectMemory, rowIndexMismatches, staleRowIndex, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
@@ -317,11 +317,17 @@ for (const c of CASES) {
 
       reset(pre, m, fx);
       pre._poseSeen = 0;
+      // E-702: a frame after one that asked a drawn pose, the row index as an earlier frame left it.
+      staleRowIndex(pre, N);
+      pre._rowIndexAsked = true;
       pre._collectWasm = kernel;
       pre.collectVisibleEntities();
       pre._collectWasm = null;
       console.warn = warn;
       const wasm = snapshot(pre, m, fx);
+      // The row index the kernel stores beside its rows (and the JS beside the ones it wrote), which _drawnPose reads.
+      assert.equal(pre._rowIndexByKernel, true, 'E-702: the kernel indexed the rows');
+      assert.deepEqual(rowIndexMismatches(pre, N), [], 'E-702: each entity indexed at its row, drawn at it');
       assert.equal(pre._poseSeen, poseSeenOf(wasm), 'E-687, E-688: the z and turn words the rows hold');
 
       assert.ok(calls > 0, 'the collect took the kernel');
@@ -330,6 +336,21 @@ for (const c of CASES) {
       if (c.masked) assert.ok(js.fx.count > 10, 'masked sprites reached the fx collector');
       if (c.maxItems) assert.equal(js.warned, true, 'the collector filled');
       assert.deepEqual(wasm, js);
+
+      // E-702: the first frame that asks a drawn pose after one that asked none: the kernel leaves the index, and
+      // _drawnPose builds it from the rows (N-678's _indexRows).
+      reset(pre, m, fx);
+      staleRowIndex(pre, N);
+      pre._rowIndexAsked = false;
+      pre._rowsIndexedTo = 0;
+      console.warn = () => {};
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      console.warn = warn;
+      assert.equal(pre._rowIndexByKernel, false);
+      assert.deepEqual(snapshot(pre, m, fx), js, 'the same rows');
+      assert.deepEqual(rowIndexMismatches(pre, N), [], 'E-702: built from the rows, each entity drawn at its row');
 
       // E-687, E-688: every pose upright on the floor, the frame says neither; one sprite's z or turn, the one bit.
       upright(m);

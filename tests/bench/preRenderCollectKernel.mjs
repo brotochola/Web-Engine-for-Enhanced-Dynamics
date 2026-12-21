@@ -121,6 +121,8 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     // N-714: the logic frames' capture, which pre-render points Transform at while it holds a frame.
     ['life', Int32Array, capture ? n : 0], ['captureHeader', Uint8Array, capture ? CAPTURE_HEADER_BYTES : 0],
     ...Array.from({ length: CAPTURE_SLOTS }, (_, s) => [`captureSlot${s}`, Uint8Array, capture ? captureSlotBytes(n) : 0]),
+    // E-702: the row index the collect writes beside each row (the collectRowOf region), last: the others keep their places.
+    ['rowOf', Int32Array, n],
   ];
   let top = 64;
   let offsets = {};
@@ -170,6 +172,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   pre._collectRotC = v.oRc;
   pre._collectRotS = v.oRs;
   pre._collectZ = v.oZ;
+  pre._spriteRowOf = v.rowOf;
   pre.renderQueueMaxItems = maxItems;
   pre.globalEntityCount = n;
   let ring = null;
@@ -178,7 +181,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ring = bindCapture(memory.buffer, offsets.captureHeader, Array.from({ length: CAPTURE_SLOTS }, (_, s) => offsets[`captureSlot${s}`]), n);
     bindCaptureLocals(ring, new SharedArrayBuffer(captureLocalBytes(n)));
   }
-  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, tableByte: offsets.table, resultsByte: offsets.results } };
+  return { memory, views: v, offsets, capture: ring, layout: { entities: n, listByte: offsets.list, keptByte: offsets.kept, rowOfByte: offsets.rowOf, tableByte: offsets.table, resultsByte: offsets.results } };
 }
 
 /** AdobeAnimComponent with the columns the roots' collect reads on that memory. */
@@ -234,4 +237,55 @@ export function useSortY(pre, m, resolve) {
   };
   pre._resolveEntitySpriteTextureId = resolve;
   pre._spriteSortArrays = null;
+}
+
+/**
+ * E-702: the row index as an earlier frame leaves it: each entity's entry a row of the collector (`rows` of them), mostly
+ * someone else's. A row this frame writes for an entity replaces its entry; one it does not must not be read as its own.
+ */
+export function staleRowIndex(pre, rows) {
+  const rowOf = pre._spriteRowOf;
+  for (let e = 0; e < rowOf.length; e++) rowOf[e] = (e * 7919 + 13) % rows;
+}
+
+/**
+ * E-702: where the worker's row index (_spriteRowOf) and its drawn poses (_drawnPose) disagree with the main collector's
+ * rows [0, _renderableCount), for entities 0 .. entities - 1. In a frame the collect kernel indexed (_rowIndexByKernel),
+ * each entity of a sprite or piece-root row (type 0, 6) must be at its last such row already (the kernel's store beside
+ * the row, _writeRenderable's beside the JS's: what N-678's _indexRows built from the rows), before any drawn pose is
+ * asked; in any frame, such an entity is drawn at that row's pose, to the bit, and any other at its display pose and
+ * Transform.z. Returns the first five disagreements.
+ */
+export function rowIndexMismatches(pre, entities) {
+  const n = pre._renderableCount;
+  const last = new Map();
+  for (let r = 0; r < n; r++) {
+    const t = pre._renderableType[r];
+    if (t === 0 || t === 6) last.set(pre._renderableIndex[r], r);
+  }
+  const bad = [];
+  if (pre._rowIndexByKernel) {
+    for (const [e, r] of last) {
+      if (pre._spriteRowOf[e] !== r && bad.length < 5) bad.push(`entity ${e}: indexed at row ${pre._spriteRowOf[e]}, its row is ${r}`);
+    }
+  }
+  const got = new Float64Array(5);
+  const want = new Float64Array(5);
+  for (let e = 0; e < entities && bad.length < 5; e++) {
+    const r = last.get(e);
+    if (r !== undefined) {
+      want.set([pre._collectPx[r], pre._collectPy[r], pre._collectRotC[r], pre._collectRotS[r], pre._collectZ[r]]);
+    } else {
+      pre._displayPose(e, want);
+      want[4] = Transform.z[e];
+    }
+    pre._drawnPose(e, got);
+    for (let k = 0; k < 5; k++) {
+      if (!Object.is(got[k], want[k])) {
+        bad.push(`entity ${e} (${r === undefined ? 'no row' : `row ${r}`}): drawn pose [${k}] ${got[k]}, not ${want[k]}`);
+        break;
+      }
+    }
+  }
+  return bad;
 }

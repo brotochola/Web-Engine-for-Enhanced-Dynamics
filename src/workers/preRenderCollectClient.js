@@ -88,6 +88,9 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.oRotC, worker._collectRotC, true, buffer);
   ok &= putColumn(t, SLOT.oRotS, worker._collectRotS, true, buffer);
   ok &= putColumn(t, SLOT.oZ, worker._collectZ, true, buffer);
+  // E-702: the row index the kernel writes beside each row (_drawnPose's), in a frame that has it written (0: none).
+  const indexed = worker._rowIndexByKernel;
+  ok &= putColumn(t, SLOT.oRowOf, indexed ? worker._spriteRowOf : null, indexed, buffer);
   let mode = 0;
   const bodies = worker._poseX && worker._rbActive ? worker._rbActive : null;
   const live = bodies !== null;

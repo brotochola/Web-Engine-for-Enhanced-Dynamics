@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { customLayerCollector, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory, rootComponent, useBodies } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, collectMemory, rootComponent, rowIndexMismatches, staleRowIndex, useBodies } from '../bench/preRenderCollectKernel.mjs';
 import { collectPieceRootsJs } from '../reference/preRenderRootsJs.mjs';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
@@ -96,6 +96,10 @@ for (const [c, seed] of CASES.map((one, k) => [one, 0x598a + k])) {
       pre.visibleEntitiesCount = 0;
       pre._renderQueueOverflowWarned = false;
       pre._customLayerCollectors = fx ? { [fx]: customLayerCollector(N) } : null;
+      // E-702: the row index as an earlier frame left it, which this frame's rows replace (the kernel's: a drawn pose was
+      // asked the frame before).
+      staleRowIndex(pre, N);
+      pre._rowIndexAsked = true;
       pre.collectVisibleEntities();
       const sprites = pre._renderableCount;
       roots();
@@ -112,6 +116,8 @@ for (const [c, seed] of CASES.map((one, k) => [one, 0x598a + k])) {
     const js = run(() => collectPieceRootsJs(pre, C, ids));
     const wasm = run(() => pre._collectPieceRoots(C, ids));
     assert.deepEqual(wasm, js);
+    assert.equal(pre._rowIndexByKernel, true);
+    assert.deepEqual(rowIndexMismatches(pre, N), [], 'E-702: each root indexed at its row, drawn at it');
     assert.equal(pre._poseSeen, poseSeenOf(wasm), 'E-687, E-688: the z and turn words the rows hold');
     assert.ok(js.n - js.sprites > 200, `${js.n - js.sprites} roots collected`);
     assert.equal(js.sprites > 0, Boolean(c.sprites));

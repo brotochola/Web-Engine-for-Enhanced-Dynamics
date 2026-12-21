@@ -551,6 +551,8 @@ function collectLayout(r, collect) {
     rayTableByte: r.rayTable.byte,
     listByte: r.collectList.byte,
     keptByte: r.collectKept.byte,
+    // E-702: the row index the collect writes (pre-render's _spriteRowOf).
+    rowOfByte: r.collectRowOf.byte,
     tableByte: r.collectTable.byte,
     resultsByte: r.collectResults.byte,
     // N-701: the logic frames' capture (logicCapture.js bindCapture): its header and slots.
