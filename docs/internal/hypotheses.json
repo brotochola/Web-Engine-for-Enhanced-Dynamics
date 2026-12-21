@@ -24251,7 +24251,7 @@
     {
       "id": "E-523",
       "title": "Every render pass stores its depth and stencil (Pixi's storeOp 'store'; nothing calls invalidateFramebuffer on WebGL), also the depth of the opaque pass and of pixel depth that no later pass reads: on tile-based GPUs each such pass writes a whole depth buffer to memory",
-      "status": "open",
+      "status": "parked",
       "statusText": "proposed 2026-11-18 from three.js (depthStoreOp and stencilStoreOp 'discard', a5b4ce6d, #33946; invalidateFramebuffer kept to the Oculus Browser since 2022, #23692, #30606) (R-1428); not measured; pays only on tile-based GPUs",
       "date": "2026-11-18",
       "result": "",
@@ -24272,7 +24272,8 @@
         "R-2675",
         "R-2790",
         "R-3027",
-        "R-3029"
+        "R-3029",
+        "R-3049"
       ]
     },
     {
@@ -61688,6 +61689,15 @@
       "title": "Parked by the owner: logic0 keeps the lists' merge",
       "verdict": "note",
       "text": "Parked by the owner, 2026-12-21, after the three options were explained (R-3047's (a) a bounded wait for the MiscWorker's word, (b) the lists a frame late, (c) park): \"E-657 estacionala por ahora, dejala sin hacer. q siga haciendolo el logic0.\" Logic0 keeps the merge of every logic worker's spawns and despawns and the queries' publish. On record for a reopening: the merge is 6.0 % of logic0 at spawnStorm's edge (0.8 ms a frame, R-3047) and 6.3 to 10.8 % in Predator (0.15 to 0.54 ms, R-2875); option (a) was the one that gains with no change a game sees."
+    },
+    {
+      "id": "R-3049",
+      "date": "2026-12-21",
+      "time": "00:54",
+      "timeFrom": "recorded",
+      "title": "Parked by the owner",
+      "verdict": "note",
+      "text": "Parked by the owner, 2026-12-21: \"E-523 estacionala.\" It pays only on tile-based GPUs (Adreno, Mali, PowerVR), none of the four measured here; the plan in next stands for a reopening."
     }
   ],
   "leads": [
