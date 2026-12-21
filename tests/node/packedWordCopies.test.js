@@ -56,9 +56,11 @@ test('the kernels\' constants are the JS ones', () => {
   };
   const emit = {
     KEY_CHANGED: pack.GPU_KEYED_CHANGED, KEY_TEX_ONLY: pack.GPU_KEYED_TEX_ONLY, KEY_NONE: 0xffffffff,
-    CLOCK_MASK, ANIM_RECORD, ANIM_LOOP, ANIM_PIECE, ANIM_CLIP_MAX, PIECE_ROOT_MAX_LAYERS: MAX_PIECE_LAYERS,
+    ANIM_RECORD, ANIM_LOOP, ANIM_PIECE, ANIM_CLIP_MAX, PIECE_ROOT_MAX_LAYERS: MAX_PIECE_LAYERS,
   };
-  for (const [file, expected] of [['wasm/gpuPack.c', gpuPack], ['wasm/preRenderEmit.c', emit]]) {
+  // The animation clock (the emit's frames and the logic worker's scans include it).
+  const clock = { CLOCK_MASK };
+  for (const [file, expected] of [['wasm/gpuPack.c', gpuPack], ['wasm/preRenderEmit.c', emit], ['wasm/animClock.h', clock]]) {
     const defines = cDefines(read(file));
     for (const [name, value] of Object.entries(expected)) assert.equal(defines[name], value >>> 0, `${file} ${name}`);
   }
