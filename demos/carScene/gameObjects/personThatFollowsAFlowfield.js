@@ -66,8 +66,13 @@ export class PersonThatFollowsAFlowfield extends GameObject {
 
   static minSquaredDistanceToGroup = 140 ** 2;
   static groupingForce = 0;
-  // Match MySoldier.separationForce (literal — avoid pulling MySoldier at class init)
-  static separationForce = 60000;
+  /**
+   * The most the neighbours closer than separationRadius push a person away, all of them together: px/s², twice the
+   * field's pull (flowFollowStrength), so a person makes room but keeps to the sidewalk. Uncapped (60 000 / distance
+   * for each neighbour) a painted crowd threw people at 2 000 px/s, against the field and off the sidewalks, where the
+   * field has no direction and they stood for good.
+   */
+  static separationAccel = 600;
   static separationRadius = 30;
   static separationRadiusSq = this.separationRadius * this.separationRadius;
   static resistance = 0.5;
@@ -251,9 +256,10 @@ export class PersonThatFollowsAFlowfield extends GameObject {
     const myX = this.x;
     const myY = this.y;
     const myEntityType = this.entityType;
+    const separationRadius = PersonThatFollowsAFlowfield.separationRadius;
     const separationRadiusSq = PersonThatFollowsAFlowfield.separationRadiusSq;
-    const separationForce = PersonThatFollowsAFlowfield.separationForce;
 
+    // Away from each neighbour closer than separationRadius: its direction, weighted 1 when touching to 0 at the radius.
     let separateX = 0;
     let separateY = 0;
 
@@ -269,14 +275,20 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       const distSq = dx * dx + dy * dy;
 
       if (distSq < separationRadiusSq && distSq > 1) {
-        const strength = (separationRadiusSq - distSq) / separationRadiusSq;
-        separateX += (dx / distSq) * strength;
-        separateY += (dy / distSq) * strength;
+        const dist = Math.sqrt(distSq);
+        const closeness = (separationRadius - dist) / separationRadius;
+        separateX += (dx / dist) * closeness;
+        separateY += (dy / dist) * closeness;
       }
     }
 
-    if (separateX !== 0 || separateY !== 0) {
-      this.addAcceleration(separateX * separationForce, separateY * separationForce);
+    // The sum at full strength (1) gives separationAccel; a crowd's larger sum is scaled down to it, so many
+    // neighbours together push no harder than one touching.
+    const pushSq = separateX * separateX + separateY * separateY;
+    if (pushSq > 0) {
+      const separationAccel = PersonThatFollowsAFlowfield.separationAccel;
+      const scale = pushSq > 1 ? separationAccel / Math.sqrt(pushSq) : separationAccel;
+      this.addAcceleration(separateX * scale, separateY * scale);
     }
 
     // px/s — was 0.166 frame-vel
