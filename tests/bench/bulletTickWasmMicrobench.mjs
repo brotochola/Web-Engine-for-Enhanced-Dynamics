@@ -9,6 +9,7 @@
  *   sparse   4 000 live bullets in the same pool of 40 000 (the walk over idle slots)
  *   pieces   40 000 live bullets against compound polygons of three pieces and chains
  *   crowd    40 000 live bullets against 8 000 circles and boxes, a crowd: many of them in each cell
+ *   storm64  40 000 live bullets against bulletStormScene's 64 props: two thirds of the steps stay in one empty cell
  *
  *   js            the tick in JS
  *   wasm          bullet_tick
@@ -54,6 +55,7 @@ const CASES = {
   sparse: { live: 4000 },
   pieces: { live: POOL, pieces: true },
   crowd: { live: POOL, props: 8000 },
+  storm64: { live: POOL, props: 64 },
 };
 
 /** `--pool`: the pool's slots and each case's live bullets. */
@@ -64,6 +66,7 @@ function usePool(slots) {
   CASES.sparse.live = Math.round(slots / 10);
   CASES.pieces.live = slots;
   CASES.crowd.live = slots;
+  CASES.storm64.live = slots;
 }
 
 export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_tick') {
