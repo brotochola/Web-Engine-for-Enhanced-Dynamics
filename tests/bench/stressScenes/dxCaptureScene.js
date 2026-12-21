@@ -125,6 +125,8 @@ export const PAN_X = queryNumber('panX', 0);
 export const PAN_Y = queryNumber('panY', 0);
 export const PAN_FRAMES = Math.max(1, queryNumber('panFrames', 90));
 export const PAN_FROM_END = query('panFrom') === 'end';
+/** `?zoom=` (default 1): the camera's zoom; past 1 the view is smaller than the world (1 280 x 720, the canvas's), so a pan can move it. */
+export const ZOOM = queryNumber('zoom', 1);
 /** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: its shadow maps and light pass take the wide G-buffer ids. */
 export const IDS32 = queryNumber('ids32', 0) === 1;
 export const stressSceneConfig = {
@@ -284,6 +286,7 @@ export class DxCaptureScene extends Scene {
         DxCaptureShade.spawn({ x: 400 + i * 120, y: 300 + i * 40, alpha: SHADE_MESH_ALPHA });
       }
     }
+    if (ZOOM !== 1) Camera.setZoom(ZOOM);
     this.panFrame = PAN_FROM_END ? PAN_FRAMES : 0;
     this.placeCamera();
   }
