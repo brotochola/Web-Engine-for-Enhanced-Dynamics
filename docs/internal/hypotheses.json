@@ -33439,7 +33439,9 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3057"
+      ],
       "result": "",
       "kind": "speed",
       "status": "open",
@@ -61993,6 +61995,15 @@
       "title": "E-705 rejected: the ring's list as a queue moves nothing at particleEmit's edge (renderer -3.9 % then +0.2 %); the calls there end out of order",
       "verdict": "rejected",
       "text": "**rejected: the queue moves nothing at the edge it was for. The calls there do not end oldest first.**\n\n**What was built.** The ring's list (`RingCalls.words`) as a queue on a ring of `capacity` words: the listed calls\nbefore the first one in view this frame (ended, written over, or the oldest particles left out) leave by moving `head`,\nand the shaders read word `(uLanding.w + instance) & uLanding.z`. N-658's lap pass also kept the first pass's change\ninstead of rewriting the whole list. Built on main at e897e793, uncommitted. All 216 particle, landing and stamp tests\npassed, with a new mirror check of the sent words and two new tests. The diff is not kept in the repo.\n\n**Pictures.** Films, e897e793 against the change, `particleEmit ?shots=1500` and `lpcBlast ?autoblast=400&crowd=150`,\non the GTX 1650 (installed Chrome) and the Radeon iGPU (Playwright's Chromium), with WebGL and with WebGPU. All 8 films\nran with no page error. One-frame jumps were alike on both sides: emit 251/246 (GTX WebGL), 251/228 (GTX WebGPU),\n255/257 (Radeon WebGL), 254/247 (Radeon WebGPU); these are sparks living 2 to 6 frames. Blast 33/20, 19/12, 22/22,\n15/17; the largest one is an explosion's flash.\n\n**Numbers.** runPredatorAbab, `--src`, `--early`, particleEmit `?shots=6550` (its GTX WebGL edge), owner renderer,\nheaded installed Chrome (GTX 1650):\n\n| run | renderer STEP_MS − WAIT_MS | pairs | verdict |\n|---|---|---|---|\n| the queue | 9.310 → 9.090 ms (−3.9 %) | 0 of 4 worse | KEPT (product) |\n| the queue + the lap pass kept | 9.297 → 9.321 ms (+0.2 %) | 1 of 2 worse | NEUTRAL |\n\nVISIBLE_PARTICLES was 524 288 on both sides: the ring was full. A CPU trace of the change at the same load still had\n`_list` at 60.6 % of the renderer (671 ms/s busy), `_look` 18.0 % and `texRangeGl` 4.1 %, the same as main's 63 / 16 / 4.\n`_list`'s line `words[w] = high | i` alone was 23 %, so most frames still wrote most of the list again.\n\n**Why.** Each of Predator's shots is three emits: two muzzle sprites living 50 ms and a spark call living 33 to 100 ms.\nThey interleave, so a muzzle call ends while older spark calls live, and the first change is near the list's start on\nalmost every frame. A queue helps only calls that end in emit order (one effect with one life, such as rain or a smoke\ncolumn). Those scenes' edges are the GPU (gpuParticles 5 700 on the GTX, drawn frames), not the renderer.\n\n**Left.** A list that keeps ended calls as holes, drawn as dead instances that exit early in the shader, and compacts\nonly past a share of holes, would stop the rewrite. It trades renderer CPU for GPU vertex work, and it pays only past\nabout 500 000 particles in view, at 6 550 shots a tick. It is not filed."
+    },
+    {
+      "id": "R-3057",
+      "date": "2026-12-21",
+      "time": "14:26",
+      "timeFrom": "recorded",
+      "title": "WS-1 premise: today's facing pass 0.255 ms at 40 000 and 1.407 ms at 200 000 entities (cold), Gate 1 passed",
+      "verdict": "note",
+      "text": "**Premise (Gate 1 passed).** Today's facing pass (E-597's stand test before each resolve, `stand5`) against the crowd\nresolved whole (`ds4still`) and the floor of a pass that reads one column (`still3`), 31 entities of 32 standing, columns\nout of cache (`--cold`), Node, this PC, 2026-12-21 14:21:\n\n| ms a frame | 40 000 | 200 000 |\n| --- | --- | --- |\n| ds4still (everyone resolved) | 0.992 | 5.239 |\n| stand5 (today's pass) | **0.255** (6.4 ns an entity) | **1.407** (7.0 ns) |\n| still3 (one column's floor) | 0.160 | 0.823 |\n\n`node tests/bench/directionalSpriteMicrobench.mjs --n 40000 --cold --cases ds4still,stand5,still3` (and `--n 200000`).\nAt 200 000 entities the pass is 1.4 ms a frame, past the 0.3 ms bar; on record it is 18-22 % of logic's step in a\nPredator trace (2026-12-14). The owner scene the plan names (directionalSpriteStressScene) has no physics, so no entity\ntakes the stand test there: its tools commit adds `?bodies=1&standing=0.97` (each wanderer a body, 97 % standing for\ngood, as Predator crowd's)."
     }
   ],
   "leads": [
