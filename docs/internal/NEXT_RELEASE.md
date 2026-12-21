@@ -40,6 +40,11 @@ In the next release (since v0.23.0):
   the same frame as everything else drawn from logic, no jump. Costs nothing while local poses stand still, about 9 ns
   a child under a body in a frame that writes one; the scenes measured are unchanged. Writes through
   `Transform.localX[i]` (no setter) still draw the live pose. No API change.
+- **Children under still parents cost logic nothing** (E-698). Every body-less child was marked moved each frame, so
+  logic's copy of the frame for pre-render copied every child even when nothing moved. The WebAssembly walk that places
+  children now compares each one's new pose with the old one and marks only those that changed. parentStress with
+  360 000 entities under still parents: logic 5.5 → 3.9 ms a frame (−29 %). With moving parents nothing changes; children
+  whose ids are not consecutive pay about a nanosecond more each in the walk. No API change.
 
 In v0.23.0 (since v0.22.0):
 

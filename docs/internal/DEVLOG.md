@@ -40,6 +40,13 @@ three captures after a local write, and pre-render uses that copy. The probe rea
 worst: that tick is the hull's, whose teleport physics takes a step later; with no body it reads 0. A child whose
 locals stand still copies nothing. parentStress with 54 000 entities: pre-render +1.0 %, inside the noise.
 
+**Children that did not move were copied anyway (E-698).** Since E-692 logic copies only the entities marked as
+moved into the frame pre-render draws. But ChildLinks marked every body-less child, every frame, after the walk that
+places them: under a still parent all of them were copied again. Now the walk (childCompose.c) loads each child's pose
+before it stores the new one, compares them bit for bit four lanes at a time, and marks only what changed: moved for
+x and y, turned for the rotation and z. In the capture, 24 000 still children: 54 → 3.6 µs. In parentStress with
+40 000 still parents and 8 children each, logic went from 5.5 to 3.9 ms, in all four pairs.
+
 ## Sunday 20 December 2026 — A Bunny That Only Moved Copies Only Where It Went
 
 **Marks by column group (E-699).** After E-697 the copy for pre-render was as fast as the memory: about 15 ns a cache
