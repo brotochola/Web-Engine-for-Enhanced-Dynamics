@@ -17,11 +17,14 @@ test('builds at the same time share the kernels; the last one to end lets them g
   await Promise.all([takeAtlasKernels(), takeAtlasKernels()]);
   const first = atlasKernel('packer');
   assert.notEqual(first.memory, atlasKernel('frameScan').memory, 'a memory each');
+  assert.notEqual(atlasKernel('bake').memory, first.memory, 'a memory each');
+  assert.notEqual(atlasKernel('bake').memory, atlasKernel('frameScan').memory, 'a memory each');
   releaseAtlasKernels();
   assert.equal(atlasKernel('packer'), first);
   releaseAtlasKernels();
   gone('packer');
   gone('frameScan');
+  gone('bake');
 });
 
 test('a packer goes on in the next kernels from where it was', async () => {

@@ -33,7 +33,8 @@
         "wasm/atlasFrameScan.c",
         "wasm/childCompose.c",
         "wasm/captureMarks.c",
-        "wasm/facingScan.c"
+        "wasm/facingScan.c",
+        "wasm/bakeLoops.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -114,7 +115,9 @@
         "compose_children_u32",
         "compose_children_mixed_u32",
         "capture_marked_span",
-        "facing_stand_scan"
+        "facing_stand_scan",
+        "bake_fix_outline",
+        "bake_normals_from_height"
       ],
       "maxMemoryPages": 32768
     },
@@ -368,6 +371,19 @@
       "maxMemoryPages": 32768,
       "test": true,
       "engine": true
+    },
+    {
+      "name": "bakeLoops",
+      "source": "wasm/test/bakeLoopsVariants.c",
+      "output": "tests/fixtures/wasm/bakeLoops.wasm",
+      "exports": [
+        "bake_fix_outline",
+        "bake_normals_from_height",
+        "bake_fix_outline_scalar",
+        "bake_normals_from_height_scalar"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true
     },
     {
       "name": "painterRadix",

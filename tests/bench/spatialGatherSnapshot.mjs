@@ -5,9 +5,11 @@
  * of the next frame (its arguments), and writes the WebAssembly memory as it stands after that frame: the grid, the
  * poses, the ranges and the batch lists the calls read are all in it.
  *
- *   node tests/bench/spatialGatherSnapshot.mjs [--config rebuild|predator] [--out tests/results/spatial-gather-snapshot]
+ *   node tests/bench/spatialGatherSnapshot.mjs [--config rebuild|predator|boids] [--out tests/results/spatial-gather-snapshot]
  *
- * rebuild: every list rebuilt every frame (the gather's own cost); predator: Predator's skin and stagger.
+ * rebuild: every list rebuilt every frame (the gather's own cost); predator: Predator's skin and stagger; boids (WS-10):
+ * rebuild in Boids' regime, cells five times smaller than the common range (150 px in 30 px cells, as Boids' 100 px in
+ * 20) holding about two ids each, 20 ids a cell and 128 neighbours at most (the 16 500 entities in 2 700 x 2 700 px).
  * The output is what tests/bench/spatialGatherReplayKernel.mjs reads in Chrome (chromeKernel.mjs): memory.bin and
  * calls.json. Not kept: tests/results/ is not committed.
  */
@@ -20,8 +22,18 @@ import { setupSpatialKernel } from './spatialWorkerMicrobench.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** The gather benches' spatial settings on top of Predator's (spatialWorkerMicrobench.mjs), by name (see the header). */
+export const GATHER_CONFIGS = {
+  rebuild: { neighborReuseSkin: 0, neighborTickInterval: 1 },
+  predator: {},
+  boids: {
+    neighborReuseSkin: 0, neighborTickInterval: 1, worldWidth: 2700, worldHeight: 2700, cellSize: 30, maxEntitiesPerCell: 20,
+    maxNeighbors: 128,
+  },
+};
+
 export async function captureGatherFrame({ config = 'rebuild', warmup = 30 } = {}) {
-  const spatial = config === 'rebuild' ? { neighborReuseSkin: 0, neighborTickInterval: 1 } : config === 'predator' ? {} : null;
+  const spatial = GATHER_CONFIGS[config];
   if (!spatial) throw new Error(`unknown config ${config}`);
   const k = await setupSpatialKernel({ n: 16500, workers: 3, spatial: { ...spatial, gatherCellOrder: true } });
   for (let f = 0; f < warmup; f++) k.frame();
