@@ -654,42 +654,12 @@ onSceneReset(() => {
 });
 
 /**
- * The members that left the API (DX-CASTER, plan §5.5's migration table; no back compat), each with what replaces it. On the
- * prototype, so the columns of the same names (which pre-render and Pixi read) get no accessor: reading or writing one warns
- * once and does nothing, and a call returns the ShadowCaster.
+ * The columns setSprite writes (heightMultiplier, anchorOffsetX/Y) are not instance properties: setSprite is how a game
+ * sets them. Defined on the prototype so the component makes no accessor for them (reading one gives undefined; a write
+ * throws, the property being read-only).
  */
-const GONE_FIELDS = {
-  heightMultiplier: 'setSprite({ heightScale })',
-  anchorOffsetX: 'baseRadius (it corrects the measured base), or setSprite({ anchorX }) for a rare case',
-  anchorOffsetY: 'baseRadius (it corrects the measured base), or setSprite({ anchorY }) for a rare case',
-};
-const GONE_METHODS = {
-  setTexture: 'setSprite({ frame, anchorX, anchorY, scaleX, scaleY })',
-  clearTexture: 'setSprite()',
-};
-for (const [name, instead] of Object.entries(GONE_FIELDS)) {
-  const text = `shadowCaster.${name} is gone: ${instead}`;
-  Object.defineProperty(ShadowCaster.prototype, name, {
-    get() {
-      warnOnce(text);
-      return undefined;
-    },
-    set(_value) {
-      warnOnce(text);
-    },
-    configurable: true,
-  });
-}
-for (const [name, instead] of Object.entries(GONE_METHODS)) {
-  const text = `shadowCaster.${name} is gone: ${instead}`;
-  Object.defineProperty(ShadowCaster.prototype, name, {
-    value() {
-      warnOnce(text);
-      return this;
-    },
-    writable: true,
-    configurable: true,
-  });
+for (const name of ['heightMultiplier', 'anchorOffsetX', 'anchorOffsetY']) {
+  Object.defineProperty(ShadowCaster.prototype, name, { value: undefined, writable: false, configurable: true });
 }
 
 /** The methods ShadowCaster's instances get (installed on the class below the component). */

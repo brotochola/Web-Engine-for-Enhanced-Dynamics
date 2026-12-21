@@ -78,8 +78,6 @@ const PHYSICS_SIM_DEFAULTS = Object.freeze({
   }),
 });
 
-var warnedWorkerCountAlias = false;
-
 /** The first of a, b, c that is not null or undefined. */
 function pick(a, b, c) {
   return a != null ? a : b != null ? b : c;
@@ -90,21 +88,9 @@ function num(v, fallback) {
   return typeof v === 'number' && isFinite(v) ? v : fallback;
 }
 
-/**
- * numberOfPhysicsWorkers, clamped to 1..B2_MAX_WORKERS. The key was
- * box2dWorkerCount before a585e598; that name still works, with a warning,
- * instead of being ignored.
- */
+/** numberOfPhysicsWorkers, clamped to 1..B2_MAX_WORKERS. */
 function physicsWorkerCount(n, base) {
-  var v = n.numberOfPhysicsWorkers;
-  if (v == null && n.box2dWorkerCount != null) {
-    if (!warnedWorkerCountAlias) {
-      warnedWorkerCountAlias = true;
-      console.warn('[weedjs-box2d] physics.box2dWorkerCount is now numberOfPhysicsWorkers');
-    }
-    v = n.box2dWorkerCount;
-  }
-  v = pick(v, base.numberOfPhysicsWorkers, PHYSICS_SIM_DEFAULTS.numberOfPhysicsWorkers) | 0;
+  var v = pick(n.numberOfPhysicsWorkers, base.numberOfPhysicsWorkers, PHYSICS_SIM_DEFAULTS.numberOfPhysicsWorkers) | 0;
   return v < 1 ? 1 : v > BOX2D_MAX_WORKERS ? BOX2D_MAX_WORKERS : v;
 }
 

@@ -1010,7 +1010,7 @@ export class Layer {
     /** @param {object|null|undefined} shader */
     static _normalizeDensitySource(shader) {
         const src = shader?.densitySource;
-        if (src === LAYER_DENSITY_SOURCE.LIQUID_FUN || src === 'liquidFun') {
+        if (src === LAYER_DENSITY_SOURCE.LIQUID_FUN) {
             return LAYER_DENSITY_SOURCE.LIQUID_FUN;
         }
         return LAYER_DENSITY_SOURCE.SPRITES;
@@ -1260,7 +1260,7 @@ export class Layer {
         const n = shader?.maxParticles;
         if (Number.isFinite(n)) return Math.max(0, n | 0);
         const src = shader?.source;
-        if (src === LAYER_COMPUTE_SOURCE.LIQUID_FUN || src === 'liquidFun') {
+        if (src === LAYER_COMPUTE_SOURCE.LIQUID_FUN) {
             return COMPUTE_LAYER_DEFAULT_MAX_PARTICLES;
         }
         return 0;
@@ -1268,7 +1268,7 @@ export class Layer {
 
     static _normalizeComputeSource(shader) {
         const src = shader?.source;
-        if (src === LAYER_COMPUTE_SOURCE.LIQUID_FUN || src === 'liquidFun') {
+        if (src === LAYER_COMPUTE_SOURCE.LIQUID_FUN) {
             return LAYER_COMPUTE_SOURCE.LIQUID_FUN;
         }
         return LAYER_COMPUTE_SOURCE.BOX2D_BODIES;
@@ -1474,9 +1474,9 @@ export class Layer {
         if (densitySource !== LAYER_DENSITY_SOURCE.LIQUID_FUN) return null;
         const s = shader?.splat || {};
         let falloff = LAYER_SPLAT_FALLOFF.QUADRATIC;
-        if (s.falloff === LAYER_SPLAT_FALLOFF.SMOOTHSTEP || s.falloff === 'smoothstep') {
+        if (s.falloff === LAYER_SPLAT_FALLOFF.SMOOTHSTEP) {
             falloff = LAYER_SPLAT_FALLOFF.SMOOTHSTEP;
-        } else if (s.falloff === LAYER_SPLAT_FALLOFF.GAUSSIAN || s.falloff === 'gaussian') {
+        } else if (s.falloff === LAYER_SPLAT_FALLOFF.GAUSSIAN) {
             falloff = LAYER_SPLAT_FALLOFF.GAUSSIAN;
         }
         return {
@@ -1492,11 +1492,9 @@ export class Layer {
         return this.feederKind(layerId) === LAYER_FEEDER_KIND.DENSITY;
     }
 
-    /** @param {string|number|undefined|null} mode */
+    /** @param {number|undefined|null} mode */
     static _normalizeScaleMode(mode) {
-        return mode === LAYER_SCALE_MODE.NEAREST || mode === 'nearest'
-            ? LAYER_SCALE_MODE.NEAREST
-            : LAYER_SCALE_MODE.LINEAR;
+        return mode === LAYER_SCALE_MODE.NEAREST ? LAYER_SCALE_MODE.NEAREST : LAYER_SCALE_MODE.LINEAR;
     }
 
     /** Pixi TextureSource.scaleMode string for a {@link LAYER_SCALE_MODE} id. */

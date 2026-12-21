@@ -267,24 +267,20 @@ test('type with nothing set says what the sheet casts: heightMap for a render th
   }
 });
 
-test('the members that left (heightMultiplier, anchorOffsetX/Y, setTexture, clearTexture) warn once, naming what replaces them', () => {
+test('the columns setSprite writes are not instance properties, and setSprite({ heightScale }) sets the height', () => {
   const c = caster(1);
-  const seen = warnings(() => {
-    c.heightMultiplier = 1.5;
+  assert.equal(c.heightMultiplier, undefined);
+  assert.equal(c.anchorOffsetY, undefined);
+  assert.throws(() => {
     c.heightMultiplier = 2;
-    assert.equal(c.heightMultiplier, undefined);
-    c.anchorOffsetY = 0.17;
-    assert.equal(c.setTexture('tree', { anchorX: 0.5 }), c);
-    assert.equal(c.clearTexture(), c);
-  });
+  }, TypeError);
+  assert.throws(() => {
+    c.anchorOffsetX = 0.17;
+  }, TypeError);
+  assert.equal(typeof c.setTexture, 'undefined');
+  assert.equal(typeof c.clearTexture, 'undefined');
   assert.equal(ShadowCaster.heightMultiplier[1], 1, 'the column is left alone');
-  assert.equal(ShadowCaster.anchorOffsetY[1], 0);
-  assert.equal(ShadowCaster.textureId[1], 0);
-  assert.equal(seen.length, 4, seen.join(' | '));
-  assert.match(seen[0], /heightMultiplier is gone: setSprite\(\{ heightScale \}\)/);
-  assert.match(seen[1], /anchorOffsetY is gone: baseRadius/);
-  assert.match(seen[2], /setTexture is gone: setSprite\(\{ frame/);
-  assert.match(seen[3], /clearTexture is gone: setSprite\(\)/);
+  assert.equal(ShadowCaster.anchorOffsetX[1], 0);
   c.setSprite({ heightScale: 1.5 });
   assert.equal(ShadowCaster.heightMultiplier[1], 1.5, 'setSprite({ heightScale }) is the way');
 });

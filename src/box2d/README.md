@@ -45,7 +45,7 @@ From `Box2d_3.2_C_-_liquidfun`:
 weedjs\build_for_weed.bat
 ```
 
-Default: **pthread pool 0 + `-flto=full`** (`weedjs\build_for_weed.bat`). The link does not prewarm workers. `physics.numberOfPhysicsWorkers` is 1..32 (`B2_MAX_WORKERS`, clamped by the host), default 4; the pre-rename key `box2dWorkerCount` still works with a warning; helpers started are `count - 1`. The link is `-sEXPORT_ES6 -sMODULARIZE -sEXPORT_NAME=createBox2dModule` with the post-js `wasm/weed_post.js` (pthreads from the glue's own URL), `OUTPUT_NAME box2dWasm`, runs a post-link `wasm-opt` size pass, and copies **only** `box2dWasm.js` + `.wasm` into this folder (`WEED_BOX2D_DIR` picks another one). The `.bat` refuses a glue that is not the ES module or lacks the post-js. After a CMake name change, `build_for_weed.bat clean` then rebuild.
+Default: **pthread pool 0 + `-flto=full`** (`weedjs\build_for_weed.bat`). The link does not prewarm workers. `physics.numberOfPhysicsWorkers` is 1..32 (`B2_MAX_WORKERS`, clamped by the host), by default half the machine's logical CPUs, 1 to 4; helpers started are `count - 1`. The link is `-sEXPORT_ES6 -sMODULARIZE -sEXPORT_NAME=createBox2dModule` with the post-js `wasm/weed_post.js` (pthreads from the glue's own URL), `OUTPUT_NAME box2dWasm`, runs a post-link `wasm-opt` size pass, and copies **only** `box2dWasm.js` + `.wasm` into this folder (`WEED_BOX2D_DIR` picks another one). The `.bat` refuses a glue that is not the ES module or lacks the post-js. After a CMake name change, `build_for_weed.bat clean` then rebuild.
 
 **Memory.** The link imports its memory (`-sIMPORTED_MEMORY`) and accepts 16 MB to 2 GB
 (`-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB`, only so the import takes a range). `physicsHost.js` creates the memory

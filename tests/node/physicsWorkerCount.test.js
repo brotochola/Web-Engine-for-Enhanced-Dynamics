@@ -6,13 +6,14 @@ import { dirname, join } from 'node:path';
 
 import { validatePhysicsConfig } from '../../src/util/utils.js';
 import { BOX2D_MAX_WORKERS } from '../../src/util/configDefaults.js';
+import { unknownConfigKeys, unknownConfigKeyText } from '../../src/util/configKeys.js';
 import * as hostConfig from '../../src/box2d/physicsConfig.js';
 
 // B27. a585e598 renamed physics.box2dWorkerCount to numberOfPhysicsWorkers with
 // no alias: the old key was silently ignored (the bundle test page still set
 // it, so its worker option did nothing). The physics host also passed the count
-// to Box2D unclamped. It is now clamped to 1..B2_MAX_WORKERS, and the old key
-// still works, with a warning.
+// to Box2D unclamped. It is now clamped to 1..B2_MAX_WORKERS. Each key has one
+// spelling: box2dWorkerCount is not read, and the scene's key check names it.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -20,7 +21,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 // they had drifted. Both now use physicsConfig.js: the host imports it, and
 // utils.js re-exports its validator.
 
-test('the physics host clamps the worker count and accepts the old key', () => {
+test('the physics host clamps the worker count and reads only numberOfPhysicsWorkers', () => {
   const { physicsWorkerCount, BOX2D_MAX_WORKERS: hostMax } = hostConfig;
   assert.equal(hostMax, BOX2D_MAX_WORKERS, 'one B2_MAX_WORKERS');
   const base = { numberOfPhysicsWorkers: 4 };
@@ -34,14 +35,12 @@ test('the physics host clamps the worker count and accepts the old key', () => {
   const warns = [];
   console.warn = (m) => warns.push(String(m));
   try {
-    assert.equal(physicsWorkerCount({ box2dWorkerCount: 3 }, base), 3);
-    assert.equal(physicsWorkerCount({ box2dWorkerCount: 5 }, base), 5);
-    assert.equal(physicsWorkerCount({ numberOfPhysicsWorkers: 6, box2dWorkerCount: 3 }, base), 6, 'new key wins');
+    assert.equal(physicsWorkerCount({ box2dWorkerCount: 3 }, base), 4, 'box2dWorkerCount is not read: the base count');
+    assert.equal(physicsWorkerCount({ numberOfPhysicsWorkers: 6, box2dWorkerCount: 3 }, base), 6);
   } finally {
     console.warn = warn;
   }
-  assert.equal(warns.length, 1, 'warned once');
-  assert.match(warns[0], /box2dWorkerCount is now numberOfPhysicsWorkers/);
+  assert.deepEqual(warns, [], 'the host says nothing: the scene key check does');
 });
 
 test('the host and the main side share one validator and one set of defaults', async () => {
@@ -82,10 +81,15 @@ test("the validator reads contactRingCapacity 'auto' as 65 536 without a scene a
   assert.equal(hostConfig.defaultContactRingCapacity(41200, false), 256);
 });
 
-test('the main-side validator takes the old key too', () => {
-  assert.equal(validatePhysicsConfig(null, { box2dWorkerCount: 2 }).numberOfPhysicsWorkers, 2);
-  assert.equal(validatePhysicsConfig(null, { box2dWorkerCount: 99 }).numberOfPhysicsWorkers, BOX2D_MAX_WORKERS);
+test('box2dWorkerCount is not a key: the validator leaves the count alone and the key check names it', () => {
+  const unset = validatePhysicsConfig(null, {}).numberOfPhysicsWorkers;
+  assert.equal(validatePhysicsConfig(null, { box2dWorkerCount: 2 }).numberOfPhysicsWorkers, unset);
   assert.equal(validatePhysicsConfig(null, { numberOfPhysicsWorkers: 3, box2dWorkerCount: 2 }).numberOfPhysicsWorkers, 3);
+  const found = unknownConfigKeys({ physics: { box2dWorkerCount: 2 } });
+  assert.deepEqual(found.map((item) => item.path), ['physics.box2dWorkerCount']);
+  const text = unknownConfigKeyText('Arena', found[0]);
+  assert.match(text, /^Arena.config.physics.box2dWorkerCount is not a config key, so it does nothing./);
+  assert.match(text, /numberOfPhysicsWorkers/);
 });
 
 test('the bundle smoke page sets the current key', () => {

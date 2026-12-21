@@ -46,7 +46,6 @@ export const BLEND_MODES = Object.freeze({
 /**
  * How a shader layer builds its density RT (pass 1 before the look fragment).
  * Int values — stored in layer metadata / compared on workers.
- * Config still accepts the old strings `'sprites'` / `'liquidFun'` at normalize.
  * @readonly
  * @enum {number}
  */
@@ -59,7 +58,7 @@ export const LAYER_DENSITY_SOURCE = Object.freeze({
 
 /**
  * What a compute layer packs into GPU storage (not the look vertex shader).
- * Int values. Config still accepts `'box2dBodies'` / `'liquidFun'` at normalize.
+ * Int values.
  * @readonly
  * @enum {number}
  */
@@ -161,7 +160,7 @@ export const COMPUTE_FLAG_SWEEP = 4;
 
 /**
  * Soft-disk falloff for `LAYER_DENSITY_SOURCE.LIQUID_FUN` splat kernels.
- * Int values. Config still accepts `'quadratic'` / `'smoothstep'` / `'gaussian'`.
+ * Int values.
  * @readonly
  * @enum {number}
  */

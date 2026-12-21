@@ -30,7 +30,6 @@ kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
 kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
 kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');
 kept('box2d/box2dSyncSlot.js', WEAK_BY_SCENE, 'asyncHeld');
-kept('box2d/physicsConfig.js', 'a renamed key\'s warning, once a realm', 'warnedWorkerCountAlias');
 
 // Components.
 kept('core/component.js', BASE_DEFAULT, 'Component.sharedBuffer', 'Component.sharedBufferByte', 'Component.globalEntityCount',

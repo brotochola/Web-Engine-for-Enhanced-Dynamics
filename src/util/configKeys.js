@@ -66,7 +66,7 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   ...keys(SCENE_DEFAULTS, ['canvasWidth', 'canvasHeight']),
   gravity: XY,
   physics: {
-    ...keys(PHYSICS_DEFAULTS, ['publishContactRing', 'deriveSpeed', 'box2dWorkerCount']),
+    ...keys(PHYSICS_DEFAULTS, ['publishContactRing', 'deriveSpeed']),
     gravity: XY,
     liquidFun: keys(PHYSICS_DEFAULTS.liquidFun),
   },

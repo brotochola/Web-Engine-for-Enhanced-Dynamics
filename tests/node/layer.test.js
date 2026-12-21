@@ -284,12 +284,13 @@ test('kind mesh has MESH feeder and no sprite queue', () => {
   }
 });
 
-test('densitySource string alias liquidFun still normalizes to int enum', () => {
+test('densitySource takes only the LAYER_DENSITY_SOURCE values: the string liquidFun is no source', () => {
   try {
     Layer.reset();
     Layer.initializeFromConfig(
       {
-        oil: { shader: { fragment: 'f', densitySource: 'liquidFun' } },
+        oil: { shader: { fragment: 'f', densitySource: LAYER_DENSITY_SOURCE.LIQUID_FUN } },
+        paint: { shader: { fragment: 'f', densitySource: 'liquidFun' } },
       },
       BUILT_IN_LAYERS,
       true
@@ -297,6 +298,7 @@ test('densitySource string alias liquidFun still normalizes to int enum', () => 
     const oil = Layer.get('oil');
     assert.equal(oil.densitySource, LAYER_DENSITY_SOURCE.LIQUID_FUN);
     assert.equal(Layer.feederKind(oil.id), LAYER_FEEDER_KIND.DENSITY);
+    assert.equal(Layer.get('paint').densitySource, LAYER_DENSITY_SOURCE.SPRITES);
   } finally {
     Layer.reset();
   }

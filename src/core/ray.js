@@ -63,6 +63,12 @@ const TOP_FAR = new Float64Array(1);
  */
 const QUERY_CATEGORY = new Int32Array(1);
 
+// The collider shapes a ray tests (Collider.shapeType).
+const SHAPE_BOX = ShapeType.Box;
+const SHAPE_CIRCLE = ShapeType.Circle;
+const SHAPE_POLYGON = ShapeType.Polygon;
+const SHAPE_CHAIN = ShapeType.Chain;
+
 /**
  * Ray - Static class for raycasting against entities in the spatial grid
  *
@@ -102,12 +108,6 @@ const QUERY_CATEGORY = new Int32Array(1);
  */
 
 export class Ray {
-  // Shape type constants (must match Collider.js / ShapeType enum)
-  static SHAPE_BOX = ShapeType.Box;
-  static SHAPE_CIRCLE = ShapeType.Circle;
-  static SHAPE_POLYGON = ShapeType.Polygon;
-  static SHAPE_CHAIN = ShapeType.Chain;
-
   // GC Optimization: Reusable objects to avoid GC pressure
   // The traced ray and the per-cell, per-traversal and per-shape results are the typed arrays at the
   // top of this file (E-85).
@@ -1037,10 +1037,10 @@ export class Ray {
   static _shapeRayDistance(entityIndex) {
     Ray._lastFixtureIndex = -1;
     const shapeType = Collider.shapeType[entityIndex];
-    if (shapeType === Ray.SHAPE_CIRCLE) Ray._circleRayDistance(entityIndex);
-    else if (shapeType === Ray.SHAPE_BOX) Ray._boxRayDistance(entityIndex);
-    else if (shapeType === Ray.SHAPE_POLYGON) Ray._polygonRayDistance(entityIndex);
-    else if (shapeType === Ray.SHAPE_CHAIN) Ray._chainRayDistance(entityIndex);
+    if (shapeType === SHAPE_CIRCLE) Ray._circleRayDistance(entityIndex);
+    else if (shapeType === SHAPE_BOX) Ray._boxRayDistance(entityIndex);
+    else if (shapeType === SHAPE_POLYGON) Ray._polygonRayDistance(entityIndex);
+    else if (shapeType === SHAPE_CHAIN) Ray._chainRayDistance(entityIndex);
     else SHAPE_DIST[0] = -1;
   }
 
