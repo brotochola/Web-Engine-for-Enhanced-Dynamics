@@ -33326,10 +33326,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3045"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "kept-kernel",
       "id": "E-701",
       "area": "logic",
       "title": "Since E-699 logic's capture scans three bytes an entity in a still world (the moved and turned marks, the pending bits): 52 → 83 µs a capture at 400 000 entities, and +4–8 % where entities move and turn each frame; a pending summary per chunk of 4 096 entities (the capture's alone) would let a chunk with nothing pending read only its marks",
@@ -61636,6 +61638,20 @@
       "title": "The ASUS throttles on heat from 22:30: 97 °C in 4 s, clock 55 % of base; its map column paused",
       "verdict": "note",
       "text": "**The ASUS throttles on heat from 2026-12-20 ~22:30: its map column is paused.** Predator crowd 0.75 (12 000), WebGL on\nthe HD 620, 60 s warm-up, one trial each, ABAB:\n\n| run | revision | worst p99 |\n|---|---|---|\n| A1 | 53cd5a82 (main) | spatial0 31.2 ms |\n| B1 | 5d992445 (the afternoon's, `physicsWorkers=2`) | spatial0 44.4 ms |\n| A2 | 53cd5a82 | physics 78.3 ms |\n| B2 | 5d992445 | physics 50.7 ms |\n\nAt 20:43 the same 5d992445 run passed 0.75 twice (spatial0 10.9 ms; R-3040), so the code is not the cause. With the\nprocessor's clock and the ACPI zone's temperature logged every second beside a run: 67 °C idle, 96-97 °C within\n4 s of load, then the clock falls from 120 % of base to 55-57 % (about 1.5 GHz) and stays there for the whole\nmeasured window; with turbo off (PERFBOOSTMODE 0) 97 °C in 18 s and 48-50 %, worse (turbo restored). Windows'\nown limit counters stay flat (passive limit 100 %, no throttle reason): the processor slows itself at its thermal\nlimit. Idle, it cools fast (62 → 58 °C in 6 s), so the fan turns. At 19:59 bunnyMark 100 000 drawing held 82-88 % of base, its\nshared 15 W the only limit (R-3033).\n\nWhy: an ASUS number taken from about 22:30 on is a 1.5 GHz machine's; R-3037's capacities (Predator 0.7, lpcCrowd\n84 000) and R-3039/R-3040 stand, measured before. Next: the owner checks the laptop's airflow; before trusting a new\nASUS number, log the clock beside it."
+    },
+    {
+      "id": "R-3045",
+      "date": "2026-12-20",
+      "time": "23:15",
+      "timeFrom": "recorded",
+      "title": "A pending summary per chunk of 4 096 entities: a still chunk reads only its marks",
+      "verdict": "kept-kernel",
+      "text": "e701-lane: 02c7dd8a (bench tool: logicCaptureCases hands the capture the summary when the link region lays it) and 8917a37c on 8c4b7700; main merged in at 66ac9df4 (N-714, E-698, E-663: one import line in logicCapture.js, engine.wasm rebuilt); merged into main as 3861efc6. A byte a chunk of 4 096 entities appended to Transform's link region (Transform._posePendingChunks): bit s, an entity of the chunk may be pending for slot s, either group; set for every slot where marks are taken (wasm/captureMarks.c, logicCapture.js takeMarks), cleared for slot s only when a span covered the whole chunk. A chunk clear for s runs a marks-only loop (pending read only under a mark; no fence, no copy pass when none taken); otherwise E-699's loop.\n\n- Node kernel (the agent's, logicCaptureMicrobench 40 ms × 7, ABBA, base 02c7dd8a): 400k still 57.1 → 32.0 µs (−44 %, 8/8), 1 % clustered 68.2 → 42.3 (−39 %), 100 % moving 1 358 → 1 364 (tie), moving and turning 2 774 → 2 768; 60k still 7.41 → 5.01 (−33 %). The 400k still gain hung on V8's layout of the one function in Node (four forms: −11, −27, −44, −2 %).\n- Chrome kernel, the row's judge (chromeKernel logicCapture.mjs, installed Chrome 159, main 7356a66a against the merged lane 66ac9df4, A B A B, 7 reps × 60 captures, median of the 14 reps, the PC shared with the map between runs): 400 000 still 105.7 → 67.9 µs (−36 %; pairs −38, −26 %), 1 % clustered 117.4 → 85.7 (−27 %), 100 % moving 1 669.5 → 1 718.4 (+2.9 %; pairs +3, −0 %), moving and turning 3 438.9 → 3 373.1 (−1.9 %), 60 000 still 9.9 → 7.8 (−21 %), 1 % clustered 12.8 → 10.1 (−21 %), 100 % moving 216.5 → 207.5 (−4.2 %). E-699 had cost the still world +59 %; this takes back about that much.\n- Scenes (runPredatorAbab --vs 53cd5a82 --hyp-rev 66ac9df4 --full-rev, owner logic, headed Chrome on the GTX 1650): bunnyMark 400 000 logic 7.004 → 7.034 ms (+1.4 %, 3/4 worse, cv 2/4 %: inside the bar), pre-render −1.1 %; roam 600 000 still 0.9 logic 2.128 → 1.941 ms (below the floor), pre-render 21.591 → 20.760 (−2.3 %, 0/4 worse); Predator logic 1.146 → 1.146.\n- Tests: the chunked random model, a still chunk skipped, a mark after the skip reaching every slot, a partial span keeping its summary; suites on the merged lane: lint 0, test:node 5343 pass (4 skipped), test:demos 228.\nKept as a kernel change: the still world's capture back near E-697's, nothing worse where everything moves; the scenes it touches do not see 25 µs a capture.",
+      "commits": [
+        "02c7dd8a",
+        "8917a37c",
+        "3861efc6"
+      ]
     }
   ],
   "leads": [
