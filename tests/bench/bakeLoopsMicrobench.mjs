@@ -14,7 +14,12 @@
  *
  * Each case says whether the two sides gave the same bytes.
  *
- *   node tests/bench/bakeLoopsMicrobench.mjs [--mode cold|warm|both] [--sets lightBench,heights]
+ * The cold bake's sides (--sides, two of them): old (the reference), new (src/ in JavaScript) and wasm (WS-9: src/ with
+ * fixOutline and normalsFromHeight in C, src/core/atlas/bakeLoops.js, as twinPage.js gives them to maskTwinTexels; each rep
+ * on an engine.wasm compiled anew, so Liftoff's code and the wait for V8's optimized code are in the time, as at a
+ * page's load; the instance's making is not, as the atlas makes it once for a build).
+ *
+ *   node tests/bench/bakeLoopsMicrobench.mjs [--mode cold|warm|both] [--sets lightBench,heights] [--sides old,new|new,wasm]
  *     [--sizes 256,512,1024,2048] [--reps 7] [--sample-ms 20] [--output path]
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -25,6 +30,9 @@ import { decodePng } from '../../demos/lightBenchScene/tools/png.mjs';
 const REFERENCE = new URL('../reference/bakeLoopsJs.mjs', import.meta.url).href;
 const SPRITE_MAPS = new URL('../../src/render/spriteMaps.js', import.meta.url).href;
 const TWIN_PAGE = new URL('../../src/core/atlas/twinPage.js', import.meta.url).href;
+const BAKE_LOOPS = new URL('../../src/core/atlas/bakeLoops.js', import.meta.url).href;
+const ATLAS_KERNELS = new URL('../../src/core/atlas/atlasKernels.js', import.meta.url).href;
+const ENGINE_WASM = new URL('../../src/wasm/engine.wasm', import.meta.url);
 const STEPS = ['opaqueMask', 'addOpaqueMask', 'readHeights', 'fixOutline', 'normalsFromHeight', 'readNormals', 'twinTexels', 'peakHeightUnits'];
 
 /** Both sides' functions, from module copies of their own when `fresh` names one (a query makes a new module). */
@@ -98,8 +106,8 @@ const LIGHT_BENCH = new URL('../../demos/lightBenchScene/assets/', import.meta.u
 const DEMO_IMG = new URL('../../demos/img/', import.meta.url);
 const CARS = new URL('../../demos/img/autos/', import.meta.url);
 
-/** The frames of a set (see the header). */
-function loadSet(set) {
+/** The frames of a set (see the header); bakeLoopsKernelMicrobench.mjs reads them too. */
+export function loadSet(set) {
   if (set === 'lightBench') {
     const names = readdirSync(LIGHT_BENCH).filter((f) => f.endsWith('_n.png')).map((f) => f.slice(0, -6));
     return names.flatMap((name) => sheetFrames(LIGHT_BENCH, name, name, true));
@@ -157,17 +165,44 @@ function bake(fn, frames) {
 
 const median = (v) => v.slice().sort((a, b) => a - b)[v.length >> 1];
 
-async function runCold(set, reps) {
+/** engine.wasm compiled anew: a custom section of its own (`tag`) keeps V8 from handing back a module it compiled
+ * before, whose code is optimized already. */
+async function freshEngine(tag) {
+  const name = new TextEncoder().encode(`ws9-${tag}`);
+  const bytes = readFileSync(ENGINE_WASM);
+  const section = new Uint8Array([0, name.length + 1, name.length, ...name]);
+  const all = new Uint8Array(bytes.length + section.length);
+  all.set(bytes);
+  all.set(section, bytes.length);
+  return WebAssembly.compile(all);
+}
+
+/** The wasm side: the new one with the kernel's fixOutline and normalsFromHeight, its kernels made from `module`. */
+async function wasmSide(neu, module) {
+  const kernels = await import(ATLAS_KERNELS);
+  const { fixOutlineInKernel, normalsFromHeightInKernel } = await import(BAKE_LOOPS);
+  kernels.atlasKernelsFrom(module);
+  await kernels.takeAtlasKernels();
+  return {
+    ...neu,
+    fixOutline: (height, opaque, w, h) => fixOutlineInKernel(height, opaque, w, h, 3),
+    normalsFromHeight: normalsFromHeightInKernel,
+    release: kernels.releaseAtlasKernels,
+  };
+}
+
+async function runCold(set, reps, pair = ['old', 'new']) {
   const frames = loadSet(set);
   let px = 0;
   for (const f of frames) px += f.w * f.h;
-  const times = { old: Object.fromEntries(STEPS.map((s) => [s, []])), new: Object.fromEntries(STEPS.map((s) => [s, []])) };
-  const totals = { old: [], new: [] };
-  const sums = { old: new Set(), new: new Set() };
+  const times = Object.fromEntries(pair.map((side) => [side, Object.fromEntries(STEPS.map((s) => [s, []]))]));
+  const totals = Object.fromEntries(pair.map((side) => [side, []]));
+  const sums = Object.fromEntries(pair.map((side) => [side, new Set()]));
   for (let r = 0; r < reps; r++) {
-    const both = await sides(`${set}-${r}`);
-    for (const side of r % 2 === 0 ? ['old', 'new'] : ['new', 'old']) {
-      const { ms, checksum } = bake(both[side], frames);
+    const all = await sides(`${set}-${r}`);
+    if (pair.includes('wasm')) all.wasm = await wasmSide(all.new, await freshEngine(`${set}-${r}`));
+    for (const side of r % 2 === 0 ? pair : [...pair].reverse()) {
+      const { ms, checksum } = bake(all[side], frames);
       let total = 0;
       for (const s of STEPS) {
         times[side][s].push(ms[s]);
@@ -176,21 +211,23 @@ async function runCold(set, reps) {
       totals[side].push(total);
       sums[side].add(checksum);
     }
+    all.wasm?.release();
   }
-  const same = sums.old.size === 1 && sums.new.size === 1 && [...sums.old][0] === [...sums.new][0];
-  console.log(`\ncold bake, ${set}: ${frames.length} frames, ${(px / 1e6).toFixed(2)} M px, ${reps} reps, ${same ? 'same bytes' : 'BYTES DIFFER'}`);
+  const [a, b] = pair;
+  const same = sums[a].size === 1 && sums[b].size === 1 && [...sums[a]][0] === [...sums[b]][0];
+  console.log(`\ncold bake, ${set}: ${frames.length} frames, ${(px / 1e6).toFixed(2)} M px, ${reps} reps, ${a} -> ${b}, ${same ? 'same bytes' : 'BYTES DIFFER'}`);
   const rows = [];
   for (const s of STEPS) {
-    const o = median(times.old[s]);
-    const n = median(times.new[s]);
+    const o = median(times[a][s]);
+    const n = median(times[b][s]);
     if (o === 0 && n === 0) continue;
-    rows.push({ step: s, oldMs: o, newMs: n });
+    rows.push({ step: s, [`${a}Ms`]: o, [`${b}Ms`]: n });
     console.log(`  ${s.padEnd(18)} ${o.toFixed(1).padStart(7)} -> ${n.toFixed(1).padStart(7)} ms  (${((n / o - 1) * 100).toFixed(0)} %)`);
   }
-  const o = median(totals.old);
-  const n = median(totals.new);
+  const o = median(totals[a]);
+  const n = median(totals[b]);
   console.log(`  ${'all'.padEnd(18)} ${o.toFixed(1).padStart(7)} -> ${n.toFixed(1).padStart(7)} ms  (${((n / o - 1) * 100).toFixed(0)} %)`);
-  return { set, frames: frames.length, megaPixels: px / 1e6, same, steps: rows, oldMs: o, newMs: n };
+  return { set, frames: frames.length, megaPixels: px / 1e6, sides: pair, same, steps: rows, [`${a}Ms`]: o, [`${b}Ms`]: n };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- warm
@@ -309,7 +346,9 @@ if (isCli(import.meta.url)) {
   const report = { kernel: 'bakeLoops', mode };
   if (mode === 'cold' || mode === 'both') {
     report.cold = [];
-    for (const set of String(args.sets ?? 'lightBench,heights').split(',')) report.cold.push(await runCold(set, reps));
+    const pair = String(args.sides ?? 'old,new').split(',');
+    if (pair.length !== 2 || !pair.every((s) => ['old', 'new', 'wasm'].includes(s))) throw new Error(`bakeLoops: --sides ${args.sides}`);
+    for (const set of String(args.sets ?? 'lightBench,heights').split(',')) report.cold.push(await runCold(set, reps, pair));
   }
   if (mode === 'warm' || mode === 'both') {
     const sizes = String(args.sizes ?? '256,512,1024,2048').split(',').map(Number);

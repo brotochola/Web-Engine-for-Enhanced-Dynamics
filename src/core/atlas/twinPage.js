@@ -4,6 +4,7 @@
 // own rectangles are placed.
 
 import { addOpaqueMask, maskTwinTexels, opaqueMask, readHeights } from '../../render/spriteMaps.js';
+import { BAKE_LOOPS_IN_KERNEL } from './bakeLoops.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import { measureHeightPerRow, measureLowestContact } from '../../render/frameBase.js';
 import { hashTexels, sameTexels, texelWords } from './atlasDedup.js';
@@ -97,7 +98,7 @@ export function paintMapsPage(frames, maxWidth, maxHeight, shareNormalsWithinAng
       maxHeight: g.maps.maxHeight,
       reliefStrength: g.maps.reliefStrength,
       heightScale: g.maps.heightScale ?? 1,
-    });
+    }, BAKE_LOOPS_IN_KERNEL);
     if (texels === null) continue;
     // E-461: each frame's highest height in its window (the twin's units), which the lamps' columns test on the CPU.
     if (g.maps.heightImg) for (const d of g.members) d.mapsPeak = peakHeightUnits(texels, gw, (d.sourceX | 0) - g.x0, (d.sourceY | 0) - g.y0, d.sourceRect.w, d.sourceRect.h);

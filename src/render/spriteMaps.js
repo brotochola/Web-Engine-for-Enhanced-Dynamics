@@ -430,6 +430,9 @@ function addOpaqueMaskPart(rgba, w, h, into, intoWidth, ox, oy, threshold) {
   }
 }
 
+/** maskTwinTexels' outline fix and Sobel in JavaScript. */
+const BAKE_LOOPS_JS = Object.freeze({ fixOutline, normalsFromHeight });
+
 /**
  * Everything above for one frame: its opaque pixels (E-496: for the twin page's rectangle that several sheets share, the
  * union of their frames'), its maps (either may be null), and the twin texels for its rectangle. DX-RELIEF: a relief map (greyscale, white `reliefStrength` px) gives the normals
@@ -438,23 +441,25 @@ function addOpaqueMaskPart(rgba, w, h, into, intoWidth, ox, oy, threshold) {
  * @param {{ opaque: Uint8Array, height: Uint8ClampedArray|null, normal: Uint8ClampedArray|null,
  *   relief?: Uint8ClampedArray|null, w: number, h: number, maxHeight?: number, strength?: number, reliefStrength?: number,
  *   heightScale?: number }} frame
+ * @param {{ fixOutline: Function, normalsFromHeight: Function }} [loops] the outline fix and the Sobel: these, or (WS-9)
+ *   the atlas's bake in C (core/atlas/bakeLoops.js BAKE_LOOPS_IN_KERNEL), which gives their bytes
  * @returns {Uint8ClampedArray|null} null when the frame has no map
  */
 export function maskTwinTexels({
   opaque, height, normal, relief = null, w, h, maxHeight = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
-}) {
+}, loops = BAKE_LOOPS_JS) {
   if (height === null && normal === null && relief === null) return null;
   let heights = null;
   if (height !== null) {
     heights = scaleHeights(readHeights(height, w, h, maxHeight), heightScale);
-    fixOutline(heights, opaque, w, h);
+    loops.fixOutline(heights, opaque, w, h, OUTLINE_STEP);
   }
   const reliefs = relief !== null
     ? scaleHeights(readHeights(relief, w, h, reliefStrength > 0 ? reliefStrength : RELIEF_STRENGTH), heightScale)
     : null;
   const normals = normal !== null
     ? readNormals(normal, w, h)
-    : reliefs !== null ? normalsFromHeight(reliefs, opaque, w, h, 1) : normalsFromHeight(heights, opaque, w, h, strength);
+    : reliefs !== null ? loops.normalsFromHeight(reliefs, opaque, w, h, 1) : loops.normalsFromHeight(heights, opaque, w, h, strength);
   return twinTexels(heights !== null ? heights : reliefs, normals, opaque, w, h);
 }
 
