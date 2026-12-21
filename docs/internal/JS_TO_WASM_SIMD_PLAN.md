@@ -17,6 +17,14 @@ Written 2026-12-21 at the owner's ask; started the same day. Rows `WS-1` to `WS-
 | WS-9 (the atlas bake's pixel loops in a SIMD kernel, load time) | kept | R-3067 | cold bake of the heights set -30.3 % (lightBench -8.9 %), the same bytes |
 | WS-10 (the neighbour gather's reject four at a time in an export of its own, spatial, kernel only) | dropped | R-3068 | dense +11.0 %, boids -1.1 % (slower in 3 of 3 runs) |
 
+The end of the plan, `npm run bench:kernels -- --vs 880322cb` (the commit before step 0), 2026-12-21 18:10-18:18 on
+this PC, Node, 5 rounds a side: the scoreboard's 38 kernel rows hold no WS scan kernel (those have no row; their numbers
+are the items' records), so it is a regression guard. One row moved past the tool's bar: bullets (`storm`) 409 -> 476
+ops/s (+16.4 %, 100 % of rounds), which is WS-3. Nothing the plan touched got slower. Two rows read lower and the tool
+calls both a tie: layerFeedBodies -14.2 % (samples under the 3 ms floor, 3-4 ops each) and messageRingWriters4 -19.5 %
+(four threads); neither's code changed since 880322cb (`git diff 880322cb HEAD -- src/util/layerFeed.js
+src/core/layer.js src/components/collider.js src/util/messageRing.js src/core/messages.js` is empty).
+
 ## Context
 
 The owner asked (2026-12-21) for a plan to move to WebAssembly with SIMD everything that can move, each item tested
