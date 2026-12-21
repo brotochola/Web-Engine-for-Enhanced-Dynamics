@@ -1,14 +1,11 @@
-// Thread for tests/node/spatialGatherF32.test.js and spatialGatherRangeBand.test.js: real spatial workers in WASM
-// mode (spatialWorkerMicrobench's Predator mix), a gather in lock step with a reference
-// (tests/bench/spatialGatherTolerance.mjs). Posts every frame's checksum of the neighbour rows and counters, and the
-// lock step's tally. Each thread has its own Grid statics.
+// Thread for tests/node/spatialGatherF32.test.js and spatialGatherCombo.test.js: real spatial workers in WASM
+// mode (spatialWorkerMicrobench's Predator mix), the gather shipped or a float32 one in lock step with a reference
+// (tests/bench/spatialGatherTolerance.mjs). Posts every frame's checksum of the neighbour rows and counters,
+// and the lock step's tally. Each thread has its own Grid statics.
 //
-// workerData: spatial, n, workers, frames; idWidth: 16 or 32 (entity ids of 32 bits: the gathers' _u32 exports, not
-// for the f32 test kernels, which have none);
-// alone: the gather the workers run outside a lock step, 'shipped' (wasm/spatialGather.c, float32 since WS-10c) or
-//   'double' (the double gather it replaced, wasm/test/spatialGatherDouble.c);
-// variant: null (no lock step), 'shipped', 'f32' or 'f32x4' (wasm/test/spatialGatherF32.c);
-// reference: 'double', 'shipped' or 'f32' (against the scalar float32 test kernel, strict); keep: whose rows stay;
+// workerData: spatial, n, workers, frames; variant: null (the shipped gather alone), 'f32', 'f32x4' or 'combo' (WS-10's
+// combination, tests/fixtures/wasm/spatialGatherCombo.wasm);
+// reference: 'shipped' or 'f32' (a variant against the scalar float32 kernel, strict); keep: whose rows stay;
 // edge: put candidates on their range edge first (frames then run without drift); mutant: the variant's
 // search range 2^-12 wider.
 import { parentPort, workerData } from 'node:worker_threads';
@@ -16,26 +13,21 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { Grid } from '../../src/core/grid.js';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
-import { lockstepGather, loadGatherDouble, loadGatherF32, newGatherStats } from '../bench/spatialGatherTolerance.mjs';
+import { lockstepGather, loadGatherCombo, loadGatherF32, newGatherStats } from '../bench/spatialGatherTolerance.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
 
-const {
-  spatial, n, workers, frames, idWidth = 16, alone = 'shipped', variant = null, reference = 'double', keep = 'reference',
-  edge = false, mutant = false,
-} = workerData;
-const k = await setupSpatialKernel({ n, workers, spatial, idWidth, wasm: { spatialGather: true }, publishMemory: 'product' });
+const { spatial, n, workers, frames, variant = null, reference = 'shipped', keep = 'reference', edge = false, mutant = false } = workerData;
+const k = await setupSpatialKernel({ n, workers, spatial, wasm: { spatialGather: true }, publishMemory: 'product' });
 const stats = newGatherStats();
-const shipped = k.workers[0]._wasmGather.gather;
-const doubles = await loadGatherDouble(k.mem.memory);
-const double = idWidth === 32 ? doubles.gather_batch_double_u32 : doubles.gather_batch_double;
-const f32 = await loadGatherF32(k.mem.memory);
-if (alone === 'double') for (const w of k.workers) w._wasmGather.gather = double;
 if (variant) {
-  const fn = variant === 'shipped' ? shipped : f32[`gather_batch_${variant}`];
+  const f32 = await loadGatherF32(k.mem.memory);
+  const fns = variant.startsWith('combo') ? await loadGatherCombo(k.mem.memory) : f32;
+  const fn = fns[`gather_batch_${variant}`];
   const v = mutant ? (...a) => fn(...a.map((x, q) => (q === 13 ? x + 2 ** -13 : x))) : fn;
-  const ref = { double, shipped, f32: f32.gather_batch_f32 }[reference];
-  for (const w of k.workers) lockstepGather(w, { reference: ref, variant: v, keep, stats, strict: reference === 'f32' });
+  for (const w of k.workers) {
+    lockstepGather(w, { reference: reference === 'f32' ? f32.gather_batch_f32 : null, variant: v, keep, stats, strict: reference === 'f32' });
+  }
 }
 
 /**

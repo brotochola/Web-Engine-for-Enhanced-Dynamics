@@ -12,23 +12,22 @@
  *   wasm-f32, ordered-f32      wasm (ordered) with gather_batch_f32 (tests/fixtures/wasm/spatialGatherF32.wasm,
  *         from wasm/test/spatialGatherF32.c) in place of gather_batch: the range test in float32
  *   wasm-f32x4, ordered-f32x4  the same with gather_batch_f32x4: that test four ids of a cell a step
- *   wasm-double, ordered-double  wasm (ordered) with gather_batch_double (tests/fixtures/wasm/spatialGatherDouble.wasm):
- *         the double gather, shipped until WS-10c (the shipped one tests the range in float32)
+ *   wasm-combo, ordered-combo  WS-10's combination, gather_batch_combo (tests/fixtures/wasm/spatialGatherCombo.wasm): the
+ *         range test in float32, one id at a time in a cell of fewer than eight, four at a time in a larger one
  *
  * One variant per process: run it through runKernelVariants.mjs, which alternates processes and
  * rejects a variant whose checksum differs. The checksum covers every warm-up frame's rows and
  * counters (45 frames), not only the last.
  *
- * A gather whose range test is not the shipped one's (float32 against double, either way) may keep or drop a
- * candidate on its range edge (tests/bench/spatialGatherTolerance.mjs states the tolerance), and the frames after a
- * flip may differ. So during the 45 checksum frames such a variant runs in lock step with the shipped gather: each
- * call runs both on the same input, compares the rows, and leaves the shipped rows, so the frames and the checksum
- * are the shipped kernel's when every call was within the tolerance (the comparison's tally is under `tolerance`);
- * when one was not, the checksum has 0x0f32bad xored in and cannot match. Nothing is quantised: a row holds entity
- * ids, so a candidate can only be in or out. The timed frames run the variant alone. Its call site in
- * _findNeighborsWasmGather has seen the lock-step wrapper, the wasm variants' has not (one JS call per worker per
- * frame). base (JS, in double) has no lock step: where the shipped float32 gather flips an edge pair in these frames,
- * base's checksum differs from wasm's.
+ * A float32 gather may keep or drop a candidate on its range edge (tests/bench/spatialGatherTolerance.mjs
+ * states the tolerance), and the frames after a flip may differ. So during the 45 checksum frames a float32
+ * variant runs in lock step with the shipped gather: each call runs both on the same input, compares the
+ * rows, and leaves the shipped rows, so the frames and the checksum are the shipped kernel's when every
+ * call was within the tolerance (the comparison's tally is under `tolerance`); when one was not, the
+ * checksum has 0x0f32bad xored in and cannot match. Nothing is quantised: a row holds entity ids, so a
+ * candidate can only be in or out. The timed frames run the float32 gather alone. Its call site in
+ * _findNeighborsWasmGather has seen the lock-step wrapper, the wasm variants' has not (one JS call per
+ * worker per frame).
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/spatialGatherWasmMicrobench.mjs --variants base,wasm,ordered --rounds 5
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/spatialGatherWasmMicrobench.mjs --variants wasm,wasm-f32,wasm-f32x4 --rounds 5
@@ -45,7 +44,7 @@
  */
 import { Grid } from '../../src/core/grid.js';
 import { isCli, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
-import { lockstepGather, loadGatherDouble, loadGatherF32, newGatherStats } from './spatialGatherTolerance.mjs';
+import { lockstepGather, loadGatherCombo, loadGatherF32, newGatherStats } from './spatialGatherTolerance.mjs';
 import { GATHER_CONFIGS } from './spatialGatherSnapshot.mjs';
 import { setupSpatialKernel } from './spatialWorkerMicrobench.mjs';
 import { machineState, wasmTier } from './wasmKernelHelpers.mjs';
@@ -59,8 +58,8 @@ export const GATHER_VARIANTS = {
   'wasm-f32x4': { gather: true, ordered: false, fn: 'gather_batch_f32x4' },
   'ordered-f32': { gather: true, ordered: true, fn: 'gather_batch_f32' },
   'ordered-f32x4': { gather: true, ordered: true, fn: 'gather_batch_f32x4' },
-  'wasm-double': { gather: true, ordered: false, fn: 'gather_batch_double', load: loadGatherDouble },
-  'ordered-double': { gather: true, ordered: true, fn: 'gather_batch_double', load: loadGatherDouble },
+  'wasm-combo': { gather: true, ordered: false, fn: 'gather_batch_combo', load: loadGatherCombo },
+  'ordered-combo': { gather: true, ordered: true, fn: 'gather_batch_combo', load: loadGatherCombo },
 };
 /** Xored into a float32 variant's checksum when a call was out of the tolerance. */
 const OUT_OF_TOLERANCE = 0x0f32bad;
@@ -86,7 +85,7 @@ async function main() {
   const gather = v.gather ? k.workers[0]._wasmGather : null;
   if (v.gather && !gather) throw new Error(`variant ${variant}: the gather is not bound`);
 
-  // A test variant: in lock step with the shipped gather for the checksum frames.
+  // A float32 variant: in lock step with the shipped gather for the checksum frames.
   let fn = null;
   let tolerance = null;
   let restores = [];
@@ -124,7 +123,7 @@ async function main() {
     workers: k.workers.length,
     maxEntitiesPerCell: Grid.maxEntitiesPerCell,
     types: args.types ? String(args.types) : null,
-    functions: ['findNeighborsForOwnedEntities (tests/reference)', 'SpatialWorker._findNeighbors', v.fn ? `${v.load ? 'spatialGatherDouble' : 'spatialGatherF32'}.${v.fn}` : 'spatialGather.gather_batch'],
+    functions: ['findNeighborsForOwnedEntities (tests/reference)', 'SpatialWorker._findNeighbors', v.fn ? `${v.load ? 'spatialGatherCombo' : 'spatialGatherF32'}.${v.fn}` : 'spatialGather.gather_batch'],
     n: k.n,
     seed: 0x5a71a1,
     checksum,

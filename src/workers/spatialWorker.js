@@ -2309,11 +2309,10 @@ class SpatialWorker extends AbstractWorker {
 
   /**
    * The neighbour search of the owned entities (E-76 W5, E-78). The per-entity decisions (stagger, skin
-   * reuse) stay here; every list to rebuild goes to one gather_batch call (wasm/spatialGather.c: this worker's
-   * circle patterns in order, the range test in float32 since WS-10c); then the bookkeeping, then the publish
-   * (publish_batch). It publishes what the JS search it replaced published (tests/reference/spatialGather.mjs;
-   * tests/node/spatialGatherWasm.test.js), but for a candidate within 2^-20 of its range's edge, which the float32
-   * test may keep or leave out (tests/node/spatialGatherRangeBand.test.js).
+   * reuse) stay here; every list to rebuild goes to one gather_batch call (wasm/spatialGather.c: the JS
+   * arithmetic in double, this worker's circle patterns in order); then the bookkeeping, then the publish
+   * (publish_batch). It publishes exactly what the JS search it replaced published
+   * (tests/reference/spatialGather.mjs; tests/node/spatialGatherWasm.test.js).
    */
   _findNeighbors() {
     const maxNeighbors = Grid.maxNeighbors;

@@ -5,16 +5,12 @@ import fs from 'node:fs';
 import { SPATIAL_STAMP_FRAME_MASK } from '../../src/util/entityIdWidth.js';
 import { SPATIAL_STAMP_ID_BITS, SPATIAL_STAMP_ID_MASK } from '../reference/spatialGather.mjs';
 
-// E-329: in a crowded cell (eight ids or more since WS-10c) gather_batch tests a candidate's range before its dedup
-// mark, and stamps only the candidates in range; a small cell marks every visit (WS-10c: in Boids' small cells a
-// candidate met again is skipped by its mark). A candidate out of range fails the same test in every cell it is listed
-// in, so the rows, their order, the truncation and the cells counted are those of the gather that marked every visited
-// candidate first (the kernel until E-329, modelled here in JS with the kernel's float32 range test since WS-10c:
-// Math.fround on each operation, which gives the float32 result, as a double's 53 bits round a sum, difference or
-// product of two floats without a second error), frame after frame, while the marks the two leave behind differ. The
-// frame is built so that it needs the marks: entities wider than a cell are listed in several cells, so a candidate is
-// met again in range (deduped) and out of range (tested again), many cells are crowded, and some rows reach
-// maxNeighbors.
+// E-329: gather_batch tests a candidate's range before its dedup mark, and stamps only the candidates in range. A
+// candidate out of range fails the same test in every cell it is listed in, so the rows, their order, the truncation
+// and the cells counted are those of the gather that marked every visited candidate first (the kernel until E-329,
+// modelled here in JS with the same doubles), frame after frame, while the marks the two leave behind differ. The frame
+// is built so that it needs the marks: entities wider than a cell are listed in several cells, so a candidate is met
+// again in range (deduped) and out of range (tested again), and some rows reach maxNeighbors.
 
 const N = 700;
 const GRID = 16;
@@ -34,7 +30,6 @@ function mulberry32(seed) {
   };
 }
 
-const fround = Math.fround;
 const clampIndex = (v, max) => (!(v >= 0) ? 0 : v >= max ? max : Math.trunc(v));
 const truncCells = (v) => (!(v >= 0) ? 0 : v >= 2147483647 ? 2147483647 : Math.trunc(v));
 
@@ -96,8 +91,6 @@ function frame(seed, wide) {
       }
     }
   }
-  let crowded = 0;
-  for (let cell = 0; cell < GRID * GRID; cell++) crowded += grid[cell * cellByteSize] >= 8;
   const { pattern: pat, patternIndex: patIdx } = patterns();
   const pattern = alloc(Int32Array, pat.length);
   pattern.set(pat);
@@ -109,15 +102,14 @@ function frame(seed, wide) {
   const truncated = alloc(Uint8Array, N);
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   return {
-    memory, rng, pos, range, grid, ids, crowded, cellIdStride, cellByteSize, pattern, patternIndex, list, cand, marker, truncated,
+    memory, rng, pos, range, grid, ids, cellIdStride, cellByteSize, pattern, patternIndex, list, cand, marker, truncated,
     args: (count, stamp) => [count, list.byteOffset, pos.byteOffset, range.byteOffset, cand.byteOffset, MAX_NEIGHBORS,
       grid.byteOffset, cellByteSize, cellIdStride, 1, GRID, GRID, inv, SKIN_FRAC, MAX_CELL_RADIUS, pattern.byteOffset,
       patternIndex.byteOffset, marker.byteOffset, stamp, truncated.byteOffset],
   };
 }
 
-/** The gather as it ran before E-329, with WS-10c's float32 range test: every visited candidate marked, then its range
- * tested. */
+/** The gather as it ran before E-329: every visited candidate marked, then its range tested. */
 function markFirst(f, count, stamp, marker, stats) {
   const inv = 1 / CELL;
   const rows = new Map();
@@ -131,7 +123,6 @@ function markFirst(f, count, stamp, marker, stats) {
     const homeRow = clampIndex(myY * inv, GRID - 1);
     const homeCol = clampIndex(myX * inv, GRID - 1);
     const searchRange = vr + 2 * (vr * SKIN_FRAC);
-    const sr = fround(searchRange);
     let cellRadius = truncCells(searchRange * inv) + 1;
     if (cellRadius > MAX_CELL_RADIUS) cellRadius = MAX_CELL_RADIUS;
     const stampedA = (frameBits | (a & SPATIAL_STAMP_ID_MASK)) >>> 0;
@@ -151,10 +142,10 @@ function markFirst(f, count, stamp, marker, stats) {
       for (let j = 0; j < cnt; j++) {
         const b = f.ids[cell * f.cellIdStride + 1 + j];
         if (a === b) continue;
-        const dx = fround(f.pos[b * 4] - myX);
-        const dy = fround(f.pos[b * 4 + 1] - myY);
-        const eff = fround(sr + f.pos[b * 4 + 2]);
-        const inRange = fround(fround(dx * dx) + fround(dy * dy)) < fround(eff * eff);
+        const dx = f.pos[b * 4] - myX;
+        const dy = f.pos[b * 4 + 1] - myY;
+        const eff = searchRange + f.pos[b * 4 + 2];
+        const inRange = dx * dx + dy * dy < eff * eff;
         const met = seen.get(b);
         if (met !== undefined) {
           if (met) stats.inRangeAgain++;
@@ -182,7 +173,7 @@ const exportsOf = (path, memory) => new WebAssembly.Instance(new WebAssembly.Mod
   { env: { memory } }).exports;
 
 for (const wide of [false, true]) {
-  test(`gather_batch${wide ? '_u32' : ''} gathers the rows of the mark-first float32 gather, its crowded cells stamping only candidates in range`, () => {
+  test(`gather_batch${wide ? '_u32' : ''} stamps only candidates in range and gathers the rows of the mark-first gather`, () => {
     for (const module of ['../fixtures/wasm/spatialGather.wasm', '../../src/wasm/engine.wasm']) {
       const f = frame(329, wide);
       const gather = exportsOf(module, f.memory)[wide ? 'gather_batch_u32' : 'gather_batch'];
@@ -219,8 +210,7 @@ for (const wide of [false, true]) {
       assert.ok(stats.rejectAgain > 1000, `candidates out of range met again in another cell (${stats.rejectAgain})`);
       assert.ok(stats.inRangeAgain > 100, `candidates in range met again in another cell (${stats.inRangeAgain})`);
       assert.ok(stats.truncated > 20, `rows that reach maxNeighbors (${stats.truncated})`);
-      assert.ok(f.crowded > 20, `cells of eight ids or more, the four-wide path (${f.crowded})`);
-      assert.ok(differentMarks > 0, 'the marks left behind differ (a crowded cell stamps only candidates in range)');
+      assert.ok(differentMarks > 0, 'the marks left behind differ (only candidates in range are stamped)');
     }
   });
 }
