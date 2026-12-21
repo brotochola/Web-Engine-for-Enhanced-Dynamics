@@ -4,17 +4,17 @@
  * the main collector: K children of one parent, turned four ways round it, as parentStress's rings are. Each call is a frame
  * whose parent drawn pose moved (its row's x, one way then back), so every child's row is placed again: its pose composed
  * on the parent's drawn one, compared with the row and written, its z and turn noted for the keyed header's POSE word
- * (E-687, E-688). The collect before it (the kernel, as shipped) indexes the rows; it is not timed.
+ * (E-687, E-688). The collect before it (the kernel, as shipped) indexes the rows; it is not timed. WS-7: the placement is
+ * the children kernel's (wasm/childPlace.c); childPlaceMicrobench.mjs times it against the JavaScript it replaced.
  *
  *   node tests/bench/placeChildrenMicrobench.mjs [--children 12000] [--output path]
  */
 import { isCli, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import { loadWorker, quietly } from './workerHarness.mjs';
-import { bindCollect, collectMemory } from './preRenderCollectKernel.mjs';
+import { bindChildren, bindCollect, collectMemory } from './preRenderCollectKernel.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
-import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../src/components/transform.js';
-import { entityIdNone } from '../../src/util/entityIdWidth.js';
+import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../src/components/transform.js';
 
 const ARGS = parseArgs();
 const K = Number(ARGS.children ?? 12000);
@@ -42,12 +42,8 @@ export async function setupPlaceChildren(children = K) {
     v.scaleY[i] = 1;
     v.faceC[i] = 1;
   }
-  Transform.parent = new Uint16Array(n).fill(entityIdNone);
-  Transform.localX = new Float32Array(n);
-  Transform.localY = new Float32Array(n);
-  Transform.localRotation = new Float32Array(n);
-  Transform.localZ = new Float32Array(n);
-  const list = new Int32Array(children);
+  // Transform's link columns: the memory's (collectMemory), where the children kernel reads them.
+  const list = Transform.childList;
   for (let k = 0; k < children; k++) {
     const c = k + 2;
     Transform.parent[c] = PARENT;
@@ -56,16 +52,12 @@ export async function setupPlaceChildren(children = K) {
     Transform.localRotation[c] = (k % 4) * (Math.PI / 2);
     list[k] = c;
   }
-  Transform.links = new Int32Array(LINK_WORDS);
-  Transform.childList = list;
   Transform.links[LINK_LIST_COUNT] = children;
   Transform.links[LINK_LIST_SEQ] = 2;
   Transform.x[PARENT] = 100;
   Transform.y[PARENT] = 100;
   Transform.rotC[PARENT] = Math.cos(0.3);
   Transform.rotS[PARENT] = Math.sin(0.3);
-  pre._childMark = new Uint8Array(n);
-  pre._childMarkedCount = 0;
   pre.cameraData = {};
   pre._querySpriteRenderer = null;
   pre.canvasWidth = 1280;
@@ -82,6 +74,7 @@ export async function setupPlaceChildren(children = K) {
   pre._poseX = null;
   pre._rbActive = null;
   pre._collectWasm = await bindCollect(m);
+  await bindChildren(pre, m);
   const ids = Uint32Array.from({ length: n - 1 }, (_, i) => i + PARENT);
   const real = Query.queryActiveEntities;
   Query.queryActiveEntities = () => ids;

@@ -2,40 +2,55 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { bindCollect, collectMemory, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import { bindChildren, bindCollect, collectMemory, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
 import { bindCaptureChildren, captureSources, writeCapture } from '../../src/util/logicCapture.js';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
-import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_WORDS } from '../../src/components/transform.js';
-import { entityIdNone } from '../../src/util/entityIdWidth.js';
+import { Transform, LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../src/components/transform.js';
+import { sincosInFloats } from '../reference/childWalk.mjs';
 
 // N-700: a body-less child (the APC demo's turret on its hull) is drawn where its parent's row was collected this frame,
 // through the sprite collect kernel, not at its own Transform. That Transform is composed elsewhere from the parent's
 // pose at that moment (by physics after its step until N-711, by logic at the end of its frame since); logic and physics
 // run beside pre-render's frame (E-661), so a body-less parent the collect reads after logic's next tick stood a tick
 // ahead of its child: the turret shook on the moving hull.
-// The worker runs as shipped (workerHarness), its kernel on the harness's memory (preRenderCollectKernel.mjs).
+// The worker runs as shipped (workerHarness), its kernels on the harness's memory (preRenderCollectKernel.mjs).
 
 const N = 8;
 const HULL = 1;
 const TURRET = 2;
 const BARREL = 3;
 
+const f = Math.fround;
+const SINCOS = new Float32Array(2);
+
+/**
+ * A pose composed as logic's walk (wasm/childCompose.c, N-711) and pre-render's children kernel (wasm/childPlace.c, WS-7)
+ * compose it: parent (x, y, rotC, rotS, z) as float32 words, each operation rounded to a float in its order, the local
+ * rotation's cos and sin sincos4f's (tests/reference/childWalk.mjs sincosInFloats).
+ */
+function composeInFloats(x, y, pc, ps, z, [lx, ly, lr, lz]) {
+  sincosInFloats(lr, SINCOS);
+  const lc = SINCOS[0];
+  const ls = SINCOS[1];
+  return {
+    x: f(f(x + f(pc * lx)) - f(ps * ly)),
+    y: f(f(y + f(ps * lx)) + f(pc * ly)),
+    c: f(f(pc * lc) - f(ps * ls)),
+    s: f(f(ps * lc) + f(pc * ls)),
+    z: f(z + lz),
+  };
+}
+
 /** The child walk's composition of a body-less child (wasm/childCompose.c; tests/reference/childWalk.mjs), into its float32 Transform. */
 function walkCompose(c) {
   const p = Transform.parent[c];
-  const lr = Transform.localRotation[c];
-  const lc = Math.cos(lr);
-  const ls = Math.sin(lr);
-  const pc = Transform.rotC[p];
-  const ps = Transform.rotS[p];
-  const lx = Transform.localX[c];
-  const ly = Transform.localY[c];
-  Transform.x[c] = Transform.x[p] + pc * lx - ps * ly;
-  Transform.y[c] = Transform.y[p] + ps * lx + pc * ly;
-  Transform.rotC[c] = pc * lc - ps * ls;
-  Transform.rotS[c] = ps * lc + pc * ls;
-  Transform.z[c] = Transform.z[p] + Transform.localZ[c];
+  const pose = composeInFloats(Transform.x[p], Transform.y[p], Transform.rotC[p], Transform.rotS[p], Transform.z[p], localOf(c));
+  Transform.x[c] = pose.x;
+  Transform.y[c] = pose.y;
+  Transform.rotC[c] = pose.c;
+  Transform.rotS[c] = pose.s;
+  Transform.z[c] = pose.z;
 }
 
 /** The hull at (x, y) turned by angle, as logic's tick writes it. */
@@ -71,12 +86,8 @@ async function world({ turretFrameKnown = true, capture = false } = {}) {
   v.frameW.fill(144);
   v.frameH.fill(144);
   if (!turretFrameKnown) v.lastTexture[TURRET] = 0xFFFFFF;
-  // The links: the turret on the hull, a barrel on the turret (a grandchild), as logic publishes them.
-  Transform.parent = new Uint16Array(N).fill(entityIdNone);
-  Transform.localX = new Float32Array(N);
-  Transform.localY = new Float32Array(N);
-  Transform.localRotation = new Float32Array(N);
-  Transform.localZ = new Float32Array(N);
+  // The links: the turret on the hull, a barrel on the turret (a grandchild), as logic publishes them, in the memory's
+  // columns (collectMemory), where the children kernel reads them.
   Transform.parent[TURRET] = HULL;
   Transform.localX[TURRET] = 10;
   Transform.localY[TURRET] = -3;
@@ -84,12 +95,9 @@ async function world({ turretFrameKnown = true, capture = false } = {}) {
   Transform.localZ[TURRET] = 6;
   Transform.parent[BARREL] = TURRET;
   Transform.localX[BARREL] = 20;
-  Transform.links = new Int32Array(LINK_WORDS);
-  Transform.childList = Int32Array.of(TURRET, BARREL, 0, 0);
+  Transform.childList.set([TURRET, BARREL]);
   Transform.links[LINK_LIST_COUNT] = 2;
   Transform.links[LINK_LIST_SEQ] = 2;
-  pre._childMark = new Uint8Array(N);
-  pre._childMarkedCount = 0;
   // The camera on the hull, the cull off; Y-sort on (the APC demo's renderer).
   pre.cameraData = {};
   pre._querySpriteRenderer = null;
@@ -109,6 +117,7 @@ async function world({ turretFrameKnown = true, capture = false } = {}) {
   pre._rbActive = null;
   useSortY(pre, m, () => 0);
   pre._collectWasm = await bindCollect(m);
+  await bindChildren(pre, m);
   return { pre, m };
 }
 
@@ -141,15 +150,8 @@ function localOf(c) {
 
 /** A child's row composed from its parent's row (float32 words, as the queue holds them), with `local` (localOf). */
 function composedOn(parentRow, c, local = localOf(c)) {
-  const [lx, ly, lr, lz] = local;
   const { x, y, c: pc, s: ps, z } = parentRow;
-  return {
-    x: Math.fround(x + pc * lx - ps * ly),
-    y: Math.fround(y + ps * lx + pc * ly),
-    c: Math.fround(pc * Math.cos(lr) - ps * Math.sin(lr)),
-    s: Math.fround(ps * Math.cos(lr) + pc * Math.sin(lr)),
-    z: Math.fround(z + lz),
-  };
+  return composeInFloats(x, y, pc, ps, z, local);
 }
 
 function assertOn(rows, c, p, what, local) {
@@ -249,7 +251,8 @@ test('N-701: with a logic frame held, a child under a body still follows its par
   moveHull(200, 300, 0.5);
   walkCompose(TURRET);
   walkCompose(BARREL);
-  const rb = new Uint8Array(N);
+  // RigidBody.active in the memory (the kernel's).
+  const rb = m.views.rb;
   rb[HULL] = 1;
   pre._rbActive = rb;
   pre._captureBound = true;

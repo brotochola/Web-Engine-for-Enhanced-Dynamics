@@ -8,8 +8,11 @@ import { childComposeKernelOf } from '../../src/core/childComposeClient.js';
 import { childWalkBytes } from '../../src/core/childWalkLayout.js';
 import { compileWasmKernel } from '../../src/util/wasmKernel.js';
 import { engineWasmUrl } from '../../src/wasm/engine.js';
+import { childPlaceKernelOf } from '../../src/workers/childPlaceClient.js';
+import { childPlaceBytes } from '../../src/core/childPlaceLayout.js';
 
 const engine = await compileWasmKernel('childCompose', engineWasmUrl);
+const place = await compileWasmKernel('childPlace', engineWasmUrl);
 
 /**
  * The kernel for `n` entities on `memory`, its region at a byte `malloc` gives.
@@ -32,4 +35,14 @@ export function useChildKernel(logic, kernel) {
 /** bootPhysicsBodies' worker: logic's kernel on its memory, for its `n` entities. */
 export function useChildKernelOnPhysics(logic, booted, n) {
   useChildKernel(logic, childKernelOn(booted.memory, booted.fn('malloc'), n));
+}
+
+/**
+ * WS-7: pre-render's children passes' kernel (the engine module's place_compose and place_rows) on bootPhysicsBodies'
+ * memory, its region malloc'd there, bound on `pre` as its init binds it (_bindChildPlace).
+ */
+export function usePlaceKernelOnPhysics(pre, booted, n) {
+  const instance = new WebAssembly.Instance(place, { env: { memory: booted.memory } });
+  const at = (booted.fn('malloc')(childPlaceBytes(n) + 64) + 63) & ~63;
+  pre._bindChildPlace(childPlaceKernelOf(instance.exports, booted.memory, at, n));
 }

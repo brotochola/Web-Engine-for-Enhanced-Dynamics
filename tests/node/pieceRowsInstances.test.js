@@ -766,12 +766,14 @@ test('lpcCrowdScene (?variety=8) at 179 000 characters fits Box2D\'s 2 GB with r
   assert.ok(at.instances > 10 * at.queueRows, 'its layers are instances');
   assert.ok(at.plan, 'the block fits');
   const perCharacter = at.queueBytes / 179000;
+  // WS-7: 1 716 since pre-render's children passes' region (50 bytes an entity) and N-714's captured local poses (60, a
+  // SharedArrayBuffer of their own before) joined the block (the owner, 2026-12-21: reserved in every large scene).
   // N-719: 1 599 since the opaque pass's frame tables left Pixi's shared rows for a region sized by the atlas and the opaque
   // rows took the G-buffer words' place (1 791 with the tables gone only; N-713: 2 239
   // since the keyed table's slots and the held words after them take queue rows; 3 079 when they took instances; N-704:
   // 4 906 when the poses, the pose records and the keyed updates took them too, 11 237 when the rows counted the layers).
-  assert.ok(perCharacter < 1650, `${perCharacter.toFixed(0)} bytes a character`);
-  assert.ok(at.plan.pages * 65536 < 610 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (701 before N-719, 844 before N-713, 1 156 before N-704)`);
+  assert.ok(perCharacter < 1750, `${perCharacter.toFixed(0)} bytes a character`);
+  assert.ok(at.plan.pages * 65536 < 625 * 1048576, `Box2D's memory and the block: ${(at.plan.pages / 16).toFixed(0)} MB (592 before WS-7, 701 before N-719, 844 before N-713, 1 156 before N-704)`);
   // N-719: Pixi's shared rows, PIXI_INSTANCE_FLOATS an instance: 320 bytes a character (960 with the tables in them, 512
   // with the G-buffer words apart from the opaque rows).
   const pixiRows = at.regions.find((r) => r.name === 'pixiInstances').bytes;
