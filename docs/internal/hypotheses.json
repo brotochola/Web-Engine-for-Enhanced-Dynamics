@@ -33160,7 +33160,8 @@
       "date": "2026-12-20",
       "refs": [],
       "records": [
-        "R-3043"
+        "R-3043",
+        "R-3074"
       ],
       "result": "Physics marks the bodies its step moved (markMovedForCapture); a class with a body is copied by its marks; predatorCrowd no draw logic 2.22 -> 2.01 ms, the whole copy 23.1 ms/s gone; physics unchanged",
       "kind": "speed",
@@ -62225,6 +62226,18 @@
         "2507d9c6",
         "9b708171",
         "35283d01"
+      ]
+    },
+    {
+      "id": "R-3074",
+      "date": "2026-12-21",
+      "time": "18:41",
+      "timeFrom": "recorded",
+      "title": "Fixed after E-695: the debug check named bodies physics had written and not yet marked (the template's Ball); bodies are left out",
+      "verdict": "note",
+      "text": "Found by v0.24.0's pre-release checks (2026-12-21): smokeNewGame's \"nothing on the console\" failed in 2-3 of its runs\nwith \"Ball wrote Transform.x[i] directly\" (and rotS): the template's Ball is a body whose pose only physics writes.\n\nCause: E-695 copies classes with a body by their marks, so the debug build's unmarked-pose check (E-692) began to read\nbodies. Physics writes a body's pose in its step and marks it after the step's publish, on its own thread, so a moving\nbody read between the two showed on consecutive turns of the check's window and was named. No lost pose: the real\nphysics worker stepped synchronously (three balls pushed, colliding and stopping, a wall, 400 steps) left no pose\nchanged without a mark.\n\nFix (0c058622): the check leaves out entities with a body made (physics owns their pose). Test: a body caught between\nits write and its mark on four turns in a row is not named (red before the fix), an entity of the same class without a\nbody still is. smokeNewGame passed twice after it; the other bundle smokes passed.",
+      "commits": [
+        "0c058622"
       ]
     }
   ],
