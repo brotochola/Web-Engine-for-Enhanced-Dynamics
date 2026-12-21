@@ -32101,7 +32101,8 @@
       "records": [
         "R-2930",
         "R-2957",
-        "R-3037"
+        "R-3037",
+        "R-3044"
       ],
       "result": "",
       "id": "E-679",
@@ -61626,6 +61627,15 @@
         "cabc1148",
         "fc998193"
       ]
+    },
+    {
+      "id": "R-3044",
+      "date": "2026-12-20",
+      "time": "23:00",
+      "timeFrom": "recorded",
+      "title": "The ASUS throttles on heat from 22:30: 97 °C in 4 s, clock 55 % of base; its map column paused",
+      "verdict": "note",
+      "text": "**The ASUS throttles on heat from 2026-12-20 ~22:30: its map column is paused.** Predator crowd 0.75 (12 000), WebGL on\nthe HD 620, 60 s warm-up, one trial each, ABAB:\n\n| run | revision | worst p99 |\n|---|---|---|\n| A1 | 53cd5a82 (main) | spatial0 31.2 ms |\n| B1 | 5d992445 (the afternoon's, `physicsWorkers=2`) | spatial0 44.4 ms |\n| A2 | 53cd5a82 | physics 78.3 ms |\n| B2 | 5d992445 | physics 50.7 ms |\n\nAt 20:43 the same 5d992445 run passed 0.75 twice (spatial0 10.9 ms; R-3040), so the code is not the cause. With the\nprocessor's clock and the ACPI zone's temperature logged every second beside a run: 67 °C idle, 96-97 °C within\n4 s of load, then the clock falls from 120 % of base to 55-57 % (about 1.5 GHz) and stays there for the whole\nmeasured window; with turbo off (PERFBOOSTMODE 0) 97 °C in 18 s and 48-50 %, worse (turbo restored). Windows'\nown limit counters stay flat (passive limit 100 %, no throttle reason): the processor slows itself at its thermal\nlimit. Idle, it cools fast (62 → 58 °C in 6 s), so the fan turns. At 19:59 bunnyMark 100 000 drawing held 82-88 % of base, its\nshared 15 W the only limit (R-3033).\n\nWhy: an ASUS number taken from about 22:30 on is a 1.5 GHz machine's; R-3037's capacities (Predator 0.7, lpcCrowd\n84 000) and R-3039/R-3040 stand, measured before. Next: the owner checks the laptop's airflow; before trusting a new\nASUS number, log the clock beside it."
     }
   ],
   "leads": [
