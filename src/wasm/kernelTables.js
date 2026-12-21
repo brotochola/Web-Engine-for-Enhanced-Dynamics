@@ -366,3 +366,47 @@ export const SCREEN_SCAN_SLOTS = [
   'visited', // u32, the kernel's: the active ids up to the one it stopped at
   'on', // u32, the kernel's: whether the one it stopped at is on screen (1) or off (0)
 ];
+
+/**
+ * wasm/childPlace.c's (WS-7: pre-render's children passes, src/workers/childPlaceClient.js). Written whole each frame
+ * before the compose (the pose columns Transform is bound to then: the held logic frame's copy when one is held), its
+ * rows and sort line before the placement.
+ */
+export const CHILD_PLACE_SLOTS = [
+  // Transform's.
+  'list', // i32: the child list logic published (Transform.childList), parents before children
+  'parent', // u16 (u32 with wide ids)
+  'active', // u8
+  'drawnApart', // u8 per entity: a parent drawn apart from Transform (RigidBody.active held, the marks, or active)
+  'x', 'y', 'rotC', 'rotS', 'z', // f32: Transform's pose as the frame reads it
+  'localX', 'localY', 'localRot', 'localZ', // f32: the live local poses
+  // N-714: the held logic frame's local poses and the frame each was copied in (the live ones when none is held).
+  'heldX', 'heldY', 'heldRot', 'heldZ', 'heldAt',
+  'held', // a value: the frame heldAt must hold for a child to take the held local pose
+  // The bodies'.
+  'body', // u8: RigidBody.active (the region's zeros without bodies)
+  'pX', 'pY', 'pRotC', 'pRotS', // f32: the latched generation (MODE_BODIES)
+  'qX', 'qY', 'qRotC', 'qRotS', // f32: the one before it (interpolate)
+  'interpolate', // a value: 1 when the bodies' poses are lerped by alpha from the generation before
+  // The childPlace region's (childPlaceLayout.js).
+  'poseX', 'poseY', 'poseC', 'poseS', // f32: each child's drawn pose (what _displayPose gives it)
+  'turn', 'cos', 'sin', // f32: the localRotation its cos and sin were made of (NaN: none yet)
+  'locX', 'locY', 'locZ', // f32: the local pose the compose took, which the placement places with
+  'mark', // u8: 1 where the compose drew a child where its parent is drawn
+  'marked', // i32: those children, in the list's order
+  'back', // i32: children whose row's sort key the JavaScript writes (a frame not resolved, a piece root)
+  'results', // i32: the results words (childPlaceLayout.js PLACE_*)
+  // The main collector's (placement).
+  'oX', 'oPy', 'oRotC', 'oRotS', 'oZ', // f32: its pose columns
+  'oIndex', // i32
+  'oType', // u8
+  'oY', // f32: the sort key
+  'rowOf', // i32 per entity: its sprite's or piece root's row (_spriteRowOf)
+  'rows', // a value: the collector's rows this frame
+  // The sort line's (MODE_SORT_Y): SpriteRenderer's and the emit's copy of the frame sizes.
+  'sAnchorX', 'sAnchorY', 'sScaleX', 'sScaleY', 'sInherit', 'sFaceC', 'sFaceS',
+  'eLastTexture', // u32: each entity's last texture (INVALID_TEXTURE_ID: none)
+  'eFrameW', 'eFrameH', // u16
+  'eFrames', // a value: the frames in eFrameW and eFrameH
+  'entities', // a value: the entities every per-entity column holds (a parent past them is none)
+];
