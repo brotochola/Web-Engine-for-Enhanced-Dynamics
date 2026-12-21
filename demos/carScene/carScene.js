@@ -233,7 +233,6 @@ export class CarScene extends WEED.Scene {
         });
 
         const carSprites = ['hatch_rojo', 'taxi', 'sedan_negro', 'sedan_blanco', 'hatch_azul'];
-        const spawnRadius = 1000;
 
         for (let i = 0; i < 20; i++) {
             const offsetX = 1000 + i * 100;
@@ -247,13 +246,23 @@ export class CarScene extends WEED.Scene {
             });
         }
 
+        // The people start on the sidewalks: a random point of the square round the people's centre, tried again until
+        // the sidewalks' field has a direction there (the field is empty off the sidewalks, where a person never walks;
+        // within 1 000 px of that centre there is no sidewalk at all, within 3 000 px about a fifth of the square).
+        const peopleCenterX = centerX - 1000;
+        const peopleSpawnRadius = 3000;
+        const sidewalks = NavGrid.getStaticFlowfieldHandle(PersonThatFollowsAFlowfield.flowfieldName);
+        const sidewalkDirection = new Float64Array(2);
         for (let i = 0; i < 1000; i++) {
-            const offsetX = (rng() * 2 - 1) * spawnRadius;
-            const offsetY = (rng() * 2 - 1) * spawnRadius;
-            PersonThatFollowsAFlowfield.spawn({
-                x: -1000 + centerX + offsetX,
-                y: centerY + offsetY,
-            });
+            let x = peopleCenterX;
+            let y = centerY;
+            for (let attempt = 0; attempt < 100; attempt++) {
+                x = peopleCenterX + (rng() * 2 - 1) * peopleSpawnRadius;
+                y = centerY + (rng() * 2 - 1) * peopleSpawnRadius;
+                NavGrid.sampleStaticFlowfield(sidewalks, x, y, sidewalkDirection);
+                if (sidewalkDirection[0] !== 0 || sidewalkDirection[1] !== 0) break;
+            }
+            PersonThatFollowsAFlowfield.spawn({ x, y });
         }
 
         this.createNavGridForTheFlowField();
