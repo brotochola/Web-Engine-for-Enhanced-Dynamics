@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { RENDER_VIEW } from '../../src/render/renderViews.js';
-import { createWorldRectCache } from '../../src/render/worldRectCache.js';
+import { createWorldRectCache, WORLD_RECT_STRIP_FLOATS } from '../../src/render/worldRectCache.js';
+import { createWorldRectStripMesh } from '../../src/render/worldTextureMesh.js';
 import { BindGroup, Container, DOMAdapter, GlProgram, RenderTexture, Shader, Sprite, Texture, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 
@@ -144,6 +145,10 @@ test("a cached worldRect layer's target made again at a new canvas size: its spr
     worldRoot: new Container(),
     displaySprite: new Sprite(rt),
     worldRt: rt,
+    worldRtSpare: null,
+    worldScrollSprite: null,
+    worldScrollRoot: null,
+    worldStrips: null,
   };
   const old = rt.source;
   const group = batchGroupOver(rt);
@@ -155,4 +160,90 @@ test("a cached worldRect layer's target made again at a new canvas size: its spr
   assert.equal(group.resources, null, "the old target's batch group is gone with it");
   assert.equal(cl.displaySprite.texture, cl.worldRt);
   assert.equal(cl.worldRt.width, 80);
+});
+
+test("E-703: a cached worldRect layer's scroll makes a spare target, lets it go at a new canvas size and makes it again; dropping the cache lets go of the spare and the strips", () => {
+  const px = cloneWorker(shared);
+  px.canvasWidth = 64;
+  px.canvasHeight = 32;
+  const targets = [];
+  px._submitRender = (o) => {
+    targets.push(o.target);
+    return true;
+  };
+  px._placeWorldCamera = () => {};
+  px._renderZoom = 1;
+  px._renderCameraX = 0;
+  px._renderCameraY = 0;
+  px._renderCameraRot = 0;
+  px.pixiApp = { stage: new Container() };
+  px._registerLayerDisplayObject = () => {};
+  const shader = new Shader({
+    glProgram: GlProgram.from({ vertex: 'void main() {}', fragment: 'void main() { /* e703 floor */ }', name: 'e703-floor' }),
+    resources: {},
+  });
+  const rt = RenderTexture.create({ width: 64, height: 32 });
+  const worldMesh = new Container();
+  const holder = new Container();
+  holder.addChild(worldMesh);
+  px.pixiApp.stage.addChild(holder);
+  const strips = createWorldRectStripMesh(shader, WORLD_RECT_STRIP_FLOATS);
+  const scrollSprite = new Sprite(rt);
+  const scrollRoot = new Container();
+  scrollRoot.addChild(scrollSprite);
+  scrollRoot.addChild(strips.mesh);
+  const cl = {
+    layerName: 'floor',
+    containerBlendSet: false,
+    worldCache: createWorldRectCache(),
+    worldEveryFrame: false,
+    worldMesh,
+    worldHolder: holder,
+    worldPaintMesh: new Container(),
+    worldRoot: new Container(),
+    displaySprite: new Sprite(rt),
+    worldRt: rt,
+    worldRtSpare: null,
+    worldScrollSprite: scrollSprite,
+    worldScrollRoot: scrollRoot,
+    worldStrips: strips,
+  };
+  const layers = px.customLayers;
+  const scrolls = layers.worldRectScrolls;
+  const warnings = pixiWarnings(() => {
+    layers._drawWorldRectCache(cl, false, 0); // the first frame paints
+    px._renderCameraX = 3; // a pan of 3 px: the target shifts into the spare
+    layers._drawWorldRectCache(cl, false, 0);
+  });
+  assert.deepEqual(warnings, []);
+  assert.equal(layers.worldRectScrolls, scrolls + 1, 'the pan scrolled');
+  const spare = cl.worldRtSpare;
+  assert.equal(spare, rt, 'the old target is the spare');
+  assert.notEqual(cl.worldRt, rt);
+  assert.equal(targets.at(-1), cl.worldRt, 'the scroll drew into the target now shown');
+  assert.equal(cl.displaySprite.texture, cl.worldRt);
+  // A new canvas size: the target made again, the spare let go (its batch group first) until the next scroll.
+  const spareSource = spare.source;
+  const group = batchGroupOver(spare);
+  px.canvasWidth = 80;
+  px.canvasHeight = 48;
+  const resized = pixiWarnings(() => layers._drawWorldRectCache(cl, false, 0));
+  assert.deepEqual(resized, []);
+  assert.equal(spareSource.destroyed, true, 'the spare is destroyed');
+  assert.equal(group.resources, null, "the spare's batch group is gone with it");
+  assert.equal(cl.worldRtSpare, null);
+  assert.equal(cl.worldRt.width, 80);
+  px._renderCameraX = 5;
+  pixiWarnings(() => layers._drawWorldRectCache(cl, false, 0));
+  assert.equal(cl.worldRtSpare.width, 80, 'the next scroll makes the spare again, at the new size');
+  // The cache dropped (N-292): the spare, the scroll sprite and root and the strips' mesh go with it.
+  const lastSpare = cl.worldRtSpare.source;
+  const dropped = pixiWarnings(() => layers._dropWorldRectCache(cl));
+  assert.deepEqual(dropped, []);
+  assert.equal(lastSpare.destroyed, true);
+  assert.equal(cl.worldRtSpare, null);
+  assert.equal(cl.worldStrips, null);
+  assert.equal(cl.worldScrollSprite, null);
+  assert.equal(cl.worldScrollRoot, null);
+  assert.equal(strips.buffer.destroyed, true, "the strips' buffer is destroyed");
 });

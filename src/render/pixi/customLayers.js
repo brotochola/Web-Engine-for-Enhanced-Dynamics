@@ -43,13 +43,18 @@ import { sunProjectedShift } from '../sunShadowMap.js';
 import { ComputeLayer } from '../webgpu/computeLayer.js';
 import {
   WORLD_RECT_DIRECT,
+  WORLD_RECT_SCROLL,
   WORLD_RECT_SHOW,
+  WORLD_RECT_STRIP_FLOATS,
   createWorldRectCache,
   readsFrameTime,
-  worldRectCacheStep,
   worldRectGivesUp,
+  worldRectScrollStep,
+  writeWorldRectStrips,
 } from '../worldRectCache.js';
-import { createSharedTextureSource, createWorldRectMesh, createWorldRectShader } from '../worldTextureMesh.js';
+import {
+  createSharedTextureSource, createWorldRectMesh, createWorldRectShader, createWorldRectStripMesh, destroyWorldRectStripMesh,
+} from '../worldTextureMesh.js';
 import { floorNormalFragmentGlsl, floorNormalFragmentWgsl } from '../floorNormals.js';
 import {
   applyComputeTexSizeUniform, applyEngineLookUniforms, applyTexelSizeUniform, copyLookUniforms, finiteOrZero, layerIsVisible,
@@ -58,6 +63,18 @@ import { emptyLookTextures, lookReads } from './lookPasses.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
 const PIXI = Object.freeze({ Container, Mesh, RenderTexture, Sprite, Texture, TextureSource });
+
+/**
+ * E-703: a world-space mesh placed for the camera in whole target pixels (sx = round(x · zoom)), without roll: world point
+ * (X, Y) at (X · zoom − sx, Y · zoom − sy), so a target painted this way shifts by whole pixels as the camera pans.
+ */
+function placeAtWholePixels(mesh, zoom, sx, sy) {
+  if (mesh.rotation) mesh.rotation = 0;
+  if (mesh.pivot.x || mesh.pivot.y) mesh.pivot.set(0, 0);
+  mesh.scale.set(zoom || 1);
+  mesh.x = -sx;
+  mesh.y = -sy;
+}
 
 /** The custom layers' runtimes and their per-frame drawing, for one renderer worker. */
 export class PixiCustomLayers {
@@ -102,6 +119,8 @@ export class PixiCustomLayers {
     this.fillSkip = [];
     /** E-504: cached worldRect layers drawn into their targets, since the start (tests read it). */
     this.worldRectDraws = 0;
+    /** E-703: of them, the scrolls (the target shifted and its new strips painted), since the start (tests read it). */
+    this.worldRectScrolls = 0;
     this.poseSnapX = null;
     this.poseSnapY = null;
     this.poseSnapRotC = null;
@@ -133,6 +152,8 @@ export class PixiCustomLayers {
       if (old) this._destroyLayerBatches(old);
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
       if (old && old.worldPaintMesh) old.worldPaintMesh.destroy(false);
+      // E-703: the scroll's spare target, its sprite and the strips' mesh (on the layer's shader, which stays for now).
+      if (old && old.worldStrips) this._releaseWorldScroll(old);
       // DX-FLOORNORMALS: its normals off the floor normal target (on the stage mesh's geometry, which that destroy takes).
       if (old && old.floorNormalMesh) {
         this.worker.lighting?.floorNormals.remove(old.floorNormalMesh);
@@ -377,6 +398,12 @@ export class PixiCustomLayers {
         worldHolder: null,
         worldCache: null,
         worldEveryFrame: false,
+        // E-703: a pan shifts the target into the spare (the scroll sprite, in the scroll root with the strips' mesh) and
+        // paints the strips that came into view; the spare is made at the first scroll.
+        worldRtSpare: null,
+        worldScrollSprite: null,
+        worldScrollRoot: null,
+        worldStrips: null,
         // DX-FLOORNORMALS: a shader floor's normals (shader.normalFragment), a mesh on its quad with its uniforms and pictures,
         // drawn into the floor normal target (floorNormalPass.js); null without.
         floorNormalMesh: null,
@@ -1394,7 +1421,7 @@ export class PixiCustomLayers {
     const rot = this.worker._renderCameraRot || 0;
     const w = Math.max(1, this.worker.canvasWidth | 0);
     const h = Math.max(1, this.worker.canvasHeight | 0);
-    const step = worldRectCacheStep(cl.worldCache, zoom, x, y, rot, w, h, changed || cl.worldEveryFrame);
+    const step = worldRectScrollStep(cl.worldCache, zoom, x, y, rot, w, h, changed || cl.worldEveryFrame);
     if (step === WORLD_RECT_SHOW) return;
     // N-292: never paint the target in a frame a picture went up: painting a just-uploaded picture into the target made
     // every later upload of it slow, for good (textureUploadStressScene's renderer 12 -> 40 ms, its cache given up or
@@ -1416,11 +1443,20 @@ export class PixiCustomLayers {
       const old = cl.worldRt;
       cl.worldRt = PIXI.RenderTexture.create({ width: w, height: h });
       cl.displaySprite.texture = cl.worldRt;
+      // E-703: the scroll copies from the target shown; the spare, of the old size, goes and is made again at the next scroll.
+      if (cl.worldScrollSprite !== null) cl.worldScrollSprite.texture = cl.worldRt;
+      this._releaseWorldRtSpare(cl);
       // N-475: the sprite's batch bind groups (WebGPU) let go of the old target before it goes.
       this.worker._releaseTextureBindGroups(old);
       old.destroy(true);
     }
-    this.worker._placeWorldCamera(cl.worldPaintMesh, zoom, x, y, rot);
+    if (step === WORLD_RECT_SCROLL) {
+      this._scrollWorldRect(cl, zoom, w, h);
+      return;
+    }
+    // E-703: without roll the target is painted for the camera in whole pixels (worldRectScrollStep), so a pan can shift it.
+    if (rot === 0) placeAtWholePixels(cl.worldPaintMesh, zoom, cl.worldCache.sx, cl.worldCache.sy);
+    else this.worker._placeWorldCamera(cl.worldPaintMesh, zoom, x, y, rot);
     const o = this.worker._rtRenderOpts;
     o.container = cl.worldRoot;
     o.target = cl.worldRt;
@@ -1429,6 +1465,66 @@ export class PixiCustomLayers {
     o.transform = null;
     this.worker._submitRender(o);
     this.worldRectDraws++;
+  }
+
+  /**
+   * E-703. A pan of (dx, dy) whole pixels (worldRectScrollStep): the target shown, shifted by them, and the strips that came
+   * into view, painted by the layer's shader, drawn into the spare target, which then shows; the old target is the next
+   * spare. The copy sits on whole pixels, so the shifted pixels are the target's own; the strips are the pixels a whole
+   * paint at this camera would give them.
+   */
+  _scrollWorldRect(cl, zoom, w, h) {
+    const c = cl.worldCache;
+    let spare = cl.worldRtSpare;
+    if (spare === null) {
+      spare = PIXI.RenderTexture.create({ width: w, height: h });
+      cl.worldRtSpare = spare;
+    }
+    const shown = cl.worldRt;
+    cl.worldScrollSprite.texture = shown;
+    cl.worldScrollSprite.position.set(-c.dx, -c.dy);
+    const strips = cl.worldStrips;
+    writeWorldRectStrips(strips.positions, c.dx, c.dy, w, h, c.sx, c.sy, zoom);
+    strips.buffer.update();
+    placeAtWholePixels(strips.mesh, zoom, c.sx, c.sy);
+    const o = this.worker._rtRenderOpts;
+    o.container = cl.worldScrollRoot;
+    o.target = spare;
+    o.clear = true;
+    o.clearColor = this.worker._clearTransparent;
+    o.transform = null;
+    this.worker._submitRender(o);
+    cl.worldRt = spare;
+    cl.worldRtSpare = shown;
+    cl.displaySprite.texture = spare;
+    this.worldRectDraws++;
+    this.worldRectScrolls++;
+  }
+
+  /** E-703: the scroll's spare target let go (its bind groups first, N-475); made again at the next scroll. */
+  _releaseWorldRtSpare(cl) {
+    const spare = cl.worldRtSpare;
+    if (spare === null) return;
+    cl.worldRtSpare = null;
+    this.worker._releaseTextureBindGroups(spare);
+    spare.destroy(true);
+  }
+
+  /** E-703: everything a layer's scroll made: the spare target, the scroll sprite and root, the strips' mesh. */
+  _releaseWorldScroll(cl) {
+    this._releaseWorldRtSpare(cl);
+    if (cl.worldStrips !== null) {
+      destroyWorldRectStripMesh(cl.worldStrips);
+      cl.worldStrips = null;
+    }
+    if (cl.worldScrollSprite !== null) {
+      cl.worldScrollSprite.destroy();
+      cl.worldScrollSprite = null;
+    }
+    if (cl.worldScrollRoot !== null) {
+      cl.worldScrollRoot.destroy({ children: false });
+      cl.worldScrollRoot = null;
+    }
   }
 
   /**
@@ -1450,6 +1546,8 @@ export class PixiCustomLayers {
       this.worker.pixiApp.stage.addChild(mesh);
     }
     this.worker._registerLayerDisplayObject(cl.layerName, mesh, cl.containerBlendSet);
+    // E-703: the scroll's spare, sprite, root and strips' mesh (whose shader, the layer's, stays with the stage mesh).
+    if (cl.worldStrips) this._releaseWorldScroll(cl);
     // The paint mesh shares the stage mesh's geometry and shader, which stay with the stage mesh.
     if (cl.worldPaintMesh) cl.worldPaintMesh.destroy(false);
     if (cl.displaySprite) cl.displaySprite.destroy();
@@ -1546,6 +1644,13 @@ export class PixiCustomLayers {
       cl.worldRoot.addChild(cl.worldPaintMesh);
       cl.worldCache = createWorldRectCache();
       cl.worldEveryFrame = readsFrameTime(fragment);
+      // E-703: what a pan paints from: the target shifted (a sprite, 1:1 at whole pixels) and the strips the shift brings
+      // into view (the layer's shader over two world-space quads), into the spare target, which then shows.
+      cl.worldStrips = createWorldRectStripMesh(built.shader, WORLD_RECT_STRIP_FLOATS);
+      cl.worldScrollSprite = new PIXI.Sprite(cl.worldRt);
+      cl.worldScrollRoot = new PIXI.Container();
+      cl.worldScrollRoot.addChild(cl.worldScrollSprite);
+      cl.worldScrollRoot.addChild(cl.worldStrips.mesh);
       cl.displaySprite = new PIXI.Sprite(cl.worldRt);
       cl.displaySprite.anchor.set(0, 0);
       cl.displaySprite.position.set(0, 0);

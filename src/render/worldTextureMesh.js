@@ -2,6 +2,8 @@
 // The scene fragment samples pictures by name. The camera moves the mesh.
 
 import {
+  Buffer,
+  BufferUsage,
   Geometry,
   Mesh,
   Shader,
@@ -138,4 +140,30 @@ export function createWorldRectMesh(opts) {
   mesh.eventMode = 'none';
   mesh.cullable = false;
   return { mesh, shader };
+}
+
+/**
+ * E-703: the mesh that paints a scrolled target's strips (worldRectCache.js writeWorldRectStrips): the layer's shader over
+ * two world-space quads written every scroll. Its own geometry and buffer, released by destroyWorldRectStripMesh.
+ * @param {Shader} shader the layer's (shared, not released here)
+ * @param {number} floats the quads' floats (WORLD_RECT_STRIP_FLOATS)
+ */
+export function createWorldRectStripMesh(shader, floats) {
+  const positions = new Float32Array(floats);
+  const buffer = new Buffer({ data: positions, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'weed-world-rect-strips' });
+  const geometry = new Geometry({
+    attributes: { aPosition: { buffer, format: 'float32x2', stride: 8, offset: 0 } },
+    indexBuffer: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+  });
+  const mesh = new Mesh({ geometry, shader });
+  mesh.eventMode = 'none';
+  mesh.cullable = false;
+  return { mesh, geometry, buffer, positions };
+}
+
+/** E-703: a strip mesh let go: the mesh, its geometry and its buffer (the layer's shader stays with the layer). */
+export function destroyWorldRectStripMesh(strips) {
+  strips.mesh.destroy(false);
+  strips.geometry.destroy();
+  strips.buffer.destroy();
 }

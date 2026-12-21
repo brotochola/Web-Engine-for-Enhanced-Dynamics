@@ -65,6 +65,13 @@ In the next release (since v0.23.0):
   (Intel HD 620) Predator held 11 200 characters at 60 FPS with 4 threads and 12 000 with 2; ballsHeavy (7 500 balls)
   and freeBodies (32 000 bodies) held the same with either. A game that sets the count keeps it. The demos that set 4
   now leave it to the engine (`?physicsWorkers=` still sets it). The key is the same; only its default changed.
+- **A floor that a moving camera shows is shifted, not painted again** (E-703). A cached `worldRect` layer (E-504)
+  drew straight to the screen, its fragment shader on every pixel, as soon as the camera moved for two frames. Now a
+  camera that only moves (no zoom, no roll) shifts the cached texture by whole screen pixels, and only the strip that
+  came into view is painted. The layer is placed at whole screen pixels for this, as sprites are. The barrio under a
+  drifting camera, GPU time a frame: Radeon iGPU WebGL 15.1 → 10.9 ms (−28 %), WebGPU 14.8 → 10.0 ms (−32 %); GTX
+  1650 WebGL 4.6 → 3.7 ms, with the floor's 2.1–2.6 ms draw gone. A zoom, a roll or a layer that changes every frame
+  keeps the old rule. No API change.
 
 In v0.23.0 (since v0.22.0):
 

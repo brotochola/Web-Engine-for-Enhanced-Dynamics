@@ -6,6 +6,23 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 21 December 2026 — A Floor That Scrolls Instead of Being Painted
+
+**The barrio's last look (DX-BARRIOS).** Parque Chas at its edges: 40 000 people by day on the GTX 1650, a whole
+neighbourhood in view on the Radeon iGPU. With that many people, physics and spatial set the pace, not the drawing.
+On the GPU the floor stood out. It is one procedural shader (asphalt, kerbs, cobbles, the sidewalks' wear) drawn under
+everything, and it took half of the GTX's frame and a third of the Radeon's.
+
+**A camera that moves paints only what came into view (E-703).** The floor was already cached (E-504): painted into a
+texture once and copied while the camera held. But a camera that follows a player never holds. After two moving frames
+the cache gave up, and the floor's shader ran on every pixel of every frame again. Now, when the camera only moves
+(no zoom, no roll), the texture is shifted by whole screen pixels and only the thin strip that came in at the edge is
+painted. Sprites already snap to whole pixels, so the floor does the same and nothing shows the seam. With the barrio
+under a drifting camera, the GPU time of a frame went from 15.1 to 10.9 ms on the Radeon with WebGL and from 14.8 to
+10.0 ms with WebGPU. On the GTX the floor's 2.1–2.6 ms draw became a 0.04 ms copy. Pixi has no scissor, so the strips are
+two quads; where a pixel's centre lands exactly on a tile's edge they can round one step differently from one big quad,
+a difference of 1 in 255 on about 250 pixels of a frame.
+
 ## Sunday 20 December 2026 (night) — Two Physics Threads on a Two-Core Laptop
 
 **The ASUS again.** The old test laptop (i7-7500U: two cores, four threads, 15 W; Intel HD 620; one stick of DDR4)
