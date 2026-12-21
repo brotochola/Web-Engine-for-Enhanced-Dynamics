@@ -33608,7 +33608,8 @@
       "date": "2026-12-21",
       "refs": [],
       "records": [
-        "R-3068"
+        "R-3068",
+        "R-3073"
       ],
       "result": "",
       "kind": "speed",
@@ -62210,6 +62211,20 @@
         "67f16342",
         "7a81bbf8",
         "ac1ff410"
+      ]
+    },
+    {
+      "id": "R-3073",
+      "date": "2026-12-21",
+      "time": "18:23",
+      "timeFrom": "recorded",
+      "title": "WS-10c dropped: the neighbour gather in float32, four ids a step in crowded cells, wins the kernel (+24..+43 % Chrome) but no scene's spatial moves 3 %",
+      "verdict": "dropped",
+      "text": "WS-10c, the owner's combination (2026-12-21: \"probá la combinación float32 y de a cuatro\"): the neighbour gather's\nrange test in float32, four ids a step (f32x4, branchless lane stores) in cells of 8+ ids, one id a step (branchless)\nin smaller ones; per-entity setup stays in double so the same cells are walked. Wired (2507d9c6 on ws/gather),\nreverted at Gate 3 (9b708171), merged as history (35283d01; only the replay tool's `url#export` and `only` stay).\n\nGate 2, passed on every machine. Chrome 159, one captured frame replayed, speed against the double gather:\nthis PC dense +36.8..+40.2 %, Boids +23.7 %, Predator +36.9 %; ASUS i7-7500U +43.3 / +31.2 / +34.6 %. Wired build,\nthis PC, ms a frame: 17.81 -> 12.65, 22.92 -> 18.55, 1.148 -> 0.823, 0 rows differ. Node, whole spatial frame\n(rebuild / Boids / Predator configs): ASUS +43.2 / +30.4 / +14.3 %; GitHub x64 4/4 VMs +39.1 / +33.5 / +12.8 %;\nGitHub ARM 4/4 VMs +24.3 / +22.8 / +7.4 %. The Boids scene's own grid in Node: +17.3 %.\n\nParity: float32 and double can disagree only within 2^-20 (relative) of the squared range (9u bound, u = 2^-24).\nA band test held the product to that in six worlds; the 32-bit world has one edge pair (relative gap 1.6e-8); a\nmutant 2^-12 wider was caught. GitHub suites on the wired state green (node 5 388/5 393 passed, 0 failed; demos\n228/228). No stack frame, no statics (builds under -Wframe-larger-than=0).\n\nGate 3, spatial STEP_MS double -> float32, ABAB on this PC under the lock:\n- Boids 4 pairs: 6.765 -> 8.293 (+9.2 %, 3/4 worse), not judged (load keys 7.9 % apart, cv 14-16 %, physics moved\n  with spatial pair by pair); Boids 8 pairs: 5.740 -> 5.829 (+1.6 %), below the 6 ms floor.\n- Predator default: 3.733 -> 3.579 (-4.1 %, 4/4 better), below the floor; Predator crowd=2.5: 6.455 -> 6.207\n  (-2.6 %, 2/4 worse), neutral.\n- GitHub sceneAb, 4 VMs each: Boids +1.2 % (x64), -0.6 % (ARM); Predator -8.4 % / -9.6 %, all VMs better, under\n  the ~13 % A/A limit. No other worker 3 % worse.\n- Boids CPU profiles, 3 a side, alternated: the gather's self time over the publish kernel's 2.72 (double) -> 3.00\n  (float32).\n\nVerdict: dropped. Why: the replayed frames hold the Predator mix's positions, not what the scenes feed the gather;\nin the real Boids flock (cells at the 20-id cap, rows cut at 128) the float32 gather is no faster, and no scene\nreached 3 %. What would reopen it: a gather frame captured from the running Boids scene (no tool records one today)\nshowing the kernel's gain there.",
+      "commits": [
+        "2507d9c6",
+        "9b708171",
+        "35283d01"
       ]
     }
   ],

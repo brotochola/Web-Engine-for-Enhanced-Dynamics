@@ -42,7 +42,11 @@ out of the kernel cost as much as computing them, so the page reads them where t
 
 **A neighbour test that was not worth its own export (WS-10).** The spatial worker's gather could test four ids' ranges
 at a time. It was 11 % faster in the dense case but a little slower with Boids in every run, and the whole spatial
-frame did not move. It was not kept.
+frame did not move. It was not kept. Then the combination: the range test in float32, four ids at a time in crowded
+cells and one at a time in small ones. On a replayed frame it was 24 to 43 % faster in Chrome, here and on the ASUS,
+and faster on every GitHub machine. In the scenes it moved nothing that counts: Boids tied, Predator 2.6 to 4.1 %
+below its floor. The frames it was timed on hold the Predator mix, not the real flock, and in the flock's profile
+the float32 gather was no faster. It was wired, then taken out again.
 
 **Knowing who left the screen without asking everyone (WS-5).** onScreenEnter and onScreenExit used to ask the camera
 about every listener every frame, though almost nobody crosses the edge in a given frame. Now a kernel tests four ids

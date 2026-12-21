@@ -15,7 +15,7 @@ Written 2026-12-21 at the owner's ask; started the same day. Rows `WS-1` to `WS-
 | WS-7 (pre-render places the children of drawn parents in a kernel) | kept (float32, the owner's call) | R-3060, R-3065, R-3070 | the passes -74..-84 % in Chrome; preRender 2.077 -> 1.590 ms (-23.4 %) in parentStressScene; the still frame holds again |
 | WS-8 (LiquidFun's particles off the screen culled four at a time, pre-render) | dropped (Gate 1) | R-3059 | 0.0 % of particles off screen; the gate needs 30 % |
 | WS-9 (the atlas bake's pixel loops in a SIMD kernel, load time) | kept | R-3067 | cold bake of the heights set -30.3 % (lightBench -8.9 %), the same bytes |
-| WS-10 (the neighbour gather's reject four at a time in an export of its own, spatial, kernel only) | dropped | R-3068 | dense +11.0 %, boids -1.1 % (slower in 3 of 3 runs) |
+| WS-10 (the neighbour gather's reject four at a time in an export of its own, spatial, kernel only) | dropped, the float32 combination too (WS-10c, the owner's ask) | R-3068, R-3073 | dense +11.0 %, boids -1.1 % (slower in 3 of 3 runs); WS-10c: kernel +24..+43 % in Chrome, but spatial in Boids +1.6 % (tie), Predator -2.6..-4.1 % (below the floor) |
 
 The end of the plan, `npm run bench:kernels -- --vs 880322cb` (the commit before step 0), 2026-12-21 18:10-18:18 on
 this PC, Node, 5 rounds a side: the scoreboard's 38 kernel rows hold no WS scan kernel (those have no row; their numbers
