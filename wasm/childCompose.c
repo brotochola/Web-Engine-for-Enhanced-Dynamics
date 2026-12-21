@@ -29,6 +29,7 @@
 #include <wasm_simd128.h>
 
 #include "fdlibmSincos.h"
+#include "sincos4f.h"
 
 /* The column table: CHILD_COMPOSE_SLOTS in src/wasm/kernelTables.js, each slot's meaning written there. */
 #include "gen/childComposeTable.h"
@@ -39,35 +40,6 @@
 /* pi and 2 pi as floats: a turn past PI_F takes TWO_PI_F off (exact: Sterbenz), one at or under -PI_F adds it. */
 #define PI_F 3.14159265358979323846f
 #define TWO_PI_F 6.28318530717958647692f
-
-/* Past this many radians a localRotation's cos and sin are musl's, in doubles (one entry at a time); up to it, sincos4f's. */
-#define SINCOS_F_MAX 8192.0f
-
-/* cos and sin of four floats, in floats: x less q pi/2 in three parts (q = x 2/pi to the nearest, at most 13 bits up to
-   SINCOS_F_MAX, so q times the first two parts, of 8 and 11 bits, is exact), then Cephes' sinf and cosf polynomials on
-   [-pi/4, pi/4], swapped and signed by q's quadrant. About an ulp from cos and sin; NaN and the infinities give NaN.
-   tests/reference/childWalk.mjs sincosInFloats is the same operations in JavaScript. */
-INLINE void sincos4f(v128_t x, v128_t *sinOut, v128_t *cosOut) {
-  const v128_t q = wasm_f32x4_nearest(wasm_f32x4_mul(x, wasm_f32x4_splat(0.636619772367581343076f)));
-  v128_t r = wasm_f32x4_sub(x, wasm_f32x4_mul(q, wasm_f32x4_splat(1.5703125f)));
-  r = wasm_f32x4_sub(r, wasm_f32x4_mul(q, wasm_f32x4_splat(4.837512969970703125e-4f)));
-  r = wasm_f32x4_sub(r, wasm_f32x4_mul(q, wasm_f32x4_splat(7.54978995489188216e-8f)));
-  const v128_t z = wasm_f32x4_mul(r, r);
-  v128_t sp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_splat(-1.9515295891e-4f), z), wasm_f32x4_splat(8.3321608736e-3f));
-  sp = wasm_f32x4_add(wasm_f32x4_mul(sp, z), wasm_f32x4_splat(-1.6666654611e-1f));
-  sp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_mul(sp, z), r), r);
-  v128_t cp = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_splat(2.443315711809948e-5f), z), wasm_f32x4_splat(-1.388731625493765e-3f));
-  cp = wasm_f32x4_add(wasm_f32x4_mul(cp, z), wasm_f32x4_splat(4.166664568298827e-2f));
-  cp = wasm_f32x4_add(wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_mul(cp, z), z), wasm_f32x4_mul(wasm_f32x4_splat(0.5f), z)),
-                      wasm_f32x4_splat(1.0f));
-  /* Quadrant n: an odd one swaps the two; sin is negative in 2 and 3, cos in 1 and 2. */
-  const v128_t n = wasm_i32x4_trunc_sat_f32x4(q);
-  const v128_t odd = wasm_i32x4_eq(wasm_v128_and(n, wasm_i32x4_splat(1)), wasm_i32x4_splat(1));
-  const v128_t sinSign = wasm_i32x4_shl(wasm_v128_and(n, wasm_i32x4_splat(2)), 30);
-  const v128_t cosSign = wasm_i32x4_shl(wasm_v128_and(wasm_i32x4_add(n, wasm_i32x4_splat(1)), wasm_i32x4_splat(2)), 30);
-  *sinOut = wasm_v128_xor(wasm_v128_bitselect(cp, sp, odd), sinSign);
-  *cosOut = wasm_v128_xor(wasm_v128_bitselect(sp, cp, odd), cosSign);
-}
 
 INLINE uint32_t load_u32(const void *at) {
   uint32_t v;

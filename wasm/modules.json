@@ -35,7 +35,8 @@
         "wasm/captureMarks.c",
         "wasm/facingScan.c",
         "wasm/bakeLoops.c",
-        "wasm/screenScan.c"
+        "wasm/screenScan.c",
+        "wasm/childPlace.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -119,7 +120,9 @@
         "facing_stand_scan",
         "bake_fix_outline",
         "bake_normals_from_height",
-        "screen_change_scan"
+        "screen_change_scan",
+        "place_compose",
+        "place_rows"
       ],
       "maxMemoryPages": 32768
     },
@@ -545,6 +548,18 @@
       ],
       "maxMemoryPages": 32768,
       "test": true
+    },
+    {
+      "name": "childPlace",
+      "source": "wasm/childPlace.c",
+      "output": "tests/fixtures/wasm/childPlace.wasm",
+      "exports": [
+        "place_compose",
+        "place_rows"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
     },
     {
       "name": "spatialGatherCombo",
