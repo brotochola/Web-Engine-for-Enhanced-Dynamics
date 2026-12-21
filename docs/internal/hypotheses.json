@@ -32107,13 +32107,14 @@
         "R-2930",
         "R-2957",
         "R-3037",
-        "R-3044"
+        "R-3044",
+        "R-3054"
       ],
       "result": "",
       "id": "E-679",
       "kind": "tools",
       "area": "capacity map",
-      "status": "open",
+      "status": "answered",
       "title": "The map of edges (BACKLOG_END_PLAN stage 1): every stress scene's capacity and what breaks first, on the GTX 1650 and the Radeon iGPU, WebGL and WebGPU, with the trace kit at each edge",
       "aliases": [
         "map of edges",
@@ -61773,6 +61774,15 @@
       "title": "WebGPU picture rectangles at their place: writeTexture's origin (lpcBlast's scorch)",
       "verdict": "kept",
       "text": "Fixed (3ffcb929). uploadSharedImage passed the rectangle's x and y inside writeTexture's copy size, where WebGPU ignores them, so every Layer.updateTexture rectangle on WebGPU landed at (0, 0) of the picture; compute layers' picture uploads share the path. WebGL and whole-picture uploads were right, which is why it stayed hidden until lpcBlast and Blastforge drew on WebGPU (12a416cf). The corner now goes in the destination's origin. A stand-in queue with WebGPU's copy rules (tests/node/sharedTextureUploadGpu.test.js) puts packed and direct rectangles at their place; both cases fail on the old code. lpcBlast ?backend=webgpu filmed beside HEAD on the GTX: the top-left corner's mean brightness 26 / 41 / 7 across the film before, 15 / 15 / 14 after; test:node 5361/5361, test:demos 228/228."
+    },
+    {
+      "id": "R-3054",
+      "date": "2026-12-21",
+      "time": "03:49",
+      "timeFrom": "recorded",
+      "title": "The map of edges done: 37 scenes x 4 cells, report EDGE_MAP_2026-12.md",
+      "verdict": "answered",
+      "text": "The map is done: 37 stress scenes x 4 cells (GTX 1650 / Radeon iGPU, WebGL / WebGPU), the report in docs/internal/reports/EDGE_MAP_2026-12.md. Last cells: radeon-webgpu neighborAggregates 16 000 flockers (spatial0 p99 22.2 ms at 16 500; rerun 2026-12-21 03:33-03:36 after its worktree failed); lpcBlast on WebGPU at main 5cf4e786 (its ground had no WGSL at the pin): GTX 115 people (drawn 58.1 fps at 120), Radeon 25 (drawn 49.9 at 30). Not measured: Radeon WebGL lpcCrowd and neighborAggregates (hung 2 h each at their first run). What breaks first, GTX WebGL: physics in 7 scenes (ballsHeavy, freeBodies, the Predators), spatial in 3 (boids, neighborAggregates, stationarySpatialWide), logic0 in 6 (depthSort, lampShadow, nav, spawnStorm, tilemap, tilemapMap), pre-render in 5, the renderer's CPU in 3, misc in bulletStorm, lighting in lampShadowLamps, the GPU in 5, memory in lpcCrowd (179 000), nothing up to the max in 5. The CPU's edges are the same on both GPUs; the Radeon draws the limit where lights, shadows or many pixels are drawn (selfShadow 150-200 against 6 800, sunShadowMap 1 700-2 000 against 8 100). Next: stage 4's trace kit on current main at the GTX WebGL edges (MY/stage4 driver2, running), rows only where a game loses frames or the expected gain is 10 % or more."
     }
   ],
   "leads": [
