@@ -45,6 +45,13 @@ In the next release (since v0.23.0):
   children now compares each one's new pose with the old one and marks only those that changed. parentStress with
   360 000 entities under still parents: logic 5.5 → 3.9 ms a frame (−29 %). With moving parents nothing changes; children
   whose ids are not consecutive pay about a nanosecond more each in the walk. No API change.
+- **Box2D takes half the machine's logical CPUs unless the game sets a count** (E-663). `physics.numberOfPhysicsWorkers`
+  left unset is now half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when it is unknown): 2 threads on a
+  2-core / 4-thread laptop, 4 from 8 logical CPUs up, so most desktops see no change. Every worker starts its frame on
+  the vsync, and on 4 logical CPUs Box2D's four threads took cores the other workers needed. On an i7-7500U laptop
+  (Intel HD 620) Predator held 11 200 characters at 60 FPS with 4 threads and 12 000 with 2; ballsHeavy (7 500 balls)
+  and freeBodies (32 000 bodies) held the same with either. A game that sets the count keeps it. The demos that set 4
+  now leave it to the engine (`?physicsWorkers=` still sets it). The key is the same; only its default changed.
 
 In v0.23.0 (since v0.22.0):
 
