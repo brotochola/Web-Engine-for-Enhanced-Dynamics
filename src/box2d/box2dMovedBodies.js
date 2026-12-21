@@ -193,6 +193,28 @@ function publishMovedBodies(
 }
 
 /**
+ * E-695: logic's capture marks (Transform._poseMoved and _poseTurned, the link region's) set for every body the last
+ * publish lists, so the capture copies the poses of the bodies physics moved and not every body's each frame. A store
+ * of 1 only: logic's pose methods mark the same bytes, and the capture clears them as it takes them. Physics' thread.
+ * @param {Uint8Array} moved
+ * @param {Uint8Array} turned
+ * @returns {number} the bodies marked
+ */
+function markMovedForCapture(moved, turned) {
+  if (!hdrI32 || !movedList) return 0;
+  var count = Atomics.load(hdrI32, HDR_COUNT) | 0;
+  var cap = moved.length < turned.length ? moved.length : turned.length;
+  for (var i = 0; i < count; i++) {
+    var e = movedList[i];
+    if (e < cap) {
+      moved[e] = 1;
+      turned[e] = 1;
+    }
+  }
+  return count;
+}
+
+/**
  * E-126. The last publish's generation and count without an allocation: out[0] = generation,
  * out[1] = count, out[2] = the sequence they were read at, or -1 when a publish was writing.
  * Pass out[2] to copyMovedBodies to copy the list of that same publish.
@@ -237,6 +259,7 @@ export {
   getMovedBodiesViews,
   viewsFromSab,
   publishMovedBodies,
+  markMovedForCapture,
   readMovedBodiesHeader,
   copyMovedBodies,
 };
