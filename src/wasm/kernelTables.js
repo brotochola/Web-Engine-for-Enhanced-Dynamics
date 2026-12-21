@@ -340,3 +340,17 @@ export const CHILD_COMPOSE_SLOTS = [
   'moved', 'turned',
   'none', // a value: the parent column's none (0xffff, 0xffffffff with wide ids)
 ];
+
+/** wasm/facingScan.c's (WS-1: the facing pass's scan, src/core/facingScanClient.js), a table per facing component. */
+export const FACING_SCAN_SLOTS = [
+  // The worker's slice of the logicScan region (logicScanLayout.js).
+  'ids', // u32: the chunk of the type's list the kernel tests
+  'out', // u32: the ids it keeps, in list order
+  'active', // u8: Transform.active
+  'facingFrom', // u8: the component's FACING_FROM
+  'body', // u8: RigidBody.active
+  'directionIndex', // u16: the component's direction drawn (NO_DIRECTION: none yet)
+  'notified', // u16: the direction onDirectionChanged last heard
+  'vx', // f32: RigidBody.vx, px/s (Box2D's memory)
+  'vy', // f32: RigidBody.vy
+];
