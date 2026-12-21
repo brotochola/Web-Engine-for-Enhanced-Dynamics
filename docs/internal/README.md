@@ -20,7 +20,8 @@ per chunk: a still world's copy −36 % in Chrome), `E-702` (the collect kernel 
 `_indexRows` walk, 8.5 ms/s in predatorCrowd, gone), `E-663` (Box2D's threads by default half the logical CPUs, 1 to
 4: Predator 11 200 → 12 000 on a 2-core laptop, 4 kept from 8 CPUs up), `E-703` (a cached worldRect layer shifted by
 whole pixels under a moving camera, only the new strip painted: the barrio's GPU frame −28 % WebGL, −32 % WebGPU on the
-Radeon iGPU).
+Radeon iGPU), `N-723` (WebGPU picture rectangles at their place: lpcBlast's scorch), `E-704` (a pending nav request aged by
+the frame's time: navStress logic −68 %, 25 856 → 101 888 agents).
 **Next:** the map of edges (`E-679`) finishes its Radeon cells. `E-523` parked by the owner (R-3049: it pays only on
 tile-based GPUs). `N-715` answered (warm-up deopts only); `E-700` dropped (aligning the marks bought
 nothing). `E-657` parked by the owner (R-3048): logic0 keeps the lists' merge. `DX-BARRIOS`'s final pass done (R-3050: physics and spatial gate the people, the floor half the GPU frame; E-703 came of it). `N-716` item 3 answered: the owner keeps the held-key getters

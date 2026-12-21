@@ -76,6 +76,10 @@ In the next release (since v0.23.0):
   rectangle (and a compute layer's picture uploads) wrote it at (0, 0) of the picture on WebGPU: lpcBlast and
   Blastforge with `?backend=webgpu` drew each explosion's scorch in blocks at the world's top left. WebGL and
   whole-picture uploads were right. No API change.
+- **Agents waiting for a path cost almost nothing a frame** (E-704). An agent whose flowfield or A* path was not ready
+  read the browser's clock every frame to know whether to ask again. It now reads the frame's time, noted once a frame.
+  navStress (agents with a new target every frame), GTX 1650: logic 10.0 → 3.2 ms a frame at 25 856 agents, and the
+  scene holds 101 888 agents at 60 FPS instead of 25 856. No API change.
 
 In v0.23.0 (since v0.22.0):
 
