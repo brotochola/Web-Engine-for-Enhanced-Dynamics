@@ -19,9 +19,12 @@
 #include <wasm_simd128.h>
 
 #include "gen/animScanTable.h"
+#include "gen/lpcEventTable.h"
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 #define INLINE static inline __attribute__((always_inline))
+
+#include "animClock.h"
 
 /* Whether entity e is kept (the tail's test); clip 0 a sprite's, 1 a clip's. */
 INLINE uint32_t kept_one(const uint8_t *loop, const float *rate, const uint32_t *start, const uint32_t *seen, uint32_t e,
@@ -154,4 +157,121 @@ __attribute__((export_name("sprite_end_scan"))) uint32_t sprite_end_scan(const u
 
 __attribute__((export_name("clip_end_scan"))) uint32_t clip_end_scan(const uint32_t *t, uint32_t first, uint32_t last) {
   return scan_simd(t, first, last, 1);
+}
+
+/* WS-6: the .lpc step-event pass's scan (logicWorker.js _scanEvents). Of the ids ids[first..last) of a chunk of a type's
+   list, in order, each character is one of three, as logicWorker.js _lpcEventsAt would find it now:
+     skipped   its entity or its component inactive, or its clock frozen (rate not > 0): nothing (the list loop's test);
+     settled   its play's told range carried on (not fresh: eventStart == animationStart + 1) and its clock short of
+               the next step with an event (units < eventNext, LpcAnimComponent eventNext): _lpcEventsAt would tell
+               nothing and move the told range on, eventUnits = units + 1 when units >= eventUnits, which the kernel
+               does;
+     a survivor anything else (a fresh play, a step with an event reached, eventNext 0: not known): the kernel stops
+               and returns its place, before it decides anything past it, so the JavaScript runs _lpcEventsAt on it
+               (whose hook may change any character) and calls again from the next place. Each character is decided
+               after everything before it in the list, as the JavaScript loop decides it.
+   Returns the first survivor's place, or `last` when none. "Fresh" is JavaScript's eventStart !== start + 1 in doubles
+   (a start of 2^32 - 1 is always fresh); the clock is animationClock.js clockUnits (animClock.h), lane by lane.
+   lpc_event_scan is the one logic worker's form (a plain store: nobody else writes eventUnits meanwhile);
+   lpc_event_scan_shared, several workers', moves eventUnits by a compare-exchange from the value it read, as
+   _lpcEventsAt's Atomics.compareExchange (a play the lists moved between two workers is told once). */
+
+/* The clock of four characters (clock_units lane by lane: a NaN or a product past the last unit is the last unit). */
+INLINE v128_t clock_units4(uint32_t now, v128_t start, v128_t rate) {
+  const v128_t mask = wasm_i32x4_splat((int32_t)CLOCK_MASK);
+  const v128_t ran = wasm_v128_and(wasm_i32x4_sub(wasm_i32x4_splat((int32_t)now), start), mask);
+  const v128_t ahead = wasm_u32x4_gt(ran, wasm_i32x4_splat((int32_t)(CLOCK_MASK - CLOCK_AHEAD_MS)));
+  const v128_t u = wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_v128_andnot(ran, ahead)), rate);
+  return wasm_v128_bitselect(wasm_u32x4_trunc_sat_f32x4(u), wasm_i32x4_splat((int32_t)CLOCK_UNITS_MAX),
+                             wasm_f32x4_lt(u, wasm_f32x4_splat(CLOCK_UNITS_MAX)));
+}
+
+/* A told range moved on from the value read, unless another worker moved it since (Atomics.compareExchange). */
+INLINE void move_from(uint32_t *units, uint32_t was, const uint32_t to) {
+  __atomic_compare_exchange_n(units, &was, to, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+
+/* One character, lane by lane (the tail, scattered ids): 1 a survivor, else 0 with its told range moved on. */
+INLINE uint32_t event_one(const uint8_t *active, const uint8_t *lpc, const float *rate, const uint32_t *start,
+                          const uint32_t *eventStart, uint32_t *eventUnits, const uint32_t *eventNext, uint32_t e,
+                          uint32_t now, const int shared) {
+  const float r = rate[e];
+  if (active[e] == 0 || lpc[e] == 0 || !(r > 0.0f)) return 0;
+  const uint32_t s = start[e];
+  const uint32_t units = clock_units(now, s, r);
+  if ((uint64_t)s + 1u != (uint64_t)eventStart[e] || units >= eventNext[e]) return 1;
+  const uint32_t told = eventUnits[e];
+  if (units < told) return 0;
+  if (shared) move_from(eventUnits + e, told, units + 1u);
+  else eventUnits[e] = units + 1u;
+  return 0;
+}
+
+INLINE uint32_t event_scan(const uint32_t *t, uint32_t first, uint32_t last, uint32_t now, const int shared) {
+  const uint32_t *ids = PTR(uint32_t, V_IDS);
+  const uint8_t *active = PTR(uint8_t, V_ACTIVE);
+  const uint8_t *lpc = PTR(uint8_t, V_LPC);
+  const float *rate = PTR(float, V_RATE);
+  const uint32_t *start = PTR(uint32_t, V_START);
+  const uint32_t *eventStart = PTR(uint32_t, V_EVENT_START);
+  uint32_t *eventUnits = PTR(uint32_t, V_EVENT_UNITS);
+  const uint32_t *eventNext = PTR(uint32_t, V_EVENT_NEXT);
+  const v128_t iota = wasm_i32x4_make(0, 1, 2, 3);
+  const v128_t zero = wasm_i32x4_splat(0);
+  const v128_t one = wasm_i32x4_splat(1);
+  uint32_t i = first;
+  for (; i + 4 <= last; i += 4) {
+    const uint32_t e0 = ids[i];
+    if (!wasm_i32x4_all_true(wasm_i32x4_eq(wasm_v128_load(ids + i), wasm_i32x4_add(wasm_i32x4_splat((int32_t)e0), iota)))) {
+      // Four scattered ids (a bucket, a shuffled list): one at a time.
+      for (uint32_t q = i; q < i + 4; q++) {
+        if (event_one(active, lpc, rate, start, eventStart, eventUnits, eventNext, ids[q], now, shared)) return q;
+      }
+      continue;
+    }
+    // Four consecutive entities: each column's four in one load.
+    const v128_t a = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(active + e0)));
+    const v128_t l = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(lpc + e0)));
+    const v128_t r = wasm_v128_load(rate + e0);
+    const v128_t s = wasm_v128_load(start + e0);
+    const v128_t told = wasm_v128_load(eventUnits + e0);
+    const v128_t run = wasm_v128_and(wasm_v128_andnot(wasm_f32x4_gt(r, wasm_f32x4_splat(0.0f)), wasm_i32x4_eq(a, zero)),
+                                     wasm_i32x4_ne(l, zero));
+    const v128_t units = clock_units4(now, s, r);
+    const v128_t fresh = wasm_v128_or(wasm_i32x4_ne(wasm_v128_load(eventStart + e0), wasm_i32x4_add(s, one)),
+                                      wasm_i32x4_eq(s, wasm_i32x4_splat(-1)));
+    const v128_t reached = wasm_v128_not(wasm_u32x4_lt(units, wasm_v128_load(eventNext + e0)));
+    const v128_t survive = wasm_v128_and(run, wasm_v128_or(fresh, reached));
+    // Settled ones whose clock reached the told range: moved on, up to the first survivor.
+    v128_t move = wasm_v128_andnot(wasm_v128_andnot(run, survive), wasm_u32x4_lt(units, told));
+    const uint32_t first_survivor = (uint32_t)__builtin_ctz((uint32_t)wasm_i32x4_bitmask(survive) | 16u);
+    move = wasm_v128_and(move, wasm_u32x4_lt(iota, wasm_i32x4_splat((int32_t)first_survivor)));
+    const v128_t next = wasm_i32x4_add(units, one);
+    if (shared) {
+      // Each from the value it read (another worker may have moved it since: then it stays), its lanes taken out one
+      // by one in registers: an array of them would be a stack frame, and a kernel owns no memory (wasmMemoryMap.js).
+      const uint32_t lanes = (uint32_t)wasm_i32x4_bitmask(move);
+      if (lanes & 1u) move_from(eventUnits + e0, wasm_u32x4_extract_lane(told, 0), wasm_u32x4_extract_lane(next, 0));
+      if (lanes & 2u) move_from(eventUnits + e0 + 1, wasm_u32x4_extract_lane(told, 1), wasm_u32x4_extract_lane(next, 1));
+      if (lanes & 4u) move_from(eventUnits + e0 + 2, wasm_u32x4_extract_lane(told, 2), wasm_u32x4_extract_lane(next, 2));
+      if (lanes & 8u) move_from(eventUnits + e0 + 3, wasm_u32x4_extract_lane(told, 3), wasm_u32x4_extract_lane(next, 3));
+    } else {
+      wasm_v128_store(eventUnits + e0, wasm_v128_bitselect(next, told, move));
+    }
+    if (first_survivor < 4) return i + first_survivor;
+  }
+  for (; i < last; i++) {
+    if (event_one(active, lpc, rate, start, eventStart, eventUnits, eventNext, ids[i], now, shared)) return i;
+  }
+  return last;
+}
+
+__attribute__((export_name("lpc_event_scan"))) uint32_t lpc_event_scan(const uint32_t *t, uint32_t first, uint32_t last,
+                                                                     uint32_t now) {
+  return event_scan(t, first, last, now, 0);
+}
+
+__attribute__((export_name("lpc_event_scan_shared"))) uint32_t lpc_event_scan_shared(const uint32_t *t, uint32_t first,
+                                                                                   uint32_t last, uint32_t now) {
+  return event_scan(t, first, last, now, 1);
 }

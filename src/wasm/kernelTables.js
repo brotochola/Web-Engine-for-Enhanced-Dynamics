@@ -380,3 +380,18 @@ export const ANIM_SCAN_SLOTS = [
   'start', // u32: its animationStart
   'seen', // u32: its animationEndSeen (start + 1: the play's end told)
 ];
+
+/**
+ * WS-6: the .lpc step-event scan's table (wasm/animScan.c lpc_event_scan, src/core/animScanClient.js
+ * writeEventScanTable): byte offsets into the engine block.
+ */
+export const LPC_EVENT_SLOTS = [
+  'ids', // u32: the chunk of the type's list it scans (the worker's logicScan slice, the end scan's ids)
+  'active', // u8: Transform.active
+  'lpc', // u8: LpcAnimComponent.active
+  'rate', // f32: its animationRate (not > 0: a frozen clock, skipped)
+  'start', // u32: its animationStart
+  'eventStart', // u32: its eventStart (start + 1: the play's told range carries on)
+  'eventUnits', // u32: its eventUnits (the told range's end), which the scan moves on
+  'eventNext', // u32: its eventNext (the next step with an event; 0 not known)
+];

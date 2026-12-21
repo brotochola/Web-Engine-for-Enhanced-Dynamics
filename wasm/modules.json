@@ -122,7 +122,9 @@
         "bake_normals_from_height",
         "screen_change_scan",
         "sprite_end_scan",
-        "clip_end_scan"
+        "clip_end_scan",
+        "lpc_event_scan",
+        "lpc_event_scan_shared"
       ],
       "maxMemoryPages": 32768
     },
@@ -272,7 +274,9 @@
       "output": "tests/fixtures/wasm/animScan.wasm",
       "exports": [
         "sprite_end_scan",
-        "clip_end_scan"
+        "clip_end_scan",
+        "lpc_event_scan",
+        "lpc_event_scan_shared"
       ],
       "maxMemoryPages": 32768,
       "test": true,
