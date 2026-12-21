@@ -27,6 +27,7 @@ export const KERNEL_HEADERS = [
   { header: 'navFlowfieldTable.h', list: 'FLOWFIELD_SLOTS', prefix: 'T_', count: 'T_SLOTS' },
   { header: 'childComposeTable.h', list: 'CHILD_COMPOSE_SLOTS', prefix: '', count: 'SLOT_COUNT' },
   { header: 'facingScanTable.h', list: 'FACING_SCAN_SLOTS', prefix: 'F_', count: 'F_SLOT_COUNT' },
+  { header: 'screenScanTable.h', list: 'SCREEN_SCAN_SLOTS', prefix: 'S_', count: 'S_SLOT_COUNT' },
 ];
 
 /** A JS slot name as C: 'bRotC' -> 'B_ROT_C'. */

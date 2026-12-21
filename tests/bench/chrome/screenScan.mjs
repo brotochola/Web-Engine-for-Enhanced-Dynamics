@@ -9,7 +9,7 @@ export async function run(args = {}) {
   const res = await fetch('/tests/fixtures/wasm/screenScan.wasm');
   const bytes = res.ok ? await res.arrayBuffer() : null;
   const cases = Array.isArray(args.cases) ? args.cases : SCREEN_CASES;
-  const sides = Array.isArray(args.sides) ? args.sides : ['js'];
+  const sides = Array.isArray(args.sides) ? args.sides : ['js', 'simd'];
   const out = [];
   for (const c of cases) out.push(await benchScreen(bytes, { ...c, sides: c.sides ?? sides }));
   return out;

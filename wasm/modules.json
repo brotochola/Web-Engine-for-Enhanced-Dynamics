@@ -34,7 +34,8 @@
         "wasm/childCompose.c",
         "wasm/captureMarks.c",
         "wasm/facingScan.c",
-        "wasm/bakeLoops.c"
+        "wasm/bakeLoops.c",
+        "wasm/screenScan.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -117,7 +118,8 @@
         "capture_marked_span",
         "facing_stand_scan",
         "bake_fix_outline",
-        "bake_normals_from_height"
+        "bake_normals_from_height",
+        "screen_change_scan"
       ],
       "maxMemoryPages": 32768
     },
@@ -245,6 +247,17 @@
       "output": "tests/fixtures/wasm/facingScan.wasm",
       "exports": [
         "facing_stand_scan"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "screenScan",
+      "source": "wasm/screenScan.c",
+      "output": "tests/fixtures/wasm/screenScan.wasm",
+      "exports": [
+        "screen_change_scan"
       ],
       "maxMemoryPages": 32768,
       "test": true,
