@@ -86,7 +86,8 @@ import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
 import { loadFacingScanKernel, writeFacingScanTable } from '../core/facingScanClient.js';
-import { SCAN_CHUNK } from '../core/logicScanLayout.js';
+import { END_SCAN_TABLE, SCAN_CHUNK } from '../core/logicScanLayout.js';
+import { loadAnimScanKernel, writeAnimScanTable } from '../core/animScanClient.js';
 import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
@@ -312,6 +313,15 @@ const NO_VELOCITY = new Float32Array(0);
 const NO_BODY = new Uint8Array(0);
 /** WS-1: the most chunks a type resolves without the scan kernel before it tries the kernel again. */
 const SCAN_WAIT_MAX = 32;
+/** WS-4: what _bindAnimScan saw where a component has no columns. */
+const NO_LOOP = new Uint8Array(0);
+/**
+ * WS-4: after an end told inside a chunk, the ids the end scan tests next (the hook may have changed any entity, so the
+ * scan's verdicts past that id are taken again), twice as many each time none ends, up to the rest of the chunk.
+ */
+const END_WINDOW = 64;
+/** WS-4: the ends told in a chunk past which its rest, and the type's next chunks (scanSkip), go without the kernel. */
+const END_TELLS_MAX = 16;
 
 class LogicWorker extends AbstractWorker {
   constructor(selfRef) {
@@ -368,6 +378,14 @@ class LogicWorker extends AbstractWorker {
     this._facingScanVx = new Float32Array(0);
     this._facingScanDs = new Uint8Array(0);
     this._facingScanLpc = new Uint8Array(0);
+    // WS-4: the animation-end pass's scan kernel (animScanClient.js; null without the engine block's logicScan region),
+    // each kind's table in it (its byte offset: sprites', Adobe clips', .lpc actions'; -1: the JavaScript loops), and the
+    // columns the tables were written for (written again when one changes).
+    this._animScan = null;
+    this._animScanTables = new Int32Array([-1, -1, -1]);
+    this._animScanSprite = new Uint8Array(0);
+    this._animScanAdobe = new Uint8Array(0);
+    this._animScanLpc = new Uint8Array(0);
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
     // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
     this._capture = null;
@@ -715,6 +733,8 @@ class LogicWorker extends AbstractWorker {
     this._childKernel = await loadChildComposeKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
     this._facingScan = await loadFacingScanKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
       this.workerIndex);
+    this._animScan = await loadAnimScanKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
+      this.workerIndex);
     // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
     const collect = data.renderQueueLayout?.collect || null;
     this._capture = collect && data.renderQueueMemory
@@ -902,20 +922,21 @@ class LogicWorker extends AbstractWorker {
         const listensEnd = definesHook(EntityClass, GameObject, 'onAnimationEnd');
         if (listensEnd) {
           this.animEndListenerByType[entityType] = 1;
-          // decimated: as directionalEntry's (its entities' ends are found on their tick frames).
+          // decimated: as directionalEntry's (its entities' ends are found on their tick frames). WS-4: scanSkip and
+          // scanWait, the end scan's back-off (_scanEnds), as directionalEntry's.
           if (hasSprite && poolSize > 0) {
-            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: false, end: true, events: false };
+            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(animEndEntry);
           }
           if (hasAdobe && poolSize > 0) {
-            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true, lpc: false, end: true, events: false };
+            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(adobeEndEntry);
           }
         }
         // DX-GPUANIM phase 5: a .lpc character's ends and its steps' events, in one entry.
         const listensEvents = definesHook(EntityClass, GameObject, 'onAnimationEvent');
         if (hasLpc && poolSize > 0 && (listensEnd || listensEvents)) {
-          lpcEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents };
+          lpcEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents, scanSkip: 0, scanWait: 1 };
           this.animEndTypes.push(lpcEntry);
         }
         if (EntityClass.reportMarkActive) {
@@ -3121,9 +3142,15 @@ class LogicWorker extends AbstractWorker {
     const forced = GameObject.forceProcessOnLogicWorker;
     const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
     const now = clockNow();
+    // WS-4: each kind's end scan table (-1: its JavaScript loops), written again when a column it names moved.
+    if (this._animScan !== null) this._bindAnimScan();
+    const tables = this._animScanTables;
     for (let t = 0; t < types.length; t++) {
       const info = types[t];
       const decimated = info.decimated;
+      // The kind's scan table: 0 sprites, 1 Adobe clips, 2 .lpc actions.
+      const kind = info.lpc ? 2 : info.adobe ? 1 : 0;
+      const table = tables[kind];
       if (decimated !== null && decimated._bucketFrame === frameNum) {
         const phase = frameNum % decimated.tickInterval;
         const nAll = decimated._bucketCounts[phase];
@@ -3134,11 +3161,15 @@ class LogicWorker extends AbstractWorker {
           from = range.start;
           to = range.end;
         }
+        const bucket = decimated._buckets[phase];
         if (info.lpc) {
-          if (info.events) this._scanBucketLpcEvents(decimated._buckets[phase], from, to, now);
-          if (info.end) this._scanBucketLpcEnds(decimated._buckets[phase], from, to, now);
-        } else if (info.adobe) this._scanBucketAdobeEnds(decimated._buckets[phase], from, to, now);
-        else this._scanBucketAnimationEnds(decimated._buckets[phase], from, to, now);
+          if (info.events) this._scanBucketLpcEvents(bucket, from, to, now);
+          if (!info.end) continue;
+          if (table >= 0) this._scanEnds(bucket, 0, from, to, now, kind, table, info);
+          else this._scanBucketLpcEnds(bucket, from, to, now);
+        } else if (table >= 0) this._scanEnds(bucket, 0, from, to, now, kind, table, info);
+        else if (info.adobe) this._scanBucketAdobeEnds(bucket, from, to, now);
+        else this._scanBucketAnimationEnds(bucket, from, to, now);
         continue;
       }
       const list = info.activeList;
@@ -3160,10 +3191,145 @@ class LogicWorker extends AbstractWorker {
       }
       if (info.lpc) {
         if (info.events) this._scanListLpcEvents(list, from, to, now);
-        if (info.end) this._scanListLpcEnds(list, from, to, now);
-      } else if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
+        if (!info.end) continue;
+        if (table >= 0) this._scanEnds(list, 1, from, to, now, kind, table, info);
+        else this._scanListLpcEnds(list, from, to, now);
+      } else if (table >= 0) this._scanEnds(list, 1, from, to, now, kind, table, info);
+      else if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
       else this._scanListAnimationEnds(list, from, to, now);
     }
+  }
+
+  /**
+   * WS-4: the end scan's tables for sprites, Adobe clips and .lpc actions (writeAnimScanTable), written again when a
+   * column they name is another than the one they were written for.
+   */
+  _bindAnimScan() {
+    const sprite = SpriteRenderer.loop ?? NO_LOOP;
+    const adobe = AdobeAnimComponent.loop ?? NO_LOOP;
+    const lpc = LpcAnimComponent.loop ?? NO_LOOP;
+    if (sprite === this._animScanSprite && adobe === this._animScanAdobe && lpc === this._animScanLpc) return;
+    this._animScanSprite = sprite;
+    this._animScanAdobe = adobe;
+    this._animScanLpc = lpc;
+    const k = this._animScan;
+    const S = SpriteRenderer;
+    const A = AdobeAnimComponent;
+    const L = LpcAnimComponent;
+    const tables = this._animScanTables;
+    tables[0] = writeAnimScanTable(k, END_SCAN_TABLE, S.loop, S.animationRate, S.animationStart, S.animationEndSeen);
+    tables[1] = writeAnimScanTable(k, END_SCAN_TABLE + 1, A.loop, A.animationRate, A.animationStart, A.animationEndSeen);
+    tables[2] = writeAnimScanTable(k, END_SCAN_TABLE + 2, L.loop, L.animationRate, L.animationStart, L.animationEndSeen);
+  }
+
+  /**
+   * WS-4: a type's ids from..to of `ids` (its active list from entry `skip`, or a bucket from 0) through the end scan
+   * kernel (`kind` 0 sprites, 1 Adobe clips, 2 .lpc actions; `table` its table), a chunk at a time: the kernel leaves
+   * out what cannot end this frame (looping, a frozen clock, its end told), _endKept… tests the rest, in list order. An
+   * end told runs the game's onAnimationEnd, which may change any entity: the chunk's ids past that one are scanned again
+   * (END_WINDOW of them, then twice as many each time none ends), so each id is tested after every hook before it, as
+   * the JavaScript loop tests it. Where the kernel keeps more than half a chunk (a crowd playing once), or ends are told
+   * so thick in it (END_TELLS_MAX) that the scans again cost more than they save, the type's next chunks go without it
+   * (_scanBucket…Ends on the same ids), 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and
+   * scanWait, kept between frames).
+   */
+  _scanEnds(ids, skip, from, to, now, kind, table, type) {
+    const k = this._animScan;
+    const chunk = k.ids;
+    const out = k.out;
+    const scan = kind === 0 ? k.spriteScan : k.clipScan;
+    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+      if (type.scanSkip > 0) {
+        type.scanSkip--;
+        if (kind === 0) this._scanBucketAnimationEnds(ids, skip + pos, skip + end, now);
+        else if (kind === 1) this._scanBucketAdobeEnds(ids, skip + pos, skip + end, now);
+        else this._scanBucketLpcEnds(ids, skip + pos, skip + end, now);
+        continue;
+      }
+      const n = end - pos;
+      chunk.set(ids.subarray(skip + pos, skip + end));
+      let first = 0;
+      let window = n;
+      let tells = 0;
+      // Whether the chunk went without a back-off: then the type's next back-off waits 1 chunk again.
+      let quiet = true;
+      while (first < n) {
+        const last = first + window < n ? first + window : n;
+        const kept = scan(table, first, last);
+        if (first === 0 && kept * 2 > n) {
+          quiet = false;
+          type.scanSkip = type.scanWait;
+          type.scanWait = type.scanWait < SCAN_WAIT_MAX ? type.scanWait * 2 : SCAN_WAIT_MAX;
+        }
+        const told = kind === 0 ? this._endKeptSprites(chunk, out, kept, now)
+          : kind === 1 ? this._endKeptAdobe(chunk, out, kept, now) : this._endKeptLpc(chunk, out, kept, now);
+        if (told < 0) {
+          first = last;
+          window += window;
+        } else if (++tells < END_TELLS_MAX) {
+          first = told + 1;
+          window = END_WINDOW;
+        } else {
+          // Ends this thick cost more scans again than the kernel saves: the chunk's rest and the next chunks without it.
+          if (quiet) {
+            quiet = false;
+            type.scanSkip = type.scanWait;
+            type.scanWait = type.scanWait < SCAN_WAIT_MAX ? type.scanWait * 2 : SCAN_WAIT_MAX;
+          }
+          if (kind === 0) this._scanBucketAnimationEnds(chunk, told + 1, n, now);
+          else if (kind === 1) this._scanBucketAdobeEnds(chunk, told + 1, n, now);
+          else this._scanBucketLpcEnds(chunk, told + 1, n, now);
+          break;
+        }
+      }
+      if (quiet) type.scanWait = 1;
+    }
+  }
+
+  /**
+   * WS-4: the places the end scan kept, out[0..kept) of `chunk`, tested and ended as _scanListAnimationEnds does; the
+   * place of the first end told (its hook ran: the scan's later verdicts may be stale), or -1.
+   */
+  _endKeptSprites(chunk, out, kept, now) {
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let j = 0; j < kept; j++) {
+      const p = out[j];
+      const e = chunk[p];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      if (this._animationEndAt(e, now) !== 0) return p;
+    }
+    return -1;
+  }
+
+  /** WS-4: _endKeptSprites' copy for Adobe clips (_scanListAdobeEnds' test, _adobeEndAt). */
+  _endKeptAdobe(chunk, out, kept, now) {
+    const active = Transform.active;
+    const adobe = AdobeAnimComponent.active;
+    const loop = AdobeAnimComponent.loop;
+    for (let j = 0; j < kept; j++) {
+      const p = out[j];
+      const e = chunk[p];
+      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
+      if (this._adobeEndAt(e, now) !== 0) return p;
+    }
+    return -1;
+  }
+
+  /** WS-4: _endKeptSprites' copy for .lpc actions (_scanListLpcEnds' test, _lpcEndAt). */
+  _endKeptLpc(chunk, out, kept, now) {
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const loop = LpcAnimComponent.loop;
+    for (let j = 0; j < kept; j++) {
+      const p = out[j];
+      const e = chunk[p];
+      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
+      if (this._lpcEndAt(e, now) !== 0) return p;
+    }
+    return -1;
   }
 
   /** A decimated type's bucket this frame, entities from..to (_scanAnimationEnds). */
@@ -3205,19 +3371,23 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** Entity e's play-once animation: told once when its clock is past its last frame (a frozen clock never ends). */
+  /**
+   * Entity e's play-once animation: told once when its clock is past its last frame (a frozen clock never ends). 1 when
+   * it told the end (WS-4: the game's hook ran), else 0.
+   */
   _animationEndAt(e, now) {
     const rate = SpriteRenderer.animationRate[e];
-    if (!(rate > 0)) return;
+    if (!(rate > 0)) return 0;
     const start = SpriteRenderer.animationStart[e];
     const seen = SpriteRenderer.animationEndSeen;
     const told = seen[e];
-    if (told === start + 1) return;
+    if (told === start + 1) return 0;
     const state = SpriteRenderer.animationState[e];
     const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
-    if (frames <= 0 || clockUnits(now, start, rate) < frames) return;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 0, state);
+    return 1;
   }
 
   /** An Adobe type's bucket this frame, entities from..to (_scanAnimationEnds; _scanBucketAnimationEnds' copy). */
@@ -3259,19 +3429,20 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** Entity e's Adobe clip played once: told once when its clock is past its last frame (paused, it never ends). */
+  /** Entity e's Adobe clip played once: told once when its clock is past its last frame (paused, it never ends); 1 told. */
   _adobeEndAt(e, now) {
     const rate = AdobeAnimComponent.animationRate[e];
-    if (!(rate > 0)) return;
+    if (!(rate > 0)) return 0;
     const start = AdobeAnimComponent.animationStart[e];
     const seen = AdobeAnimComponent.animationEndSeen;
     const told = seen[e];
-    if (told === start + 1) return;
+    if (told === start + 1) return 0;
     const clip = AdobeAnimComponent.clipId[e];
     const frames = AdobeAnimRegistry.getClipFrameCount(AdobeAnimComponent.assetId[e], clip);
-    if (frames <= 0 || clockUnits(now, start, rate) < frames) return;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 1, clip);
+    return 1;
   }
 
   // DX-GPUANIM phase 5: the .lpc characters' (LpcAnimComponent) ends and step events: the Adobe scans' copies.
@@ -3315,20 +3486,21 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** Entity e's .lpc action played once: told once when its clock passes the clip's duration (paused, it never ends). */
+  /** Entity e's .lpc action played once: told once when its clock passes the clip's duration (paused, never); 1 told. */
   _lpcEndAt(e, now) {
     const rate = LpcAnimComponent.animationRate[e];
-    if (!(rate > 0)) return;
+    if (!(rate > 0)) return 0;
     const start = LpcAnimComponent.animationStart[e];
     const seen = LpcAnimComponent.animationEndSeen;
     const told = seen[e];
-    if (told === start + 1) return;
+    if (told === start + 1) return 0;
     const asset = AdobeAnimRegistry.getAsset(LpcAnimComponent.assetId[e]);
-    if (asset === null || !asset.clipTiming) return;
+    if (asset === null || !asset.clipTiming) return 0;
     const at = LpcAnimComponent.clipId[e] * CLIP_TIMING_WORDS + 2;
-    if (at >= asset.clipTiming.length || clockUnits(now, start, rate) < asset.clipTiming[at]) return;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    if (at >= asset.clipTiming.length || clockUnits(now, start, rate) < asset.clipTiming[at]) return 0;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 2, LpcAnimComponent.actionId[e]);
+    return 1;
   }
 
   /** A .lpc type's bucket this frame, entities from..to: its steps' events. */
