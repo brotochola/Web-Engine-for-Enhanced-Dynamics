@@ -5,6 +5,7 @@ import { Component } from '../component.js';
 import { Transform } from '../../components/transform.js';
 import { RigidBody } from '../../components/rigidBody.js';
 import { Collider } from '../../components/collider.js';
+import { LpcAnimComponent } from '../../components/lpcAnimComponent.js';
 import { Camera } from '../camera.js';
 import { Sun } from '../sun.js';
 import { VERSION } from '../../version.js';
@@ -474,6 +475,9 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
   Transform.clearLink(entityIndex);
   plan.apply(entityIndex);
   Transform.parent[entityIndex] = entityIdNone;
+  // WS-6: a .lpc character's next step with an event is looked at again (its clip may be another one now: the save's
+  // ids are remapped by name).
+  if (LpcAnimComponent.eventNext && entityIndex < LpcAnimComponent.eventNext.length) LpcAnimComponent.eventNext[entityIndex] = 0;
 
   // E-692: the saved pose for logic's capture, marked before the entity is active again (E-699: both groups).
   if (entityIndex < Transform._poseMoved.length) Transform._poseMoved[entityIndex] = 1;

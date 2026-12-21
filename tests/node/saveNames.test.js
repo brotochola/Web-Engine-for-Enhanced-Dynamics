@@ -262,6 +262,8 @@ async function withWarnings(run) {
 test('an update that reorders characters, clips, actions, layers, sprites, textures and states loads a save as it was', async () => {
   const { scene, saved } = await worldInV1();
   for (const [i, { see, was }] of saved) assert.deepEqual(see(i), was, `entity ${i} before the save`);
+  // WS-6: the characters' next step with an event, known when saved (another clip's after the update).
+  for (const [i, { see }] of saved) if (see === seeCitizen) LpcAnimComponent.eventNext[i] = 777;
   const bytes = await save(scene);
 
   install(V2);
@@ -272,6 +274,10 @@ test('an update that reorders characters, clips, actions, layers, sprites, textu
     assert.equal(result.restored, saved.size);
     for (const [was, is] of loaded(result, saved)) assert.deepEqual(is, was, `pass ${pass}`);
     assert.deepEqual(warnings, []);
+    for (let k = 0; k < result.idPairs.length; k += 2) {
+      if (saved.get(result.idPairs[k]).see !== seeCitizen) continue;
+      assert.equal(LpcAnimComponent.eventNext[result.idPairs[k + 1]], 0, 'a loaded character\'s next step with an event is looked at again');
+    }
   }
 });
 
