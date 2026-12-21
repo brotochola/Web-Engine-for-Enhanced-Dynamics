@@ -13,7 +13,8 @@
  * pinned flags, wasm-ld links it with the shared memory imported, wasm-opt optimizes it and keeps
  * only the name section (so Chrome profiles name the functions). Every built module must pass the
  * kernel rules in scripts/wasmKernelRules.mjs: one import (the shared memory), only the listed
- * function exports, no start function, globals, data, tables or own memory. Before it compiles, it
+ * function exports, no start function, globals, data, tables or own memory; and no function may
+ * keep a stack frame, which the compiler refuses (CLANG_FLAGS). Before it compiles, it
  * writes the kernels' column tables (src/wasm/kernelTables.js) as C into wasm/gen/
  * (scripts/kernelHeaders.mjs; gitignored).
  *
@@ -34,7 +35,15 @@ import * as kernelTables from '../src/wasm/kernelTables.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'wasm', 'modules.json');
 
-/** Compile flags, pinned. Doubles stay doubles: no -ffast-math, no FMA contraction. */
+/**
+ * Compile flags, pinned. Doubles stay doubles: no -ffast-math, no FMA contraction.
+ *
+ * -Wframe-larger-than=0 and -Wvla (errors under -Werror) refuse any function that keeps a stack
+ * frame: a kernel owns no memory (scripts/wasmKernelRules.mjs). The built binary cannot show a frame,
+ * because wasm-opt folds a stack pointer no function writes into a constant, so a leaf function's
+ * frame becomes a fixed address under 64 KiB, inside what the engine block lends (WS-6's first
+ * lpc_event_scan). The compiler sees it and names the function.
+ */
 export const CLANG_FLAGS = [
   '--target=wasm32',
   '-std=c11',
@@ -46,6 +55,8 @@ export const CLANG_FLAGS = [
   '-ffreestanding',
   '-ffp-contract=off',
   '-Wall',
+  '-Wframe-larger-than=0',
+  '-Wvla',
   '-Werror',
 ];
 
@@ -76,7 +87,7 @@ export function toolchainCandidates(env = process.env) {
   return dirs;
 }
 
-function findToolchain(explicit) {
+export function findToolchain(explicit) {
   const dirs = explicit ? [explicit] : toolchainCandidates();
   for (const dir of dirs) {
     if (['clang', 'wasm-ld', 'wasm-opt'].every((t) => fs.existsSync(path.join(dir, exe(t))))) {

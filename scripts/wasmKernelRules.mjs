@@ -7,6 +7,12 @@
 // the shared header). So a kernel module may import exactly one thing, the shared memory, and may
 // export only its kernel functions. All scratch comes in by pointer from the JS layout.
 //
+// One part of the rule is not checked here: no function keeps a stack frame. The built binary
+// cannot show one, because wasm-opt folds a stack pointer that no function writes into a constant
+// (the frame then sits at a fixed address under 64 KiB: WS-6's first lpc_event_scan). The compiler
+// refuses it instead (scripts/buildWasm.mjs, CLANG_FLAGS), and tests/node/wasmKernelRules.test.js
+// builds a kernel with a frame and one with a static to see both refused.
+//
 // Used by scripts/buildWasm.mjs (after every build and in --check) and by
 // tests/node/wasmKernelRules.test.js (on the committed binaries, no toolchain needed).
 

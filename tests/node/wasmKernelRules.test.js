@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { kernelRuleProblems, readWasmStructure } from '../../scripts/wasmKernelRules.mjs';
+import { buildModule, findToolchain } from '../../scripts/buildWasm.mjs';
 
 // E-76 T6: kernel modules own no memory. The rules run on hand-assembled modules here (one per
-// violation), and on every committed module that scripts/buildWasm.mjs built.
+// violation), on every committed module that scripts/buildWasm.mjs built, and, where the toolchain is
+// installed, on two kernels broken on purpose (tests/fixtures/wasm/ownsMemory/): one with a stack frame,
+// one with a static.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -109,4 +113,37 @@ test('every module built by scripts/buildWasm.mjs passes the kernel rules', () =
     }
     assert.equal(s.codeSizes.length, s.counts.function, `${mod.output}: one body per function`);
   }
+});
+
+let tools = null;
+try {
+  tools = findToolchain();
+} catch {
+  // No emsdk here (GitHub's test machines): the two builds below are skipped.
+}
+const noToolchain = !tools && 'no clang, wasm-ld and wasm-opt here';
+
+function buildBroken(name) {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-owns-memory-'));
+  try {
+    const mod = { name, source: `tests/fixtures/wasm/ownsMemory/${name}.c`, maxMemoryPages: 8192 };
+    return { bytes: buildModule(tools, mod, workDir) };
+  } catch (err) {
+    return { error: String(err.message || err) };
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+test('the build refuses a kernel that keeps a stack frame, and names it', { skip: noToolchain }, () => {
+  const { bytes, error } = buildBroken('stackFrame');
+  assert.equal(bytes, undefined, 'stackFrame.c built');
+  assert.match(error, /stack frame size \(\d+\) exceeds limit \(0\) in 'kernel'/);
+});
+
+test('a kernel that keeps a static fails the kernel rules', { skip: noToolchain }, () => {
+  const { bytes, error } = buildBroken('staticCounter');
+  assert.equal(error, undefined);
+  const problems = kernelRuleProblems(bytes, { exports: ['kernel'], maxMemoryPages: 8192, names: true });
+  assert.notDeepEqual(problems, [], 'staticCounter.c passed the kernel rules');
 });
