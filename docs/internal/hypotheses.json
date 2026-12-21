@@ -33266,10 +33266,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3041"
+      ],
+      "result": "Children marked in the walk kernel only when their composed pose changes; parentStress 360 000 entities under still parents logic 5.50 -> 3.93 ms (-29 %, 4/4), moving parents flat",
       "kind": "speed",
-      "status": "open",
+      "status": "kept",
       "id": "E-698",
       "area": "logic",
       "title": "ChildLinks marks every body-less child moved every frame (markChildren, a JavaScript pass after childCompose.c's walk), so logic's capture copies every child each frame even under a still parent: mark in childCompose.c, only when the composed pose differs from the stored one",
@@ -61580,6 +61582,20 @@
       "title": "The ASUS's physics-bound scenes tie at 2 and 4 physics threads (ballsHeavy 7 500, freeBodies 32 000): half the logical CPUs, 1 to 4, fits both machines",
       "verdict": "note",
       "text": "**note.** The physics-bound scenes on the ASUS (4 logical CPUs, HD 620, WebGL), Box2D's thread count by the bench page's `?physicsWorkers=` (the scenes' own count is the engine's 4), runCapacity.mjs at 5d992445, each edge run twice:\n- **ballsHeavy (balls falling into a pile, contacts): 7 500 with 4 threads, 7 500 with 2.** 4: 8 000 fails (physics p99 20.5 ms), 7 500 holds (14.2 / 14.9). 2: 8 000 held once (16.3) and failed its confirm (20.0), 8 500 fails (20.8), 7 500 holds (15.9 / 16.3).\n- **freeBodies (bodies that move and never touch): 32 000 with 4 threads, 32 000 with 2.** 4: 33 000 fails (16.75), 32 000 holds (14.9 / 14.8). 2: 33 000 fails (17.5), 32 000 holds (14.0 / 14.8).\n- With R-3039 (Predator 0.7 with 4, 0.75 with 2): on this 2-core laptop two pool threads are never worse and hold a step more of Predator. On the 16-CPU Ryzen four are better (R-2873). A default of half the logical CPUs, 1 to 4, gives each machine its better count."
+    },
+    {
+      "id": "R-3041",
+      "date": "2026-12-20",
+      "time": "21:24",
+      "timeFrom": "recorded",
+      "title": "Kept: childCompose.c marks a child only when its pose changes (capture 54 -> 3.6 us at 24 000 still children; parentStress logic -29 %)",
+      "verdict": "kept",
+      "text": "Lane e698-lane: 39d7cd20 (tools: logicCaptureMicrobench --child-marks, childComposeMicrobench --still, parentStressScene ?still=1), 39a4b80f (the change). childCompose.c marks a child only when the bits of its composed x/y (moved) or rotC/rotS/z (turned) differ from the stored ones: SIMD per lane in the group store (i32x4 ne, bitmask), scalar in the one-entry store, a store of 1 only (another logic worker may mark at the same time). ChildLinks.markChildren is gone.\n\nPremise (Node, PC shared, median of 3, --moved 0): logic's capture with 24 000 children under still parents, marked every capture as markChildren did, 54.0 µs against 3.6 unmarked; 104 857 children, 367.3 against 15.5 µs.\n\nWalk kernel (childComposeMicrobench --layout engine, base = kernel + markChildren, µs a frame): the consecutive paths flat (pairs 4096 moving 21.53 → 21.57; fan 24000 still 135.97 → 132.11, marked 24 000 → 0); the lane-by-lane path (children whose ids are not consecutive: depth ≥ 2, interleaved spawns) +10 to 15 % (chain 4096 moving 40.94 → 46.90, still 41.12 → 45.01; interleaved pairs 43.81 → 49.09), about 1 to 1.5 ns a child for the five extra gathers.\n\nScenes (runPredatorAbab --vs 39d7cd20 --hyp-rev 39a4b80f --full-rev, owner logic, headed Chrome on the GTX 1650; 39d7cd20 is the base plus the bench-only tool commit, so both sides have ?still):\n- parentStress still=1 parents=24000 children=8 (216 000 entities): logic 3.854 → 2.767 ms, 4 pairs of 4 (−23 to −26 %), below the 6 ms floor.\n- still=1 parents=8000 children=8 depth=3 (grandchildren, the lane-by-lane path): logic 5.863 → 4.725 ms, 4 of 4, below the floor.\n- parents=6000 children=8, moving (the guard): logic 1.541 → 1.472 ms, pre-render 6.916 → 6.912 (−0.1 %), nothing worse.\n- still=1 parents=40000 children=8 (360 000 entities), to reach the floor: logic 5.496 → 3.927 ms (−28.5 %), 4 pairs of 4; spatial 6.290 → 6.172 (−3.5 %), pre-render 10.636 → 10.588 (+0.7 %). Logic still read under 6 ms (the work grows slower than the count); no further sitting, since four sittings agree pair by pair and none could change the verdict.\nMerged into main as 06827b24. Kept: logic −20 to −29 % wherever children stand under still parents, nothing worse with moving ones.\n\nSuites on the lane: lint 0, test:node 5339 pass (4 skipped, 0 fail), test:demos 228/228.",
+      "commits": [
+        "39d7cd20",
+        "39a4b80f",
+        "06827b24"
+      ]
     }
   ],
   "leads": [
