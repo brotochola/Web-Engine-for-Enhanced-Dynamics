@@ -560,6 +560,9 @@ function collectLayout(r, collect) {
     logicPoseBytes: [r.logicPoseA.byte, r.logicPoseB.byte, r.logicPoseC.byte],
     // N-711: the child walk's region (childWalkLayout.js childWalkViews).
     childWalkByte: r.childWalk.byte,
+    // WS-1: the logic scans' region (logicScanLayout.js logicScanViews), a slice per logic worker.
+    logicScanByte: r.logicScan.byte,
+    logicWorkers: Math.max(1, collect.logicWorkers | 0),
     // W19: the bullet tick's regions (bindBulletTick's layout), or null.
     bullets: collect.bullets
       ? {

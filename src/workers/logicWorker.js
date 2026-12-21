@@ -85,6 +85,8 @@ import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
+import { loadFacingScanKernel, writeFacingScanTable } from '../core/facingScanClient.js';
+import { SCAN_CHUNK } from '../core/logicScanLayout.js';
 import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
@@ -305,6 +307,11 @@ function countHeld(map, target, delta) {
 const STAND_VELOCITY = FACING_FROM.VELOCITY;
 const STAND_SPEED2 = FACING_MIN_SPEED * FACING_MIN_SPEED;
 const STAND_NONE = NO_DIRECTION;
+/** WS-1: what _bindFacingScan saw where a column is missing (no physics: no velocities, no bodies). */
+const NO_VELOCITY = new Float32Array(0);
+const NO_BODY = new Uint8Array(0);
+/** WS-1: the most chunks a type resolves without the scan kernel before it tries the kernel again. */
+const SCAN_WAIT_MAX = 32;
 
 class LogicWorker extends AbstractWorker {
   constructor(selfRef) {
@@ -350,6 +357,17 @@ class LogicWorker extends AbstractWorker {
     this._framesUncomposed = 0;
     this._childKernel = null;
     this._childKernelX = new Float32Array(0);
+    // WS-1: the facing pass's scan kernel (facingScanClient.js; null without the engine block's logicScan region), each
+    // facing component's table in it (its byte offset: DirectionalSprite's, LpcAnimComponent's; -1: the JavaScript
+    // loops), and the columns the tables were written for (written again when one changes: physics binds the velocities
+    // at box2dReady).
+    this._facingScan = null;
+    this._facingScanTables = new Int32Array([-1, -1]);
+    this._facingScanActive = new Uint8Array(0);
+    this._facingScanBody = new Uint8Array(0);
+    this._facingScanVx = new Float32Array(0);
+    this._facingScanDs = new Uint8Array(0);
+    this._facingScanLpc = new Uint8Array(0);
     // N-701: the logic frames' capture pre-render draws from (logicCapture.js; null without the collect's regions), where
     // Transform's columns it copies are in that memory (none: no capture), and the columns those were read from.
     this._capture = null;
@@ -695,6 +713,8 @@ class LogicWorker extends AbstractWorker {
     }
     await loadRayKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
     this._childKernel = await loadChildComposeKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null);
+    this._facingScan = await loadFacingScanKernel(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
+      this.workerIndex);
     // N-701: the logic frames' capture, beside Transform in the same memory (logicCapture.js).
     const collect = data.renderQueueLayout?.collect || null;
     this._capture = collect && data.renderQueueMemory
@@ -859,6 +879,9 @@ class LogicWorker extends AbstractWorker {
             hook: definesHook(EntityClass, GameObject, 'onDirectionChanged'),
             // E-364: the type's decimatedTypes entry when it ticks every N frames (its entities resolve on their tick frames).
             decimated: null,
+            // WS-1: the scan's back-off (_scanDirections): chunks left to resolve without the kernel, and the next wait.
+            scanSkip: 0,
+            scanWait: 1,
           };
           this.directionalTypes.push(directionalEntry);
         }
@@ -2870,6 +2893,9 @@ class LogicWorker extends AbstractWorker {
     const myIndex = this.workerIndex;
     const forced = GameObject.forceProcessOnLogicWorker;
     const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
+    // WS-1: each facing component's scan table (-1: its JavaScript loops), written again when a column it names moved.
+    if (this._facingScan !== null) this._bindFacingScan();
+    const tables = this._facingScanTables;
     // N-214: each entity loop is a method of its own. Called once a frame, this one went to OSR inside an entity loop
     // and deopted each time the type loop moved on ("exit from OSR'd inner loop", every frame in Predator).
     for (let t = 0; t < types.length; t++) {
@@ -2877,6 +2903,9 @@ class LogicWorker extends AbstractWorker {
       const hook = info.hook;
       const C = info.component;
       const decimated = info.decimated;
+      // A type that hears onDirectionChanged runs its game's code inside the pass, which may change an entity the scan
+      // already left out: its loops stay JavaScript's.
+      const table = hook ? -1 : tables[C === DirectionalSprite ? 0 : 1];
       if (decimated !== null && decimated._bucketFrame === frameNum) {
         const phase = frameNum % decimated.tickInterval;
         const nAll = decimated._bucketCounts[phase];
@@ -2887,7 +2916,8 @@ class LogicWorker extends AbstractWorker {
           from = range.start;
           to = range.end;
         }
-        this._resolveBucketDirections(decimated._buckets[phase], from, to, hook, C);
+        if (table >= 0) this._scanDirections(decimated._buckets[phase], 0, from, to, C, table, info);
+        else this._resolveBucketDirections(decimated._buckets[phase], from, to, hook, C);
         continue;
       }
       const list = info.activeList;
@@ -2903,7 +2933,83 @@ class LogicWorker extends AbstractWorker {
         from = range.start;
         to = range.end;
       }
-      this._resolveListDirections(list, from, to, hook, C);
+      if (table >= 0) this._scanDirections(list, 1, from, to, C, table, info);
+      else this._resolveListDirections(list, from, to, hook, C);
+    }
+  }
+
+  /**
+   * WS-1: the facing scan's tables for DirectionalSprite and LpcAnimComponent (writeFacingScanTable), written again when
+   * a column they name is another than the one they were written for.
+   */
+  _bindFacingScan() {
+    const active = Transform.active;
+    const body = RigidBody.active ?? NO_BODY;
+    const vx = RigidBody.vx ?? NO_VELOCITY;
+    const ds = DirectionalSprite.facingFrom ?? NO_BODY;
+    const lpc = LpcAnimComponent.facingFrom ?? NO_BODY;
+    if (active === this._facingScanActive && body === this._facingScanBody && vx === this._facingScanVx
+      && ds === this._facingScanDs && lpc === this._facingScanLpc) return;
+    this._facingScanActive = active;
+    this._facingScanBody = body;
+    this._facingScanVx = vx;
+    this._facingScanDs = ds;
+    this._facingScanLpc = lpc;
+    const k = this._facingScan;
+    const vy = RigidBody.vy;
+    this._facingScanTables[0] = writeFacingScanTable(k, 0, DirectionalSprite, active, RigidBody.active, RigidBody.vx, vy);
+    this._facingScanTables[1] = writeFacingScanTable(k, 1, LpcAnimComponent, active, RigidBody.active, RigidBody.vx, vy);
+  }
+
+  /**
+   * WS-1: a hook-less type's ids from..to of `ids` (its active list from entry `skip`, or a bucket from 0) through the
+   * scan kernel, a chunk at a time: the kernel leaves out the inactive entities and those that stand in the direction
+   * already heard of (for which _resolveListDirections does nothing), _resolveKeptDirections the rest. Where the kernel
+   * keeps more than half a chunk (a crowd that walks), the type's next chunks go without it (_resolveBucketDirections on
+   * the same ids), 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and scanWait, kept between frames).
+   */
+  _scanDirections(ids, skip, from, to, C, table, type) {
+    const k = this._facingScan;
+    const chunk = k.ids;
+    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+      if (type.scanSkip > 0) {
+        type.scanSkip--;
+        this._resolveBucketDirections(ids, skip + pos, skip + end, false, C);
+        continue;
+      }
+      chunk.set(ids.subarray(skip + pos, skip + end));
+      const kept = k.scan(table, end - pos);
+      if (kept * 2 > end - pos) {
+        type.scanSkip = type.scanWait;
+        type.scanWait = type.scanWait < SCAN_WAIT_MAX ? type.scanWait * 2 : SCAN_WAIT_MAX;
+      } else {
+        type.scanWait = 1;
+      }
+      this._resolveKeptDirections(k.out, kept, C);
+    }
+  }
+
+  /** WS-1: the ids the scan kept, out[0..kept), as _resolveListDirections resolves them (its type has no hook). */
+  _resolveKeptDirections(out, kept, C) {
+    const active = Transform.active;
+    const directionIndex = C.directionIndex;
+    const notified = C.notified;
+    const facingFrom = C.facingFrom;
+    const body = RigidBody.active;
+    const vx = RigidBody.vx;
+    const vy = RigidBody.vy;
+    for (let j = 0; j < kept; j++) {
+      const e = out[j];
+      if (active[e] === 0) continue;
+      // E-597: one that stands keeps its direction (STAND_VELOCITY).
+      if (facingFrom[e] === STAND_VELOCITY && body[e] !== 0 && directionIndex[e] !== STAND_NONE
+        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
+        if (directionIndex[e] !== notified[e]) this._directionChanged(e, false, C);
+        continue;
+      }
+      C.resolve(e);
+      if (directionIndex[e] !== notified[e]) this._directionChanged(e, false, C);
     }
   }
 

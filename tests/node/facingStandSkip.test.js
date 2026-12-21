@@ -107,6 +107,9 @@ test('E-597: the pass that leaves out who stands draws and tells exactly what re
     _resolveBucketDirections: logic._resolveBucketDirections,
     _resolveForcedDirections: logic._resolveForcedDirections,
     _resolveListDirections: logic._resolveListDirections,
+    // WS-1: no scan kernel (the JavaScript loops).
+    _facingScan: null,
+    _facingScanTables: new Int32Array([-1, -1]),
     _entityThrew: () => assert.fail('threw'),
     staticHooks: createStaticHookTables(256),
     _entityClassByType: [],

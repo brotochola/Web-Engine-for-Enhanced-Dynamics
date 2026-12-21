@@ -702,6 +702,8 @@ export function renderQueueMemorySpec(scene) {
         fixtureBytes: maxFixtures > 0 ? ColliderFixture.getBufferSize(maxFixtures, n) : 0,
         chainBytes: maxChainPoints > 0 ? ChainPoints.getBufferSize(maxChainPoints, n) : 0,
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
+        // WS-1: a slice of the logicScan region each.
+        logicWorkers: config.logic?.numberOfLogicWorkers | 0,
         bullets,
         visibility,
       }
