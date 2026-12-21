@@ -305,11 +305,24 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
   return closestHit;
 }
 
+/* WS-3: a step that stays in one cell (cast's first and last cells, the same floors) that is empty or outside the grid.
+   cast would test no entity on it and find nothing. Two thirds of bulletStormScene's steps. */
+INLINE int quiet_step(const world_t *w, double x, double y, double dx, double dy, double len) {
+  const double inv = w->invCellSize;
+  const double fx = __builtin_floor(x * inv);
+  const double fy = __builtin_floor(y * inv);
+  if (fx != __builtin_floor((x + dx * len) * inv) || fy != __builtin_floor((y + dy * len) * inv)) return 0;
+  if (!(fx >= 0 && fx < w->gridCols && fy >= 0 && fy < w->gridRows)) return 1;
+  const uint32_t cellIndex = (uint32_t)fy * (uint32_t)w->gridCols + (uint32_t)fx;
+  return w->grid[(uintptr_t)cellIndex * w->cellByteSize] == 0;
+}
+
 /* The pool's first `count` bullets. dt is dtRatio / 60 as the JS computes it. hoist: the box test's reciprocals once per
-   ray; stamps: skip an entity a ray already tested (Ray._rayGenStamp). Every variant writes the same bytes. */
+   ray; stamps: skip an entity a ray already tested (Ray._rayGenStamp); quiet: a quiet step (quiet_step) casts nothing,
+   without the ray's divisions (WS-3; the stamping variants keep their ray count). Every variant writes the same bytes. */
 INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, double cellSize, int32_t gridCols,
                  int32_t gridRows, uint32_t cellByteSize, int32_t rayMask, const int hoist, const int stamps,
-                 const int wideIds, const int wideSlots) {
+                 const int wideIds, const int wideSlots, const int quiet) {
   uint32_t *t = (uint32_t *)(uintptr_t)table;
   uint8_t *active = PTR(uint8_t, B_ACTIVE);
   float *x = PTR(float, B_X);
@@ -356,12 +369,14 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
     if (len > 1e-6) {
       const double rdx = rotC[i];
       const double rdy = rotS[i];
-      ray_t r = { px, py, rdx, rdy, len, 0, 0 };
-      if (hoist) {
-        r.invX = rdx != 0 ? 1 / rdx : INF;
-        r.invY = rdy != 0 ? 1 / rdy : INF;
+      if (!quiet || !quiet_step(&w, px, py, rdx, rdy, len)) {
+        ray_t r = { px, py, rdx, rdy, len, 0, 0 };
+        if (hoist) {
+          r.invX = rdx != 0 ? 1 / rdx : INF;
+          r.invY = rdy != 0 ? 1 / rdy : INF;
+        }
+        hit = cast(&w, &r, (int32_t)OWNER(i), ownerLife[i], &distance, hoist, wideIds, stamps);
       }
-      hit = cast(&w, &r, (int32_t)OWNER(i), ownerLife[i], &distance, hoist, wideIds, stamps);
     }
     prevX[i] = (float)px;
     prevY[i] = (float)py;
@@ -391,17 +406,19 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
   res[3] = back;
 }
 
-#define BULLET_TICK(name, hoist, stamps, wideIds, wideSlots)                                                       \
+#define BULLET_TICK(name, hoist, stamps, wideIds, wideSlots, quiet)                                                \
   __attribute__((export_name(#name))) void name(uint32_t table, uint32_t count, double dt, double invCellSize,     \
                                                 double cellSize, int32_t gridCols, int32_t gridRows,               \
                                                 uint32_t cellByteSize, int32_t rayMask) {                          \
     tick(table, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, rayMask, hoist, stamps,        \
-         wideIds, wideSlots);                                                                                      \
+         wideIds, wideSlots, quiet);                                                                               \
   }
 
-/* The shipped tick (hoisted, no stamps) and its 32-bit forms. The variants it beat (stamps, no hoist) are a test
-   module, wasm/test/bulletTickVariants.c (N-303 CR-11). */
-BULLET_TICK(bullet_tick_lean, 1, 0, 0, 0)
-BULLET_TICK(bullet_tick_lean_ids32, 1, 0, 1, 0)
-BULLET_TICK(bullet_tick_lean_slots32, 1, 0, 0, 1)
-BULLET_TICK(bullet_tick_lean_u32, 1, 0, 1, 1)
+/* The shipped tick (hoisted, no stamps, quiet steps cast nothing) and its 32-bit forms. The variants it beat (stamps, no
+   hoist) are a test module, wasm/test/bulletTickVariants.c (N-303 CR-11). WS-3 (E-708): quiet steps four live slots at
+   a time in lanes lost to this scalar test (Chrome, storm64: 699 against 771 ops/s; a test that stops at the first cell
+   it leaves beats lanes that finish it). */
+BULLET_TICK(bullet_tick_lean, 1, 0, 0, 0, 1)
+BULLET_TICK(bullet_tick_lean_ids32, 1, 0, 1, 0, 1)
+BULLET_TICK(bullet_tick_lean_slots32, 1, 0, 0, 1, 1)
+BULLET_TICK(bullet_tick_lean_u32, 1, 0, 1, 1, 1)
