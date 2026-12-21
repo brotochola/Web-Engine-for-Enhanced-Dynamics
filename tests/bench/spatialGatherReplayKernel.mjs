@@ -8,11 +8,14 @@
  *   f32x4  gather_batch_f32x4, four ids of a cell a step
  *   exact  gather_batch_exact (tests/fixtures/wasm/spatialGatherExact.wasm): f32x4 with the double test on the edge band
  *          and past a cell's last block of four, so the shipped rows exactly (E-147, not shipped: Boids +3.0 %)
+ *   combo  gather_batch_combo (tests/fixtures/wasm/spatialGatherCombo.wasm, WS-10's combination): the range test in
+ *          float32, one id at a time in a cell of fewer than eight, four at a time in a larger one
  *
  * Browser module (chromeKernel.mjs calls run): capture first, then
  *   node tests/bench/spatialGatherSnapshot.mjs --config rebuild
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/spatialGatherReplayKernel.mjs --args '{"rounds":7}'
- * `extra` adds variants: { name: url } of another module's gather_batch (an older engine.wasm, say).
+ * `extra` adds variants: { name: url } of another module's gather_batch (an older engine.wasm, say), or
+ * { name: 'url#export' } of another export. `only`: the variants to run, by name (f64 always).
  * Reports per variant the median ms of a replayed frame (rounds alternate the variants) and, against f64, how many
  * candidate rows differ (a float32 range test may keep or drop a candidate on the edge: spatialGatherTolerance.mjs).
  */
@@ -45,7 +48,7 @@ function rows(memory, calls) {
   return out;
 }
 
-export async function run({ dir = '/tests/results/spatial-gather-snapshot', rounds = 7, frames = 20, warmup = 60, extra = {} } = {}) {
+export async function run({ dir = '/tests/results/spatial-gather-snapshot', rounds = 7, frames = 20, warmup = 60, extra = {}, only = null } = {}) {
   const meta = await (await fetch(`${dir}/calls.json`)).json();
   const bytes = new Uint8Array(await (await fetch(`${dir}/memory.bin`)).arrayBuffer());
   const memory = new WebAssembly.Memory({ initial: meta.pages, maximum: meta.pages, shared: true });
@@ -53,13 +56,19 @@ export async function run({ dir = '/tests/results/spatial-gather-snapshot', roun
   const engine = await instantiate('/src/wasm/engine.wasm', memory);
   const test = await instantiate('/tests/fixtures/wasm/spatialGatherF32.wasm', memory);
   const exact = await instantiate('/tests/fixtures/wasm/spatialGatherExact.wasm', memory);
+  const combo = await instantiate('/tests/fixtures/wasm/spatialGatherCombo.wasm', memory);
   const variants = {
     f64: engine.gather_batch,
     f32: test.gather_batch_f32,
     f32x4: test.gather_batch_f32x4,
     exact: exact.gather_batch_exact,
+    combo: combo.gather_batch_combo,
   };
-  for (const [name, url] of Object.entries(extra)) variants[name] = (await instantiate(url, memory)).gather_batch;
+  for (const [name, spec] of Object.entries(extra)) {
+    const [url, fn = 'gather_batch'] = String(spec).split('#');
+    variants[name] = (await instantiate(url, memory))[fn];
+  }
+  if (only) for (const name of Object.keys(variants)) if (name !== 'f64' && !only.includes(name)) delete variants[name];
   let stamp = meta.calls[0].args[ARG.stampFrame];
   const replay = (fn) => {
     stamp = (stamp % STAMP_MASK) + 1;

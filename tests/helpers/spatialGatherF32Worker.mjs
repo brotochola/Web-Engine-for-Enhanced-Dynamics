@@ -1,10 +1,11 @@
-// Thread for tests/node/spatialGatherF32.test.js: real spatial workers in WASM mode (spatialWorkerMicrobench's
-// Predator mix), the gather shipped or a float32 one in lock step with a reference
+// Thread for tests/node/spatialGatherF32.test.js and spatialGatherCombo.test.js: real spatial workers in WASM
+// mode (spatialWorkerMicrobench's Predator mix), the gather shipped or a float32 one in lock step with a reference
 // (tests/bench/spatialGatherTolerance.mjs). Posts every frame's checksum of the neighbour rows and counters,
 // and the lock step's tally. Each thread has its own Grid statics.
 //
-// workerData: spatial, n, workers, frames; variant: null (the shipped gather alone), 'f32' or 'f32x4';
-// reference: 'shipped' or 'f32' (f32x4 against the scalar float32 kernel, strict); keep: whose rows stay;
+// workerData: spatial, n, workers, frames; variant: null (the shipped gather alone), 'f32', 'f32x4' or 'combo' (WS-10's
+// combination, tests/fixtures/wasm/spatialGatherCombo.wasm);
+// reference: 'shipped' or 'f32' (a variant against the scalar float32 kernel, strict); keep: whose rows stay;
 // edge: put candidates on their range edge first (frames then run without drift); mutant: the variant's
 // search range 2^-12 wider.
 import { parentPort, workerData } from 'node:worker_threads';
@@ -12,7 +13,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { Grid } from '../../src/core/grid.js';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
-import { lockstepGather, loadGatherF32, newGatherStats } from '../bench/spatialGatherTolerance.mjs';
+import { lockstepGather, loadGatherCombo, loadGatherF32, newGatherStats } from '../bench/spatialGatherTolerance.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
 
@@ -20,11 +21,12 @@ const { spatial, n, workers, frames, variant = null, reference = 'shipped', keep
 const k = await setupSpatialKernel({ n, workers, spatial, wasm: { spatialGather: true }, publishMemory: 'product' });
 const stats = newGatherStats();
 if (variant) {
-  const fns = await loadGatherF32(k.mem.memory);
+  const f32 = await loadGatherF32(k.mem.memory);
+  const fns = variant.startsWith('combo') ? await loadGatherCombo(k.mem.memory) : f32;
   const fn = fns[`gather_batch_${variant}`];
   const v = mutant ? (...a) => fn(...a.map((x, q) => (q === 13 ? x + 2 ** -13 : x))) : fn;
   for (const w of k.workers) {
-    lockstepGather(w, { reference: reference === 'f32' ? fns.gather_batch_f32 : null, variant: v, keep, stats, strict: reference === 'f32' });
+    lockstepGather(w, { reference: reference === 'f32' ? f32.gather_batch_f32 : null, variant: v, keep, stats, strict: reference === 'f32' });
   }
 }
 
