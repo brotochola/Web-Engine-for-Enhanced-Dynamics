@@ -1,4 +1,4 @@
-import { DirectionalWanderer, HandWanderer, TICK_INTERVAL, WORLD } from './directional/wanderer.js';
+import { BodyWanderer, DirectionalWanderer, HandWanderer, TICK_INTERVAL, WORLD } from './directional/wanderer.js';
 
 const { Scene, Camera } = WEED;
 
@@ -17,16 +17,25 @@ export const TURN = queryNumber('turnRate', 0.02);
 /** `?margin=`: DirectionalSprite.turnMargin in radians (default: the component's, a tenth of a step). */
 /** `?tickInterval=`: both arms tick every N frames (default 1), as Predator's civilians (4) and soldiers (6) do (E-364). */
 export const MARGIN = queryNumber('margin', -1);
+/**
+ * `?bodies=1` (WS-1, mode ds only): each wanderer has a body (physics on) and faces its velocity, so the facing pass's
+ * stand test runs, as in Predator's crowd; `?standing=` the share of them that stand for good (default 0, 0..1; 0.97 is
+ * Predator crowd's, E-597).
+ */
+export const BODIES = MODE === 'ds' && WEED.params?.get('bodies') === '1';
+export const STANDING = Math.min(1, Math.max(0, queryNumber('standing', 0)));
 
 export const stressSceneConfig = {
-  requested: { n: N, mode: MODE, turnRate: TURN, margin: MARGIN, tickInterval: TICK_INTERVAL },
+  requested: { n: N, mode: MODE, turnRate: TURN, margin: MARGIN, tickInterval: TICK_INTERVAL, bodies: BODIES, standing: STANDING },
 };
+
+const WANDERER = MODE === 'hand' ? HandWanderer : BODIES ? BodyWanderer : DirectionalWanderer;
 
 /**
  * DX-DIRSPRITE's owner scene: N civilians walk slow curves (no physics) and show the walk of the direction they move in.
  * With `?mode=ds` DirectionalSprite resolves them after the ticks; with `?mode=hand` each tick computes its octant and
- * calls setAnimation when it changes. The primary is logic (the pass runs there). Pre-render and Pixi draw the same
- * either way.
+ * calls setAnimation when it changes; with `?bodies=1` they move as bodies and `?standing=` of them stand. The primary
+ * is logic (the pass runs there). Pre-render and Pixi draw the same either way.
  */
 export class DirectionalSpriteStressScene extends Scene {
   static config = {
@@ -37,7 +46,7 @@ export class DirectionalSpriteStressScene extends Scene {
     spatial: { numberOfSpatialWorkers: 0, cellSize: 1024, maxNeighbors: 0, noLimitFPS: false },
     // ?tickInterval= (wanderer.js): past 1 the types tick every N frames, which needs staggered updates.
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false, staggeredUpdates: TICK_INTERVAL > 1 },
-    physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
+    physics: { enabled: BODIES, gravity: { x: 0, y: 0 }, noLimitFPS: false },
     particle: { maxParticlesPerThread: 0, decals: false },
     renderer: { backend: WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', noLimitFPS: false, ySort: false, maxVisibleRenderables: N },
     preRender: { skipCull: true, noLimitFPS: false },
@@ -50,20 +59,20 @@ export class DirectionalSpriteStressScene extends Scene {
     },
   };
 
-  static entities = [[MODE === 'hand' ? HandWanderer : DirectionalWanderer, N]];
+  static entities = [[WANDERER, N]];
 
   create() {
     Camera.setZoom(1);
     Camera.centerOn(WORLD.w / 2, WORLD.h / 2);
     const rng = globalThis.rng;
-    const Type = MODE === 'hand' ? HandWanderer : DirectionalWanderer;
     for (let i = 0; i < N; i++) {
-      Type.spawn({
+      const stands = BODIES && rng() < STANDING;
+      WANDERER.spawn({
         x: WORLD.w * rng(),
         y: WORLD.h * rng(),
         heading: rng() * Math.PI * 2,
         turn: (rng() * 2 - 1) * TURN,
-        pace: 0.5 + rng(),
+        pace: stands ? 0 : 0.5 + rng(),
         margin: MARGIN,
       });
     }
