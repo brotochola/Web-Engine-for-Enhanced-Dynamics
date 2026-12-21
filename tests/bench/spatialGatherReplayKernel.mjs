@@ -12,7 +12,8 @@
  * Browser module (chromeKernel.mjs calls run): capture first, then
  *   node tests/bench/spatialGatherSnapshot.mjs --config rebuild
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/spatialGatherReplayKernel.mjs --args '{"rounds":7}'
- * `extra` adds variants: { name: url } of another module's gather_batch (an older engine.wasm, say).
+ * `extra` adds variants: { name: url } of another module's gather_batch (an older engine.wasm, say), or
+ * { name: 'url#export' } of another export. `only`: the variants to run, by name (f64 always).
  * Reports per variant the median ms of a replayed frame (rounds alternate the variants) and, against f64, how many
  * candidate rows differ (a float32 range test may keep or drop a candidate on the edge: spatialGatherTolerance.mjs).
  */
@@ -45,7 +46,7 @@ function rows(memory, calls) {
   return out;
 }
 
-export async function run({ dir = '/tests/results/spatial-gather-snapshot', rounds = 7, frames = 20, warmup = 60, extra = {} } = {}) {
+export async function run({ dir = '/tests/results/spatial-gather-snapshot', rounds = 7, frames = 20, warmup = 60, extra = {}, only = null } = {}) {
   const meta = await (await fetch(`${dir}/calls.json`)).json();
   const bytes = new Uint8Array(await (await fetch(`${dir}/memory.bin`)).arrayBuffer());
   const memory = new WebAssembly.Memory({ initial: meta.pages, maximum: meta.pages, shared: true });
@@ -59,7 +60,11 @@ export async function run({ dir = '/tests/results/spatial-gather-snapshot', roun
     f32x4: test.gather_batch_f32x4,
     exact: exact.gather_batch_exact,
   };
-  for (const [name, url] of Object.entries(extra)) variants[name] = (await instantiate(url, memory)).gather_batch;
+  for (const [name, spec] of Object.entries(extra)) {
+    const [url, fn = 'gather_batch'] = String(spec).split('#');
+    variants[name] = (await instantiate(url, memory))[fn];
+  }
+  if (only) for (const name of Object.keys(variants)) if (name !== 'f64' && !only.includes(name)) delete variants[name];
   let stamp = meta.calls[0].args[ARG.stampFrame];
   const replay = (fn) => {
     stamp = (stamp % STAMP_MASK) + 1;
