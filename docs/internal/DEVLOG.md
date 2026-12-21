@@ -44,6 +44,13 @@ out of the kernel cost as much as computing them, so the page reads them where t
 at a time. It was 11 % faster in the dense case but a little slower with Boids in every run, and the whole spatial
 frame did not move. It was not kept.
 
+**Knowing who left the screen without asking everyone (WS-5).** onScreenEnter and onScreenExit used to ask the camera
+about every listener every frame, though almost nobody crosses the edge in a given frame. Now a kernel tests four ids
+at a time, in doubles with the camera's own arithmetic, and stops at the first one that crossed. JavaScript tells
+that one, the same hook in the same order, and asks the kernel to go on. The bytes that remember who was on screen
+moved into the engine's shared memory, so the kernel reads them where they are. With 350 000 listeners logic went
+from 8.3 to 2.4 ms a frame (−71 %).
+
 
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
 
