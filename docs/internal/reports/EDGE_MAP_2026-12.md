@@ -116,7 +116,7 @@ What the cells change:
 
 ## What the edges were spent on (the kit at the pin, GTX WebGL)
 
-At the pin the kit ran on four scenes before the map stopped for the barrio (the rest runs on current main, stage 4):
+At the pin the kit ran on four scenes before the map stopped for the barrio (the rest ran on current main: stage 4, at the end):
 
 - **animatedSprite** (210 000): pre-render is the last to finish in 91 % of frames, 738 ms/s busy:
   `persist_frame` 66 %, `persist_plain` 21 %, `collect_plain` 11 % (all WebAssembly). No garbage, all TurboFan.
@@ -131,4 +131,32 @@ these edges: logic's frame hand-off copies only what moved, in WebAssembly SIMD 
 E-699: bunnyMark's logic −18 % and −13 %), children under still parents and still bodies cost no copy (E-698, E-695),
 a still world's copy reads only its marks (E-701), pre-render stopped walking every row for a drawn pose (E-702),
 each column a line apart (E-691), Box2D's thread count by default half the logical CPUs (E-663), and a cached
-worldRect layer scrolls under a moving camera (E-703). The table is the pin's; stage 4's kit runs on current main.
+worldRect layer scrolls under a moving camera (E-703). The table is the pin's; stage 4's kit ran on current main (below).
+
+## Stage 4: the kit on current main (2026-12-21, GTX 1650, WebGL)
+
+The kit ran again at each GTX WebGL edge on main of 2026-12-21 (5cf4e786, before E-704), 23 scenes, with the capacity
+search first (the load column is that search's last good load). The rule (BACKLOG_END_PLAN, stage 4): a change only
+where one engine function in JavaScript holds the edge's worker; a WebAssembly kernel, Box2D or the scene's own code is
+written here and gets no row.
+
+| scene (load) | the edge | where the worker's time goes | what it got |
+|---|---|---|---|
+| nav (25 856 agents) | logic0 | `_isPendingRequestFresh` 58 %: a `performance.now()` per waiting agent | **E-704**: the frame's wall time. Logic −68 %, 25 856 → 101 888 agents |
+| particleEmit (6 550 shots) | renderer | `gpuParticleCalls._list` 63 %, `_look` 16 %: the ring's list rewritten and sent from the first call that ended | E-705 rejected: the list as a queue on the ring (E-674's item 3) moved nothing (−3.9 %, then +0.2 %), because a shot's muzzle calls (50 ms) end before older spark calls (up to 100 ms) |
+| tilemap (96 queriers), tilemapMap (256) | logic0 | `getTileId` 80 %, 1.58 million lookups a frame at about 7 ns each | nothing: no game asks that many (E-142 rejected, E-83 answered) |
+| lampShadow (83 500 walkers) | logic0 | the scene's `tick` 70 % | nothing: scene code |
+| depthSort (46 200 people) | logic0 | the scene's stroller 38 %, logic's tick dispatch 26 % | nothing: scene code and the per-entity call |
+| spawnStorm (storm 8 100) | logic0 | spread over the spawn path, nothing over 7 % | nothing (E-657 parked by the owner) |
+| boids (80 000) | spatial | `gather_batch_u32` 38 %, `rebuildOwnedRows` (JS) 27 %, `publish_batch_agg_u32` 22 % | the JS → WebAssembly plan |
+| bulletStorm (115 712) | misc | `bullet_tick_lean_slots32` 73 %, the pool's `_find*` scans (JS) 16 % | the JS → WebAssembly plan |
+| lampShadowLamps (3 444 lamps) | lighting | `stamp_light_range` 63 %, `stampLightOrder` (JS) 14 % | the JS → WebAssembly plan |
+| painterMove (300 000) | renderer | `reinsert_simd_inplace` 58 % | nothing: a SIMD kernel |
+| animatedSprite, bunnyMarkRoam(Sorted), keyedPack, painterSort | pre-render | `persist_*`, `collect_*`, `emit_rows`: 95 % or more in WebAssembly | nothing: SIMD kernels |
+| neighborAggregates, stationarySpatialWide | spatial | `gather_batch*`, `publish_batch*` | nothing: SIMD kernels |
+| ballsHeavy, freeBodies, predator, predatorHeavy, predatorNight | physics | Box2D's solver and island work, every pool thread busy | nothing here: Box2D |
+
+No scene made garbage a frame worth a collection (the most: logic0's 26 KB a frame in predator), and no function with
+self time deopted in the steady state. One tier note: `texRangeGl` (the GPU ring's texture upload) runs in Maglev,
+4 % of particleEmit's renderer. depthSort held 46 200 people here against 92 000 on WebGPU in the map: logic0 is its
+limit on both, by its p99 (19 ms) with the thread busy 558 ms a second, so the gap is the run's tail and not the backend.
