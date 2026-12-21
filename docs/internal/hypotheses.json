@@ -33345,10 +33345,12 @@
     {
       "date": "2026-12-20",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3046"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "kept-kernel",
       "id": "E-702",
       "area": "pre-render",
       "title": "Pre-render's _indexRows (N-678) walks every collected row each frame in JavaScript, so one entity whose halo, light, attached decoration or child needs its drawn pose costs an index of the whole queue: 7.9 ms a second in predatorCrowd (38 000 rows, about 0.13 ms a frame, 2.4 % of pre-render); the collect kernel could write the row of each entity as it writes the row",
@@ -61651,6 +61653,20 @@
         "02c7dd8a",
         "8917a37c",
         "3861efc6"
+      ]
+    },
+    {
+      "id": "R-3046",
+      "date": "2026-12-20",
+      "time": "23:37",
+      "timeFrom": "recorded",
+      "title": "The collect kernel writes the row index; _indexRows only in the first asking frame",
+      "verdict": "kept-kernel",
+      "text": "e702-lane: eb07b572 (tool: preRenderCollectWasmMicrobench --drawn 1 asks the last row entity's drawn pose after each collect, its bits in the hash) and c2d2a16a on 6594f868; main merged in at e41ed941 (E-695, E-698, E-701: the version files and engine.wasm, rebuilt); merged into main as b8dd6e9a. The collect kernel (wasm/preRenderCollect.c) stores rowOf[entity] = row beside each sprite and piece-root row it writes: queue_sprite and collect_roots a scalar store (wasm has no scatter), queue_run one v128 store for its four consecutive ids. _writeRenderable does the same for the rows the JS writes. The column is the collect's memory region collectRowOf (pre-render's _spriteRowOf, no longer grown), passed only in a frame after one that asked a drawn pose (_rowIndexAsked -> _rowIndexByKernel; O_ROW_OF 0 otherwise). _indexRows stays for the first asking frame; _drawnPose and _placeChildren check a row against the frame's count and its entity.\n\n- Premise (R-3036): predatorCrowd's pre-render gained _indexRows 0 -> 7.9 ms/s with N-678.\n- Node kernel (the agent's; preRenderCollectWasmMicrobench --variant wasm --layout engine, base eb07b572 against c2d2a16a, median of 3 to 5, the PC shared with sittings and the map): the index on top of the collect (collect with a drawn pose asked, minus the collect alone) 0.131 -> 0.022 ms at 38 357 rows of 76 000 (far50), 0.253 -> 0.046 at 76 000 (all), about 0.08 -> 0 at 38 000 (bunny); far10 (24 753 rows strewn over 250 000 entities) a tie, 1.462 -> 1.471 ms: the scattered stores miss the cache as the JS walk did. With no reader (BunnyMark), nothing measurable (far10 1.383 -> 1.383, bunny 250k 1.040 -> 0.972). Written in every frame, the store had cost the collect +10 % (bunny 38k), +12 % (bunny 250k), +5.8 % (far10) with nobody reading it: hence the condition, one loop-invariant test that measured free.\n- predatorCrowd without drawing (tests/bench/ci/sceneAb.mjs --a 4d4accca --b e41ed941 --pairs 3 --profile, Playwright's Chromium, crowd 2.5): _indexRows 8.5 -> 0.0 ms/s; collect_sprites_aloft 127.3 -> 131.2 (+3.9, the store, inside the noise: emit_rows, untouched, read 187.6 -> 196.0); pre-render busy 351.1 -> 352.0 ms/s, median 5.54 -> 5.55 ms. The JS walk is gone; the scene's total does not see it.\n- Drawn (runPredatorAbab --vs 4d4accca --hyp-rev e41ed941 --full-rev --pairs 4 --early, crowd=3.5, owner preRender, headed Chrome on the GTX 1650): NEUTRAL. pre-render 8.408 -> 7.665 ms (-4.9 %, 2 of 4 pairs worse, cv 14/10 %); the battles differed (AWAKE_COUNT -39 %), physics and spatial not judged; renderer +3.8 % (3/4, cv 14 %), not blocking, code it does not touch.\n- Tests: drawn poses Object.is-equal to their rows from a stale index (preRenderCollectWasm, pieceRootsCollectWasm), the sprite, halo, decoration parent and light through the real kernel over two frames (partsDrawnWithSprite); ASan (tests/asan/runAsan.mjs preRenderCollect): 29 cases, 970 calls, every group passed. Suites on the merged lane (= main's tree after the merge): lint 0, test:node 5 351 pass (4 skipped), test:demos 228; functionSizes: no function past the 460-byte inline limit.\nKept as a kernel change: the per-frame JS walk of every row is gone, its kernel cost about a fifth of the walk's where rows are dense; the scenes measured do not see 0.1 ms a frame.",
+      "commits": [
+        "eb07b572",
+        "c2d2a16a",
+        "b8dd6e9a"
       ]
     }
   ],
