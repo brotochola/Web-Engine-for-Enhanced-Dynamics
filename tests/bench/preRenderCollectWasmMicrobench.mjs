@@ -29,9 +29,11 @@
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderCollectWasmMicrobench.mjs --variants js,wasm --rounds 5
  *   node tests/bench/preRenderCollectWasmMicrobench.mjs --variant wasm [--scale 0.1] [--sprites n] [--skew 1]
- *     [--layout engine] [--cases bunny,holes] [--output path]
+ *     [--layout engine] [--cases bunny,holes] [--drawn 1] [--output path]
  *
- * --cases times those cases alone (all of them by default).
+ * --cases times those cases alone (all of them by default). --drawn 1 (E-702): after each collect, one entity's drawn pose
+ * (preRenderWorker.js _drawnPose, the last row's entity), as a frame with one light, halo, attached decoration or child
+ * asks it: what finding an entity's row of this frame costs on top of the collect.
  */
 import { Query } from '../../src/core/query.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -49,6 +51,7 @@ const SKEW = Number(ARGS.skew ?? 0) === 1;
 // --layout engine (E-691): each column where a scene keeps it, by this tree's layouts (preRenderCollectKernel.mjs
 // engineOffsets), so the same command in two trees times their layouts. --cases runs only the cases named.
 const ENGINE = ARGS.layout === 'engine';
+const DRAWN = Number(ARGS.drawn ?? 0) === 1;
 
 const CASES = {
   bunny: { skipCull: true, rot: 0, zoom: 1, world: 1, list: true },
@@ -162,13 +165,22 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   Query.queryActiveEntities = () => (c.list ? ids.subarray(0, listLength) : noList);
   const k = await bindCollect(m);
 
+  // --drawn 1: the drawn pose of the last row's entity, after the collect.
+  const drawnOut = new Float64Array(5);
+  const drawn = () => {
+    const n = pre._renderableCount;
+    pre._drawnPose(n > 0 ? pre._renderableIndex[n - 1] : 0, drawnOut);
+  };
   /** One collect of the first `items` entities into an empty collector. */
   const sized = (items, fn) => {
     pre._renderableCount = 0;
+    // resetFrameCounters' reset of the rows indexed for _drawnPose, in a tree whose worker keeps that count (N-678).
+    if (pre._rowsIndexedTo !== undefined) pre._rowsIndexedTo = 0;
     pre.visibleEntitiesCount = 0;
     listLength = Math.min(items, ids.length);
     pre.globalEntityCount = items;
     fn();
+    if (DRAWN) drawn();
     pre.globalEntityCount = N;
     listLength = ids.length;
     return pre._renderableCount;
@@ -178,8 +190,10 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   const hash = () => {
     let x = 2166136261;
     const n = pre._renderableCount;
-    for (const a of [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs]) {
-      const bytes = new Uint8Array(a.buffer, a.byteOffset, n * a.BYTES_PER_ELEMENT);
+    const columns = [v.oY, v.oType, v.oIndex, v.oX, v.oPy, v.oRc, v.oRs];
+    if (DRAWN) columns.push(drawnOut);
+    for (const a of columns) {
+      const bytes = new Uint8Array(a.buffer, a.byteOffset, a === drawnOut ? a.byteLength : n * a.BYTES_PER_ELEMENT);
       for (let i = 0; i < bytes.length; i++) x = Math.imul(x ^ bytes[i], 16777619) >>> 0;
     }
     return Math.imul(x ^ pre.visibleEntitiesCount, 16777619) >>> 0;
@@ -206,7 +220,7 @@ async function main() {
       tier = await warmWasm(fn, () => run(64));
     }
     else warmNormalCompile(() => run(64));
-    cases[name] = timeIt(`preRender collect ${variant} ${name} (${N} sprites, ${queued} queued)`, () => run(), { iterations: 20, warmup: 5 });
+    cases[name] = timeIt(`preRender collect ${variant} ${name}${DRAWN ? ' + drawn pose' : ''} (${N} sprites, ${queued} queued)`, () => run(), { iterations: 20, warmup: 5 });
     cases[name].queued = queued;
   }
   const report = {
@@ -215,6 +229,7 @@ async function main() {
     functions: ['collectVisibleEntitiesJs', 'PreRenderWorker.collectVisibleEntities', 'preRenderCollect.collect_sprites', 'preRenderCollect.collect_sprites_turned'],
     n: N,
     layout: ENGINE ? 'engine' : SKEW ? 'skew' : 'lines',
+    drawn: DRAWN,
     seed: 0xb0b,
     checksum,
     wasmTier: tier,
