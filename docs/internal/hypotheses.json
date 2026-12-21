@@ -33457,10 +33457,12 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3058"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "dropped",
       "id": "E-707",
       "area": "pre-render",
       "title": "emit_rows writes four plain sprite rows at a time when the camera moves (pre-render; on record: emit_rows 25-30 % of pre-render's step in Predator, emit + collect about 80 % in the roaming sprite scene, R-2947)",
@@ -33537,10 +33539,12 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3060"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "blocked",
       "id": "E-712",
       "area": "pre-render",
       "title": "Pre-render places the children of drawn parents in a kernel (pre-render; logic's walk is already SIMD, N-711: 69.5 to 19.0 us per 4 000 children; stops after the premise for a design review)",
@@ -33553,10 +33557,12 @@
     {
       "date": "2026-12-21",
       "refs": [],
-      "records": [],
+      "records": [
+        "R-3059"
+      ],
       "result": "",
       "kind": "speed",
-      "status": "open",
+      "status": "dropped",
       "id": "E-713",
       "area": "pre-render",
       "title": "LiquidFun's particles off the screen are culled four at a time (pre-render; no number on record)",
@@ -62004,6 +62010,36 @@
       "title": "WS-1 premise: today's facing pass 0.255 ms at 40 000 and 1.407 ms at 200 000 entities (cold), Gate 1 passed",
       "verdict": "note",
       "text": "**Premise (Gate 1 passed).** Today's facing pass (E-597's stand test before each resolve, `stand5`) against the crowd\nresolved whole (`ds4still`) and the floor of a pass that reads one column (`still3`), 31 entities of 32 standing, columns\nout of cache (`--cold`), Node, this PC, 2026-12-21 14:21:\n\n| ms a frame | 40 000 | 200 000 |\n| --- | --- | --- |\n| ds4still (everyone resolved) | 0.992 | 5.239 |\n| stand5 (today's pass) | **0.255** (6.4 ns an entity) | **1.407** (7.0 ns) |\n| still3 (one column's floor) | 0.160 | 0.823 |\n\n`node tests/bench/directionalSpriteMicrobench.mjs --n 40000 --cold --cases ds4still,stand5,still3` (and `--n 200000`).\nAt 200 000 entities the pass is 1.4 ms a frame, past the 0.3 ms bar; on record it is 18-22 % of logic's step in a\nPredator trace (2026-12-14). The owner scene the plan names (directionalSpriteStressScene) has no physics, so no entity\ntakes the stand test there: its tools commit adds `?bodies=1&standing=0.97` (each wanderer a body, 97 % standing for\ngood, as Predator crowd's)."
+    },
+    {
+      "id": "R-3058",
+      "date": "2026-12-21",
+      "time": "15:10",
+      "timeFrom": "recorded",
+      "title": "WS-2 premise: emit_rows' plain runs are 11.9 % of rows (bunny mix) and 0.0 % (Predator mix), under Gate 1's 50 %; dropped",
+      "verdict": "dropped",
+      "text": "Gate 1 failed on the share: rows in a plain run are 11.9 % in the bunny mix and 0.0 % in Predator's, where the plan needs 50 % in one mix. Dropped before any kernel.\n\n- Today's cost (wasmKeyedSkip, the shipped variant, Node, 3 processes, medians): bunny mix (bunnyMarkRoam at its defaults) 36 048 rows, 0.809 ms a frame (22.45 ns a row); Predator mix 13 462 rows, 0.347 ms (25.75 ns a row). The cost half of Gate 1 holds.\n- Plain-run share, counted greedily (an upper bound): rows i..i+3 with consecutive ids, one sheet and animation, not animated, no repeat, keyed flags 0. Bunny 11.9 %, Predator 0.0 %. At 11.9 % the ceiling is about 0.1 ms a frame in the bunny mix, even if those rows cost nothing.\n- Why the share is low:\n  - A moving camera over bunnies placed at random keeps about 36 % in view, so four consecutive ids are rarely all drawn (keyedPack ?pan=1 keeps about 16 %).\n  - Predator's people are animated, and its props alternate four textures by id (i % 4).\n  - Scenes that keep everything in view have a still camera, whose frames already take the persist path's runs of four (E-609).\n- Tools: ade63e02 (preRenderEmitWasmMicrobench --mix bunny; each mix's plain-run share and ns a row). Predator's checksums are unchanged (3368104781 at --scale 0.1, 3472289925 for wasmKeyedSkip). js and wasm write the same bytes on the bunny mix (4269979789).\n\nWhy: too few rows sit in a run of four for a four-wide path to pay for its run test.",
+      "commits": [
+        "ade63e02"
+      ]
+    },
+    {
+      "id": "R-3059",
+      "date": "2026-12-21",
+      "time": "15:10",
+      "timeFrom": "recorded",
+      "title": "WS-8 premise: 0.0 % of liquidFunStressScene's particles are off screen (gate 30 %); the cull's rejects cost 0.035 ms at most; dropped",
+      "verdict": "dropped",
+      "text": "Gate 1 failed: in liquidFunStressScene 0.0 % of the particles are off screen (12 753 of 12 753 drawn), where the gate needs 30 %. Dropped before any kernel.\n\n- The scene: runIntegratedWorkerBenchmark --src, headless Chrome, 1920 x 1080, 3 s warm-up, 5 s window. Pre-render VISIBLE_PARTICLES 12 753, STEP_MS 1.219 ms (COLLECT 0.625, EMIT 0.457). The camera is fixed (zoom 0.25 on (2000, 1750)): the view spans x -1 840..5 840 and y -410..3 910, and the walls keep the fluid in x 200..4 800, y 200..2 600. ?water=1.5 only makes the block taller, still in view (0 % by the geometry; not run).\n- The loop on the real worker (workerHarness, collectVisibleLiquidFun with collectRenderable, timeIt 200 x 7, Node; a scratch script, not committed):\n\n  | Case | Kept | ms a frame |\n  | --- | --- | --- |\n  | the scene's camera | 12 753 | 0.219 |\n  | every particle off screen | 0 | 0.035 (2.7 ns a reject) |\n  | 64 % off | 4 593 | 0.102 |\n\n- The kernel would only skip rejects. The time of the kept ones is collectRenderable's JavaScript, which the plan's kernel leaves as it is.\n\nWhy: the scene draws every particle, so a four-wide cull has nothing to reject, and the whole reject cost at that count (0.035 ms or less) is under any bar."
+    },
+    {
+      "id": "R-3060",
+      "date": "2026-12-21",
+      "time": "15:10",
+      "timeFrom": "recorded",
+      "title": "WS-7 premise: _placeChildren 0.28 ms and _composeChildren 0.36 ms at 12 000 children (27 % of pre-render's 2.36 ms step in parentStressScene); blocked: the design waits for review",
+      "verdict": "note",
+      "text": "# WS-7 — Pre-render places the children of drawn parents in a kernel (pre-render)\n\n**Verdict: note; status `blocked` (\"waits for review\").** Gate 1 passes: at parentStressScene's load (12 000 children)\n`_placeChildren` costs 0.28 ms and `_composeChildren` 0.36 ms a frame, 0.64 ms together, 27 % of pre-render's step in\nthe scene (2.36 ms); each alone is over 5 % of it. As the plan says, the item stops here for a design review. Nothing\nwas built; no commit on ws/prerender belongs to this item.\n\n## Premise (2026-12-21, 14:59, this PC, under the shared lock, on AC power)\n\n- `node tests/bench/placeChildrenMicrobench.mjs --children 12000` (Node, the real worker, 12 000 children of one parent\n  re-placed every call), three processes: **0.2847 / 0.2756 / 0.2801 ms** a frame (median 0.280 ms, 23 ns a child).\n- `_composeChildren` on the same world (a scratch script on the bench's `setupPlaceChildren`, not committed: three\n  rounds of `timeIt`, 200 iterations, 7 reps): **0.357 / 0.351 / 0.364 ms** (median 0.357 ms, 30 ns a child); the same\n  script's `_placeChildren`: 0.288 / 0.292 / 0.281 ms.\n- `parentStressScene.js` at its defaults (3 000 bodies × 4 linked children, zoom 0.5), headless Chrome, `--src`, 3 s\n  warm-up, 5 s window: `MSYS_NO_PATHCONV=1 node tests/bench/runIntegratedWorkerBenchmark.mjs --src --scene\n  /tests/bench/stressScenes/parentStressScene.js --scene-export ParentStressScene --warmup-ms 3000 --duration-ms 5000`:\n  **pre-render STEP_MS 2.356 ms** (COLLECT_MS 0.848, EMIT_MS 0.359, queue 12 198 rows), logic 2.329, physics 1.379.\n  The parents are bodies, so with a logic frame held every child is composed and re-placed every frame.\n- Share: compose 0.357 / 2.356 = 15 %, place 0.280 / 2.356 = 12 %, both 27 % (Node bench times against a Chrome step:\n  an estimate of the share, not a trace).\n\n## Design questions the plan asks, for the review\n\n### Memory at 600 000 entities\n\n| What | Today (JS, allocated at the first child) | Bytes an entity | At 600 000 |\n| --- | --- | --- | --- |\n| `_childPose` (x, y, rotC, rotS: what `_displayPose` gives a child) | Float64Array n × 4 | 32 | 19.2 MB |\n| `_childTurn` (localRotation, its cos, its sin) | Float64Array n × 3 | 24 | 14.4 MB |\n| `_childLocal` (localX, localY, localZ compose took) | Float64Array n × 3 | 24 | 14.4 MB |\n| subtotal in doubles | | **80** | **48.0 MB** |\n| the same in float32 | | 40 | 24.0 MB |\n| `_childMark` (u8) + `_childMarked` (i32 list) | | 5 | 3.0 MB |\n| N-714's held local poses (`buffers.captureLocals`: 3 slots × 5 columns × 4 B, outside the block today, R-3030) | | 60 | 36.0 MB |\n\nA kernel reads only the engine block, whose size is fixed when the scene is made (inside Box2D's memory with physics,\nunder its 2 GB). So the three arrays (48 MB in doubles, 24 MB in floats, plus 3 MB of marks) would be reserved in every\nscene sized for 600 000 entities, children or not (today they cost nothing until a child exists), each column a line\napart (E-691). The children under a body read N-714's held local poses, which live outside the block on purpose:\nthose are exactly the children re-placed every frame (all 12 000 in parentStress), so the kernel needs them too: another\n36 MB in the block, or the kernel hands every child under a body back to JavaScript and saves nothing where the cost\nis. Total in the block: about 87 MB at 600 000 entities in doubles, 63 MB with float32 poses.\n\n### float32 or bit-identical? (N-700 and N-714 read)\n\n- N-700 (a body-less child drawn at physics' copy, a frame off its parent) and N-714 (a child under a body drawn 1–2\n  ticks ahead with the live local pose) were about which pose and which frame the loop reads, not about rounding. Any\n  deterministic arithmetic keeps those fixes: the same inputs give the same row bits frame after frame.\n- Today's JavaScript composes in doubles from float32 words and rounds once per stored float32 (`_childPose` stays\n  double). A float32 kernel (each operation rounded) writes rows that differ from today's by an ulp for some children:\n  rule 7's parity test fails by design, so float32 is a change of behaviour to decide, not a port. A port bit for bit\n  needs doubles (`f64x2`, two lanes a step), the same operations in the same order (`-ffp-contract=off`), `f64.sqrt`\n  for `_displayPose`'s renormalize (IEEE, as `Math.sqrt`), and V8's `Math.cos`/`Math.sin` to the bit for the turn cache\n  (`wasm/fdlibmSincos.h` is musl's fdlibm in doubles; equality with V8's on random angles is unproven; or the kernel\n  hands a changed localRotation back to JavaScript, which fills the cache and calls again, as childCompose.c does with\n  orphans).\n- One thing to settle before choosing (from reading, not measured): logic's walk (`wasm/childCompose.c`, N-711)\n  composes in floats, operation by operation, with its own `sincos4f`. With a logic frame held, the collect writes a\n  child's row from the capture (logic's float pose), and `_placeChildren` rewrites a child under a body from the body's\n  latched pose in doubles. When the body rests and its latched pose is the pose logic composed from, the two sums can\n  differ by an ulp: then `moved` is set and `_collectSame` cleared in a frame where nothing moved, and a still scene with\n  children under bodies would never keep Pixi's frame. A float kernel in childCompose.c's exact order would agree with\n  logic's row to the bit there. The test that settles it: a child under a resting body through the worker\n  (`workerHarness.mjs`), two frames with a held logic frame, `_collectSame` on the second.\n\n### What C would need\n\n- In the block already: the child list and its counts (N-711's `childWalk` region; the seqlock check stays in\n  JavaScript around the call), `Transform.parent` / `active` / the capture slot Transform points at, `RigidBody.active`,\n  Box2D's latched and previous pose generations, the collector's rows (`cIndex`, `cType`, the queue's pose columns) and\n  the row index (`collectRowOf`, E-702).\n- New in the block: `_childPose`, `_childTurn` (or logic's float cos/sin cache, if floats are chosen), `_childLocal`, the\n  marks and their list, and N-714's held local poses with their frame column.\n- `_displayPose` in C: `poseRotationLive` on both generations, the lerp by `_poseAlpha` (a per-frame double in the\n  table) and the renormalize, the child branch (a parent that is itself a child reads `_childPose`), else Transform.\n  `_drawnPose`: the parent's collected row when the row index says so, else `_displayPose` and its z.\n- The order: the list puts a parent before its children and a grandchild reads its parent's new row in the same pass,\n  so four lanes only for four entries none of which is another's parent (childCompose.c's \"plain\" group test); the\n  rest one at a time.\n- The writes after a compare (`px[r] === fround(x)` and the four others) per lane; the z and turn words or-ed for\n  `_poseSeen`; `moved` in a results word. A moved row under Y-sort needs `_storeEntitySortY`: the collect kernel's\n  MODE_SORT_Y code (preRenderCollect.c) shared through a header; a type-6 row (Adobe/.lpc root) back to JavaScript.\n- Gain to expect, for the review: N-711's ratio (69.5 → 19.0 µs per 4 000 children in floats, SIMD) on 0.64 ms would be\n  about 0.45 ms of pre-render's 2.36 ms at 12 000 children; in doubles (two lanes) and with `_displayPose`'s\n  interpolation, less.\n\n## Why, in one sentence\n\nThe two passes cost 27 % of pre-render's step at parentStress's load, but a kernel needs 48–87 MB more of the fixed\nengine block at 600 000 entities and a decision on doubles (bit-identical to today) against floats (logic's arithmetic,\npossibly the better still frame), which is the owner's or the supervisor's to make."
     }
   ],
   "leads": [

@@ -46,7 +46,7 @@ INLINE v128_t four16(const uint16_t *p) {
   return wasm_u32x4_extend_low_u16x8(wasm_v128_load64_zero(p));
 }
 
-/* Four ids at a time in SIMD (a scalar form, one id at a time, was 17 to 45 % slower in Chrome: WS-1's record). */
+/* Four ids at a time in SIMD (a scalar form, one id at a time, took 14 to 50 % longer in Chrome where entities stand: WS-1's record). */
 __attribute__((export_name("facing_stand_scan"))) uint32_t facing_stand_scan(const uint32_t *t, uint32_t count) {
   const uint32_t *ids = PTR(uint32_t, F_IDS);
   uint32_t *out = PTR(uint32_t, F_OUT);

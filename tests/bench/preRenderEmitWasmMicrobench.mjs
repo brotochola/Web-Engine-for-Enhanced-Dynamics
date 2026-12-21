@@ -29,6 +29,13 @@
  * props; shadow casters on every sprite; Y-sort on. (The 10 200 grass blades the emit wrote rows for until DX-GPUDECO
  * are drawn from the decorations' copy since; the queue keeps their room.)
  *
+ * `--mix bunny` (WS-2): bunnyMarkRoamStressScene's mix instead, at its defaults: 100 000 one-frame bunnies of one
+ * texture (no animation, anchor 0.5, a tint each, the sprite's own scale 1), spread over a world four views large, no
+ * ShadowCaster (its columns unbound, as in a scene without the component), the queue sized as the scene sizes it; the
+ * collector holds the bunnies in the view and its cull margin (preRender.cullingRatio 0.1 a side), in id order, as the
+ * collect lists them. Every mix prints the share of its rows that sit in a plain run (WS-2's four rows: sprites of
+ * consecutive ids, one texture and animation, not animated, no repeat, the same inherit), counted on the collector.
+ *
  * One variant per process, through runKernelVariants.mjs, which rejects a variant whose checksum
  * differs; without --variant it times WEED_KERNEL_VARIANT when set, else wasm, the shipped kernel (runKernelsVsRev.mjs passes
  * no --variant, so `WEED_KERNEL_VARIANT=wasmKeyedSkip node tests/bench/runKernelsVsRev.mjs --vs <rev> --only preRenderWorker`
@@ -36,7 +43,8 @@
  * (frame, clock, last texture, bounds) after each of 45 frames, and for the keyed variants the key column.
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderEmitWasmMicrobench.mjs --variants js,wasm --rounds 5
- *   node tests/bench/preRenderEmitWasmMicrobench.mjs --variant wasm [--scale 0.1] [--output path]
+ *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderEmitWasmMicrobench.mjs --variants wasmKeyedSkip -- --mix bunny
+ *   node tests/bench/preRenderEmitWasmMicrobench.mjs --variant wasm [--mix predator|bunny] [--scale 0.1] [--output path]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,15 +74,24 @@ const KERNEL_URL = pathToFileURL(path.join(repoRoot, 'src/wasm/engine.wasm'));
 // --scale shrinks every count (a cache-resident population, a diagnostic; the verdict is at 1).
 const ARGS = parseArgs();
 const SCALE = Number(ARGS.scale ?? 1);
-const N = Math.round(17600 * SCALE);
-const PEOPLE = Math.round(16000 * SCALE);
+const MIX = String(ARGS.mix ?? 'predator');
+if (MIX !== 'predator' && MIX !== 'bunny') throw new Error(`unknown mix ${MIX}`);
+const BUNNY = MIX === 'bunny';
+const N = Math.round((BUNNY ? 100000 : 17600) * SCALE);
+const PEOPLE = BUNNY ? 0 : Math.round(16000 * SCALE);
 const SPRITES_ON_SCREEN = 13500 / 17600;
 // The queue's capacity: Predator's auto value (computeAutoMaxVisibleRenderables: 42 601 entity slots,
 // 10 000 particles, 20 000 decorations, 2 × 2 048 bullet rows, 42 601 glow slots). --max-items
-// changes it; a power of two spaces the float columns a multiple of 4 KB apart, and they alias.
-const MAX_ITEMS = Number(ARGS['max-items'] ?? Math.max(1024, Math.round(119298 * SCALE)));
-const WORLD_W = 12000;
-const WORLD_H = 8000;
+// changes it; a power of two spaces the float columns a multiple of 4 KB apart, and they alias. The bunny mix: the
+// scene's maxVisibleRenderables (min(bunnies, ceil(bunnies x view x 3) + 1 024)).
+const MAX_ITEMS = Number(ARGS['max-items'] ?? Math.max(1024, BUNNY ? Math.min(N, Math.ceil(N * 0.25 * 3) + 1024) : Math.round(119298 * SCALE)));
+// The bunny mix's world: bunnyMarkRoamStressScene's at ?view=0.25 (1920 / sqrt(0.25) x 1080 / sqrt(0.25)).
+const WORLD_W = BUNNY ? 3840 : 12000;
+const WORLD_H = BUNNY ? 2160 : 8000;
+/** The bunny mix's cull box: a 1920 x 1080 view on the world's centre at zoom 1, 10 % of the canvas a side. */
+const BUNNY_VIEW = { minX: 960 - 192, maxX: 960 + 1920 + 192, minY: 540 - 108, maxY: 540 + 1080 + 108 };
+/** The bunny mix's texture: the props sheet's 32 x 40 one-frame state (bunny.png is 26 x 37). */
+const BUNNY_STATE = 3;
 const DT = 1000 / 60;
 const FRAMES = 45;
 const SHEETS = 7;
@@ -290,7 +307,33 @@ export async function setupEmitKernel(opts = {}) {
   const idle = ['idle_up', 'idle_left', 'idle_down', 'idle_right'].map((a) => tex.names.indexOf(a));
   const hurt = tex.names.indexOf('hurt');
   const frameIndex = worker.entityFrameIndex;
-  for (let i = 0; i < N; i++) {
+  if (BUNNY) {
+    for (let i = 0; i < N; i++) {
+      Transform.x[i] = rng() * WORLD_W;
+      Transform.y[i] = rng() * WORLD_H;
+      Transform.rotC[i] = 1;
+      Transform.rotS[i] = 0;
+      sr.active[i] = 1;
+      sr.renderVisible[i] = 1;
+      sr.scaleX[i] = 1;
+      sr.scaleY[i] = 1;
+      sr.alpha[i] = 1;
+      sr.tint[i] = (rng() * 0xffffff) | 0;
+      sr.anchorX[i] = 0.5;
+      sr.anchorY[i] = 0.5;
+      sr.inheritTransformRotation[i] = 1;
+      sr.spriteRotC[i] = 1;
+      sr.spriteRotS[i] = 0;
+      sr.spritesheetId[i] = tex.propSheet;
+      sr.animationState[i] = BUNNY_STATE;
+      sr.isAnimated[i] = 0;
+      sr.animationSpeed[i] = 0.2;
+      sr.animationRate[i] = clockRate(0.2);
+      sr.loop[i] = 1;
+      ShadowCaster.active[i] = 0;
+    }
+  }
+  for (let i = BUNNY ? N : 0; i < N; i++) {
     const person = i < PEOPLE;
     Transform.x[i] = 8 + rng() * (WORLD_W - 16);
     Transform.y[i] = 8 + rng() * (WORLD_H - 16);
@@ -346,8 +389,12 @@ export async function setupEmitKernel(opts = {}) {
   const qZ = worker.renderQueueZ;
   let count = 0;
   let sprites = 0;
+  const inView = BUNNY
+    ? (i) => Transform.x[i] > BUNNY_VIEW.minX && Transform.x[i] < BUNNY_VIEW.maxX
+      && Transform.y[i] > BUNNY_VIEW.minY && Transform.y[i] < BUNNY_VIEW.maxY
+    : () => rng() < SPRITES_ON_SCREEN;
   for (let i = 0; i < N; i++) {
-    if (rng() >= SPRITES_ON_SCREEN) continue;
+    if (!inView(i)) continue;
     cType[count] = 0;
     cIndex[count] = i;
     cY[count] = Math.round(Transform.y[i]) * DECORATION_Y_SORT_SCALE;
@@ -358,6 +405,7 @@ export async function setupEmitKernel(opts = {}) {
     count++;
     sprites++;
   }
+  const plainShare = plainRunShare(cType, cIndex, count, frameIndex, tex.meta);
 
   // The kernel's tables: flat copies of the worker's texture metadata.
   const meta = tex.meta;
@@ -384,8 +432,9 @@ export async function setupEmitKernel(opts = {}) {
     t[k] = value;
   };
   const tables = TEXTURE_REGION ? [] : ['tProxy', 'tFrameCount', 'tFrameStart', 'tFrameW', 'tFrameH'];
+  // The bunny mix has no ShadowCaster: its slots stay 0, as the client leaves them for a scene without it.
   for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aLastTex', ...tables, 'rWarns', 'rForeign', 'rCounts',
-    ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS)]) {
+    ...Object.keys(SPRITE_COLUMNS), ...(BUNNY ? [] : Object.keys(CASTER_COLUMNS))]) {
     at(name, regions[name].byte);
   }
   if (textureSlots !== null) for (const [slot, value] of Object.entries(textureSlots)) at(slot, value);
@@ -483,9 +532,48 @@ export async function setupEmitKernel(opts = {}) {
   }
 
   return {
-    worker, count, sprites, source, emitJs, emitWasm, emitRows, hashFrame,
+    worker, count, sprites, source, emitJs, emitWasm, emitRows, hashFrame, plainShare,
     declined: () => declined, tableByte: regions.table.byte,
   };
+}
+
+/**
+ * WS-2's premise: the share of the collector's rows that sit in a plain run, taken greedily from row 0 (an upper bound
+ * for a walk that backs off after a failed try). A run is four rows i .. i + 3 of sprites of ids e .. e + 3, none
+ * animated nor repeating, of one sheet and animation that the tables know, each frame under its animation's count, all
+ * four with the same inherit. The keyed flags (0 for all after the first frame: nothing here calls a setter), the
+ * last texture (the one computed, from the second frame on) and the statics decision (one per frame on these mixes)
+ * hold for every row of either mix, so they leave the count.
+ */
+function plainRunShare(cType, cIndex, count, frameIndex, meta) {
+  const sr = SpriteRenderer;
+  const plain = (i) => {
+    const e = cIndex[i];
+    const sheet = sr.spritesheetId[e];
+    const anim = sr.animationState[e];
+    const g = meta.proxyToGlobalAnim[sheet]?.[anim];
+    if (g === undefined || g < 0 || g >= meta.animationFrameCount.length) return false;
+    const frames = meta.animationFrameCount[g];
+    for (let k = 0; k < 4; k++) {
+      const id = e + k;
+      if (cType[i + k] !== 0 || cIndex[i + k] !== id) return false;
+      if (sr.isAnimated[id] !== 0 || sr.repeatX[id] !== 0 || sr.repeatY[id] !== 0) return false;
+      if (sr.spritesheetId[id] !== sheet || sr.animationState[id] !== anim) return false;
+      if (sr.inheritTransformRotation[id] !== sr.inheritTransformRotation[e] || frameIndex[id] >= frames) return false;
+    }
+    return true;
+  };
+  let inRuns = 0;
+  let i = 0;
+  while (i < count) {
+    if (count - i >= 4 && plain(i)) {
+      inRuns += 4;
+      i += 4;
+    } else {
+      i++;
+    }
+  }
+  return count > 0 ? inRuns / count : 0;
 }
 
 function hashBytes(h, bytes) {
@@ -536,11 +624,13 @@ async function main() {
   const cases = {
     emit: timeIt(`preRender emit ${variant} (${k.sprites} sprites)`, emit, { iterations: 20, warmup: 10 }),
   };
+  const nsPerRow = 1e9 / cases.emit.opsPerSec / k.count;
   const report = {
     feature: 'preRender-emit-wasm',
     variant,
+    mix: MIX,
     functions: ['PreRenderWorker.emitSpriteQueue', 'preRenderEmit.emit_rows'],
-    rows: { sprites: k.sprites },
+    rows: { sprites: k.sprites, plainRunShare: k.plainShare, nsPerRow },
     checksum,
     declined: k.declined(),
     wasmTier: tier,
@@ -548,7 +638,7 @@ async function main() {
     cases,
   };
   if (args.output) writeReport(String(args.output), report);
-  else console.log(`checksum ${checksum} rows ${k.count} (${k.sprites} sprites)${tier ? ` tier ${tier}` : ''} emit ${cases.emit.opsPerSec.toFixed(1)} ops/s`);
+  console.log(`${MIX}: checksum ${checksum} rows ${k.count} (${k.sprites} sprites, ${(100 * k.plainShare).toFixed(1)} % in plain runs)${tier ? ` tier ${tier}` : ''} emit ${cases.emit.opsPerSec.toFixed(1)} ops/s, ${nsPerRow.toFixed(2)} ns a row`);
 }
 
 if (isCli(import.meta.url)) await main();
