@@ -72,6 +72,10 @@ In the next release (since v0.23.0):
   drifting camera, GPU time a frame: Radeon iGPU WebGL 15.1 → 10.9 ms (−28 %), WebGPU 14.8 → 10.0 ms (−32 %); GTX
   1650 WebGL 4.6 → 3.7 ms, with the floor's 2.1–2.6 ms draw gone. A zoom, a roll or a layer that changes every frame
   keeps the old rule. No API change.
+- **Fixed: on WebGPU a picture's rectangle went up at the picture's top left** (N-723). `Layer.updateTexture` with a
+  rectangle (and a compute layer's picture uploads) wrote it at (0, 0) of the picture on WebGPU: lpcBlast and
+  Blastforge with `?backend=webgpu` drew each explosion's scorch in blocks at the world's top left. WebGL and
+  whole-picture uploads were right. No API change.
 
 In v0.23.0 (since v0.22.0):
 
