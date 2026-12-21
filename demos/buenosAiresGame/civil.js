@@ -429,7 +429,23 @@ const PISTOL_AIM = actionId('pistol_aim');
 const PISTOL_SHOOT = actionId('pistol_shoot');
 
 const _way = { x: 0, y: 0 };
-const _street = { x: 0, y: 0 };
+/** A flowfield's direction, filled by NavGrid.sampleStaticFlowfield: [0] x, [1] y. */
+const _street = new Float64Array(2);
+
+/**
+ * The flowfields the people sample every tick, by handle, not by name: WALK_FIELDS' by their number, then the
+ * streets' ('calles', at STREETS_FIELD). A handle is this thread's and lasts until the scene unloads, so Civil's class
+ * field (fieldHandles) fills the table on every logic worker's copy of a Civil, on each load.
+ */
+const FIELD_HANDLES = new Int32Array(WALK_FIELDS.length + 1).fill(-1);
+const STREETS_FIELD = WALK_FIELDS.length;
+
+/** This thread's handles into FIELD_HANDLES (Civil's class field asks for them). */
+function lookUpFieldHandles() {
+  for (let k = 0; k < WALK_FIELDS.length; k++) FIELD_HANDLES[k] = NavGrid.getStaticFlowfieldHandle(WALK_FIELDS[k]);
+  FIELD_HANDLES[STREETS_FIELD] = NavGrid.getStaticFlowfieldHandle('calles');
+  return FIELD_HANDLES;
+}
 const _flee = { x: 0, y: 0 };
 
 /** The screen side (right, down, left, up) of a way on the floor. */
@@ -624,13 +640,13 @@ function findCover(i) {
 
 /** Field k's way at (x, y) on the floor, a unit vector in _street; false where the field has none. */
 function floorField(k, x, y) {
-  NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[k], x, y, _street);
-  const fx = _street.x;
-  const fy = _street.y / META.SYN;
+  NavGrid.sampleStaticFlowfield(FIELD_HANDLES[k], x, y, _street);
+  const fx = _street[0];
+  const fy = _street[1] / META.SYN;
   const length = Math.sqrt(fx * fx + fy * fy);
   if (!(length > 0)) return false;
-  _street.x = fx / length;
-  _street.y = fy / length;
+  _street[0] = fx / length;
+  _street[1] = fy / length;
   return true;
 }
 
@@ -642,9 +658,9 @@ function fleeWay(i, ax, ay) {
   const x = Transform.x[i];
   const y = Transform.y[i];
   const current = CivilState.fleeField[i];
-  if (current !== NO_FIELD && floorField(current, x, y) && _street.x * ax + _street.y * ay > FIELD_KEEP) {
-    _flee.x = _street.x;
-    _flee.y = _street.y;
+  if (current !== NO_FIELD && floorField(current, x, y) && _street[0] * ax + _street[1] * ay > FIELD_KEEP) {
+    _flee.x = _street[0];
+    _flee.y = _street[1];
     return;
   }
   let best = NO_FIELD;
@@ -653,12 +669,12 @@ function fleeWay(i, ax, ay) {
   let by = ay;
   for (let k = 0; k < WALK_FIELDS.length; k++) {
     if (!floorField(k, x, y)) continue;
-    const dot = _street.x * ax + _street.y * ay;
+    const dot = _street[0] * ax + _street[1] * ay;
     if (dot > bestDot) {
       bestDot = dot;
       best = k;
-      bx = _street.x;
-      by = _street.y;
+      bx = _street[0];
+      by = _street[1];
     }
   }
   CivilState.fleeField[i] = best;
@@ -711,8 +727,8 @@ function waitsAtTheKerb(i, wx, wy) {
   const x = Transform.x[i];
   const y = Transform.y[i];
   const reach = KERB_LOOKAHEAD_M / metresPerWorldPx(META, wx, wy);
-  NavGrid.requestVectorFromStaticFlowfield('calles', x + wx * reach, y + wy * reach, _street);
-  if (_street.x === 0 && _street.y === 0) return false;
+  NavGrid.sampleStaticFlowfield(FIELD_HANDLES[STREETS_FIELD], x + wx * reach, y + wy * reach, _street);
+  if (_street[0] === 0 && _street[1] === 0) return false;
   const neighbours = Grid.getNeighborCount(i);
   for (let n = 0; n < neighbours; n++) {
     const car = Grid.getNeighbor(i, n);
@@ -753,14 +769,14 @@ class Pasear extends FSMState {
         state.timer[i] = 15 + rng() * 45;
       }
     } else {
-      NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[state.field[i]], Transform.x[i], Transform.y[i], _street);
-      if ((_street.x === 0 && _street.y === 0) || state.timer[i] <= 0) {
+      NavGrid.sampleStaticFlowfield(FIELD_HANDLES[state.field[i]], Transform.x[i], Transform.y[i], _street);
+      if ((_street[0] === 0 && _street[1] === 0) || state.timer[i] <= 0) {
         state.walking[i] = 0;
         state.timer[i] = 1 + rng() * 7;
         state.field[i] = Math.floor(rng() * WALK_FIELDS.length);
       } else {
-        const speed = waitsAtTheKerb(i, _street.x, _street.y) ? 0 : state.walkSpeed[i];
-        go(i, _street.x * speed, _street.y * speed);
+        const speed = waitsAtTheKerb(i, _street[0], _street[1]) ? 0 : state.walkSpeed[i];
+        go(i, _street[0] * speed, _street[1] * speed);
       }
     }
     breathe(i, seconds);
@@ -1130,6 +1146,12 @@ export class Civil extends GameObject {
   static deriveSpeed = true;
   static tickInterval = CIVIL_EVERY;
   static components = [RigidBody, Collider, ShadowCaster, PersonaState, LpcAnimComponent, CivilState, CivilFSM];
+
+  /**
+   * The flowfields' handles of this thread (FIELD_HANDLES, the module's table that the behaviour reads by index): a class
+   * field, since it runs on every logic worker's copy of a Civil (onSpawned only on the spawning worker's).
+   */
+  fieldHandles = lookUpFieldHandles();
 
   onSpawned() {
     const size = SIZE_MIN + rng() * SIZE_MORE;
