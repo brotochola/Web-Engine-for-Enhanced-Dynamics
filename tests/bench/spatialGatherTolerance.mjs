@@ -34,14 +34,6 @@ export function loadGatherF32(memory) {
   return loadWasmKernel('spatialGatherF32', F32_URL, memory, F32_EXPORTS);
 }
 
-/** WS-10's combination (wasm/test/spatialGatherCombo.c): the range test in float32, four ids at a time in a cell of four
- * or more. */
-export const COMBO_URL = pathToFileURL(path.resolve(import.meta.dirname, '../fixtures/wasm/spatialGatherCombo.wasm'));
-export const COMBO_EXPORTS = ['gather_batch_combo'];
-export function loadGatherCombo(memory) {
-  return loadWasmKernel('spatialGatherCombo', COMBO_URL, memory, COMBO_EXPORTS);
-}
-
 /**
  * The lock step's tally: calls; rows compared and the reference's candidates in them (pairs); rows identical;
  * flips (in: only the variant keeps it, out: only the reference) and the worst one's relative gap; rows that

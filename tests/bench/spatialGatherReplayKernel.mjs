@@ -8,8 +8,6 @@
  *   f32x4  gather_batch_f32x4, four ids of a cell a step
  *   exact  gather_batch_exact (tests/fixtures/wasm/spatialGatherExact.wasm): f32x4 with the double test on the edge band
  *          and past a cell's last block of four, so the shipped rows exactly (E-147, not shipped: Boids +3.0 %)
- *   combo  gather_batch_combo (tests/fixtures/wasm/spatialGatherCombo.wasm, WS-10's combination): the range test in
- *          float32, one id at a time in a cell of fewer than eight, four at a time in a larger one
  *
  * Browser module (chromeKernel.mjs calls run): capture first, then
  *   node tests/bench/spatialGatherSnapshot.mjs --config rebuild
@@ -56,13 +54,11 @@ export async function run({ dir = '/tests/results/spatial-gather-snapshot', roun
   const engine = await instantiate('/src/wasm/engine.wasm', memory);
   const test = await instantiate('/tests/fixtures/wasm/spatialGatherF32.wasm', memory);
   const exact = await instantiate('/tests/fixtures/wasm/spatialGatherExact.wasm', memory);
-  const combo = await instantiate('/tests/fixtures/wasm/spatialGatherCombo.wasm', memory);
   const variants = {
     f64: engine.gather_batch,
     f32: test.gather_batch_f32,
     f32x4: test.gather_batch_f32x4,
     exact: exact.gather_batch_exact,
-    combo: combo.gather_batch_combo,
   };
   for (const [name, spec] of Object.entries(extra)) {
     const [url, fn = 'gather_batch'] = String(spec).split('#');

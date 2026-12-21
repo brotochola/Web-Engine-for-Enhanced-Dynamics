@@ -12,8 +12,6 @@
  *   wasm-f32, ordered-f32      wasm (ordered) with gather_batch_f32 (tests/fixtures/wasm/spatialGatherF32.wasm,
  *         from wasm/test/spatialGatherF32.c) in place of gather_batch: the range test in float32
  *   wasm-f32x4, ordered-f32x4  the same with gather_batch_f32x4: that test four ids of a cell a step
- *   wasm-combo, ordered-combo  WS-10's combination, gather_batch_combo (tests/fixtures/wasm/spatialGatherCombo.wasm): the
- *         range test in float32, one id at a time in a cell of fewer than eight, four at a time in a larger one
  *
  * One variant per process: run it through runKernelVariants.mjs, which alternates processes and
  * rejects a variant whose checksum differs. The checksum covers every warm-up frame's rows and
@@ -44,7 +42,7 @@
  */
 import { Grid } from '../../src/core/grid.js';
 import { isCli, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
-import { lockstepGather, loadGatherCombo, loadGatherF32, newGatherStats } from './spatialGatherTolerance.mjs';
+import { lockstepGather, loadGatherF32, newGatherStats } from './spatialGatherTolerance.mjs';
 import { GATHER_CONFIGS } from './spatialGatherSnapshot.mjs';
 import { setupSpatialKernel } from './spatialWorkerMicrobench.mjs';
 import { machineState, wasmTier } from './wasmKernelHelpers.mjs';
@@ -58,8 +56,6 @@ export const GATHER_VARIANTS = {
   'wasm-f32x4': { gather: true, ordered: false, fn: 'gather_batch_f32x4' },
   'ordered-f32': { gather: true, ordered: true, fn: 'gather_batch_f32' },
   'ordered-f32x4': { gather: true, ordered: true, fn: 'gather_batch_f32x4' },
-  'wasm-combo': { gather: true, ordered: false, fn: 'gather_batch_combo', load: loadGatherCombo },
-  'ordered-combo': { gather: true, ordered: true, fn: 'gather_batch_combo', load: loadGatherCombo },
 };
 /** Xored into a float32 variant's checksum when a call was out of the tolerance. */
 const OUT_OF_TOLERANCE = 0x0f32bad;
@@ -90,7 +86,7 @@ async function main() {
   let tolerance = null;
   let restores = [];
   if (v.fn) {
-    fn = (await (v.load || loadGatherF32)(k.mem.memory))[v.fn];
+    fn = (await loadGatherF32(k.mem.memory))[v.fn];
     tolerance = newGatherStats();
     restores = k.workers.map((w) => lockstepGather(w, { variant: fn, keep: 'reference', stats: tolerance }));
   }
@@ -123,7 +119,7 @@ async function main() {
     workers: k.workers.length,
     maxEntitiesPerCell: Grid.maxEntitiesPerCell,
     types: args.types ? String(args.types) : null,
-    functions: ['findNeighborsForOwnedEntities (tests/reference)', 'SpatialWorker._findNeighbors', v.fn ? `${v.load ? 'spatialGatherCombo' : 'spatialGatherF32'}.${v.fn}` : 'spatialGather.gather_batch'],
+    functions: ['findNeighborsForOwnedEntities (tests/reference)', 'SpatialWorker._findNeighbors', v.fn ? `spatialGatherF32.${v.fn}` : 'spatialGather.gather_batch'],
     n: k.n,
     seed: 0x5a71a1,
     checksum,

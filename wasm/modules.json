@@ -579,21 +579,6 @@
       "maxMemoryPages": 32768,
       "test": true,
       "engine": true
-    },
-    {
-      "name": "spatialGatherCombo",
-      "source": "wasm/test/spatialGatherCombo.c",
-      "output": "tests/fixtures/wasm/spatialGatherCombo.wasm",
-      "exports": [
-        "gather_batch",
-        "order_batch_by_cell",
-        "gather_batch_u32",
-        "order_batch_by_cell_u32",
-        "gather_batch_combo",
-        "gather_batch_combo_u32"
-      ],
-      "maxMemoryPages": 32768,
-      "test": true
     }
   ]
 }
