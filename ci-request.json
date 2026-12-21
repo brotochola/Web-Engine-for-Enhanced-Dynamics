@@ -1,0 +1,105 @@
+{
+  "name": "measure-v0-23-0-v0-24-0",
+  "plan": {
+    "revs": {
+      "a": "fd33fe9f7303d3895a1ba35a2aae42d2f6d24a26",
+      "b": "c383e79017e4ca47c53ecd13d2a6cbbb91a565dd"
+    }
+  },
+  "jobs": [
+    {
+      "task": "sweep",
+      "label": "kernels",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win"
+      ],
+      "vms": 4,
+      "shards": 4,
+      "args": {
+        "plan": "ci-request.json",
+        "rounds": 5
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "fd33fe9f7303d3895a1ba35a2aae42d2f6d24a26",
+        "b": "c383e79017e4ca47c53ecd13d2a6cbbb91a565dd",
+        "pairs": 3
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes-bundle",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "fd33fe9f7303d3895a1ba35a2aae42d2f6d24a26",
+        "b": "c383e79017e4ca47c53ecd13d2a6cbbb91a565dd",
+        "pairs": 3,
+        "bundle": "weed.prod.bundle.esm.min.js"
+      }
+    },
+    {
+      "task": "tests",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win",
+        "winArm"
+      ]
+    },
+    {
+      "task": "race",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "winArm"
+      ],
+      "args": {
+        "seconds": 15,
+        "rounds": 2
+      }
+    },
+    {
+      "task": "scenes",
+      "machines": [
+        "linux"
+      ],
+      "shards": 2,
+      "label": "demos",
+      "args": {
+        "browser": "chromium",
+        "set": "demos",
+        "seconds": 4,
+        "skip": "badPiggiesScene,burningBoxesScene,destructibleTerrainScene,gearChainScene,meshGalleryScene,ySortOverlayScene"
+      }
+    },
+    {
+      "task": "scenes",
+      "machines": [
+        "linux"
+      ],
+      "label": "demos-webgpu",
+      "args": {
+        "browser": "chromium",
+        "set": "demos",
+        "seconds": 8,
+        "only": "badPiggiesScene,burningBoxesScene,destructibleTerrainScene,gearChainScene,meshGalleryScene,ySortOverlayScene",
+        "headed": true,
+        "chrome-args": "--enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader"
+      }
+    }
+  ]
+}
