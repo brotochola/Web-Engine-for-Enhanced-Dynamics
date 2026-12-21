@@ -354,3 +354,17 @@ export const FACING_SCAN_SLOTS = [
   'vx', // f32: RigidBody.vx, px/s (Box2D's memory)
   'vy', // f32: RigidBody.vy
 ];
+
+/**
+ * wasm/animScan.c's (WS-4: the animation-end pass's scan, src/core/animScanClient.js), a table per kind: sprites
+ * (SpriteRenderer), Adobe clips (AdobeAnimComponent), .lpc actions (LpcAnimComponent).
+ */
+export const ANIM_SCAN_SLOTS = [
+  // The worker's slice of the logicScan region (logicScanLayout.js).
+  'ids', // u32: the chunk of the type's list the kernel tests
+  'out', // u32: the places in `ids` of the ones it keeps, in list order
+  'loop', // u8: the component's loop (most of a list loops: the kernel's first test)
+  'rate', // f32: its animationRate (0: a frozen clock)
+  'start', // u32: its animationStart
+  'seen', // u32: its animationEndSeen (start + 1: the play's end told)
+];
