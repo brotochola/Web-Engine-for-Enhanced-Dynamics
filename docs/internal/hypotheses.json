@@ -33546,11 +33546,12 @@
       "date": "2026-12-21",
       "refs": [],
       "records": [
-        "R-3060"
+        "R-3060",
+        "R-3065"
       ],
       "result": "",
       "kind": "speed",
-      "status": "blocked",
+      "status": "open",
       "id": "E-712",
       "area": "pre-render",
       "title": "Pre-render places the children of drawn parents in a kernel (pre-render; logic's walk is already SIMD, N-711: 69.5 to 19.0 us per 4 000 children; stops after the premise for a design review)",
@@ -62095,6 +62096,15 @@
       "title": "WS-6 unblocked by the owner: build the next-event column and the SIMD scan, fastest exact form; the onAnimationEvent API and DX stay as they are",
       "verdict": "note",
       "text": "Owner, 2026-12-21: build WS-6, as fast as it can be. The public API and DX stay exactly as they are: the onAnimationEvent hook, with no polling method.\n\n- The alternatives we discussed and set aside:\n  - A level poll such as doesFrameHaveEvent(i) in the tick. An event step lasts 55 to 160 ms in m01, which is 3 to 10 ticks, so the poll fires several times. A frame longer than the step misses the event.\n  - An edge poll, passed(i, name).\n- The design in R-3063 is unblocked: a next-event column appended to LpcAnimComponent.ARRAY_SCHEMA, an internal column like eventStart and eventUnits, plus the SIMD kernel.\n- The lane also measures an early skip of clips with no event at all. Today such a clip still costs 5.35 of the 6.43 ms at 100 000 characters.\n- It runs in the ws/logic lane after WS-4 and reuses wasm/animScan.c. WS-5 moved to a lane of its own (ws/screen)."
+    },
+    {
+      "id": "R-3065",
+      "date": "2026-12-21",
+      "time": "15:58",
+      "timeFrom": "recorded",
+      "title": "WS-7 unblocked by the owner: build it in float32 (logic's arithmetic), the children's data and N-714's held poses in the engine block; first the still-frame test on today's code",
+      "verdict": "note",
+      "text": "Owner, 2026-12-21: build WS-7, in float32.\n\n- A last-bit difference from today's double JavaScript is accepted. The owner: \"1/16 000 000 no es una diferencia\"; he wants it fast.\n- The memory is accepted. The children's poses, turns, locals and marks, and N-714's held local poses, move into the engine block as float32 columns. Every large scene reserves them, about 105 B an entity (10 MB at 100 000 entities).\n- The kernel follows logic's float order (wasm/childCompose.c), so pre-render's row equals logic's to the bit.\n- Its first step is the test the design names: a child under a resting body, two frames with a held logic frame, whether _collectSame holds. It runs on today's code, to settle the suspected still-frame bug.\n- Gates for this item:\n  - parity within a float32 tolerance, with order, moved flags and Y-sort keys exact;\n  - Gate 2 and Gate 3 as the plan says (parentStressScene, --owner preRender).\n- It runs in a lane of its own (ws/children)."
     }
   ],
   "leads": [
