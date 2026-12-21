@@ -9,6 +9,26 @@ const ALIGN = 256;
 
 let scratchBuf = null;
 
+// WebGPU's writeTexture arguments, reused (the queue reads them during the call). The rectangle's corner is the
+// destination's origin: an x and y in the copy's size are not WebGPU's and were ignored, so every rectangle went up at
+// (0, 0) of the picture (an explosion's scorch drawn at the world's top left).
+const GPU_DEST = { texture: null, origin: { x: 0, y: 0 } };
+const GPU_LAYOUT = { offset: 0, bytesPerRow: 0, rowsPerImage: 0 };
+const GPU_SIZE = { width: 0, height: 0 };
+
+function writeGpuRect(device, texture, data, offset, bytesPerRow, x, y, w, h) {
+  GPU_DEST.texture = texture;
+  GPU_DEST.origin.x = x;
+  GPU_DEST.origin.y = y;
+  GPU_LAYOUT.offset = offset;
+  GPU_LAYOUT.bytesPerRow = bytesPerRow;
+  GPU_LAYOUT.rowsPerImage = h;
+  GPU_SIZE.width = w;
+  GPU_SIZE.height = h;
+  device.queue.writeTexture(GPU_DEST, data, GPU_LAYOUT, GPU_SIZE);
+  GPU_DEST.texture = null;
+}
+
 function rowOffset(width, y, x, bpp) {
   return (y * width + x) * bpp;
 }
@@ -78,22 +98,12 @@ export function uploadSharedImage(opts) {
     const rowBytes = width * bpp;
     const direct = x === 0 && w === width && rowBytes % ALIGN === 0 && (y * rowBytes) % ALIGN === 0;
     if (direct) {
-      device.queue.writeTexture(
-        { texture },
-        bytes,
-        { offset: y * rowBytes, bytesPerRow: rowBytes, rowsPerImage: h },
-        { x: 0, y, width: w, height: h },
-      );
+      writeGpuRect(device, texture, bytes, y * rowBytes, rowBytes, 0, y, w, h);
       return;
     }
     const packed = packTextureRows(bytes, width, bpp, x, y, w, h, scratchBuf);
     scratchBuf = packed.buffer;
-    device.queue.writeTexture(
-      { texture },
-      packed.packed,
-      { bytesPerRow: packed.bytesPerRow, rowsPerImage: h },
-      { x, y, width: w, height: h },
-    );
+    writeGpuRect(device, texture, packed.packed, 0, packed.bytesPerRow, x, y, w, h);
     return;
   }
 
