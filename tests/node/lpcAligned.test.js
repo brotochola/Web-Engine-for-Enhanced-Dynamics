@@ -1,7 +1,7 @@
 // `.lpc` document version 4: every frame of every action rests on its action's anchor (`ground`), so a game switches
 // action at any frame and nothing jumps; motion (a jump, a flight, a knock-back) is the game's. The generator's export
 // moves the frames LPC and its own generators drew off the floor back onto it (characters.lpc sources/extended/align.ts;
-// scripts/check-lpc-alignment.ts is this gate there). Over the 47 characters of demos/img/lpc, each step's figure (the
+// scripts/check-lpc-alignment.ts is this gate there). Over the 88 characters of demos/img/lpc, each step's figure (the
 // character's pixels, props left out) must have a pixel within REST_TOLERANCE of the row above the ground line (a foot
 // drawn nearer the camera, lower in LPC's 3/4 view, still rests) and span the anchor's column within it. The pixels are
 // the ones the generator draws: nearest, sampled at each pixel's centre (format.ts's drawing rule).
@@ -85,9 +85,10 @@ function alignmentFault(figure, [gx, gy]) {
   return null;
 }
 
-test('every step of the 47 characters rests on its action\'s anchor (document version 4)', async () => {
+test('every step of the 88 characters rests on its action\'s anchor (document version 4)', async () => {
   const files = fs.readdirSync(LPC_DIR).filter((f) => f.endsWith('.lpc')).sort();
-  assert.equal(files.length, 47);
+  // The 47 of index.json and the Buenos Aires game's 41 (demos/img/lpc/README.md).
+  assert.equal(files.length, 88);
   const faults = [];
   let steps = 0;
   for (const file of files) {

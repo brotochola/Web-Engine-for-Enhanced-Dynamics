@@ -354,6 +354,12 @@ export class BuenosAiresScene extends Scene {
 
   static decorations = DECORATION_CLASSES;
 
+  /**
+   * The classes the barrio is spawned as. A scene built on this one (demos/buenosAiresGame) gives its own subclasses here
+   * and in its entities, and the barrio is spawned as those.
+   */
+  static townClasses = { Casa, Arbol, Prop, Semaforo, Fuente, AutoIA, AutoEstacionado, Persona };
+
   static sharedResources = [
     [FloorData, {
       cellA: { type: Uint8Array, length: META.CW * META.CH * 4 },
@@ -463,8 +469,8 @@ export class BuenosAiresScene extends Scene {
   /** What each class of the scene file's entities becomes. */
   entityClasses() {
     return {
-      Casa: (config) => indexOf(Casa.spawn(config)),
-      Arbol: (config) => indexOf(Arbol.spawn(config)),
+      Casa: (config) => indexOf(this.constructor.townClasses.Casa.spawn(config)),
+      Arbol: (config) => indexOf(this.constructor.townClasses.Arbol.spawn(config)),
       Prop: (config, context) => this.spawnProp(config, context),
       Semaforo: (config, context) => this.spawnProp({ f: TRAFFIC_LIGHT_OBJECT, ...config }, context),
       Fuente: (config, context) => this.spawnProp({ f: FOUNTAIN_OBJECT, ...config }, context),
@@ -493,9 +499,10 @@ export class BuenosAiresScene extends Scene {
       return -1;
     }
     this.solidProps.push(config.x, config.y, solidRadiusPx(object));
-    if (Array.isArray(object.spout)) return indexOf(Fuente.spawn(config));
-    if (config.f === TRAFFIC_LIGHT_OBJECT) return indexOf(Semaforo.spawn(config));
-    return indexOf(Prop.spawn(config));
+    const town = this.constructor.townClasses;
+    if (Array.isArray(object.spout)) return indexOf(town.Fuente.spawn(config));
+    if (config.f === TRAFFIC_LIGHT_OBJECT) return indexOf(town.Semaforo.spawn(config));
+    return indexOf(town.Prop.spawn(config));
   }
 
   /** The scene file's things (houses, trees, props, decorations, car places), then the cars and the people. */
@@ -521,7 +528,8 @@ export class BuenosAiresScene extends Scene {
       const { sheet, driveForce } = chosen[position];
       const config = { x: place.x, y: place.y, rotation: place.rotation, sheet, driveForce };
       const drives = place.moving && !place.wreck;
-      if (drives ? AutoIA.spawn(config) : AutoEstacionado.spawn(config)) this.cars++;
+      const town = this.constructor.townClasses;
+      if (drives ? town.AutoIA.spawn(config) : town.AutoEstacionado.spawn(config)) this.cars++;
     });
   }
 
@@ -533,7 +541,7 @@ export class BuenosAiresScene extends Scene {
       const x = rng() * META.WW;
       const y = rng() * META.WH;
       NavGrid.sampleStaticFlowfield(sidewalks, x, y, _way);
-      if ((_way[0] !== 0 || _way[1] !== 0) && Persona.spawn({ x, y })) this.people++;
+      if ((_way[0] !== 0 || _way[1] !== 0) && this.constructor.townClasses.Persona.spawn({ x, y })) this.people++;
     }
   }
 
