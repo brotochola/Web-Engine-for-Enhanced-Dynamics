@@ -31527,7 +31527,7 @@
       "id": "E-663",
       "kind": "speed",
       "area": "workers",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-16",
       "title": "Engine thread counts under the cores' count: with no waits between workers (R-2869) they all start on the vsync and share the cores; fewer physics and spatial threads cut predatorCrowd's CPU a frame 26 %",
       "aliases": [
@@ -31546,7 +31546,8 @@
         "R-2873",
         "R-2898",
         "R-3039",
-        "R-3040"
+        "R-3040",
+        "R-3042"
       ],
       "result": "",
       "statusText": "R-2898 (WPR, v0.21.0): with every worker running at once the same instructions run 10-50 % slower (Pixi's sprite pack -47/-51 %), no thread waits for a core, cross-CCX moves +78 %: fewer threads at once is the lever for E-669. R-2871 (a324dc1e, no waits, 4 pairs): predatorCrowd with 2 physics threads and 1 spatial worker against 4 and 2: CPU a frame 50.3 -> 37.5 ms, physics 4.91 -> 4.61 ms with half its solver threads, pre-render 4.15 -> 3.69, renderer 3.78 -> 3.41, logic 1.49 -> 1.37; spatial 6.32 -> 8.70 (one worker). Predator asks for about 13 engine threads on 8 cores (16 logical): the owner's reading (R-2869). R-2873 (f674fc39, capacity): Predator 2.4 with the defaults, 2.15 with 2 physics threads, 1.85 with 2 physics threads and 1 spatial worker: at the edge the solver needs its threads.",
@@ -61595,6 +61596,20 @@
         "39d7cd20",
         "39a4b80f",
         "06827b24"
+      ]
+    },
+    {
+      "id": "R-3042",
+      "date": "2026-12-20",
+      "time": "21:37",
+      "timeFrom": "recorded",
+      "title": "Merged: an unset numberOfPhysicsWorkers is half the logical CPUs, 1 to 4 (Predator 11 200 -> 12 000 on the ASUS; 8 CPUs and up keep 4)",
+      "verdict": "kept",
+      "text": "**kept, merged (ac4f7059, the owner's OK 2026-12-20: \"dale, hacé que use 2 hilos en la asus\").** `physics.numberOfPhysicsWorkers` left unset is half of `navigator.hardwareConcurrency`, from 1 to 4 (4 when unknown): `defaultPhysicsWorkerCount` in src/box2d/physicsConfig.js, PHYSICS_SIM_DEFAULTS' value, exported beside physicsWorkerCount. A game that sets a count keeps it.\n- Why: every engine worker starts its frame on the vsync (no waits since E-661), and on 4 logical CPUs Box2D's 4 threads took cores the others needed: physics' mean stayed near 2.3 ms while its tail jumped to 69 ms one knob step past the edge.\n- Measured on the ASUS (i7-7500U, 2 cores / 4 threads, HD 620, WebGL), capacity at 60 FPS, each edge run twice: Predator 0.7 (11 200) with 4 threads, 0.75 (12 000) with 2, 0.7 with 1 (R-3039); ballsHeavy 7 500 and freeBodies 32 000 with 4 and with 2 (R-3040). On the 16-thread Ryzen fewer than 4 lowered Predator's capacity (R-2873): the rule keeps 4 there, and on any machine with 8 logical CPUs or more.\n- The demos that set 4 (balls, Predator, destructibleTerrain, landing, planetPhysics) take the engine's count unless their URL sets one (`?physicsWorkers=`, balls' `?numberOfPhysicsWorkers=`).\n- Suites on the ASUS (4 logical CPUs, so the default resolved to 2) over 81a66fff with the change: test:node 5 340 pass 0 fail (4 skipped), test:demos 228/228; eslint clean on the changed files.\n- Not measured: a 4-core machine without SMT (it gets 2 as well). GitHub's 4-vCPU runners get 2 too, so measure:all's physics numbers move at the next release for that reason.\n- Left of E-663: a thread count by load (fewer pool threads while the step is short), not designed.",
+      "commits": [
+        "ac4f7059",
+        "69012fa9",
+        "03cd8edb"
       ]
     }
   ],
