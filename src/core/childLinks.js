@@ -30,6 +30,10 @@
 // (childWalkLayout.js), which every logic worker shares. The JavaScript walk it replaced is tests/reference/childWalk.mjs
 // (the kernel's tests and its bench). A logic worker without the kernel (no engine block: a load that failed) walks
 // nothing and says so once.
+//
+// E-698: the kernel also marks for logic's capture (logicCapture.js copies only marked entities) each child whose pose it
+// changed, compared to the bit: x or y (Transform._poseMoved), rotC, rotS or z (_poseTurned). A child under a still
+// parent with a still local pose is copied once into each capture slot, then no more.
 
 import {
   WALK_BUILT,
@@ -95,8 +99,8 @@ export class ChildLinks {
     this.rotC = new Float32Array(0);
     this.rotS = new Float32Array(0);
     this.active = new Uint8Array(0);
-    // E-692: Transform._poseMoved and (E-699) _poseTurned: the walk marks every child it placed, both groups, for
-    // logic's capture (logicCapture.js).
+    // E-692: Transform._poseMoved and (E-699) _poseTurned, for logic's capture (logicCapture.js): the kernel marks each
+    // child whose pose it changed (E-698), in the group that changed.
     this.moved = NO_MARKS;
     this.turned = NO_MARKS;
     // A child's body, for its kind (RigidBody.active, Collider.active, RigidBody.static, RigidBody.kinematic): empty
@@ -289,7 +293,6 @@ export class ChildLinks {
     if (n > 0) {
       if (this.kernelOn) this.walkKernel(n);
       else if (!this.kernelWarned) this.warnNoKernel();
-      markChildren(this.moved, this.turned, this.list, n);
     }
     if (this.publishDue) this.publish();
   }
@@ -544,21 +547,5 @@ export class ChildLinks {
     }
     Atomics.store(words, LINK_LIST_COUNT, m);
     Atomics.store(words, LINK_LIST_SEQ, (seq + 2) | 0);
-  }
-}
-
-/**
- * E-692: the first n children of the walk's list moved (their pose composed, their height too): marked for logic's capture,
- * both groups (E-699).
- * @param {Uint8Array} moved Transform._poseMoved
- * @param {Uint8Array} turned Transform._poseTurned
- * @param {Int32Array} list
- * @param {number} n
- */
-function markChildren(moved, turned, list, n) {
-  for (let k = 0; k < n; k++) {
-    const c = list[k];
-    moved[c] = 1;
-    turned[c] = 1;
   }
 }

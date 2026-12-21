@@ -15,6 +15,11 @@
  * along, mod 4 KB, than the one before), engine (E-691: as a scene without physics lays them, by the tree's own layouts:
  * Transform's block, its pose and RigidBody's block, so a tree's layout is what the walk times).
  * turning: every child's localRotation changes every frame (its cos and sin computed again), else the cached ones.
+ * still (E-698): the root parents keep their first pose (every frame after the first composes the same children), else
+ * they move every frame.
+ * The walk marks for logic's capture (Transform._poseMoved and _poseTurned, E-692/E-699: the link region's with the
+ * engine layout, two columns after the others without): they are cleared before every frame, as the capture clears
+ * them, and the children marked after the last frame are counted (marked).
  */
 import { mulberry32 } from './benchMath.js';
 import { ChildLinks } from '../../src/core/childLinks.js';
@@ -94,6 +99,8 @@ function engineWorldIn(memory, at, total) {
     localZ: t.localZ,
     rbActive: rb.active,
     rbKinematic: rb.kinematic,
+    moved: links.moved,
+    turned: links.turned,
     end: base + map.bytes,
   };
 }
@@ -132,6 +139,9 @@ function worldIn(memory, at, total, layout) {
     localZ: take(Float32Array, total),
     rbActive: take(Uint8Array, total),
     rbKinematic: take(Uint8Array, total),
+    // E-698: after the others, so their layout is the one the earlier records timed.
+    moved: take(Uint8Array, total),
+    turned: take(Uint8Array, total),
     end: 0,
   };
   w.end = next;
@@ -156,8 +166,14 @@ function fill(w, tree, seed) {
   }
 }
 
-/** Frame f's pose of the root parents (and with `turning`, every child's localRotation). Not timed. */
-function moveRoots(w, tree, f, turning) {
+/**
+ * Frame f's pose of the root parents (frame 0's with `still`; and with `turning`, every child's localRotation), the
+ * marks cleared, as logic's capture clears them. Not timed.
+ */
+function moveRoots(w, tree, f, turning, still = false) {
+  w.moved.fill(0);
+  w.turned.fill(0);
+  if (still) f = 0;
   const ids = tree.rootIds;
   for (let r = 0; r < ids.length; r++) {
     const e = ids[r];
@@ -193,7 +209,7 @@ function linksOn(w, total) {
     orphans: new Int32Array(LINK_ORPHAN_CAP),
     entityCount: total,
   });
-  links.bindPose(w.x, w.y, w.rotation, w.rotC, w.rotS, w.active);
+  links.bindPose(w.x, w.y, w.rotation, w.rotC, w.rotS, w.active, w.moved, w.turned);
   links.bindBodies(w.rbActive, new Uint8Array(total), new Uint8Array(total), w.rbKinematic);
   links.refresh();
   return links;
@@ -245,9 +261,18 @@ export function checksumOf(w, tree) {
   return h;
 }
 
+/** E-698: the children marked (moved or turned) since the marks were last cleared. */
+export function markedOf(w, tree) {
+  let marked = 0;
+  for (const c of tree.childIds) if ((w.moved[c] | w.turned[c]) !== 0) marked++;
+  return marked;
+}
+
 /** The kernel and its arithmetic in JavaScript (walkInFloats) on two copies of one world, every pose compared: the worst
  * gap in f32 ulps (0: the same bits), and where. */
-export async function checkWalks(wasmBytes, { shape = 'pairs', children = 4096, order = 'blocks', layout = 'packed', frames = 200, turning = false } = {}) {
+export async function checkWalks(wasmBytes, {
+  shape = 'pairs', children = 4096, order = 'blocks', layout = 'packed', frames = 200, turning = false, still = false,
+} = {}) {
   const tree = treeShape(shape, children, order);
   const memory = benchMemory(tree.total);
   const a = worldIn(memory, 1024, tree.total, layout);
@@ -267,8 +292,8 @@ export async function checkWalks(wasmBytes, { shape = 'pairs', children = 4096, 
     return Math.abs(iu - ia[0]);
   };
   for (let f = 0; f < frames; f++) {
-    moveRoots(a, tree, f, turning);
-    moveRoots(b, tree, f, turning);
+    moveRoots(a, tree, f, turning, still);
+    moveRoots(b, tree, f, turning, still);
     js.compose();
     wasm.compose();
     for (const c of tree.childIds) {
@@ -290,7 +315,7 @@ export async function checkWalks(wasmBytes, { shape = 'pairs', children = 4096, 
  */
 export async function benchWalks(wasmBytes, {
   shape = 'pairs', children = 4096, order = 'blocks', layout = 'packed', frames = 4000, reps = 7, turning = false,
-  sides = ['js', 'wasm'],
+  still = false, sides = ['js', 'wasm'],
 } = {}) {
   const tree = treeShape(shape, children, order);
   const walkers = [];
@@ -301,7 +326,7 @@ export async function benchWalks(wasmBytes, {
     const walker = side === 'wasm' ? await wasmWalker(memory, wasmBytes, w, tree.total) : jsWalker(w, tree.total);
     // Warm up: the walk's optimized code (and the kernel's tier-up).
     for (let f = 0; f < 2000; f++) {
-      moveRoots(w, tree, f, turning);
+      moveRoots(w, tree, f, turning, still);
       walker.compose();
     }
     walkers.push({ side, w, walker, perRep: [] });
@@ -310,7 +335,7 @@ export async function benchWalks(wasmBytes, {
     for (const s of walkers) {
       let ms = 0;
       for (let f = 0; f < frames; f++) {
-        moveRoots(s.w, tree, f, turning);
+        moveRoots(s.w, tree, f, turning, still);
         const t0 = performance.now();
         s.walker.compose();
         ms += performance.now() - t0;
@@ -318,11 +343,14 @@ export async function benchWalks(wasmBytes, {
       s.perRep.push((ms / frames) * 1000);
     }
   }
-  const out = { shape, children: tree.children, order, layout, turning, frames, reps };
+  const out = { shape, children: tree.children, order, layout, turning, still, frames, reps };
   for (const s of walkers) {
     const sorted = s.perRep.slice().sort((p, q) => p - q);
     const us = sorted[sorted.length >> 1];
-    out[s.side] = { usPerFrame: us, nsPerChild: (us * 1000) / tree.children, perRep: s.perRep, checksum: checksumOf(s.w, tree) };
+    out[s.side] = {
+      usPerFrame: us, nsPerChild: (us * 1000) / tree.children, perRep: s.perRep, checksum: checksumOf(s.w, tree),
+      marked: markedOf(s.w, tree),
+    };
   }
   return out;
 }
