@@ -86,6 +86,7 @@ import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
 import { loadFacingScanKernel, writeFacingScanTable } from '../core/facingScanClient.js';
+import { screenSeenView } from '../core/screenScanClient.js';
 import { SCAN_CHUNK } from '../core/logicScanLayout.js';
 import { Box2d } from '../core/box2d.js';
 import {
@@ -693,8 +694,9 @@ class LogicWorker extends AbstractWorker {
 
     this._listMergeScratch = new (EntityIdArray())(1 + (this.globalEntityCount || 1));
     // 0 (off screen) for every slot, as a spawn leaves it: the first frame tells the visible ones onScreenEnter. Shared
-    // by the logic workers; no type lists CameraInOutListener: empty.
-    this.previousScreenVisibility = new Uint8Array(data.buffers?.screenVisibilityData || 0);
+    // by the logic workers; no type lists CameraInOutListener: empty. WS-5: in the engine block where it has the region.
+    this.previousScreenVisibility = screenSeenView(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
+      data.buffers?.screenVisibilityData || null);
 
     // Note: Game-specific scripts and components are loaded automatically by AbstractWorker.initializeCommonBuffers()
     // All entity classes and components are now available in the worker's global scope with SharedArrayBuffer connections

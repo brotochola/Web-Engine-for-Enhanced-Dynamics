@@ -350,6 +350,9 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'gatherEvents', owner: 'lighting worker', bytes: (v.events | 0) * GATHER_EVENT_BYTES },
       );
     }
+    // WS-5: onScreenEnter / onScreenExit's seen bytes, one an entity (logicWorker.js previousScreenVisibility), where the
+    // screen scan reads them (screenScanClient.js); only when a class lists CameraInOutListener.
+    regions.push({ name: 'screenSeen', owner: 'logic (every worker: the seen bytes)', bytes: collect.screenSeen ? e : 0 });
   }
   if (painter) {
     // W10: a painter state per worker that sorts; Pixi's and pre-render's are apart, they may sort at once.

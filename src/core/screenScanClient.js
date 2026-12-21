@@ -2,8 +2,9 @@
 // entity crossed the view's edge since onScreenEnter / onScreenExit last told it and whether it is on screen, so the
 // logic worker's pass (logicWorker.js _scanScreenList) tells those alone. Its ids and its table live in the worker's
 // slice of the engine block's logicScan region (logicScanLayout.js), table SCREEN_SCAN_TABLE; the table is written again
-// whenever a column it names changes (physics binds Transform's pose on Box2D's memory at box2dReady). Without the block,
-// or with a column outside it, the pass keeps its JavaScript loop.
+// whenever a column it names changes (physics binds Transform's pose on Box2D's memory at box2dReady). The seen bytes
+// (previousScreenVisibility) are the block's screenSeen region where the block has one (screenSeenView). Without the
+// block, or with a column outside it, the pass keeps its JavaScript loop.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -14,6 +15,19 @@ const EXPORTS = ['screen_change_scan'];
 
 /** The slice's table the screen scan owns (logicScanLayout.js SCAN_TABLES: 0-1 the facing scan's, 2-6 others'). */
 export const SCREEN_SCAN_TABLE = 7;
+
+/**
+ * The seen bytes of logic's screen pass, one an entity: the engine block's screenSeen region where its layout has one,
+ * else the scene's buffer of their own (a scene without the block's collect regions), else none.
+ * @param {WebAssembly.Memory | null} memory the engine block's memory
+ * @param {{ screenSeenByte: number, entities: number } | null} collect its layout (renderQueueMemory.js collectLayout)
+ * @param {SharedArrayBuffer | null} buffer the scene's screenVisibilityData
+ * @returns {Uint8Array}
+ */
+export function screenSeenView(memory, collect, buffer) {
+  if (memory && collect && collect.screenSeenByte >= 0) return new Uint8Array(memory.buffer, collect.screenSeenByte, collect.entities | 0);
+  return new Uint8Array(buffer || 0);
+}
 
 /**
  * The kernel on the engine block's memory, its views in logic worker `worker`'s slice; null without the block's
