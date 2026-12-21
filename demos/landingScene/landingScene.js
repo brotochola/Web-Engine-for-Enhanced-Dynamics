@@ -96,7 +96,6 @@ export class LandingScene extends Scene {
     seed: 7,
     // A blast of the whole word kicks every brick: two commands each.
     physics: {
-      numberOfPhysicsWorkers: 4,
       commandRingCapacity: 32768,
       maxChainPoints: groundChainPoints(WORLD_W) + 64,
       maxJoints: 1024, // the ropes and the bridge, twice over while a rebuild waits for the old ones to go
