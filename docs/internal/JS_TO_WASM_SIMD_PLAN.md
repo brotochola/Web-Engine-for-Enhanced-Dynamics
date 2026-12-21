@@ -6,9 +6,9 @@ Written 2026-12-21 at the owner's ask; started the same day. Rows `WS-1` to `WS-
 
 | Item | Status | Record | The number |
 | --- | --- | --- | --- |
-| WS-1 (the facing pass skips standing entities, logic) | open | | |
+| WS-1 (the facing pass skips standing entities, logic) | kept | R-3061 | logic 11.37 -> 8.98 ms (-20.9 %) at 200 000 bodies, 97 % standing |
 | WS-2 (emit_rows writes four plain sprite rows at a time, pre-render) | dropped (Gate 1) | R-3058 | plain runs 11.9 % of rows (bunny mix), 0.0 % (Predator); the gate needs 50 % |
-| WS-3 (bullet_tick moves four bullets at a time in an empty cell, misc) | open | | |
+| WS-3 (bullet_tick moves four bullets at a time in an empty cell, misc) | kept (as a scalar test) | R-3062 | misc 10.79 -> 8.42 ms (-22 %) in bulletStormScene at 150 000 bullets |
 | WS-4 (the animation-end pass skips what cannot end, logic) | open | | |
 | WS-5 (onScreenEnter / onScreenExit: the kernel finds who crossed the edge, logic) | open | | |
 | WS-6 (a .lpc action's step events: a next-event time per character, logic) | open | | |
