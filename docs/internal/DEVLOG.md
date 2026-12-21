@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 21 December 2026 (afternoon) — Loops That Hand the Boring Part to WebAssembly
+
+**One loop at a time (JS_TO_WASM_SIMD_PLAN.md).** Ten JavaScript loops that still walk every entity every frame were
+the next candidates for WebAssembly with SIMD. Each one has to pass three gates: it must cost something on record, the
+kernel must beat the JavaScript in Chrome with the same output to the bit, and a scene must get faster. Each one runs
+in its own lane, and GitHub's machines run the suites on Linux, ARM and Windows while this PC measures.
+
+**Characters that stand still are almost free to face (WS-1).** Every frame the logic worker asks each directional
+character which way it faces. One that faces its velocity and stands keeps the direction it had, but the loop still
+read all of its columns to find that out, and in a crowd 97 % stand. Now a kernel goes through the list four ids at a
+time and hands back only the ones that may change; the JavaScript loop runs only on those. With 200 000 characters with
+bodies, logic went from 11.4 to 9.0 ms a frame (−21 %). When everybody walks the kernel would keep almost everything,
+so the pass backs off for 1, 2, 4 … 32 chunks before it tries again, and that case is no slower.
+
+**Four rows that are rarely alike (WS-2).** The pre-render worker writes one row per sprite. Four rows can be written in
+one go only when the four sprites have consecutive ids, one texture and no animation. With a moving camera only 12 % of
+the rows in the bunny scene were like that, and none in Predator: its people are animated and its props take turns
+between four textures. The kernel was never written.
+
+**Bullets crossing empty floor skip the ray (WS-3).** Each bullet casts a ray along its step to see what it hits. In
+the bullet storm two thirds of the steps stay inside one grid cell with nothing in it, and the ray still did its six
+divisions. Now a test with the ray's own first and last cells goes first: one cell, nobody in it, no ray. The plan
+asked for four bullets at a time, but a plain test that stops at the first cell the step leaves was faster than four
+lanes that each still branch. Misc went from 10.8 to 8.4 ms a frame (−22 %) at 150 000 bullets, with the same bytes out.
+
+**Water that is all on screen (WS-8).** LiquidFun's particles off the screen could be culled four at a time, but in the
+water scene the camera sees the whole tank: none is off screen. The kernel was never written.
+
 ## Monday 21 December 2026 (morning) — What the Traces Found at the Edges
 
 **The map is done (E-679).** Every stress scene was pushed until a frame missed 60 FPS, on the GTX 1650 and on the
