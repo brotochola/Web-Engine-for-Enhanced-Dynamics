@@ -29,18 +29,6 @@ const PRESET_KEYS = Object.freeze([
   'damage', 'lifespan', 'speedFactor', 'texture', 'streakMs', 'scale', 'alpha', 'tint', 'unshaded', 'lightRadius', 'layer',
 ]);
 const PRESET_KEY_SET = new Set(PRESET_KEYS);
-/** The keys of before DX-GPUBULLETS, each with what took its place. */
-const GONE_KEYS = Object.freeze({
-  trailWidth: 'the trail line is gone: the tracer is one picture (streakMs)',
-  anchorX: 'the head is always where the bullet is',
-  anchorY: 'the head is always where the bullet is',
-  rotation: 'a bullet faces its flight',
-  spriteRotation: 'a bullet faces its flight',
-  spriteRotC: 'a bullet faces its flight',
-  spriteRotS: 'a bullet faces its flight',
-  offsetY: 'the muzzle\'s height is spawnPreset\'s z (positive up, as particles)',
-  layers: 'one layer: `layer`',
-});
 /** spawn()'s keys besides a preset's: the shot's own. */
 const SHOT_KEYS = new Set(['x', 'y', 'z', 'vx', 'vy', 'ownerId', 'shooterEntityType']);
 
@@ -86,7 +74,6 @@ function checkKeys(config, what, own) {
   }
   for (const key of Object.keys(config)) {
     if (PRESET_KEY_SET.has(key) || (own && SHOT_KEYS.has(key))) continue;
-    if (key in GONE_KEYS) throw new TypeError(`BulletPool.${what}: "${key}" is gone (DX-GPUBULLETS): ${GONE_KEYS[key]}`);
     throw new TypeError(`BulletPool.${what}: "${key}" is not a preset key (${PRESET_KEYS.join(', ')}); a shot's own values are spawnPreset's arguments`);
   }
 }

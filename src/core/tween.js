@@ -115,20 +115,16 @@ export function tweenBufferBytes(count, entityCount = 0) {
 }
 
 /**
- * DX-TWEENEND: Tween.to's onComplete option is gone, and options that still hold one throw at the call, before anything is
- * written: ignored, the game would wait for an end that never comes. One property test, nothing allocated on the way.
+ * An option a tween does not read throws at the call, before anything is written: ignored, the game would wait for
+ * what it asked and never get it. A key left undefined passes. No options: one test; a for-in allocates nothing.
  * @param {string} method 'to' or 'toZoom', for the message
  */
-function refuseOnComplete(options, method) {
-  if (options == null || options.onComplete === undefined) return;
-  throw new Error(
-    method === 'toZoom'
-      ? 'WeedJS: Tween.toZoom\'s onComplete option is gone, and a zoom\'s end calls no hook: count its delay and ms down ' +
-          'in a tick of your own'
-      : 'WeedJS: Tween.to\'s onComplete option is gone: define onTweenEnd(slot) on the entity\'s class (or static ' +
-          'onTweenEnd(i, slot) with no instance); it runs on the entity\'s logic worker when the tween\'s last cycle ends, ' +
-          'with the slot Tween.to returned',
-  );
+function checkOptions(options, method) {
+  if (options == null) return;
+  for (const key in options) {
+    if (key === 'delay' || key === 'repeat' || key === 'yoyo' || options[key] === undefined) continue;
+    throw new TypeError(`WeedJS: Tween.${method}: "${key}" is not an option (delay, repeat, yoyo)`);
+  }
 }
 
 function repeatCount(options) {
@@ -225,12 +221,12 @@ export class Tween {
    *   delay ms before it starts (from values are read now); repeat extra cycles
    *   (-1 or Infinity = forever); yoyo plays every other cycle backwards.
    *   When the last cycle ends, the entity's onTweenEnd(slot) runs on its logic worker (not after
-   *   a cancel or a despawn; once for an xy + paint pair, with the slot returned). An onComplete option throws.
+   *   a cancel or a despawn; once for an xy + paint pair, with the slot returned). Any other option throws.
    * @returns {number} slot, or -1
    */
   static to(entityIndex, props, ms, ease, options) {
-    // On every path and before a slot is claimed: an onComplete option, or an ease that is not a PARTICLE_EASE value, throws.
-    refuseOnComplete(options, 'to');
+    // On every path and before a slot is claimed: an option it does not read, or an ease that is not a PARTICLE_EASE value, throws.
+    checkOptions(options, 'to');
     const easeId = resolveEaseId(ease);
     if (!props) return -1;
     const ent = entityIndex | 0;
@@ -260,11 +256,11 @@ export class Tween {
    * @param {number} zoom
    * @param {number} ms
    * @param {number} [ease] a PARTICLE_EASE value (default lerp)
-   * @param {{ delay?: number, repeat?: number, yoyo?: boolean }} [options] as Tween.to's; an onComplete option throws
+   * @param {{ delay?: number, repeat?: number, yoyo?: boolean }} [options] as Tween.to's; any other option throws, and a zoom's end calls no hook
    * @returns {number}
    */
   static toZoom(zoom, ms, ease, options) {
-    refuseOnComplete(options, 'toZoom');
+    checkOptions(options, 'toZoom');
     return this._start(KIND_ZOOM, 0, { zoom: +zoom }, ms, resolveEaseId(ease), options, false);
   }
 

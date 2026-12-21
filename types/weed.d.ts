@@ -1526,8 +1526,8 @@ export interface TweenProps {
 
 /** Scene tween pool (slot count is `config.tween.maxTweens`). */
 /**
- * Tween.to / toZoom options. There is no `onComplete` (the key throws at the call, before anything is written): an
- * entity hears its tweens end through `onTweenEnd(slot)` (or `static onTweenEnd(i, slot)`).
+ * Tween.to / toZoom options: these three. Any other key throws at the call, before anything is written. An entity hears
+ * its tweens end through `onTweenEnd(slot)` (or `static onTweenEnd(i, slot)`).
  */
 export interface TweenOptions {
   /** ms before it starts; the from values are read when Tween.to is called. */
@@ -1550,12 +1550,10 @@ export declare class Tween {
    * @returns the slot, or -1 (immediate, refused, pool full or nothing to animate). With
    * both xy and paint props two slots are used and the xy slot is returned when claimed.
    * When its last cycle ends the entity's `onTweenEnd(slot)` runs with this slot (not after a cancel or a despawn).
-   * An `onComplete` option throws: the entity hears the end through `onTweenEnd`.
    */
   static to(entityIndex: number, props: TweenProps, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /**
-   * Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook; options with an
-   * `onComplete` key throw.
+   * Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook.
    */
   static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /** Cancel live tweens of an entity; `kind` is 0 paint, 1 xy, 2 zoom, omitted = all. */

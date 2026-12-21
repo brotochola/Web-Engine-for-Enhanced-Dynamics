@@ -119,7 +119,7 @@ test('despawn cancels an entity\'s tweens, and only scans when it has some', () 
   assert.equal(SpriteRenderer.alpha[1], 1, 'the old tween no longer paints the slot');
 });
 
-test('DX-TWEENEND: an onComplete option throws at Tween.to and Tween.toZoom, before anything is written', () => {
+test('an option a tween does not read throws at Tween.to and Tween.toZoom, before anything is written', () => {
   setup();
   const camera = Camera._data;
   const [tx, ty] = [Transform.x, Transform.y];
@@ -142,18 +142,17 @@ test('DX-TWEENEND: an onComplete option throws at Tween.to and Tween.toZoom, bef
       ['to', () => Tween.to(0, { x: 9 }, 0, PARTICLE_EASE.LERP, { onComplete: 'moved' })], // ms 0 would apply it at once
       ['toZoom', () => Tween.toZoom(2, 100, PARTICLE_EASE.LERP, { onComplete: 'zoomed' })],
       ['toZoom', () => Tween.toZoom(2, 0, PARTICLE_EASE.LERP, { onComplete: 'zoomed' })], // ms 0 would set it at once
+      ['to', () => Tween.to(0, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { dealy: 10 })],
     ];
     for (const [method, run] of calls) {
       assert.throws(run, (err) => {
-        assert.ok(err instanceof Error);
-        assert.ok(err.message.startsWith(`WeedJS: Tween.${method}'s onComplete option is gone`), err.message);
-        if (method === 'to') assert.match(err.message, /define onTweenEnd\(slot\) on the entity's class \(or static onTweenEnd\(i, slot\)/);
-        else assert.match(err.message, /a zoom's end calls no hook/);
+        assert.ok(err instanceof TypeError);
+        assert.match(err.message, new RegExp(`^WeedJS: Tween\\.${method}: "(onComplete|dealy)" is not an option \\(delay, repeat, yoyo\\)$`));
         return true;
       }, method);
       assert.deepEqual(state(), before, `Tween.${method} wrote nothing`);
     }
-    // The other options, an onComplete left undefined and no options run as before.
+    // The three options, a key left undefined and no options run.
     assert.ok(Tween.to(0, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { delay: 5, onComplete: undefined }) >= 0);
     assert.ok(Tween.to(1, { alpha: 0 }, 100) >= 0);
     assert.ok(Tween.toZoom(2, 100, PARTICLE_EASE.LERP, { yoyo: true }) >= 0);

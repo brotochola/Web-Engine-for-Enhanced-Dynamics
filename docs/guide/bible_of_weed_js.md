@@ -2150,7 +2150,7 @@ WEED.Camera.setFreeTarget(x, y); // eases there (keep a vehicle in view, drag th
 WEED.Camera.setFree(false);      // its last point stays followed until the game's next follow, set or clear
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
-// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):
+// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo; any other key throws. The end: onTweenEnd below.
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
 this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
 // In the entity: onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance

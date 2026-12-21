@@ -113,10 +113,10 @@ test('a shot\'s columns: its speed times the preset\'s factor, its reach the lif
   }
 });
 
-test('the old keys throw and name what took their place', () => {
-  for (const key of ['trailWidth', 'anchorX', 'anchorY', 'rotation', 'spriteRotation', 'spriteRotC', 'spriteRotS', 'offsetY', 'layers']) {
-    assert.throws(() => BulletPool.define({ [key]: 1 }), new RegExp(`"${key}" is gone \\(DX-GPUBULLETS\\)`));
-    assert.throws(() => BulletPool.spawn({ x: 0, y: 0, vx: 1, vy: 0, [key]: 1 }), /is gone/);
+test('a key that is not a preset key throws and lists the preset keys', () => {
+  for (const key of ['trailWidth', 'anchorX', 'rotation', 'offsetY', 'layers', 'onHit']) {
+    assert.throws(() => BulletPool.define({ [key]: 1 }), new RegExp(`^TypeError: BulletPool.define: "${key}" is not a preset key \\(damage, lifespan, `));
+    assert.throws(() => BulletPool.spawn({ x: 0, y: 0, vx: 1, vy: 0, [key]: 1 }), new RegExp(`"${key}" is not a preset key`));
   }
   assert.throws(() => BulletPool.define({ lifespan: 0 }), RangeError);
   assert.throws(() => BulletPool.define({ streakMs: -1 }), RangeError);

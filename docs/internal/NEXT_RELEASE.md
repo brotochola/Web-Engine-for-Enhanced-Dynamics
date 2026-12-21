@@ -24,6 +24,7 @@ and fixed: every example runs as written.
   layers they use, and type-check against the types. The types gained what the code had (Transform's instance pose,
   `tick`'s four arguments, the 32-bit id arrays of Grid and Query, `Camera.initialize`'s `heightScaleY`, LiquidFun's
   query results). Each key and layer value has one spelling: `physics.numberOfPhysicsWorkers`, the `LAYER_*` values.
+  A key `BulletPool.define` or `Tween.to` does not read throws and names the ones it does.
 - **The frame drawn copies what moved in WebAssembly SIMD** (E-697). Logic's copy of each frame for pre-render
   (E-692's: only the entities that moved) is a WebAssembly kernel, sixteen entities at a time. bunnyMark with 400 000
   bunnies, every one moving every frame: logic 7.3 → 6.0 ms a frame (−18 %), so the 15 % E-692's methods cost there is
