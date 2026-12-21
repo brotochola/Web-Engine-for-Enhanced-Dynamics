@@ -14,7 +14,7 @@ import { Messages, MESSAGE_HOLD_FRAMES, MESSAGE_STAMP_PENDING } from '../core/me
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
-import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
+import { CLIP_TIMING_WORDS, lpcNextEventUnit } from '../core/animationClips.js';
 import {
   drainMessages,
   pushMessage,
@@ -86,8 +86,8 @@ import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { connectChildKernel, loadChildComposeKernel } from '../core/childComposeClient.js';
 import { loadCaptureMarksKernel } from '../util/captureMarksClient.js';
 import { loadFacingScanKernel, writeFacingScanTable } from '../core/facingScanClient.js';
-import { END_SCAN_TABLE, SCAN_CHUNK } from '../core/logicScanLayout.js';
-import { loadAnimScanKernel, writeAnimScanTable } from '../core/animScanClient.js';
+import { END_SCAN_TABLE, EVENT_SCAN_TABLE, SCAN_CHUNK } from '../core/logicScanLayout.js';
+import { loadAnimScanKernel, writeAnimScanTable, writeEventScanTable } from '../core/animScanClient.js';
 import { loadScreenScanKernel, screenSeenView, writeScreenScanTable } from '../core/screenScanClient.js';
 import { Box2d } from '../core/box2d.js';
 import {
@@ -392,10 +392,11 @@ class LogicWorker extends AbstractWorker {
     this._screenScanY = new Float32Array(0);
     this._screenScanSeen = new Uint8Array(0);
     // WS-4: the animation-end pass's scan kernel (animScanClient.js; null without the engine block's logicScan region),
-    // each kind's table in it (its byte offset: sprites', Adobe clips', .lpc actions'; -1: the JavaScript loops), and the
-    // columns the tables were written for (written again when one changes).
+    // each kind's table in it (its byte offset: sprites', Adobe clips', .lpc actions'; WS-6: the .lpc step events'; -1:
+    // the JavaScript loops), and the columns the tables were written for (written again when one changes).
     this._animScan = null;
-    this._animScanTables = new Int32Array([-1, -1, -1]);
+    this._animScanTables = new Int32Array([-1, -1, -1, -1]);
+    this._animScanActive = new Uint8Array(0);
     this._animScanSprite = new Uint8Array(0);
     this._animScanAdobe = new Uint8Array(0);
     this._animScanLpc = new Uint8Array(0);
@@ -3273,7 +3274,10 @@ class LogicWorker extends AbstractWorker {
         }
         const bucket = decimated._buckets[phase];
         if (info.lpc) {
-          if (info.events) this._scanBucketLpcEvents(bucket, from, to, now);
+          if (info.events) {
+            if (tables[3] >= 0) this._scanEvents(bucket, 0, from, to, now, tables[3]);
+            else this._scanBucketLpcEvents(bucket, from, to, now);
+          }
           if (!info.end) continue;
           if (table >= 0) this._scanEnds(bucket, 0, from, to, now, kind, table, info);
           else this._scanBucketLpcEnds(bucket, from, to, now);
@@ -3300,7 +3304,10 @@ class LogicWorker extends AbstractWorker {
         to = range.end;
       }
       if (info.lpc) {
-        if (info.events) this._scanListLpcEvents(list, from, to, now);
+        if (info.events) {
+          if (tables[3] >= 0) this._scanEvents(list, 1, from, to, now, tables[3]);
+          else this._scanListLpcEvents(list, from, to, now);
+        }
         if (!info.end) continue;
         if (table >= 0) this._scanEnds(list, 1, from, to, now, kind, table, info);
         else this._scanListLpcEnds(list, from, to, now);
@@ -3315,10 +3322,13 @@ class LogicWorker extends AbstractWorker {
    * column they name is another than the one they were written for.
    */
   _bindAnimScan() {
+    const active = Transform.active ?? NO_LOOP;
     const sprite = SpriteRenderer.loop ?? NO_LOOP;
     const adobe = AdobeAnimComponent.loop ?? NO_LOOP;
     const lpc = LpcAnimComponent.loop ?? NO_LOOP;
-    if (sprite === this._animScanSprite && adobe === this._animScanAdobe && lpc === this._animScanLpc) return;
+    if (active === this._animScanActive && sprite === this._animScanSprite && adobe === this._animScanAdobe
+      && lpc === this._animScanLpc) return;
+    this._animScanActive = active;
     this._animScanSprite = sprite;
     this._animScanAdobe = adobe;
     this._animScanLpc = lpc;
@@ -3330,6 +3340,8 @@ class LogicWorker extends AbstractWorker {
     tables[0] = writeAnimScanTable(k, END_SCAN_TABLE, S.loop, S.animationRate, S.animationStart, S.animationEndSeen);
     tables[1] = writeAnimScanTable(k, END_SCAN_TABLE + 1, A.loop, A.animationRate, A.animationStart, A.animationEndSeen);
     tables[2] = writeAnimScanTable(k, END_SCAN_TABLE + 2, L.loop, L.animationRate, L.animationStart, L.animationEndSeen);
+    tables[3] = writeEventScanTable(k, EVENT_SCAN_TABLE, Transform.active, L.active, L.animationRate, L.animationStart,
+      L.eventStart, L.eventUnits, L.eventNext);
   }
 
   /**
@@ -3700,6 +3712,96 @@ class LogicWorker extends AbstractWorker {
         if (st < loopStart || bits[s0 + i] === 0) continue;
         const t = base + st;
         if (t >= from && t <= units) this._tellLpcEvents(e, asset, bits[s0 + i]);
+      }
+    }
+  }
+
+  /**
+   * WS-6: a .lpc type's ids from..to of `ids` (its active list from entry `skip`, or a bucket from 0) through the event
+   * scan kernel (`table` its table), a chunk at a time: the kernel decides each character in list order and moves on
+   * the told range of those with no step event to tell (as _lpcEventsAt would), up to the first with one, whose place it
+   * returns; _lpcEventsNext tells that one's events (its hook may change any character: the kernel decides the next ones
+   * after it), and the kernel goes on from the place after. One logic worker's form, or several workers' (a
+   * compare-exchange where it moves a told range on, as _lpcEventsAt's).
+   */
+  _scanEvents(ids, skip, from, to, now, table) {
+    const k = this._animScan;
+    const chunk = k.ids;
+    const scan = this.totalLogicWorkers > 1 ? k.eventScanShared : k.eventScan;
+    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+      const n = end - pos;
+      chunk.set(ids.subarray(skip + pos, skip + end));
+      let at = scan(table, 0, n, now);
+      while (at < n) {
+        this._lpcEventsNext(chunk[at], now);
+        at = scan(table, at + 1, n, now);
+      }
+    }
+  }
+
+  /**
+   * WS-6: _lpcEventsAt on entity e (as _lpcEventStepsAt walks it), then its eventNext from the state it left
+   * (lpcNextEventUnit: the next step with an event at or after its told range's end; the hooks may have changed its
+   * action), by a compare-exchange from the value read before, so a setter's reset that came meanwhile (another
+   * worker's) stays.
+   */
+  _lpcEventsNext(e, now) {
+    const L = LpcAnimComponent;
+    const seen = L.eventNext[e];
+    const asset = AdobeAnimRegistry.getAsset(L.assetId[e]);
+    if (asset !== null && asset.stepTime && asset.clipTiming) this._lpcEventStepsAt(e, now, asset);
+    const next = lpcNextEventUnit(AdobeAnimRegistry.getAsset(L.assetId[e]), L.clipId[e], L.loop[e], L.eventUnits[e]);
+    Atomics.compareExchange(L.eventNext, e, seen, next);
+  }
+
+  /**
+   * WS-6: _lpcEventsAt over the clip's steps with an event alone (the asset's eventSteps from clipEventStart[clip]):
+   * the same events, in the same order, the same reads after each hook. Its event steps instead of all its steps took
+   * the kernel's pass 11 % (footfalls) to 14 % (a shooting loop) off (lpcEventScanMicrobench).
+   */
+  _lpcEventStepsAt(e, now, asset) {
+    const L = LpcAnimComponent;
+    const start = L.animationStart[e];
+    const units = clockUnits(now, start, L.animationRate[e]);
+    const fresh = L.eventStart[e] !== start + 1;
+    const from = fresh ? 0 : L.eventUnits[e];
+    if (units < from) return;
+    const told = L.eventUnits[e];
+    if (Atomics.compareExchange(L.eventUnits, e, told, units + 1) !== told) return;
+    if (fresh) L.eventStart[e] = start + 1;
+    const clip = L.clipId[e];
+    const at = clip * CLIP_TIMING_WORDS;
+    if (at + CLIP_TIMING_WORDS > asset.clipTiming.length) return;
+    const duration = asset.clipTiming[at + 2];
+    const loopStart = asset.clipTiming[at + 3];
+    const j0 = asset.clipEventStart[clip];
+    const j1 = asset.clipEventStart[clip + 1];
+    const steps = asset.eventSteps;
+    const stepTime = asset.stepTime;
+    const bits = asset.frameEvents;
+    // The first pass.
+    if (from <= duration) {
+      for (let j = j0; j < j1; j++) {
+        const s = steps[j];
+        const t = stepTime[s];
+        if (t >= from && t <= units) this._tellLpcEvents(e, asset, bits[s]);
+      }
+    }
+    if (L.loop[e] === 0 || duration <= loopStart || units < duration) return;
+    // The looping part's passes (k from 1), the last two after a long gap.
+    const period = duration - loopStart;
+    let k0 = from <= duration ? 1 : 1 + Math.floor((from - duration) / period);
+    const k1 = 1 + Math.floor((units - duration) / period);
+    if (k1 - k0 > 1) k0 = k1 - 1;
+    for (let k = k0; k <= k1; k++) {
+      const base = duration + (k - 1) * period - loopStart;
+      for (let j = j0; j < j1; j++) {
+        const s = steps[j];
+        const st = stepTime[s];
+        if (st < loopStart) continue;
+        const t = base + st;
+        if (t >= from && t <= units) this._tellLpcEvents(e, asset, bits[s]);
       }
     }
   }

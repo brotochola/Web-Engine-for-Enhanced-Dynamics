@@ -325,7 +325,8 @@ async function run(withKernel) {
     _entityClassByType: [],
     _entityThrew: (error) => assert.fail(error),
     _animScan: kernel,
-    _animScanTables: new Int32Array([-1, -1, -1]),
+    _animScanTables: new Int32Array([-1, -1, -1, -1]),
+    _animScanActive: new Uint8Array(0),
     _animScanSprite: new Uint8Array(0),
     _animScanAdobe: new Uint8Array(0),
     _animScanLpc: new Uint8Array(0),
@@ -358,7 +359,7 @@ test('WS-4: the animation-end pass through the scan kernel tells and writes what
   const ends = js.heard.filter((h) => !h.endsWith('!'));
   assert.ok(ends.length > 2000, `ends told (${ends.length})`);
   const wasm = await run(true);
-  assert.ok(wasm.tables.every((t) => t >= 0), `the three kinds' tables written (${wasm.tables})`);
+  assert.ok(wasm.tables.every((t) => t >= 0), `the kinds' end tables and the .lpc event table written (${wasm.tables})`);
   assert.ok(wasm.counts.calls >= FRAMES * 4, `the kernel scanned (${wasm.counts.calls} calls)`);
   assert.ok(wasm.counts.kept < wasm.counts.tested * 0.2, `it left most out (${wasm.counts.kept} of ${wasm.counts.tested})`);
   assert.ok(wasm.counts.again > 100, `chunks scanned again after an end (${wasm.counts.again})`);
@@ -401,7 +402,8 @@ test('WS-4: a crowd that plays once goes without the kernel for a while (its bac
       _entityClassByType: [],
       _entityThrew: (error) => assert.fail(error),
       _animScan: kernel,
-      _animScanTables: new Int32Array([-1, -1, -1]),
+      _animScanTables: new Int32Array([-1, -1, -1, -1]),
+    _animScanActive: new Uint8Array(0),
         _animScanSprite: new Uint8Array(0),
       _animScanAdobe: new Uint8Array(0),
       _animScanLpc: new Uint8Array(0),
@@ -429,7 +431,8 @@ test('WS-4: a component outside the kernel\'s memory leaves its kind to the Java
   const fake = Object.create(Object.getPrototypeOf(logic));
   Object.assign(fake, {
     _animScan: animScanKernelOf(instance.exports, memory, { logicScanByte: scanByte, entities: N }, 0),
-    _animScanTables: new Int32Array([-1, -1, -1]),
+    _animScanTables: new Int32Array([-1, -1, -1, -1]),
+    _animScanActive: new Uint8Array(0),
     _animScanSprite: new Uint8Array(0),
     _animScanAdobe: new Uint8Array(0),
     _animScanLpc: new Uint8Array(0),
@@ -440,6 +443,11 @@ test('WS-4: a component outside the kernel\'s memory leaves its kind to the Java
   AdobeAnimComponent.initializeArrays(new SharedArrayBuffer(AdobeAnimComponent.getBufferSize(N)), N);
   fake._bindAnimScan();
   const t = Array.from(fake._animScanTables);
-  assert.ok(t[0] >= 0 && t[1] === -1 && t[2] >= 0, `${t}`);
+  assert.ok(t[0] >= 0 && t[1] === -1 && t[2] >= 0 && t[3] >= 0, `${t}`);
+  // WS-6: .lpc's too: its end scan and its event scan go to the loops.
+  LpcAnimComponent.initializeArrays(new SharedArrayBuffer(LpcAnimComponent.getBufferSize(N)), N);
+  fake._bindAnimScan();
+  const u = Array.from(fake._animScanTables);
+  assert.ok(u[0] >= 0 && u[1] === -1 && u[2] === -1 && u[3] === -1, `${u}`);
   assert.equal(SCAN_CHUNK, 4096);
 });
