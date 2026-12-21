@@ -29,6 +29,9 @@ export const KERNEL_HEADERS = [
   { header: 'facingScanTable.h', list: 'FACING_SCAN_SLOTS', prefix: 'F_', count: 'F_SLOT_COUNT' },
   { header: 'screenScanTable.h', list: 'SCREEN_SCAN_SLOTS', prefix: 'S_', count: 'S_SLOT_COUNT' },
   { header: 'childPlaceTable.h', list: 'CHILD_PLACE_SLOTS', prefix: 'T_', count: 'T_SLOT_COUNT' },
+  { header: 'animScanTable.h', list: 'ANIM_SCAN_SLOTS', prefix: 'A_', count: 'A_SLOT_COUNT' },
+  // WS-6: the .lpc event scan, in animScan.c beside the end scans (its kernel named: not lpcEvent.c).
+  { header: 'lpcEventTable.h', list: 'LPC_EVENT_SLOTS', prefix: 'V_', count: 'V_SLOT_COUNT', kernel: 'animScan.c' },
 ];
 
 /** A JS slot name as C: 'bRotC' -> 'B_ROT_C'. */

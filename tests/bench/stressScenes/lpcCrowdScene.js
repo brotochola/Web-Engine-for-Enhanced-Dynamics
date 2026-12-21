@@ -31,8 +31,16 @@
 //   ?glow=add    lighting.lightGlow 'add': the halos in the lightGlows layer's batch, added over everything (the engine
 //                lays out its rows whatever lighting.enabled says); with ?lit=1 the lamps carry a halo (glow 0.9) drawn
 //                there. Default: the engine's ('sorted'), the lamps without a halo
+//   ?ends=1      the characters' type has a static onAnimationEnd that counts (lpcCrowdEntities.js LpcCrowdEndCharacter),
+//                so the logic workers' end pass scans the crowd every frame, as a game listening to its characters' ends
+//                does: the shots and deaths are told once each, the walks loop (WS-4's owner load)
+//   ?events=1    every character plays m16_shoot looping (a fire and an eject event three times a pass) and the type has a
+//                static onAnimationEvent that counts (lpcCrowdEntities.js LpcCrowdEventCharacter), so the logic workers'
+//                step-event pass tells the crowd's events every frame (WS-6's owner load)
 import { CASTER_WAYS } from './casterWaysKnob.js';
-import { LPC_CROWD_ACTIONS, LpcCrowdCharacter, LpcCrowdLamp } from './lpcCrowd/lpcCrowdEntities.js';
+import {
+  LPC_CROWD_ACTIONS, LPC_EVENT_ACTION, LpcCrowdCharacter, LpcCrowdEndCharacter, LpcCrowdEventCharacter, LpcCrowdLamp,
+} from './lpcCrowd/lpcCrowdEntities.js';
 import { LPC_CHARACTERS, LPC_GENERATED_DIR, lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';
 
 const { Scene, Camera, Sun, seededRandom, LAYER_KIND } = WEED;
@@ -45,6 +53,10 @@ const KEYED = WEED.params?.get('keyed') === '1';
 const VARIETY = Math.min(Math.max(parseInt(WEED.params?.get('variety') ?? '', 10) || 1, 1), LPC_CHARACTERS.length);
 /** The characters' asset names: the first VARIETY of demos/img/lpc (m01, w01, m02, ...). */
 const CHARACTERS = LPC_CHARACTERS.slice(0, VARIETY);
+const ENDS = WEED.params?.get('ends') === '1';
+const EVENTS = WEED.params?.get('events') === '1';
+/** The crowd's type: ?events=1 the one that hears its steps' events, ?ends=1 the one that hears its ends. */
+const CHARACTER = EVENTS ? LpcCrowdEventCharacter : ENDS ? LpcCrowdEndCharacter : LpcCrowdCharacter;
 /** ?atlas=: the atlas's largest side, and its filler's size (a band of 3600 rows left for the characters). */
 const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 10) || 0, 0), 16384);
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
@@ -89,7 +101,7 @@ export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
     variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0, shareNormals: SHARE_NORMALS >= 0 ? SHARE_NORMALS : 'default', casterWays: CASTER_WAYS ? 1 : 0,
-    glow: GLOW_ADD ? 'add' : 'default',
+    glow: GLOW_ADD ? 'add' : 'default', ends: ENDS ? 1 : 0, events: EVENTS ? 1 : 0,
   },
 };
 
@@ -143,7 +155,7 @@ export class LpcCrowdScene extends Scene {
     ...(BAKED ? { bigAtlas: { data: `${BAKED_DIR}/bigAtlas.bin`, image: `${BAKED_DIR}/bigAtlas.webp` } } : {}),
   };
 
-  static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];
+  static entities = LIT ? [[CHARACTER, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[CHARACTER, COUNT]];
 
   create() {
     // The layout's numbers, the same every run of a seed.
@@ -154,10 +166,12 @@ export class LpcCrowdScene extends Scene {
       const action = LPC_CROWD_ACTIONS[(rng() * LPC_CROWD_ACTIONS.length) | 0];
       const angle = rng() * Math.PI * 2;
       const speed = 0.6 + rng() * 0.6;
-      LpcCrowdCharacter.spawn({
+      CHARACTER.spawn({
         x: startX + (i % COLS) * 48 + 24,
         y: startY + Math.floor(i / COLS) * 48 + 48,
-        action,
+        // ?events=1: the action with events for everyone, looping (the seed's draws as without it).
+        action: EVENTS ? LPC_EVENT_ACTION : action,
+        ...(EVENTS ? { loop: true } : {}),
         asset: CHARACTERS[i % CHARACTERS.length],
         direction: (rng() * 4) | 0,
         rate: 0.8 + rng() * 0.4,

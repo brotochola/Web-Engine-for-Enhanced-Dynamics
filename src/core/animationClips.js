@@ -421,6 +421,15 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
   const maxX = col(2);
   const maxY = col(3);
   const fold = (a, f, seed) => a.reduce((m, v) => f(m, v), seed);
+  // WS-6: each clip's steps with an event, in step order (eventSteps from clipEventStart[clip] to clipEventStart[clip +
+  // 1]): the logic worker's event pass walks these alone.
+  const clipEventStart = new Uint32Array(clips + 1);
+  const eventSteps = [];
+  for (let c = 0; c < clips; c++) {
+    clipEventStart[c] = eventSteps.length;
+    for (let s = clipFrameStart[c]; s < clipFrameStart[c] + clipFrameCount[c]; s++) if (frameEvents[s] !== 0) eventSteps.push(s);
+  }
+  clipEventStart[clips] = eventSteps.length;
   return {
     name,
     kind: 'lpc',
@@ -455,6 +464,8 @@ export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
     stepFrame: Uint32Array.from(stepFrame),
     // Where each step starts in its clip (ms): its events fire as the clock passes it.
     stepTime: Uint32Array.from(stepTime),
+    clipEventStart,
+    eventSteps: Uint32Array.from(eventSteps),
     pointNames,
     framePoints,
     frameTiltCos,
@@ -503,6 +514,55 @@ export function pieceSheetJson(asset, size, pieces = {}) {
   // The parts: an animation of their own name on their piece's frame (a particle names its texture by animation).
   for (const { name, sprite } of asset.partSprites || []) animations[name] = [sprite];
   return { frames, animations, meta: { size: { w: size.w, h: size.h }, scale: '1' } };
+}
+
+/** WS-6: no step with an event ahead (LpcAnimComponent eventNext). */
+export const EVENT_NEXT_NONE = 0xffffffff;
+
+/**
+ * WS-6: the first clock unit at or after `u` where clip `clip` of piece asset `asset`, played with `loop`, starts a step
+ * with an event, as logicWorker.js _lpcEventsAt counts the clock's passes (the first at the steps' stepTime; pass k of a
+ * loop at duration + (k - 1) · (duration - loopStart) + stepTime - loopStart): no step it would tell sits in [u, that
+ * unit). EVENT_NEXT_NONE when no step ahead has one, or the clip has no timing row (_lpcEventsAt tells nothing then);
+ * 0, "look every frame", for no asset or one without steps (_lpcEventsAt returns before it moves the told range).
+ * @param {object | null} asset
+ * @param {number} clip
+ * @param {number} loop the character's loop flag (0 plays once)
+ * @param {number} u the told range's end (LpcAnimComponent eventUnits)
+ * @returns {number}
+ */
+export function lpcNextEventUnit(asset, clip, loop, u) {
+  if (asset === null || !asset.stepTime || !asset.clipTiming) return 0;
+  const T = asset.clipTiming;
+  const at = clip * CLIP_TIMING_WORDS;
+  if (at + CLIP_TIMING_WORDS > T.length) return EVENT_NEXT_NONE;
+  const duration = T[at + 2];
+  const loopStart = T[at + 3];
+  const j0 = asset.clipEventStart[clip];
+  const j1 = asset.clipEventStart[clip + 1];
+  const steps = asset.eventSteps;
+  const stepTime = asset.stepTime;
+  // The first pass (told while the range starts in it): its steps start in order, and before any looping pass's.
+  if (u <= duration) {
+    for (let j = j0; j < j1; j++) {
+      const t = stepTime[steps[j]];
+      if (t >= u) return t;
+    }
+  }
+  if (loop === 0 || duration <= loopStart) return EVENT_NEXT_NONE;
+  // The looping part's pass that holds u and the next one (every pass has the same steps, in order).
+  const period = duration - loopStart;
+  const k0 = u <= duration ? 1 : 1 + Math.floor((u - duration) / period);
+  for (let k = k0; k <= k0 + 1; k++) {
+    const base = duration + (k - 1) * period - loopStart;
+    for (let j = j0; j < j1; j++) {
+      const st = stepTime[steps[j]];
+      if (st < loopStart) continue;
+      const t = base + st;
+      if (t >= u) return t;
+    }
+  }
+  return EVENT_NEXT_NONE;
 }
 
 /**

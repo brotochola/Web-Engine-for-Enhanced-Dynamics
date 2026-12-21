@@ -35,7 +35,13 @@ test('every table is a list of its own names, and its enum numbers them in order
 test('the headers are one a kernel, each a kernel of wasm/', () => {
   const headers = KERNEL_HEADERS.map((s) => s.header);
   assert.equal(new Set(headers).size, headers.length);
-  for (const h of headers) assert.ok(fs.existsSync(new URL(`../../wasm/${h.replace('Table.h', '.c')}`, import.meta.url)), h);
+  // A header's kernel is its name's (fooTable.h: foo.c), or the one it names (a second table of a kernel's file).
+  for (const spec of KERNEL_HEADERS) {
+    const kernel = spec.kernel ?? spec.header.replace('Table.h', '.c');
+    assert.ok(fs.existsSync(new URL(`../../wasm/${kernel}`, import.meta.url)), spec.header);
+    assert.ok(fs.readFileSync(new URL(`../../wasm/${kernel}`, import.meta.url), 'utf8').includes(`"gen/${spec.header}"`),
+      `${kernel} includes gen/${spec.header}`);
+  }
 });
 
 test('a header carries its values as defines, and is written only when its text changed', () => {

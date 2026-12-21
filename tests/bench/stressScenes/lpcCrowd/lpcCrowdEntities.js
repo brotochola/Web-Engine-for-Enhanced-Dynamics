@@ -4,6 +4,8 @@ const { GameObject, LpcAnimComponent, ShadowCaster, LightEmitter } = WEED;
 
 /** The LPC fork bench's actions (scripts/profile/viewer-bench.ts): three walks, a shot and a death. */
 export const LPC_CROWD_ACTIONS = Object.freeze(['walk', 'shotgun_walk', 'revolver_aim_walk', 'shotgun_shoot', 'die_shot_knockback']);
+/** lpcCrowdScene `?events=1`: the action every character plays, looping: a fire and an eject event three times a pass. */
+export const LPC_EVENT_ACTION = 'm16_shoot';
 /** How far a walker goes from where it spawned before it turns back (px). */
 const WANDER = 160;
 /** `?walk=0`: the walkers play their walks standing (no motion, no turns). */
@@ -35,7 +37,7 @@ export class LpcCrowdCharacter extends GameObject {
     this.originX = this.x;
     this.originY = this.y;
     const lpc = this.lpcAnimComponent;
-    lpc.setAsset(spawnConfig.asset ?? 'm01', action, { playbackRate: spawnConfig.rate ?? 1 });
+    lpc.setAsset(spawnConfig.asset ?? 'm01', action, { playbackRate: spawnConfig.rate ?? 1, loop: spawnConfig.loop });
     if (this.walkVx !== 0 || this.walkVy !== 0) {
       // A walker faces where it goes (its pose's step each frame): a turn keeps the walk's phase.
       lpc.facing = Math.atan2(this.walkVy, this.walkVx);
@@ -60,6 +62,32 @@ export class LpcCrowdCharacter extends GameObject {
     // Back the way it came at the end of its walk (facingFrom 'velocity' turns it).
     if (Math.abs(this.x - this.originX) > WANDER) this.walkVx = -this.walkVx;
     if (Math.abs(this.y - this.originY) > WANDER) this.walkVy = -this.walkVy;
+  }
+}
+
+/**
+ * WS-4's arm (lpcCrowdScene `?ends=1`): the same character, its type listening to its ends with a static onAnimationEnd
+ * (no instance) that counts them, so the logic workers' end pass walks the crowd every frame.
+ */
+export class LpcCrowdEndCharacter extends LpcCrowdCharacter {
+  /** The ends this worker told. */
+  static endsHeard = 0;
+
+  static onAnimationEnd() {
+    LpcCrowdEndCharacter.endsHeard++;
+  }
+}
+
+/**
+ * WS-6's arm (lpcCrowdScene `?events=1`): the same character, its type listening to its steps' events with a static
+ * onAnimationEvent (no instance) that counts them, so the logic workers' event pass walks the crowd every frame.
+ */
+export class LpcCrowdEventCharacter extends LpcCrowdCharacter {
+  /** The events this worker told. */
+  static eventsHeard = 0;
+
+  static onAnimationEvent() {
+    LpcCrowdEventCharacter.eventsHeard++;
   }
 }
 

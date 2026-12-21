@@ -6153,6 +6153,7 @@ export declare class LpcAnimComponent extends Component {
     notified: typeof Uint16Array;
     lastX: typeof Float32Array;
     lastY: typeof Float32Array;
+    eventNext: typeof Uint32Array;
   };
   static applyClipBounds(i: number): void;
   /** Entity i shows character `assetName` playing `action` from its first frame, facing the camera (south). */
