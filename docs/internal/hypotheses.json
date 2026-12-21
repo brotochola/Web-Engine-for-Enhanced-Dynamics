@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-20",
+  "updated": "2026-12-21",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -31167,7 +31167,7 @@
       "id": "E-657",
       "kind": "speed",
       "area": "logic",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-14",
       "title": "Logic0's entity lists kept by the MiscWorker (the particle worker until v0.21.0): the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
       "aliases": [
@@ -31186,7 +31186,8 @@
         "R-2854",
         "R-2860",
         "R-2875",
-        "R-3047"
+        "R-3047",
+        "R-3048"
       ],
       "result": "",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); R-2507 read the particle worker as starting about 16 ms late on a third of Predator's frames; R-2875 found that to be the critical-path tool's. R-2875 (LTP-0, no waits, 2026-12-16): the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15-0.54 ms a frame), over the 3 % bar; the particle worker starts on the vsync (R-2507's late start was criticalPath.mjs's slack, fixed 19e90e64), so LTP-1 is dropped.",
@@ -61678,6 +61679,15 @@
       "title": "The merge at spawnStorm's edge: 6.0 % of logic0 (47.9 of 798 ms/s); 3.6 % at the default storm",
       "verdict": "note",
       "text": "The map (E-679) puts logic0 at the edge of spawnStorm (8 100 spawns and despawns a tick, logic0 18.4 ms), nav and tilemap, so BACKLOG_END_PLAN's condition for this row holds. How much of that edge is the merge this row would move: spawnStormScene, main 47f5ca09, `--src --no-draw --trace-cpu`, 5 s warm-up, 8 s traced, Playwright's Chromium, one logic worker, summarizeChromeCpuTrace (inclusive ms a second).\n\n| storm | logic busy | processListUpdates (the merge and the queries' publish) | share |\n|---|---|---|---|\n| 8 100 (the edge) | 798.2 ms/s | 47.9 ms/s (0.80 ms a frame) | 6.0 % |\n| 1 800 (default) | 252.8 | 9.1 | 3.6 % |\n\n- At the edge the driver's tick is 730 of the 798 ms/s: spawn 456 (resetSpawnRows 126, onSpawned 116, the generation advance and the body marks about 180), despawn 248. Self time: publishBodyDirty 62.6, resetSpriteRendererRow 47.9, advanceBodyGeneration 46.5, invalidatePoseSlot 41.3, _spawnAt 36.2, _despawnAt 32.0, resetColliderRow 31.2, the free list's pushU16 and popU16 52.3. A slot's cycle advances its generation twice (the despawn's bumpBodyGeneration, the spawn's _activateSpawn), each with the epoch add and the pose slots' clear (E-487's leftovers).\n- So the merge is over the plan's 3 % bar here too (Predator: 6.3 to 10.8 %, R-2875), and it is about as large as the free list's atomics; neither is the bulk of spawnStorm's logic0, which is each spawn's and despawn's own work on the spawning worker.\n- The choice before LTP-2 is still the owner's: (a) the MiscWorker merges after logic's bell and logic waits a bounded time for its word at F+1 (today's semantics; a hand-off R-2869 rules out); (b) no wait, the lists a frame later (a despawned slot stays listed a frame, so a freed index must not be reused before its merge); (c) park with these numbers. Expected for (a): logic0 −0.8 ms a frame at spawnStorm's edge (about 6 % more storm), −0.15 to −0.54 ms in Predator, where logic0 is not the limit."
+    },
+    {
+      "id": "R-3048",
+      "date": "2026-12-21",
+      "time": "00:52",
+      "timeFrom": "recorded",
+      "title": "Parked by the owner: logic0 keeps the lists' merge",
+      "verdict": "note",
+      "text": "Parked by the owner, 2026-12-21, after the three options were explained (R-3047's (a) a bounded wait for the MiscWorker's word, (b) the lists a frame late, (c) park): \"E-657 estacionala por ahora, dejala sin hacer. q siga haciendolo el logic0.\" Logic0 keeps the merge of every logic worker's spawns and despawns and the queries' publish. On record for a reopening: the merge is 6.0 % of logic0 at spawnStorm's edge (0.8 ms a frame, R-3047) and 6.3 to 10.8 % in Predator (0.15 to 0.54 ms, R-2875); option (a) was the one that gains with no change a game sees."
     }
   ],
   "leads": [
