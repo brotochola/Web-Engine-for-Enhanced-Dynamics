@@ -59,7 +59,8 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
   for (let s = 0; s < CAPTURE_SLOTS; s++) slots.push(take(captureSlotBytes(n)));
   // E-692's marks, where the engine lays them (E-700): Transform's link region (transformLayout.js bindLinkRegion), after
   // Transform's columns (16-bit ids), the block on a cache line as the render-queue memory lays its regions: the moved
-  // byte of each entity, the slots' pending bits, E-699's turned byte (rotation and z). Last, so a change of the
+  // byte of each entity, the slots' pending bits, E-699's turned byte (rotation and z), E-701's byte a chunk of entities
+  // (the slots any of its entities is pending in) on a tree that lays it. Last, so a change of the
   // region's padding moves nothing else; 128 bytes more than the columns and the region for that padding.
   const transformByte = (at + 63) & ~63;
   const transformColumnBytes = laySchema(TRANSFORM_COLUMNS, schemaEntry, n, 0, null, null);
@@ -79,6 +80,7 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
     _poseMoved: new Uint8Array(0),
     _posePending: new Uint8Array(0),
     _poseTurned: new Uint8Array(0),
+    _posePendingChunks: new Uint8Array(0),
   };
   const ranges = [];
   let start = 0;
@@ -132,6 +134,8 @@ export function setupCapture(classes, seed = 0x0701, opts = {}) {
       T._poseMoved = links.moved;
       T._posePending = links.pending;
       T._poseTurned = links.turned;
+      // E-701: the slots pending a chunk of entities, on a tree whose link region lays it.
+      if (links.pendingChunks !== undefined) T._posePendingChunks = links.pendingChunks;
     }
   }
   const sources = captureSources(capture, T);

@@ -12,8 +12,8 @@
  * the camera's words (Camera._data), the input stamp logic acted on in the frame (E-197, latencyStamp.js STAMP_LOGIC: the
  * picture of a held frame shows that input, not the one logic acts on now) and logic's simulation clock of the frame.
  * Pre-render holds one slot for its frame
- * (HELD); logic skips a capture that would write it. No engine imports (poseSlots.js imports nothing): the memory map
- * and both workers read it.
+ * (HELD); logic skips a capture that would write it. No engine imports (poseSlots.js and transformLayout.js import
+ * nothing): the memory map and both workers read it.
  *
  * E-692: the pose is written only through Transform's methods and the entity's setters, which mark the entity moved
  * (a byte each, after the value). E-699: a mark a column group, Transform._poseMoved for x and y, _poseTurned for rotC,
@@ -22,7 +22,10 @@
  * 3 + s, its rotC, rotS and z), then copies a group only where its slot's bit is set, and clears the bit: an entity that
  * moves once is copied once into each slot, then no more.
  * E-697: that copy is wasm/captureMarks.c's (sixteen entities a block in SIMD), handed in by bindCaptureKernel; without
- * it every capture copies every live pose. The
+ * it every capture copies every live pose. E-701: a byte a chunk of 4 096 entities (Transform._posePendingChunks) says
+ * which slots any entity of the chunk may be pending in, set where the marks are taken, cleared for slot s by a copy
+ * that covered the whole chunk: a chunk with none for the slot reads only its marks (a still world, two bytes an
+ * entity). The
  * classes with a body (physics moves them, unmarked) are copied whole, as is everything in the ring's first frames, for
  * a ring after a pause or a rebind (WHOLE), and in a capture made while another logic worker may still be writing (late).
  *
@@ -38,7 +41,7 @@
  * without the setters.
  */
 import { pickFrameByTime } from './poseSlots.js';
-import { LINK_LIST_COUNT, LINK_LOCAL_WRITES } from '../components/transformLayout.js';
+import { LINK_LIST_COUNT, LINK_LOCAL_WRITES, PENDING_CHUNK_SHIFT, pendingChunkCount } from '../components/transformLayout.js';
 
 export const CAPTURE_SLOTS = 3;
 
@@ -75,11 +78,16 @@ export const CAPTURE_HEADER_BYTES = SYNC_WORDS * 4 + CAPTURE_SLOTS * SLOT_HEADER
 const COLUMNS = ['x', 'y', 'rotC', 'rotS', 'z', 'life', 'active'];
 /** Two spans of live entities closer than this (entities) are copied as one: a call costs more than their gap's bytes. */
 const SPAN_GAP = 64;
-/** E-692: the pose columns a slot copies (x, y, rotC, rotS, z), each with captureSources' pair; then the marks' three. */
+/** E-692: the pose columns a slot copies (x, y, rotC, rotS, z), each with captureSources' pair; then the marks' four. */
 const POSE_COLUMNS = 5;
 const SOURCES_WORDS = COLUMNS.length * 2;
-/** E-692, E-699: the marks of x and y, the pending bits, the marks of rotC, rotS and z; their pairs in this order. */
-const MARK_COLUMNS = ['_poseMoved', '_posePending', '_poseTurned'];
+/**
+ * E-692, E-699: the marks of x and y, the pending bits, the marks of rotC, rotS and z; E-701: the pending summary, a byte
+ * a chunk of entities. Their pairs in this order.
+ */
+const MARK_COLUMNS = ['_poseMoved', '_posePending', '_poseTurned', '_posePendingChunks'];
+/** E-701: the pending summary's index of a word of marks (four entities). */
+const CHUNK_OF_WORD = PENDING_CHUNK_SHIFT - 2;
 /**
  * Each byte of a word of marks or pending bits: 0x01010101 times a byte's bits. A mark is 1: only a byte's low bit is
  * taken (a byte another scene left in the memory could carry into its neighbour's bits when multiplied).
@@ -301,8 +309,8 @@ export function setCaptureRanges(capture, classes) {
  * Logic's side: where each column a slot copies is in the memory (`cols`: Transform's x, y, rotC, rotS, z, life,
  * active), as [byte, bytes] pairs, or null when one is not in it (or not of the slot's length): no capture then. Every
  * column is one: z is one of Transform's own (transformLayout.js), bound with life whenever x is. E-692: then the marks'
- * three (Transform._poseMoved, _posePending and, E-699, _poseTurned, a byte an entity each, on 4 bytes) when all are in
- * the memory: without them every capture copies every live entity's pose.
+ * four (Transform._poseMoved, _posePending, E-699's _poseTurned, a byte an entity each, and E-701's _posePendingChunks,
+ * a byte a chunk; on 4 bytes) when all are in the memory: without them every capture copies every live entity's pose.
  * @returns {Int32Array|null}
  */
 export function captureSources(capture, cols) {
@@ -310,7 +318,7 @@ export function captureSources(capture, cols) {
   const buffer = capture.mem.buffer;
   const probe = capture.slots[0];
   const n = probe.x.length;
-  const marks = MARK_COLUMNS.every((name) => isMarkColumn(cols[name], buffer, n));
+  const marks = MARK_COLUMNS.every((name, k) => isMarkColumn(cols[name], buffer, k === 3 ? pendingChunkCount(n) : n));
   const out = new Int32Array(SOURCES_WORDS + (marks ? MARK_COLUMNS.length * 2 : 0));
   for (let c = 0; c < COLUMNS.length; c++) {
     const col = cols[COLUMNS[c]];
@@ -329,9 +337,10 @@ export function captureSources(capture, cols) {
   return out;
 }
 
-/** A column of marks the capture can read four entities at a time: a byte each, in the memory, on 4 bytes. */
-function isMarkColumn(col, buffer, n) {
-  return !!col && col.buffer === buffer && col.BYTES_PER_ELEMENT === 1 && col.length === n && (col.byteOffset & 3) === 0;
+/** A column of marks the capture can read four entities at a time: `length` bytes, in the memory, on 4 bytes. */
+function isMarkColumn(col, buffer, length) {
+  return !!col && col.buffer === buffer && col.BYTES_PER_ELEMENT === 1 && col.length === length &&
+    (col.byteOffset & 3) === 0;
 }
 
 /**
@@ -505,9 +514,9 @@ function copyPoseSpans(mem, sources, base, f, spans, m) {
 
 /**
  * E-692, before a whole copy: over the `m` words of capture.spans copied by marks, each marked entity's marks taken into
- * its pending bits (every slot, this one too; E-699, each group's). No bit is cleared: a word's entities past the span
- * are taken with it and the whole copy does not copy them, so slot s copies its marked entities again once the whole
- * copies end.
+ * its pending bits (every slot, this one too; E-699, each group's), and (E-701) its chunk's summary set for every slot.
+ * No bit is cleared: a word's entities past the span are taken with it and the whole copy does not copy them, so slot s
+ * copies its marked entities again once the whole copies end.
  */
 function takeMarks(capture, sources, m) {
   const mem = capture.mem;
@@ -519,6 +528,7 @@ function takeMarks(capture, sources, m) {
   const pendingW = sources[SOURCES_WORDS + 2] >> 2;
   const turnedAt = sources[SOURCES_WORDS + 4];
   const turnedW = turnedAt >> 2;
+  const chunksAt = sources[SOURCES_WORDS + 6];
   for (let k = 0; k < m; k += 2) {
     if (spanWhole[k >> 1] !== 0) continue;
     const wEnd = (spans[k + 1] + 3) >> 2;
@@ -530,6 +540,7 @@ function takeMarks(capture, sources, m) {
         if (tw !== 0) clearMarks(mem, words, turnedAt, w, tw);
         words[pendingW + w] = (words[pendingW + w] & PENDING) | ((mw & BYTES_OF_WORD) * ALL_SLOTS) |
           ((tw & BYTES_OF_WORD) * ALL_SLOTS_TURNED);
+        mem[chunksAt + (w >> CHUNK_OF_WORD)] = ALL_SLOTS;
       }
     }
   }
@@ -538,7 +549,8 @@ function takeMarks(capture, sources, m) {
 /**
  * E-692: into slot `s` (at byte `base`, columns `f` bytes apart), over the `m` words of capture.spans, the poses of a
  * whole span copied whole, and of a span copied by marks those of its entities whose pending bit s is set once the marks
- * are taken (E-697: wasm/captureMarks.c capture_marked_span, a call a span).
+ * are taken (E-697: wasm/captureMarks.c capture_marked_span, a call a span; E-701: a chunk its summary says has none
+ * pending for s, its marks only).
  */
 function copyMarkedSpans(capture, sources, base, f, m, s) {
   const mem = capture.mem;
@@ -554,9 +566,10 @@ function copyMarkedSpans(capture, sources, base, f, m, s) {
   const moved = sources[SOURCES_WORDS];
   const pending = sources[SOURCES_WORDS + 2];
   const turned = sources[SOURCES_WORDS + 4];
+  const chunks = sources[SOURCES_WORDS + 6];
   for (let k = 0; k < m; k += 2) {
     if (spanWhole[k >> 1] !== 0) copySpan(mem, sources, base, f, spans[k], spans[k + 1]);
-    else markSpan(spans[k], spans[k + 1], s, n, base, f, x, y, rotC, rotS, z, moved, turned, pending);
+    else markSpan(spans[k], spans[k + 1], s, n, base, f, x, y, rotC, rotS, z, moved, turned, pending, chunks);
   }
 }
 

@@ -7,13 +7,18 @@
    moved copies 8 of its 20 bytes: `moved` for x and y (pending bit s), `turned` for rotC, rotS and z (pending bit
    3 + s). A block is the sixteen entities from a multiple of 16: those of the block past the span are taken and copied
    with it (copying an entity that did not move is harmless; clearing a bit without copying it is not), up to the last
-   entity n; the block that holds entity n goes an entity at a time. A chunk of CHUNK entities at a time: its marks
-   taken, a fence if one was cleared, then its copies if one of them is pending for s, so every cleared mark is seen by
-   the other threads before a pose of the chunk is read (on x86 a load may pass an earlier store to another address: a
-   mark another thread set again, cleared late, would be lost with its pose; Fable's review of E-697). A write the copy
-   missed then leaves its mark for the next capture (logicCapture.js writeCapture). A block's four entities at a time
-   are copied whole when all four are pending, merged with the slot's (bitselect) when some are: a copy without a branch
-   an entity.
+   entity n; the block that holds entity n goes an entity at a time. A chunk of CHUNK entities at a time (to the next
+   multiple of CHUNK): its marks taken, a fence if one was cleared, then its copies if one of them is pending for s, so
+   every cleared mark is seen by the other threads before a pose of the chunk is read (on x86 a load may pass an earlier
+   store to another address: a mark another thread set again, cleared late, would be lost with its pose; Fable's review
+   of E-697). A write the copy missed then leaves its mark for the next capture (logicCapture.js writeCapture). A block's
+   four entities at a time are copied whole when all four are pending, merged with the slot's (bitselect) when some are:
+   a copy without a branch an entity.
+   E-701: `chunks`, a byte a chunk (Transform._posePendingChunks): bit s, an entity of the chunk may have a pending bit
+   for slot s (either group). Set for every slot where a chunk's marks are taken (here and logicCapture.js takeMarks),
+   cleared for slot s once a span covered the whole chunk (every entity's bits for s then clear). A chunk with none for
+   s reads its marks alone (its own loop; a still world scans two bytes an entity, not three), the pending bits only
+   under a mark; one that may have some goes as before.
 
    The pending column is the capture thread's alone; the marks are written by every thread (a byte each, plain stores of
    1): a mark byte is cleared only if it was read set, the whole vector only when all sixteen were. A group a byte, not a
@@ -31,8 +36,13 @@
 #define PENDING_BITS 63
 
 /* Entities a chunk: its marks taken, a fence if any was, then its copies (a multiple of 16; its marks and pending
-   bytes stay in L1 between the passes). */
-#define CHUNK 4096
+   bytes stay in L1 between the passes). E-701: a byte of the pending summary each (transformLayout.js
+   PENDING_CHUNK_SHIFT). */
+#define CHUNK_SHIFT 12
+#define CHUNK (1 << CHUNK_SHIFT)
+
+/* E-701: a chunk's summary, the slots its entities may be pending in. */
+#define ALL_SLOTS 7
 
 /* The cleared marks seen by every thread before any later load (atomic.fence: mfence on x86). */
 #define FENCE() __atomic_thread_fence(__ATOMIC_SEQ_CST)
@@ -142,14 +152,9 @@ INLINE void clear16(uint8_t *marks, int32_t e, v128_t v) {
   }
 }
 
-/* Sixteen entities' marks from e taken into their pending bits (a mark's low bit; the bytes read set cleared), each
-   group's into its own bits; their pending bits after, `*took` set when a mark was cleared. */
-INLINE v128_t take16(uint8_t *moved, uint8_t *turned, uint8_t *pending, int32_t e, int *took) {
-  const v128_t pendingBits = wasm_i8x16_splat(PENDING_BITS);
-  const v128_t m = wasm_v128_load(moved + e);
-  const v128_t t = wasm_v128_load(turned + e);
-  const v128_t p = wasm_v128_and(wasm_v128_load(pending + e), pendingBits);
-  if (!wasm_v128_any_true(wasm_v128_or(m, t))) return p;
+/* A block's marks `m` and `t` (one set at least, as read from e), its pending bits `p`: the marks taken (a mark's low
+   bit; the bytes read set cleared), each group's into its own bits; the pending bits after. */
+INLINE v128_t takeSet16(uint8_t *moved, uint8_t *turned, uint8_t *pending, int32_t e, v128_t m, v128_t t, v128_t p) {
   const v128_t one8 = wasm_i8x16_splat(1);
   v128_t q = p;
   if (wasm_v128_any_true(m)) {
@@ -161,13 +166,35 @@ INLINE v128_t take16(uint8_t *moved, uint8_t *turned, uint8_t *pending, int32_t 
     q = wasm_v128_or(q, wasm_v128_and(wasm_i8x16_eq(wasm_v128_and(t, one8), one8), wasm_i8x16_splat(TURNED_BITS)));
   }
   wasm_v128_store(pending + e, q);
-  *took = 1;
   return q;
+}
+
+/* Sixteen entities' marks from e taken into their pending bits (takeSet16); their pending bits after, `*took` set when
+   a mark was cleared. */
+INLINE v128_t take16(uint8_t *moved, uint8_t *turned, uint8_t *pending, int32_t e, int *took) {
+  const v128_t pendingBits = wasm_i8x16_splat(PENDING_BITS);
+  const v128_t m = wasm_v128_load(moved + e);
+  const v128_t t = wasm_v128_load(turned + e);
+  const v128_t p = wasm_v128_and(wasm_v128_load(pending + e), pendingBits);
+  if (!wasm_v128_any_true(wasm_v128_or(m, t))) return p;
+  *took = 1;
+  return takeSet16(moved, turned, pending, e, m, t, p);
+}
+
+/* E-701: the same in a chunk with nothing pending for the slot: the pending bits read only under a mark; 1 when one was
+   cleared. */
+INLINE int takeMarks16(uint8_t *moved, uint8_t *turned, uint8_t *pending, int32_t e) {
+  const v128_t m = wasm_v128_load(moved + e);
+  const v128_t t = wasm_v128_load(turned + e);
+  if (!wasm_v128_any_true(wasm_v128_or(m, t))) return 0;
+  takeSet16(moved, turned, pending, e, m, t, wasm_v128_and(wasm_v128_load(pending + e), wasm_i8x16_splat(PENDING_BITS)));
+  return 1;
 }
 
 __attribute__((export_name("capture_marked_span"))) void capture_marked_span(
     int32_t from, int32_t to, int32_t slotIndex, int32_t n, uint8_t *slot, int32_t col, const float *x, const float *y,
-    const float *c, const float *s, const float *z, uint8_t *moved, uint8_t *turned, uint8_t *pending) {
+    const float *c, const float *s, const float *z, uint8_t *moved, uint8_t *turned, uint8_t *pending,
+    uint8_t *chunks) {
   const uint32_t bit = 1u << slotIndex;
   const v128_t zero = wasm_i8x16_splat(0);
   const v128_t pendingBits = wasm_i8x16_splat(PENDING_BITS);
@@ -179,14 +206,34 @@ __attribute__((export_name("capture_marked_span"))) void capture_marked_span(
   const int32_t end = to < n ? to : n;
   const int32_t vecEnd = end < last ? end : last;
   const int32_t start = from & ~15;
-  for (int32_t e = start; e < vecEnd; e += CHUNK) {
-    const int32_t stop = e + CHUNK < vecEnd ? e + CHUNK : vecEnd;
-    int took = 0;
-    v128_t any = zero;
-    for (int32_t b = e; b < stop; b += 16) any = wasm_v128_or(any, take16(moved, turned, pending, b, &took));
-    /* Nothing cleared in this chunk, nothing to order; nothing pending for slot s, nothing to copy. */
-    if (took) FENCE();
-    if (!wasm_v128_any_true(wasm_v128_and(any, bothBits))) continue;
+  for (int32_t e = start, stop; e < vecEnd; e = stop) {
+    const int32_t next = (e | (CHUNK - 1)) + 1;
+    stop = next < vecEnd ? next : vecEnd;
+    /* E-701: the span covers the chunk (from its first entity to its last, or n: the tail below goes after). */
+    const int covered = (e & (CHUNK - 1)) == 0 && end >= (next < n ? next : n);
+    uint8_t *summary = chunks + (e >> CHUNK_SHIFT);
+    uint32_t sum = *summary & ALL_SLOTS;
+    if ((sum & bit) == 0) {
+      /* Nothing pending for s: the marks alone; none, nothing to order or copy. */
+      int took = 0;
+      for (int32_t b = e; b < stop; b += 16) took |= takeMarks16(moved, turned, pending, b);
+      if (!took) continue;
+      FENCE();
+      sum = ALL_SLOTS;
+    } else {
+      int took = 0;
+      v128_t any = zero;
+      for (int32_t b = e; b < stop; b += 16) any = wasm_v128_or(any, take16(moved, turned, pending, b, &took));
+      /* Nothing cleared in this chunk, nothing to order; nothing pending for slot s, nothing to copy. */
+      if (took) {
+        FENCE();
+        sum = ALL_SLOTS;
+      }
+      if (!wasm_v128_any_true(wasm_v128_and(any, bothBits))) {
+        *summary = (uint8_t)(covered ? sum & ~bit : sum);
+        continue;
+      }
+    }
     for (int32_t b = e; b < stop; b += 16) {
       const v128_t p = wasm_v128_and(wasm_v128_load(pending + b), pendingBits);
       if (!wasm_v128_any_true(wasm_v128_and(p, bothBits))) continue;
@@ -198,13 +245,18 @@ __attribute__((export_name("capture_marked_span"))) void capture_marked_span(
       const uint32_t bitsTurned = wasm_i8x16_bitmask(needTurned);
       if (bitsTurned != 0) copyTurned16(c, s, z, slot, col, b, needTurned, bitsTurned);
     }
+    *summary = (uint8_t)(covered ? sum & ~bit : sum);
   }
   /* The tail, in the block that holds n: from where the blocks stopped, or from the span's own block. */
   const int32_t tail = start > vecEnd ? start : vecEnd;
   if (tail < end) {
     int took = 0;
     for (int32_t k = tail; k < end; k++) took |= takeOne(moved, turned, pending, k);
-    if (took) FENCE();
+    /* E-701: what it took pending in every slot but s (copied just below). */
+    if (took) {
+      FENCE();
+      chunks[tail >> CHUNK_SHIFT] |= (uint8_t)(ALL_SLOTS & ~bit);
+    }
     for (int32_t k = tail; k < end; k++) copyOne(x, y, c, s, z, slot, col, pending, bit, k);
   }
 }
