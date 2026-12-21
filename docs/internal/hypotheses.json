@@ -33435,6 +33435,166 @@
       "aliases": [],
       "statusText": "Filed 2026-12-21 from BACKLOG_END_PLAN stage 4 kit on main (particleEmit, shots=6550, GTX WebGL, renderer 731 ms/s busy): _list 63 %, _look 16 %, _lapped 8 %, texRangeGl 4 %. E-674's item (3): the list as a queue on its words, with a head in the uniform, so calls that end oldest first write and send nothing.",
       "next": "The queue (head in uLanding.w), the shaders reading (head + instance) & mask; films on both GPUs and backends; ABAB at the edge on the renderer."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-706",
+      "area": "logic",
+      "title": "The facing pass skips, in a SIMD kernel, the entities that stand in the direction they already draw (logic; on record: 18-22 % of logic's step in a Predator trace, 97 % of the facing entities standing)",
+      "aliases": [
+        "WS-1"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: node tests/bench/directionalSpriteMicrobench.mjs --n 40000 --cold --cases ds4still,stand5,still3, scaled to directionalSpriteStressScene's count; then the bench and parity tools, wasm/facingScan.c (the scan shape, the logicScan region)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-707",
+      "area": "pre-render",
+      "title": "emit_rows writes four plain sprite rows at a time when the camera moves (pre-render; on record: emit_rows 25-30 % of pre-render's step in Predator, emit + collect about 80 % in the roaming sprite scene, R-2947)",
+      "aliases": [
+        "WS-2"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Tools first: a bunnyMarkRoam-like mix in preRenderEmitWasmMicrobench.mjs; premise: ns a row on both mixes (wasmKeyedSkip) and the share of rows in a plain run (>= 50 % in one mix)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-708",
+      "area": "particle",
+      "title": "bullet_tick moves four bullets at a time when their step stays in one empty cell (misc; on record: bulletStorm 150 000 bullets, misc 11.4 ms a frame)",
+      "aliases": [
+        "WS-3"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: node tests/bench/bulletTickWasmMicrobench.mjs, and the share of active bullets whose step stays in one empty or off-grid cell (>= 60 %), counted in tests/reference/bulletTickJs.mjs."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-709",
+      "area": "logic",
+      "title": "The animation-end pass skips, in a SIMD kernel, what cannot end this frame (logic; no number on record: a bench of the three scans on 100 000 entities first)",
+      "aliases": [
+        "WS-4"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Tools first: an onAnimationEnd knob in animatedSpriteStressScene / lpcCrowdScene if missing; premise: the three scans on 100 000 entities (mostly looping, 5 % once, 1 % ending)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-710",
+      "area": "logic",
+      "title": "onScreenEnter / onScreenExit: a SIMD kernel finds the entities that crossed the screen's edge (logic; no number on record: no stress scene defines the hooks)",
+      "aliases": [
+        "WS-5"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Tools first: screenEdgeStressScene.js (N drifting entities, a panning camera, counting hooks) and a bench; then the premise."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-711",
+      "area": "logic",
+      "title": "A .lpc action's step events: a next-event time per character, and the scan in the kernel (logic; no number on record; stops after the premise for a design review)",
+      "aliases": [
+        "WS-6"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: bench _scanListLpcEvents on 100 000 walking characters of a type with onAnimationEvent; if it passes, write the design (column, setters, test) in the row and record blocked."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-712",
+      "area": "pre-render",
+      "title": "Pre-render places the children of drawn parents in a kernel (pre-render; logic's walk is already SIMD, N-711: 69.5 to 19.0 us per 4 000 children; stops after the premise for a design review)",
+      "aliases": [
+        "WS-7"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: node tests/bench/placeChildrenMicrobench.mjs --children 12000 and parentStressScene's pre-render step; if it passes, write the memory and float32 questions in the row and record blocked."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-713",
+      "area": "pre-render",
+      "title": "LiquidFun's particles off the screen are culled four at a time (pre-render; no number on record)",
+      "aliases": [
+        "WS-8"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: collectVisibleLiquidFun's time at liquidFunStressScene's count (a workerHarness case) and the share of particles off screen (>= 30 %)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-714",
+      "area": "load",
+      "title": "The atlas bake's pixel loops in a SIMD kernel (load time; on record: fixOutline 50 ms on LightBench's bake after E-672)",
+      "aliases": [
+        "WS-9"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "Premise: node tests/bench/bakeLoopsMicrobench.mjs --mode cold --sets lightBench,heights (the functions to port >= 30 ms on a set)."
+    },
+    {
+      "date": "2026-12-21",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "status": "open",
+      "id": "E-715",
+      "area": "spatial",
+      "title": "The neighbour gather's reject, four candidates at a time, in an export of its own (spatial, kernel only; on record: gather_batch 38-40 % of spatial's step in Predator, E-612 never built, E-147 lost)",
+      "aliases": [
+        "WS-10"
+      ],
+      "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
+      "next": "A test variant wasm/test/spatialGatherReject4.c timed against the shipped kernel (Node and Chrome, dense and Boids-like cases); no change in src/."
     }
   ],
   "records": [
