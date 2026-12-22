@@ -163,6 +163,9 @@ export class BuenosAiresGameScene extends BuenosAiresScene {
   /** The barrio is spawned as these (BuenosAiresScene's spawns read them). */
   static townClasses = GAME_CLASSES;
 
+  /** No officers on foot from the start: the police come by the player's stars (policia.js). */
+  static officersOnFoot = 0;
+
   // The demo's pools as the game's classes, and the player.
   static entities = [
     ...BuenosAiresScene.entities.map(([EntityClass, count]) => [gameClassOf(EntityClass), count]),

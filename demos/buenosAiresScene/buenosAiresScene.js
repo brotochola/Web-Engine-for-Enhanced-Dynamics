@@ -13,8 +13,9 @@
 // to 100 000), ?view=0.05 (the share of the barrio in view: the zoom from the canvas's size),
 // ?resolution=0.5, ?backend=webgpu, ?relief=0 (the floor lit flat: no kerb shadows, no cobbles in relief), ?floorCache=0
 // (paint the floor every frame), ?still=1 (cars and people stopped where they are born, the panel's C and P: two loads
-// show the same street), ?pan=40 (the camera drifts right by itself, world px a second). `people` and `view` are the
-// barrio's load knobs, the capacity entries of tests/bench/runCapacity.mjs.
+// show the same street), ?pan=40 (the camera drifts right by itself, world px a second), ?police=33 (how many of the
+// people are police officers on foot: one in 150 by default). `people` and `view` are the barrio's load knobs, the
+// capacity entries of tests/bench/runCapacity.mjs.
 // The camera is WeedJS's free camera (WASD or the arrows, the wheel toward the pointer; the barrio always fills the screen), plus
 // dragging and pinching; Z and X move the hour while held; H hides the panel.
 
@@ -27,7 +28,8 @@ import {
 } from './town.js';
 import { Casa, Arbol, Prop, Semaforo, SemaforoLuz, Fuente } from './townObjects.js';
 import { AutoIA, AutoEstacionado, Baliza, LuzAuto } from './cars.js';
-import { Persona, PEOPLE_SHEETS, LPC_UNUSED, WALK_FIELDS } from './walkers.js';
+import { Persona, Agente, PEOPLE_SHEETS, OFFICER_CHARACTERS, OFFICER_ACTIONS, LPC_UNUSED, WALK_FIELDS } from './walkers.js';
+import { allActionsBut } from '../img/lpc/fileActions.js';
 import { CAR_DIR, CAR_SHEETS, POLICE_DRIVING_MINIMUM, chooseCarSheets } from './carModels.js';
 import { LitWindows } from './litWindows.js';
 import { worldToFloorMetres } from './traffic.js';
@@ -157,6 +159,8 @@ const POOLS_BUT_PEOPLE =
  */
 const PEOPLE_MAX = 100000;
 const PEOPLE = Math.max(0, Math.min(PEOPLE_MAX, Math.floor(param('people', DEFAULT_PEOPLE))));
+/** How many of the people are police officers on foot (`?police=`): one in 150 by default, a few in any view. */
+const OFFICERS = Math.max(0, Math.min(PEOPLE, Math.floor(param('police', PEOPLE / 150))));
 /**
  * Box2D's command ring (physics.commandRingCapacity): every person queues one command as it spawns (its fixed rotation),
  * all in the load's one burst, and a command the ring has no room for is lost. 65 536 holds the barrio with up to
@@ -350,7 +354,12 @@ export class BuenosAiresScene extends Scene {
     },
   };
 
-  static assets = { spritesheets: SHEETS, flowfields: FLOWFIELDS, files: BARRIO_FILES };
+  static assets = {
+    spritesheets: SHEETS, flowfields: FLOWFIELDS, files: BARRIO_FILES,
+    // The officers on foot: the city's police, only what they play in their atlas.
+    LpcCharacters: Object.fromEntries(OFFICER_CHARACTERS.map((name) =>
+      [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions: allActionsBut(OFFICER_ACTIONS) }])),
+  };
 
   static decorations = DECORATION_CLASSES;
 
@@ -359,6 +368,9 @@ export class BuenosAiresScene extends Scene {
    * and in its entities, and the barrio is spawned as those.
    */
   static townClasses = { Casa, Arbol, Prop, Semaforo, Fuente, AutoIA, AutoEstacionado, Persona };
+
+  /** How many of the people are police officers on foot (Agente); a scene with police of its own sets 0. */
+  static officersOnFoot = OFFICERS;
 
   static sharedResources = [
     [FloorData, {
@@ -384,7 +396,9 @@ export class BuenosAiresScene extends Scene {
     [AutoEstacionado, PARKED_CARS + 8],
     [LuzAuto, DRIVING_CARS + 8],
     [Baliza, 2 * POLICE_CARS + 8],
+    // Room for every person as a Persona: a scene with no officers on foot (demos/buenosAiresGame) spawns them all so.
     [Persona, PEOPLE + 16],
+    [Agente, OFFICERS + 4],
   ];
 
   /** Where the camera starts, and then where a drag (or ?pan's drift) holds the free camera's target. */
@@ -533,15 +547,21 @@ export class BuenosAiresScene extends Scene {
     });
   }
 
-  /** The people, at random points of the sidewalks (where the round-the-block field has a direction). */
+  /**
+   * The people, at random points of the sidewalks (where the round-the-block field has a direction): the first
+   * officersOnFoot of them police officers (Agente).
+   */
   spawnPeople() {
     // The field's handle once, not its name at each of the tries.
     const sidewalks = NavGrid.getStaticFlowfieldHandle('veredas');
+    const Civilian = this.constructor.townClasses.Persona;
+    const officers = this.constructor.officersOnFoot;
     for (let tries = 0; tries < PEOPLE * 60 && this.people < PEOPLE; tries++) {
       const x = rng() * META.WW;
       const y = rng() * META.WH;
       NavGrid.sampleStaticFlowfield(sidewalks, x, y, _way);
-      if ((_way[0] !== 0 || _way[1] !== 0) && this.constructor.townClasses.Persona.spawn({ x, y })) this.people++;
+      const Walker = this.people < officers ? Agente : Civilian;
+      if ((_way[0] !== 0 || _way[1] !== 0) && Walker.spawn({ x, y })) this.people++;
     }
   }
 

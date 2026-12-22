@@ -51,7 +51,8 @@ URL parameters: `hour` (17.5), `dayMinutes` (8; 0 stops the clock), `people` (50
 and the engine's block do not fit the 2 GB they share), `view` (the share of the barrio's area in view, the zoom
 set from the canvas's size; without it zoom 1.2, about 0.009 of the barrio on a 1920 x 1080 canvas), `zoom`,
 `resolution` (0.5), `backend=webgpu`, `relief=0` (the floor lit flat: no kerb shadows, no cobbles in relief; the floor's
-normals are not drawn at all), `pan` (the camera drifts right by itself, world px a second).
+normals are not drawn at all), `pan` (the camera drifts right by itself, world px a second), `police` (how many of
+the people are police officers on foot, the city's police of `demos/img/lpc`: one in 150 by default).
 
 `people` and `view` are the barrio's load knobs: `tests/bench/runCapacity.mjs` searches each for the most the barrio
 holds at 60 fps (its entries `barrio`, `barrioNight`, `barrioView` and `barrioViewNight`).
@@ -98,8 +99,9 @@ Tests: `demos/tests/barrioLoader.test.js` (the loader on a small package, `demos
   were drawn with Gemini, as the editor's README says.
 - Cars: "TopDown Vehicles" v1.17 by MinZiin (https://minzinn.itch.io/), Creative Commons Attribution 4.0
   (`demos/img/autos`).
-- People: the LPC (Liberated Pixel Cup) characters of `demos/img` (`civil1` to `civil7`, `poli`) with their height
-  maps. The repository does not record their authors yet.
+- People: the LPC (Liberated Pixel Cup) characters of `demos/img` (`civil1` to `civil7`) with their height maps. The
+  repository does not record their authors yet. The police officers: `police-man`, `police-woman`,
+  `police-classic-man` and `police-classic-woman` of `demos/img/lpc` (their LPC credits are in each file's `credits`).
 - Loose objects and wall art: 0-mem0ry, Cainos, GandalfHardcore, karsiori and LPC Revised (CC-BY 3.0 / OGA-BY 3.0, its
   artists in `CREDITS_LPC_*.txt`), used with their authors' permission; who made each one and what each licence allows
   is in `demos/img/objetos/README.md` and its `credits/` folder.

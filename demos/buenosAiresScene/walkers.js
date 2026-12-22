@@ -1,15 +1,24 @@
-// The barrio's people: the demos' standard LPC characters (civil1 to civil7 and poli, with their height maps), drawn from
-// four sides by DirectionalSprite, each with a Box2D body. They walk the Editor de Barrios' static flowfields (eight
-// towards places, one round the blocks), wait at the kerb when a car comes, step out of the way of moving cars and keep
-// apart from each other: the game's Persona, readable.
+// The barrio's people: the demos' standard LPC characters (civil1 to civil7, with their height maps), drawn from four
+// sides by DirectionalSprite, and a few police officers on foot (the Buenos Aires police of demos/img/lpc), each with a
+// Box2D body. They walk the Editor de Barrios' static flowfields (eight towards places, one round the blocks), wait at
+// the kerb when a car comes, step out of the way of moving cars and keep apart from each other: the game's Persona,
+// readable.
 
 import { META, OFF, isOff, AutoState, PersonaState } from './town.js';
 import { metresPerWorldPx } from './traffic.js';
 
-const { GameObject, RigidBody, Collider, DirectionalSprite, ShadowCaster, NavGrid, Transform, rng } = WEED;
+const { GameObject, RigidBody, Collider, DirectionalSprite, LpcAnimComponent, ShadowCaster, NavGrid, Transform, rng } = WEED;
 
-/** The standard LPC sheets (one layout: demos/img/civil1.json). */
-export const PEOPLE_SHEETS = ['civil1', 'civil2', 'civil3', 'civil4', 'civil5', 'civil6', 'civil7', 'poli'];
+/** The standard LPC sheets (one layout: demos/img/civil1.json): everyday people, no riot police. */
+export const PEOPLE_SHEETS = ['civil1', 'civil2', 'civil3', 'civil4', 'civil5', 'civil6', 'civil7'];
+
+/** The officers on foot: the Buenos Aires police presets of demos/img/lpc (.lpc characters), today's and the classic. */
+export const OFFICER_CHARACTERS = ['police-man', 'police-woman', 'police-classic-man', 'police-classic-woman'];
+/** What an officer plays: it walks and it stands. */
+export const OFFICER_ACTIONS = ['idle', 'walk'];
+/** How fast an officer's walk plays for a px/s of its speed (the game's civilians'), and the fastest. */
+const OFFICER_WALK_RATE = 1 / 30;
+const OFFICER_WALK_RATE_MOST = 2.2;
 
 /** The LPC animations nobody here plays (people walk and stand): left out of the atlas. */
 const LPC_DIRECTIONS = ['up', 'left', 'down', 'right'];
@@ -249,5 +258,41 @@ export class Persona extends Caminante {
       this.setAnimation('walk');
     }
     this.setAnimationSpeed(Math.sqrt(vx * vx + vy * vy) * 0.0045);
+  }
+}
+
+/** A police officer on foot: an .lpc character of the city's police, on the people's errands, a few among them. */
+export class Agente extends Caminante {
+  static components = [LpcAnimComponent];
+
+  /** Its look: one of OFFICER_CHARACTERS, standing, facing the camera, a little taller or shorter than the next. */
+  dressUp() {
+    const index = this.index;
+    LpcAnimComponent.setAsset(index, OFFICER_CHARACTERS[Math.floor(rng() * OFFICER_CHARACTERS.length)], 'idle');
+    LpcAnimComponent.setFacingFrom(index, 'manual');
+    LpcAnimComponent.setFacing(index, Math.PI / 2);
+    ShadowCaster.setFootLength(index, 3);
+    const size = 0.56 + rng() * 0.08;
+    this.setScale(size, size);
+  }
+
+  /** It stands. */
+  standingLook() {
+    this.animation = 0;
+    LpcAnimComponent.play(this.index, 'idle', true);
+    LpcAnimComponent.setPlaybackRate(this.index, 1);
+  }
+
+  /** The walk, as fast as it goes, facing the way it goes on the floor (as Persona's). */
+  walkingLook() {
+    const index = this.index;
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    LpcAnimComponent.setFacing(index, Math.atan2(vy / META.SYN, vx));
+    if (this.animation !== 1) {
+      this.animation = 1;
+      LpcAnimComponent.play(index, 'walk', true);
+    }
+    LpcAnimComponent.setPlaybackRate(index, Math.min(OFFICER_WALK_RATE_MOST, Math.sqrt(vx * vx + vy * vy) * OFFICER_WALK_RATE));
   }
 }
