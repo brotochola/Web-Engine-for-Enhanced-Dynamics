@@ -18,7 +18,7 @@ import {
   PIECE_STEP_VIEW_FROM_CAMERA, PIECE_TILT_STEPS,
 } from './pieceClipTable.js';
 import { CASTER_WAYS_TEX_ROW, CASTER_WAYS_TEX_SHIFT } from './casterWays.js';
-import { DECO_POSE_GLSL, DECO_POSE_WGSL } from './decorationGpuSway.js';
+import { DECO_POSE_GLSL, DECO_POSE_WGSL, DECO_RUN_COUNT_SHIFT } from './decorationGpuSway.js';
 import { PAINTER_STEP_GLSL, PAINTER_STEP_WGSL, PIXEL_DEPTH_PAINTER_STEPS } from './depthFootTerms.js';
 
 /** Statics rows a texture row holds, and its log2: three RGBA32UI texels a statics row, a texture 3 072 texels wide. */
@@ -305,10 +305,27 @@ const PIECE_ROW_DECL_GLSL = 'bool weedPieceRow;';
  * earlier one (a long-haired .lpc man's hair behind his torso, walking or lying, in and out as the crowd before him in
  * the batch changed). A layer takes its root's step instead (its first layer's instance), moved down so its last layer
  * still fits, and counts on from it. Any other row has layer 0 of 0 layers: its own step, as before.
+ *
+ * DX-GPUDECO: an entity's attached decorations stand on its foot too (decoFootOnParentGlsl), all of them at once where their
+ * sortOffsetY is one (a tree's branches, their order in their innerZ): they flickered in and out of each other as the
+ * multiple of 128 moved through them. They are laid out in a run, in its order (decorationRuns.js), so each takes the step
+ * the same way, its index in the run and the run's length from its attach texel's RUN word (weedDecoRun). A row that is
+ * neither (index and length 0) keeps its own; a program that draws both adds the two (a row is never both).
  */
 const S = PIXEL_DEPTH_PAINTER_STEPS;
-const PIECE_PAINTER_GLSL = `float(min(min((uint(gl_InstanceID) - weedPieceLayerIndex) & ${S - 1}u, ${S}u - min(weedPieceLayerCount, ${S}u)) + weedPieceLayerIndex, ${S - 1}u))`;
-const PIECE_PAINTER_WGSL = `f32(min(min((weedInstance - weedPieceLayerIndex) & ${S - 1}u, ${S}u - min(weedPieceLayerCount, ${S}u)) + weedPieceLayerIndex, ${S - 1}u))`;
+/** The painter step of the row `index` of `count` that stand on one foot, laid out in order from their first instance. */
+const runPainterGlsl = (index, count) =>
+  `float(min(min((uint(gl_InstanceID) - ${index}) & ${S - 1}u, ${S}u - min(${count}, ${S}u)) + ${index}, ${S - 1}u))`;
+const runPainterWgsl = (index, count) =>
+  `f32(min(min((weedInstance - ${index}) & ${S - 1}u, ${S}u - min(${count}, ${S}u)) + ${index}, ${S - 1}u))`;
+const DECO_RUN_INDEX = `(weedDecoRun & ${(1 << DECO_RUN_COUNT_SHIFT) - 1}u)`;
+const DECO_RUN_COUNT = `(weedDecoRun >> ${DECO_RUN_COUNT_SHIFT}u)`;
+const PIECE_PAINTER_GLSL = runPainterGlsl('weedPieceLayerIndex', 'weedPieceLayerCount');
+const PIECE_PAINTER_WGSL = runPainterWgsl('weedPieceLayerIndex', 'weedPieceLayerCount');
+const DECO_PAINTER_GLSL = runPainterGlsl(DECO_RUN_INDEX, DECO_RUN_COUNT);
+const DECO_PAINTER_WGSL = runPainterWgsl(DECO_RUN_INDEX, DECO_RUN_COUNT);
+const PIECE_DECO_PAINTER_GLSL = runPainterGlsl(`(weedPieceLayerIndex + ${DECO_RUN_INDEX})`, `(weedPieceLayerCount + ${DECO_RUN_COUNT})`);
+const PIECE_DECO_PAINTER_WGSL = runPainterWgsl(`(weedPieceLayerIndex + ${DECO_RUN_INDEX})`, `(weedPieceLayerCount + ${DECO_RUN_COUNT})`);
 
 /**
  * N-534, N-656 (GLSL): a vertex shader with pixel depth whose by-row program draws pieces stands their layers' depth on
@@ -322,9 +339,10 @@ export function pieceRootDepthGlsl(source) {
   return out.includes(DECO_ON_PARENT_DECL_GLSL) ? decoFootOnParentGlsl(out) : out;
 }
 
-/** pieceRootDepthGlsl's edit, whether or not the source declares the pieces yet. */
+/** pieceRootDepthGlsl's edit, whether or not the source declares the pieces yet (and before or after the decorations'). */
 function layersOnRootGlsl(source) {
-  return source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL).split(PAINTER_STEP_GLSL).join(PIECE_PAINTER_GLSL);
+  return source.split(DEPTH_FOOT_LINE_GLSL).join(PIECE_DEPTH_FOOT_GLSL).split(PAINTER_STEP_GLSL).join(PIECE_PAINTER_GLSL)
+    .split(DECO_PAINTER_GLSL).join(PIECE_DECO_PAINTER_GLSL);
 }
 
 /**
@@ -332,9 +350,10 @@ function layersOnRootGlsl(source) {
  * foot (weedDecoPose's `foot`, the line its parent sorts at, N-450), where a world row's and any other row's counts from
  * its own y: in pixel depth's foot (pixelDepth.js DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL) and in the face map's (faceMap.js
  * FOOT_SORT_GLSL, FOOT_SORT_WGSL), as a piece layer stands on its root (PIECE_DEPTH_FOOT_GLSL). A row without a code keeps
- * its drawn y. The by-row programs' locals weedDecoOnParent and weedDecoFootY say which and where.
+ * its drawn y. The by-row programs' locals weedDecoOnParent and weedDecoFootY say which and where, and weedDecoRun its
+ * place in its parent's run, which its painter step counts from (DECO_PAINTER_GLSL).
  */
-const DECO_ON_PARENT_DECL_GLSL = '  bool weedDecoOnParent = false;\n';
+const DECO_ON_PARENT_DECL_GLSL = '  bool weedDecoOnParent = false;\n  uint weedDecoRun = 0u;\n';
 const DEPTH_FOOT_ADD_GLSL = 'depthFootY += (float(dfFoot) - ';
 const DECO_DEPTH_FOOT_GLSL = 'depthFootY = (weedDecoOnParent ? weedDecoFootY : depthFootY) + (float(dfFoot) - ';
 const DEPTH_FOOT_ADD_WGSL = 'depthFootY += (f32(dfFoot) - ';
@@ -344,14 +363,19 @@ const DECO_FOOT_SORT_GLSL = 'vFootY = (weedDecoOnParent ? weedDecoFootY : aInstX
 const FOOT_SORT_ADD_WGSL = 'out.vFootY = aInstXY.y + (f32(sortFoot) - ';
 const DECO_FOOT_SORT_WGSL = 'out.vFootY = select(aInstXY.y, weedDecoFootY, weedDecoOnParent) + (f32(sortFoot) - ';
 
-/** DX-GPUDECO (GLSL): the depth and face map feet of a by-row program's attached decorations on their parents' foot. */
+/**
+ * DX-GPUDECO (GLSL): the depth and face map feet of a by-row program's attached decorations on their parents' foot, and
+ * their painter step from their place in their parent's run (with the pieces' where the program took them first).
+ */
 function decoFootOnParentGlsl(source) {
-  return source.split(DEPTH_FOOT_ADD_GLSL).join(DECO_DEPTH_FOOT_GLSL).split(FOOT_SORT_ADD_GLSL).join(DECO_FOOT_SORT_GLSL);
+  return source.split(DEPTH_FOOT_ADD_GLSL).join(DECO_DEPTH_FOOT_GLSL).split(FOOT_SORT_ADD_GLSL).join(DECO_FOOT_SORT_GLSL)
+    .split(PIECE_PAINTER_GLSL).join(PIECE_DECO_PAINTER_GLSL).split(PAINTER_STEP_GLSL).join(DECO_PAINTER_GLSL);
 }
 
 /** decoFootOnParentGlsl in WGSL. */
 function decoFootOnParentWgsl(source) {
-  return source.split(DEPTH_FOOT_ADD_WGSL).join(DECO_DEPTH_FOOT_WGSL).split(FOOT_SORT_ADD_WGSL).join(DECO_FOOT_SORT_WGSL);
+  return source.split(DEPTH_FOOT_ADD_WGSL).join(DECO_DEPTH_FOOT_WGSL).split(FOOT_SORT_ADD_WGSL).join(DECO_FOOT_SORT_WGSL)
+    .split(PIECE_PAINTER_WGSL).join(PIECE_DECO_PAINTER_WGSL).split(PAINTER_STEP_WGSL).join(DECO_PAINTER_WGSL);
 }
 
 /**
@@ -1083,8 +1107,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
         `  vec2 weedDecoScale = vec2(1.0);\n  float weedDecoFootY = 0.0;\n${DECO_ON_PARENT_DECL_GLSL}` +
         '  if ((aInstRow >> 24u) == 255u) {\n' +
         (shadow && casterRows
-          ? '    vec2 weedDr;\n    weedDecoPose(uint(weedPr), aInstXY, weedDr, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);\n'
-          : '    weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent);\n') +
+          ? '    vec2 weedDr;\n    weedDecoPose(uint(weedPr), aInstXY, weedDr, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent, weedDecoRun);\n'
+          : '    weedDecoPose(uint(weedPr), aInstXY, aInstRotCS, weedDecoFade, weedLift, weedDecoFootY, weedDecoScale, weedDecoOnParent, weedDecoRun);\n') +
         `  } else {\n    aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
         (shadow && casterRows ? '' : `    aInstRotCS = vec2(weedPose(weedPr + ${2 * poseBlock}), weedPose(weedPr + ${3 * poseBlock}));\n`) +
         `    weedLift = weedPose(weedPr + ${4 * poseBlock});\n  }\n`
@@ -1260,10 +1284,10 @@ export const POSES_BINDING = 7;
 export function weedRowPoseWgsl(block, word, decl) {
   return `  ${decl} aInstXY = vec2<f32>(0.0);\n  ${decl} aInstRotCS = vec2<f32>(1.0, 0.0);\n` +
     '  var weedLift = 0.0;\n  var weedDecoFade = 1.0;\n' +
-    '  var weedDecoScale = vec2<f32>(1.0);\n  var weedDecoFootY = 0.0;\n  var weedDecoOnParent = false;\n' +
+    '  var weedDecoScale = vec2<f32>(1.0);\n  var weedDecoFootY = 0.0;\n  var weedDecoOnParent = false;\n  var weedDecoRun = 0u;\n' +
     `  if ((${word} >> 24u) == 255u) {\n` +
     '    let weedDp = weedDecoPose(weedPr);\n    aInstXY = weedDp.xy;\n    aInstRotCS = weedDp.rot;\n    weedDecoFade = weedDp.fade;\n' +
-    '    weedLift = weedDp.lift;\n    weedDecoScale = weedDp.scale;\n    weedDecoFootY = weedDp.foot;\n    weedDecoOnParent = weedDp.onParent;\n' +
+    '    weedLift = weedDp.lift;\n    weedDecoScale = weedDp.scale;\n    weedDecoFootY = weedDp.foot;\n    weedDecoOnParent = weedDp.onParent;\n    weedDecoRun = weedDp.run;\n' +
     `  } else {\n    aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
     `    aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
     `    weedLift = uPoses[weedPr + ${4 * block}u];\n  }\n`;
@@ -1355,7 +1379,8 @@ export function spriteRowsWgsl(source, poseBlock) {
     out = replaceOnce(out, PIECE_FOOT_MARK,
       '  if (weedPieceRow) { out.vFootY = weedPieceFootY(world, weedRootXY, weedFootSeam, weedFootTip, weedFootK); }\n', what);
   }
-  out = out.split(DEPTH_FOOT_LINE_WGSL).join(PIECE_DEPTH_FOOT_WGSL).split(PAINTER_STEP_WGSL).join(PIECE_PAINTER_WGSL);
+  out = out.split(DEPTH_FOOT_LINE_WGSL).join(PIECE_DEPTH_FOOT_WGSL).split(PAINTER_STEP_WGSL).join(PIECE_PAINTER_WGSL)
+    .split(DECO_PAINTER_WGSL).join(PIECE_DECO_PAINTER_WGSL);
   // The tint's word where the program reads it (a program that reads none, as the face map, has no such line).
   const tint = '  let tintBits = weedS1.y;\n';
   return out.includes(tint) ? replaceOnce(out, tint, '  let tintBits = weedTint;\n', what) : out;

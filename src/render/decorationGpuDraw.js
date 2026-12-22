@@ -18,7 +18,7 @@ import { DecorationMarks } from '../core/decorationMarks.js';
 import { DECORATION_Y_SORT_SCALE } from '../util/configDefaults.js';
 import { PARENT_POSE, PARENT_POSE_FLOATS } from '../util/parentPoseList.js';
 import { DecorationChunks } from './decorationChunks.js';
-import { DECO_ATTACHED, DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD } from './decorationGpuSway.js';
+import { DECO_ATTACHED, DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD, DECO_RUN_COUNT_SHIFT } from './decorationGpuSway.js';
 import { DecorationRuns, expandRuns, mergeDecorationLists, parentSortScratch, sortParents } from './decorationRuns.js';
 import { decorationTintWord, writeDecorationStatics } from './decorationStatics.js';
 import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TINT_WORDS } from './gpuPackClient.js';
@@ -63,6 +63,8 @@ export class DecorationGpuDraw {
     /** The attached slots in their parents' runs, and a version moved by every change to them (a run, a mask). */
     this.runs = new DecorationRuns(this.slots, maxEntities);
     this.attachedVersion = 0;
+    /** A run's places into the copy (DecorationRuns.takeRanks' write): its attach texels' RUN words. */
+    this._writeRun = (s, word) => this.copy.setRunWord(s, word);
     /** Each sprite-queue layer's decorations (DecorationLayerDraw), made when a decoration first holds its bit. */
     this.layers = new Array(MAX_LAYERS).fill(null);
     this.layers[this.entitiesId] = new DecorationLayerDraw(this, this.entitiesId);
@@ -179,7 +181,8 @@ export class DecorationGpuDraw {
 
   /**
    * Slots `list[0..n)`: each one's layers from its column, and its run from its copy row (the parent its attach texel
-   * names, at its rel). Returns the layer bits the live ones hold.
+   * names, at its rel); then the places in each run that changed into the copy (the RUN words pixel depth's painter step
+   * counts from). Returns the layer bits the live ones hold.
    */
   _fileMarks(list, n) {
     const D = DecorationComponent;
@@ -207,6 +210,7 @@ export class DecorationGpuDraw {
       if (runs.file(s, parent, D.sortOffsetY[s] * DECORATION_Y_SORT_SCALE + D.innerZ[s])) moved = true;
     }
     if (moved) this.attachedVersion++;
+    runs.takeRanks(this._writeRun, DECO_RUN_COUNT_SHIFT);
     return seen;
   }
 

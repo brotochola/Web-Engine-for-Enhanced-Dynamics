@@ -11,8 +11,8 @@
 // below start); slot i is row i + DECO_COPY_HEAD (rowAt).
 //
 // DX-GPUDECO: an attached decoration is drawn from it too. Past the slot rows, each region on a texture row of its own:
-// - the attach region, a texel a slot (decorationGpuSway.js DECO_ATTACH): an attached slot's parent + 1 and its offset;
-//   a world slot's holds zeros. Its rows go up whole with the slot rows.
+// - the attach region, a texel a slot (decorationGpuSway.js DECO_ATTACH): an attached slot's parent + 1, its offset and
+//   its place in its parent's run (setRunWord); a world slot's holds zeros. Its rows go up whole with the slot rows.
 // - the parents region, two texels an entity (DECO_PARENT): each parent's pose, lift, foot and scale, written by the
 //   renderer from pre-render's parents list (writeParent) where a word changed; its texture rows go up as spans, from the
 //   first texel written in them to the last, so a still tree sends nothing and a moving car 32 bytes.
@@ -240,7 +240,7 @@ export class DecorationCopy {
       u[a + DECO_ATTACH.PARENT] = p + 1;
       f[a + DECO_ATTACH.OFFSET_X] = ox;
       f[a + DECO_ATTACH.OFFSET_Y] = oy;
-      u[a + 3] = 0;
+      // Its RUN word stays: the runs write it once they are filed (decorationGpuDraw.js _fileMarks, setRunWord).
       if (u[a] !== was0 || u[a + 1] !== was1 || u[a + 2] !== was2) this._dirtyRows[(this.attachAt + i) >>> TEX_SHIFT] = 1;
     } else {
       f[at + DECO_COPY.X] = D.x[i] + D.offsetX[i];
@@ -256,6 +256,20 @@ export class DecorationCopy {
     f[at + DECO_COPY.RATE] = rate;
     f[at + DECO_COPY.PHASE] = mode === SWAY_IMPULSE ? D.swayStart[i] - base : decoSwayPhase(i, rate, base);
     u[at + DECO_COPY.FLAGS] = mode | (this.newest === 1 ? DECO_SWAY_BASE_BIT : 0) | attached;
+  }
+
+  /**
+   * DX-GPUDECO: slot i's place in its parent's run (the attach texel's RUN word: decorationGpuSway.js DECO_ATTACH, written
+   * by DecorationRuns.takeRanks); its texture row goes up when it changed.
+   * @param {number} i
+   * @param {number} word
+   */
+  setRunWord(i, word) {
+    const a = (this.attachAt + i) * 4 + DECO_ATTACH.RUN;
+    if (this.u[a] === word) return;
+    this.u[a] = word;
+    this._dirtyRows[(this.attachAt + i) >>> TEX_SHIFT] = 1;
+    this._anyDirty = true;
   }
 
   /** Slot i's attach texel (first word `a`) emptied; its texture row goes up if it held anything. */

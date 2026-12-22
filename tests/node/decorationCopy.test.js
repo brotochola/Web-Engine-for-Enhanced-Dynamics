@@ -19,8 +19,8 @@ import {
   decorationCopyTexRows,
 } from '../../src/render/decorationCopy.js';
 import {
-  DECO_ATTACH, DECO_ATTACHED, DECO_COPY, DECO_COPY_WORDS, DECO_HEAD, DECO_INHERIT, DECO_PARENT, DECO_SWAY_BASE_BIT,
-  DECO_SWAY_REBASE_MS, decoSwayFacing,
+  DECO_ATTACH, DECO_ATTACHED, DECO_COPY, DECO_COPY_WORDS, DECO_HEAD, DECO_INHERIT, DECO_PARENT, DECO_RUN_COUNT_SHIFT,
+  DECO_SWAY_BASE_BIT, DECO_SWAY_REBASE_MS, decoSwayFacing,
 } from '../../src/render/decorationGpuSway.js';
 import { SWAY_IMPULSE, SWAY_LOOP, SWAY_OFF } from '../../src/util/decorationSway.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
@@ -307,6 +307,35 @@ test('DX-GPUDECO: an attached slot holds its local place and flags, its attach t
   assert.deepEqual(texel(a), [0, 0, 0, 0]);
   assert.equal(flags(a) & DECO_ATTACHED, 0);
   assert.equal(copy.f[copy.rowAt(a) + DECO_COPY.X], 5);
+});
+
+// The attach texel's RUN word (its place in its parent's run, pixel depth's painter step: decorationRuns.js takeRanks) is
+// the runs' to write: setRunWord sends the attach row when the word changed, a row written again keeps it, and a slot that
+// leaves its parent has it cleared with the rest of its texel.
+test('DX-GPUDECO: an attached slot\'s RUN word is set by its run, kept when its row is written again, cleared when it leaves', () => {
+  buildPoolScene({ decorations: 64, entities: 16, maxAttached: 4 });
+  const ops = fakeOps();
+  const copy = new DecorationCopy(64, 16, ops);
+  copy.takeMarks(1000);
+  copy.upload();
+  const a = Decoration.spawn({ parent: 3, localX: 1, localY: 2 });
+  copy.takeMarks(1016);
+  copy.upload();
+  const run = (i) => copy.u[copy.attachWordAt(i) + DECO_ATTACH.RUN];
+  ops.sends.length = 0;
+  copy.setRunWord(a, 2 | (5 << DECO_RUN_COUNT_SHIFT));
+  assert.equal(run(a), 2 | (5 << DECO_RUN_COUNT_SHIFT));
+  copy.upload();
+  assert.deepEqual(ops.sends, [[1, 1]], 'the attach row alone goes up');
+  ops.sends.length = 0;
+  copy.setRunWord(a, 2 | (5 << DECO_RUN_COUNT_SHIFT));
+  copy.upload();
+  assert.deepEqual(ops.sends, [], 'the same word: nothing goes up');
+  copy.writeRow(a);
+  assert.equal(run(a), 2 | (5 << DECO_RUN_COUNT_SHIFT), 'a row written again keeps its place');
+  Decoration.despawn(a);
+  copy.takeMarks(1032);
+  assert.equal(run(a), 0, 'cleared with its texel');
 });
 
 test('DX-GPUDECO: writeParent writes an entity\'s pose when a word changes, and the parents rows go up as spans', () => {

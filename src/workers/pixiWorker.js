@@ -1435,8 +1435,8 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * E-203: the frame's marked decorations into the copy, its clocks (the queue frame's sim clock) and the zoom's fade
-   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header, and what changed up to the GPU; the draw
-   * files them again (their chunks, their runs) and owes their statics.
+   * (pre-render's decorationZoomAlpha at this frame's zoom) into its header; the draw files them again (their chunks,
+   * their runs, each changed run's places in the copy) and owes their statics; then what changed goes up to the GPU.
    */
   _stepDecorationCopy() {
     const pre = this.config?.preRender;
@@ -1444,11 +1444,12 @@ class PixiRenderer extends AbstractWorker {
       pre?.startFadingDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.startFadingDecorationsAtZoom,
       pre?.hideDecorationsAtZoom ?? PRE_RENDER_DEFAULTS.hideDecorationsAtZoom);
     this._decoCopy.takeMarks(this._queueAnimClock, fade);
-    this._decoCopy.upload();
     if (this._decoDraw !== null) {
       this._decoDraw.takeChanged();
       this._decoDraw.takeTints();
     }
+    // After the filing: a run that changed wrote its slots' places (their attach texels' RUN words) into the copy.
+    this._decoCopy.upload();
   }
 
   /**

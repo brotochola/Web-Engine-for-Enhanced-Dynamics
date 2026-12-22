@@ -46,6 +46,13 @@ export class DecorationRuns {
     this.rel = new Float64Array(this.slots);
     /** How many slots the runs hold. */
     this.count = 0;
+    /**
+     * The entities whose run changed since the last takeRanks (each once: `_rankOwed` marks them): their slots' places in
+     * them are owed to the copy (the attach texels' RUN word, pixel depth's painter step).
+     */
+    this.rankOwed = new Int32Array(this.entities);
+    this.rankOwedCount = 0;
+    this._rankOwed = new Uint8Array(this.entities);
     /** expandRuns' whole-list sort (sortWhole): the list copied, its keys with -0 as 0 and their bits, the order and the
      * sort's scratch. */
     this.wholeSlots = new Uint32Array(0);
@@ -71,7 +78,39 @@ export class DecorationRuns {
     return true;
   }
 
+  /** Entity e's run changed: its places owed (once until takeRanks). */
+  _oweRank(e) {
+    if (this._rankOwed[e] !== 0) return;
+    this._rankOwed[e] = 1;
+    this.rankOwed[this.rankOwedCount++] = e;
+  }
+
+  /**
+   * Each run that changed since the last call, its slots' places in it: `write(s, word)` for each of its slots, the word
+   * its index | the run's length << `countShift` (the attach texel's RUN word). A run emptied has no slot to write: a slot
+   * that left it had its texel cleared with its row. Returns how many runs.
+   * @param {(s: number, word: number) => void} write
+   * @param {number} countShift
+   * @returns {number}
+   */
+  takeRanks(write, countShift) {
+    const n = this.rankOwedCount;
+    const head = this.head;
+    const next = this.next;
+    for (let k = 0; k < n; k++) {
+      const e = this.rankOwed[k];
+      this._rankOwed[e] = 0;
+      let length = 0;
+      for (let s = head[e]; s !== NONE; s = next[s]) length++;
+      let index = 0;
+      for (let s = head[e]; s !== NONE; s = next[s]) write(s, (index++ | (length << countShift)) >>> 0);
+    }
+    this.rankOwedCount = 0;
+    return n;
+  }
+
   _unlink(s, e) {
+    this._oweRank(e);
     const p = this.prev[s];
     const n = this.next[s];
     if (p === NONE) this.head[e] = n;
@@ -86,6 +125,7 @@ export class DecorationRuns {
 
   /** Into e's run before the first slot whose (rel, slot) is past (`rel`, s): at the tail when it goes there. */
   _link(s, e, rel) {
+    this._oweRank(e);
     this.rel[s] = rel;
     this.parentOf[s] = e;
     this.count++;
@@ -115,8 +155,10 @@ export class DecorationRuns {
     else this.next[p] = s;
   }
 
-  /** Every run emptied (the copy written whole: each slot is filed again from its row). */
+  /** Every run emptied (the copy written whole: each slot is filed again from its row, its run owed again then). */
   clear() {
+    for (let k = 0; k < this.rankOwedCount; k++) this._rankOwed[this.rankOwed[k]] = 0;
+    this.rankOwedCount = 0;
     this.head.fill(NONE);
     this.tail.fill(NONE);
     this.next.fill(NONE);

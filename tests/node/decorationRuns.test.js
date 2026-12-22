@@ -64,6 +64,49 @@ test('a run holds its parent\'s slots in (rel, slot) order through a random game
   assert.deepEqual(walk(runs, 3), [0]);
 });
 
+// The places each run's slots hold in it (the attach texels' RUN words, pixel depth's painter step for an entity's attached
+// decorations): after each takeRanks every attached slot's word is its index in its run | the run's length << 16, and only
+// the runs that changed since the last call are walked.
+test('takeRanks gives each slot of a changed run its index and the run\'s length; an unchanged run is not walked', () => {
+  const SLOTS = 200;
+  const ENTITIES = 10;
+  const runs = new DecorationRuns(SLOTS, ENTITIES);
+  const words = new Uint32Array(SLOTS);
+  const parent = new Int32Array(SLOTS).fill(NONE);
+  let writes = 0;
+  const write = (slot, word) => { words[slot] = word; writes++; };
+  const rnd = mulberry32(0x7a11);
+  for (let step = 0; step < 4000; step++) {
+    const slot = Math.floor(rnd() * SLOTS);
+    const p = rnd() < 0.2 ? NONE : Math.floor(rnd() * ENTITIES);
+    // A slot that leaves every run has its texel cleared with its row (decorationCopy.js _clearAttach).
+    if (p === NONE) words[slot] = 0;
+    runs.file(slot, p, Math.floor(rnd() * 4) * 128 + Math.floor(rnd() * 3));
+    parent[slot] = p;
+    if (step % 50 !== 0) continue;
+    runs.takeRanks(write, 16);
+    for (let e = 0; e < ENTITIES; e++) {
+      const run = walk(runs, e);
+      run.forEach((member, index) => assert.equal(words[member], (index | (run.length << 16)) >>> 0, `entity ${e}'s slot ${member} at step ${step}`));
+    }
+    for (let i = 0; i < SLOTS; i++) if (parent[i] === NONE) assert.equal(words[i], 0, `slot ${i} in no run`);
+  }
+  // Nothing filed since the last call: no run walked.
+  runs.takeRanks(write, 16);
+  writes = 0;
+  assert.equal(runs.takeRanks(write, 16), 0);
+  assert.equal(writes, 0);
+  // One slot moved from one parent to another: both runs walked, no other.
+  const moved = walk(runs, 2)[0];
+  runs.file(moved, 7, 999);
+  assert.equal(runs.takeRanks(write, 16), 2);
+  assert.equal(writes, walk(runs, 2).length + walk(runs, 7).length);
+  // clear() forgets what was owed: the runs are filed again from their rows, and owed then.
+  runs.file(0, 4, 1);
+  runs.clear();
+  assert.equal(runs.takeRanks(write, 16), 0);
+});
+
 test('parents sort by their float32 keys as one stable sort does', () => {
   const rnd = mulberry32(0x50a7);
   const CAP = 600;

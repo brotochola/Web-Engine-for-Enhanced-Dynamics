@@ -61,8 +61,14 @@ export const DECO_HEAD = Object.freeze({ CLOCK0: 0, CLOCK1: 1, FADE: 2, ATTACH_A
 export const DECO_ATTACHED = 32;
 /** DX-GPUDECO: FLAGS' bit of an attached decoration that turns with its parent (inheritParentRotation). */
 export const DECO_INHERIT = 64;
-/** DX-GPUDECO: an attach texel's words (one RGBA32 texel a pool slot): its parent + 1 (u32), its offset (floats), 0. */
-export const DECO_ATTACH = Object.freeze({ PARENT: 0, OFFSET_X: 1, OFFSET_Y: 2 });
+/**
+ * DX-GPUDECO: an attach texel's words (one RGBA32 texel a pool slot): its parent + 1 (u32), its offset (floats), and its
+ * place in its parent's run (RUN, u32: the index | the run's length << DECO_RUN_COUNT_SHIFT, decorationGpuDraw.js
+ * _rankRuns), which pixel depth's painter step counts from (spriteIndexed.js DECO_PAINTER_GLSL).
+ */
+export const DECO_ATTACH = Object.freeze({ PARENT: 0, OFFSET_X: 1, OFFSET_Y: 2, RUN: 3 });
+/** The attach texel's RUN word: the run's length above this shift, the slot's index in it below. */
+export const DECO_RUN_COUNT_SHIFT = 16;
 /**
  * DX-GPUDECO: a parent's words in the parents region (two RGBA32 texels an entity, floats): its pose (x, y, rotC, rotS),
  * its lift (z times the batch's pose lift, the queue rows' lift), the foot its decorations' depth stands on (its sort line,
@@ -359,9 +365,10 @@ if (DECO_HEAD.CLOCK0 !== 0 || DECO_HEAD.CLOCK1 !== 1 || DECO_HEAD.FADE !== 2 || 
  * place and facing from the copy (uDecoCopy, an RGBA32UI texture of DECO_COPY_TEX_WIDTH texels) at the header's clocks,
  * and the header's fade (weedDecoFade). `slot` is the decoration's pool slot (the row word's low 24 bits).
  * DX-GPUDECO: an attached row (DECO_ATTACHED) placed and turned from its parent's texels (the file's head says how), with
- * its parent's lift, the foot its depth foot code counts from (its parent's: onParent; a world row's own y) and the
- * parent's scale, which the caller multiplies into the row's scale (1, 1 for a world row). weedDecoFaceMirror: a face
- * code (a tile offset's U, code / FACE_CODE_SCALE) mirrored in x, for a row whose parent is flipped in x.
+ * its parent's lift, the foot its depth foot code counts from (its parent's: onParent; a world row's own y), the
+ * parent's scale, which the caller multiplies into the row's scale (1, 1 for a world row), and its place in its parent's
+ * run (`run`: the attach texel's RUN word; 0 for a world row). weedDecoFaceMirror: a face code (a tile offset's U, code /
+ * FACE_CODE_SCALE) mirrored in x, for a row whose parent is flipped in x.
  */
 export const DECO_POSE_GLSL =
   "uniform highp usampler2D uDecoCopy; // E-203: the decorations' copy (decorationCopy.js), its header first\n" +
@@ -370,7 +377,7 @@ export const DECO_POSE_GLSL =
   `  return texelFetch(uDecoCopy, ivec2(int(at & ${COPY_ROW_TEXELS - 1}u), int(at >> ${COPY_TEXEL_SHIFT}u)), 0);\n` +
   '}\n' +
   'void weedDecoPose(uint slot, out vec2 xy, out vec2 rot, out float fade, out float lift, out float foot, out vec2 scale,\n' +
-  '    out bool onParent) {\n' +
+  '    out bool onParent, out uint run) {\n' +
   `  int s = int(slot) + ${DECO_COPY_HEAD};\n` +
   `  ivec2 t = ivec2((s & ${COPY_ROW_SLOTS - 1}) * 2, s >> ${COPY_ROW_SHIFT});\n` +
   '  vec4 p = uintBitsToFloat(texelFetch(uDecoCopy, t, 0));\n' +
@@ -383,8 +390,9 @@ export const DECO_POSE_GLSL =
   '  foot = p.y;\n' +
   '  scale = vec2(1.0);\n' +
   '  onParent = false;\n' +
+  '  run = 0u;\n' +
   `  if ((w.w & ${DECO_ATTACHED}u) != 0u) {\n` +
-  '    // DX-GPUDECO: its attach texel (parent + 1, offset) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
+  '    // DX-GPUDECO: its attach texel (parent + 1, offset, run) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
   '    uvec4 a = weedDecoTexel(h.w + slot);\n' +
   '    uint q = texelFetch(uDecoCopy, ivec2(1, 0), 0).x + (a.x - 1u) * 2u;\n' +
   '    vec4 q0 = uintBitsToFloat(weedDecoTexel(q));\n' +
@@ -403,6 +411,7 @@ export const DECO_POSE_GLSL =
   '    foot = q1.y;\n' +
   '    scale = q1.zw;\n' +
   '    onParent = true;\n' +
+  '    run = a.w;\n' +
   '  }\n' +
   '}\n' +
   'float weedDecoFaceMirror(float off) {\n' +
@@ -422,21 +431,21 @@ export const DECO_COPY_BINDING = 11;
 
 /**
  * DECO_POSE_GLSL in WGSL: the copy a storage buffer of vec4<u32> at DECO_COPY_BINDING (a texel an element, the texture's
- * texel order). weedDecoPose returns a WeedDecoPose: xy, rot, fade, and DX-GPUDECO's lift, foot, scale and onParent.
+ * texel order). weedDecoPose returns a WeedDecoPose: xy, rot, fade, and DX-GPUDECO's lift, foot, scale, onParent and run.
  */
 export const DECO_POSE_WGSL =
   '// E-203: the decorations\' copy (decorationCopy.js), its header first, two vec4<u32> a decoration.\n' +
   `@group(2) @binding(${DECO_COPY_BINDING}) var<storage, read> uDecoCopy: array<vec4<u32>>;\n` +
   DECO_SWAY_WGSL +
-  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32, lift: f32, foot: f32, scale: vec2<f32>, onParent: bool }\n' +
+  'struct WeedDecoPose { xy: vec2<f32>, rot: vec2<f32>, fade: f32, lift: f32, foot: f32, scale: vec2<f32>, onParent: bool, run: u32 }\n' +
   'fn weedDecoPose(slot: u32) -> WeedDecoPose {\n' +
   `  let at = (slot + ${DECO_COPY_HEAD}u) * 2u;\n` +
   '  let p = bitcast<vec4<f32>>(uDecoCopy[at]);\n' +
   '  let w = uDecoCopy[at + 1u];\n' +
   '  let h = uDecoCopy[0];\n' +
-  '  var d = WeedDecoPose(p.xy, weedDecoSway(p, w, bitcast<vec2<f32>>(h.xy)), bitcast<f32>(h.z), 0.0, p.y, vec2<f32>(1.0), false);\n' +
+  '  var d = WeedDecoPose(p.xy, weedDecoSway(p, w, bitcast<vec2<f32>>(h.xy)), bitcast<f32>(h.z), 0.0, p.y, vec2<f32>(1.0), false, 0u);\n' +
   `  if ((w.w & ${DECO_ATTACHED}u) != 0u) {\n` +
-  '    // DX-GPUDECO: its attach texel (parent + 1, offset) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
+  '    // DX-GPUDECO: its attach texel (parent + 1, offset, run) and its parent\'s two (x, y, c, s | lift, foot, scale).\n' +
   '    let a = uDecoCopy[h.w + slot];\n' +
   '    let q = uDecoCopy[1].x + (a.x - 1u) * 2u;\n' +
   '    let q0 = bitcast<vec4<f32>>(uDecoCopy[q]);\n' +
@@ -457,6 +466,7 @@ export const DECO_POSE_WGSL =
   '    d.foot = q1.y;\n' +
   '    d.scale = q1.zw;\n' +
   '    d.onParent = true;\n' +
+  '    d.run = a.w;\n' +
   '  }\n' +
   '  return d;\n' +
   '}\n' +

@@ -16,7 +16,7 @@ import {
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { DecorationGpuDraw } from '../../src/render/decorationGpuDraw.js';
 import {
-  DECO_ATTACHED, DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD, DECO_ROW_MARK,
+  DECO_ATTACH, DECO_ATTACHED, DECO_COPY, DECO_COPY_HEAD, DECO_COPY_WORDS, DECO_HEAD, DECO_ROW_MARK, DECO_RUN_COUNT_SHIFT,
 } from '../../src/render/decorationGpuSway.js';
 import { GBUF_FOOT_NONE, GBUF_MAX_BANDS } from '../../src/render/gbufWord.js';
 import { entityZones } from '../../src/render/placeMark.js';
@@ -264,6 +264,11 @@ class CopyRows {
     return changed;
   }
 
+  /** Slot s's run word (DECO_ATTACH.RUN: its index in its parent's run and the run's length). */
+  setRunWord(s, word) {
+    this.u[(this.u[DECO_HEAD.ATTACH_AT] + s) * 4 + DECO_ATTACH.RUN] = word;
+  }
+
   upload() {
     this.uploads++;
   }
@@ -430,8 +435,20 @@ test('random frames: the drawn order is today\'s queue order', () => {
     draw.takeAll();
     const list = parentList(ENT, [...parentKey].map(([e, key]) => ({ e, key })));
     const layer = frame(draw, list);
-    assert.deepEqual(drawnOrder(spriteKeys, layer).out, todayOrder(spriteKeys, parentKey, SLOTS, 1 << ENTITIES_LAYER),
-      `round ${round}`);
+    const drawn = drawnOrder(spriteKeys, layer).out;
+    assert.deepEqual(drawn, todayOrder(spriteKeys, parentKey, SLOTS, 1 << ENTITIES_LAYER), `round ${round}`);
+    // Each attached slot's run word: its place among its parent's, in the order they are drawn, and how many there are.
+    const runs = new Map();
+    for (const id of drawn) {
+      const slot = Number(id.slice(1));
+      if (id[0] !== 'd' || D.owner[slot] === 0) continue;
+      if (!runs.has(D.owner[slot])) runs.set(D.owner[slot], []);
+      runs.get(D.owner[slot]).push(slot);
+    }
+    for (const run of runs.values()) {
+      const words = run.map((slot) => copy.u[(copy.u[DECO_HEAD.ATTACH_AT] + slot) * 4 + DECO_ATTACH.RUN]);
+      assert.deepEqual(words, run.map((_, k) => (k | (run.length << DECO_RUN_COUNT_SHIFT)) >>> 0), `round ${round}`);
+    }
   }
 });
 

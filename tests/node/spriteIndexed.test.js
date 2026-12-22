@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
 import { CAST_VIEW } from '../../src/components/shadowCaster.js';
 import { packAnimClips } from '../../src/render/animClipTable.js';
+import { DECO_RUN_COUNT_SHIFT } from '../../src/render/decorationGpuSway.js';
 import { faceMapVertex, faceMapWgsl } from '../../src/render/faceMap.js';
 import { lutBaseFloats } from '../../src/render/frameBase.js';
 import {
@@ -724,8 +725,10 @@ test('a by-row program with pixel depth stands a piece root\'s layers\' depth on
 // N-656: all of a root's layers stand on its foot, so the painter step (an instance's low 7 bits) alone orders them. A
 // root whose layers crossed a multiple of 128 drew the later ones behind (long hair behind the torso, by turns as the
 // batch moved). The programs' step, evaluated here from their own text: a layer's is its root's, clamped so the last
-// fits, plus its index; any other row's (index and count 0) is its own.
-test('a piece root\'s layers keep their order across a multiple of 128; any other row keeps its own step', () => {
+// fits, plus its index; any other row's (index and count 0) is its own. DX-GPUDECO: an entity's attached decorations
+// stand on its foot too (a tree's branches, which flickered in and out of each other as the batch moved): each takes
+// its run's step the same way, from its attach texel's RUN word (weedDecoRun: its index | the run's length << 16).
+test('a piece root\'s layers and an entity\'s attached decorations keep their order across a multiple of 128; any other row keeps its own step', () => {
   const rowGlsl = spriteIndexedVertex(shipped, { poseBlock: 4096 });
   const forms = {
     gbufGlsl: spriteIndexedVertex(gbufDepthVertex(faceMapVertex(shipped, { gbuf: true })), { poseBlock: 4096 }),
@@ -742,18 +745,25 @@ test('a piece root\'s layers keep their order across a multiple of 128; any othe
     const js = out.slice(at, end)
       .replace(wgsl ? /^f32/ : /^float/, '')
       .replace(wgsl ? /weedInstance/g : /uint\(gl_InstanceID\)/g, 'id')
-      .replace(/weedPieceLayerIndex/g, 'j').replace(/weedPieceLayerCount/g, 'n')
+      .replace(/weedPieceLayerIndex/g, 'j').replace(/weedPieceLayerCount/g, 'n').replace(/weedDecoRun/g, 'r')
       .replace(/(\d+)u\b/g, '$1').replace(/\bmin\(/g, 'Math.min(');
-    const step = new Function('id', 'j', 'n', `return ${js};`);
-    for (let id = 0; id < 400; id++) assert.equal(step(id, 0, 0), id & 127, `${form}: a row not a piece, ${id}`);
+    const step = new Function('id', 'j', 'n', 'r', `return ${js};`);
+    const run = (index, length) => (index | (length << DECO_RUN_COUNT_SHIFT)) >>> 0;
+    for (let id = 0; id < 400; id++) assert.equal(step(id, 0, 0, 0), id & 127, `${form}: a row neither a piece nor attached, ${id}`);
     for (const n of [1, 2, 4, 6, 9, 16]) {
       for (let root = 0; root < 300; root++) {
         for (let j = 1; j < n; j++) {
-          assert.ok(step(root + j, j, n) > step(root + j - 1, j - 1, n), `${form}: ${n} layers from ${root}, layer ${j}`);
+          assert.ok(step(root + j, j, n, 0) > step(root + j - 1, j - 1, n, 0), `${form}: ${n} layers from ${root}, layer ${j}`);
+          assert.ok(step(root + j, 0, 0, run(j, n)) > step(root + j - 1, 0, 0, run(j - 1, n)), `${form}: ${n} decorations from ${root}, the ${j}th`);
         }
-        assert.ok(step(root + n - 1, n - 1, n) <= 127, `${form}: ${n} layers from ${root}, the last fits`);
+        assert.ok(step(root + n - 1, n - 1, n, 0) <= 127, `${form}: ${n} layers from ${root}, the last fits`);
+        assert.ok(step(root + n - 1, 0, 0, run(n - 1, n)) <= 127, `${form}: ${n} decorations from ${root}, the last fits`);
       }
     }
+  }
+  // A program that draws no rows (no pieces, no attached decorations) keeps the instance's own step.
+  for (const [form, out] of Object.entries({ 'a full row': pixelDepthVertex(shipped, { faces: false }) })) {
+    assert.ok(out.includes('float(gl_InstanceID & 127)') && !out.includes('weedDecoRun'), `${form}: its own step`);
   }
 });
 
