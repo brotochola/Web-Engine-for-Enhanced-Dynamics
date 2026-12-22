@@ -53,11 +53,16 @@ const LANDSCAPE = 'landscape';
 const FIRE_ON = BACKEND === 'webgpu';
 /** World px per fire cell; the lattice covers the whole world. */
 const FIRE_CELL = 4;
-/** Bodies burning at once that the fire packs; a blast lights the nearest few hundred bricks. */
-const FIRE_BODIES = 2048;
-/** How long a brick burns (ms), and how much of the blast's reach lights bricks. */
+/**
+ * Bricks burning at once: a blast lights the nearest within BURN_BRICKS brick sizes (a few hundred), while the count stays
+ * under this. The fire's stamp tests every cell against every body it packs, so the count is also its GPU cost.
+ */
+const MAX_BURNING = 448;
+/** Bodies the fire packs a frame: a fast brick takes up to 9 (itself and 8 sweep samples along its motion). */
+const FIRE_BODIES = MAX_BURNING * 9;
+/** How long a brick burns (ms), and how far from the blast (in brick sizes, the same count on any screen) it lights them. */
 const BURN_MS = [6000, 10000];
-const BURN_REACH = 0.42;
+const BURN_BRICKS = 18;
 /** The chapters the scene acts in. */
 const HERO = 0;
 const FLUIDS = 1;
@@ -266,8 +271,10 @@ export class LandingScene extends Scene {
    */
   blast(x, y) {
     const reach = 150 * this.unit + 40;
-    const lit = reach * BURN_REACH;
+    const lit = this.word.size * BURN_BRICKS;
     const list = Brick.getAllActive();
+    let burning = 0;
+    if (FIRE_ON) for (let k = 0; k < list.length; k++) if (BrickState.burn[list[k]] > 0) burning++;
     for (let k = 0; k < list.length; k++) {
       const i = list[k];
       const brick = Brick.get(i);
@@ -283,7 +290,12 @@ export class LandingScene extends Scene {
       BrickState.kickY[i] = Math.sin(angle) * speed - 500 * this.unit;
       BrickState.spin[i] = (Math.random() - 0.5) * 50 * f;
       BrickState.timer[i] = 2300 + Math.random() * 1000 + 600 * f;
-      if (FIRE_ON && d < lit) BrickState.burn[i] = BURN_MS[0] + Math.random() * (BURN_MS[1] - BURN_MS[0]);
+      // A brick already burning burns longer; a new one only while fewer than MAX_BURNING burn.
+      const alreadyBurning = BrickState.burn[i] > 0;
+      if (FIRE_ON && d < lit && (alreadyBurning || burning < MAX_BURNING)) {
+        if (!alreadyBurning) burning++;
+        BrickState.burn[i] = BURN_MS[0] + Math.random() * (BURN_MS[1] - BURN_MS[0]);
+      }
       BrickState.mode[i] = KICK;
     }
     fxExplosion(x, y, Math.max(0.6, this.unit));

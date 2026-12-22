@@ -65,7 +65,7 @@ export class BrickState extends Component {
   };
 }
 
-/** A burning brick chars toward this color, this much at most, over CHAR_MS of fire; once out it fades back in COOL_MS. */
+/** A burning brick chars toward this color, this much at most, in CHAR_MS of fire; once out it fades back in COOL_MS. */
 const CHAR_COLOR = 0x170d07;
 const CHAR_MAX = 0.8;
 const CHAR_MS = 1500;
@@ -91,6 +91,27 @@ const TRAIL = {
   tint: { from: 0xffffff, to: 0xffffff },
   texture: '_whiteCircle',
 };
+
+/**
+ * Trail dots this logic worker may emit a second. Its ring holds 16,384 emits (half the trails layer's
+ * maxParticlesPerThread) from the oldest dot alive (460 ms) to the newest: past that rate, when thousands of bricks fly at
+ * once, new dots wrote over live ones. A bucket of 50 ms of dots allows a frame's burst; 24,000 a second keeps at most
+ * 1,200 + 24,000 x 0.46 = 12,240 alive.
+ */
+const TRAIL_DOTS_PER_SECOND = 24000;
+const TRAIL_BURST = TRAIL_DOTS_PER_SECOND * 0.05;
+let trailDots = TRAIL_BURST;
+let trailClockMs = 0;
+
+/** Whether this worker may emit one more trail dot now (each worker has its own bucket: module state is per worker). */
+function takeTrailDot() {
+  const now = performance.now();
+  trailDots = Math.min(TRAIL_BURST, trailDots + (now - trailClockMs) * (TRAIL_DOTS_PER_SECOND / 1000));
+  trailClockMs = now;
+  if (trailDots < 1) return false;
+  trailDots -= 1;
+  return true;
+}
 
 export class Brick extends GameObject {
   static components = [RigidBody, Collider, SpriteRenderer, BrickState];
@@ -221,7 +242,7 @@ export class Brick extends GameObject {
 
   trail(vx, vy) {
     // Every other brick: thousands fly home at once.
-    if ((this.index & 1) !== 0 || vx * vx + vy * vy < TRAIL_SPEED * TRAIL_SPEED) return;
+    if ((this.index & 1) !== 0 || vx * vx + vy * vy < TRAIL_SPEED * TRAIL_SPEED || !takeTrailDot()) return;
     TRAIL.x = this.x;
     TRAIL.y = this.y;
     const tint = this.tint;
