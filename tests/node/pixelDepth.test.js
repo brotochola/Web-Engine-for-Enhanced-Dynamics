@@ -139,6 +139,16 @@ test('the opaque pass keeps the opaque pixels and the edge pass the others, in b
   assert.deepEqual([vert.in.aInstGbuf, vert.out.vPainter, vert.out.vDepthWord], ['vec3', 'vec2', 'vec2']);
 });
 
+test('N-185: an entity past 65 534 stands in its own zIndex band: the vertex sends its band without the id\'s high part', () => {
+  // The words' y: the band in bits 0-7, the id's high part (floor(entity / 65535), up to 16) over it (gbufWord.js).
+  const wgsl = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true });
+  for (const high of [0, 1, 16]) near(runVertex(withWords(wgsl, 7, high * 256 + 3)).vDepthWord, [7, 3], `high part ${high}`);
+  // The GLSL twin's line (its arithmetic is the WGSL's, run above): the whole y read as the band drew such entities in
+  // the front band, over the houses they stood behind (the barrio past 48 800 people).
+  assert.ok(pixelDepthVertex(shader('instancedSprite.vert.glsl'), { gbuf: true })
+    .includes('vDepthWord = vec2(aInstGbuf.x, mod(aInstGbuf.y, 256.0));'));
+});
+
 test('H-EDGE: each pass leaves before the twin page and the depth for the pixels it draws nothing for, in both languages', () => {
   const frag = shader('instancedSprite.frag.glsl');
   // The opaque pass keeps no pixel under alpha 0.5; the edge pass draws one of alpha 0 as nothing (premultiplied 0, no

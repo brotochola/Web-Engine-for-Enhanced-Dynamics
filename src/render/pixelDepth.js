@@ -118,6 +118,14 @@ function plainGlsl(gbuf) {
   }${gbuf ? '\n  if (((uint(aInstGbuf.x) >> 21u) & 1u) != 0u) vPlain = 0.0;' : ''}`;
 }
 
+/**
+ * The words the pixels read (vDepthWord): the entity's word and its zIndex band. N-185: past 65 534 entities the words' y
+ * carries the id's high part over the band (bits 8-12, gbufWord.js), so the vertex sends y mod 256 on; the whole y read
+ * as the band put every such entity in the front band, over the houses it stood behind.
+ */
+const DEPTH_WORD_GLSL = 'vDepthWord = vec2(aInstGbuf.x, mod(aInstGbuf.y, 256.0));';
+const DEPTH_WORD_WGSL = 'out.vDepthWord = vec2<f32>(aInstGbuf.x, aInstGbuf.y % 256.0);';
+
 /** DEPTH_BODY's depth from the floor place, the band and the painter step (GLSL and WGSL alike). */
 const DEPTH_FORMULA = `((${PIXEL_DEPTH_BANDS - 1}.0 - band) * ${PIXEL_DEPTH_FLOOR_STEPS * PIXEL_DEPTH_PAINTER_STEPS}.0
       + (${PIXEL_DEPTH_FLOOR_STEPS - 1}.0 - floor(u * ${PIXEL_DEPTH_FLOOR_STEPS - 1}.0)) * ${PIXEL_DEPTH_PAINTER_STEPS}.0
@@ -257,7 +265,7 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
     .replace(
       pos,
       () => `${pos}${DEPTH_FOOT_GLSL}\n  vFootFloor = depthFootY * uDepth.x;\n${FOOT_RY_GLSL}\n  vPainter = vec2(${PAINTER_STEP_GLSL}, abs(aInstScale.y));\n  vMapsWin = twinWindow(tid);` +
-        (gbuf ? '\n  vDepthWord = aInstGbuf.xy;' : '') + plainGlsl(gbuf) + plainEdgeCull +
+        (gbuf ? `\n  ${DEPTH_WORD_GLSL}` : '') + plainGlsl(gbuf) + plainEdgeCull +
         (faces ? facesDepthGlsl(gbuf) + (floorMark ? '' : cullGlsl(cull, gbuf)) : '') + (floorMark ? floorMarkGlsl(faces) : ''),
     ));
 }
@@ -668,7 +676,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
     '  out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);\n',
     // N-194: z, the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
     `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, ${PAINTER_STEP_WGSL}, abs(aInstScale.y), footRy);\n` +
-      (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n  out.vMapsWin.w = twinTopLevel();\n' + plainWgsl(gbuf) +
+      (gbuf ? `  ${DEPTH_WORD_WGSL}\n` : '') + '  out.vMapsWin = twinWindow(tid);\n  out.vMapsWin.w = twinTopLevel();\n' + plainWgsl(gbuf) +
       plainEdgeCull + (faces ? facesDepthWgsl(gbuf, floorMark ? 'none' : cull) : '') + (floorMark ? floorMarkWgsl(faces) : ''),
     'out.position',
   );

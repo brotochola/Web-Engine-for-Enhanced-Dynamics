@@ -41,6 +41,12 @@ function wordRun(source, marked) {
   return spriteVertexRun(source, { aInstGbuf: [GBUF_STATICS_MARK, BAND, GBUF_FOOT_NONE] }, { statics });
 }
 
+/**
+ * The y an output carries on: the G-buffer's vGbuf the band with the id's high part (its ids map keeps the whole id),
+ * pixel depth's vDepthWord the band alone (N-185: the whole y read as the band put an entity past 65 534 in the front band).
+ */
+const passedY = (passes) => (passes === 'vDepthWord' ? BAND : BAND + HIGH * 256);
+
 /** wordRun for a WebGL program (spriteGlslVertexRun). */
 function wordRunGlsl(source, marked) {
   if (!marked) return spriteGlslVertexRun(source, {}, { inputs: { aInstGbuf: [WORD, BAND + HIGH * 256, GBUF_FOOT_NONE] } });
@@ -66,7 +72,7 @@ test('E-455 step 3: the indexed GLSL programs read the word through weedGbufWord
     const own = wordRunGlsl(out, false);
     assert.deepEqual(wordRunGlsl(out, true), own, `${label}: the statics row's word, as the instance's own`);
     if (passes) {
-      assert.deepEqual(own[passes], [WORD, BAND + HIGH * 256], `${label}: the word, and the band with the id's high part`);
+      assert.deepEqual(own[passes], [WORD, passedY(passes)], `${label}: the word, and the band (with the id's high part for the G-buffer)`);
       assert.equal(wordRunGlsl(source, true)[passes][0], GBUF_STATICS_MARK, `${label}: before the rewrite, the mark`);
     }
     assert.equal(gbufWordFromStaticsGlsl(out), out, `${label}: a second pass changes nothing`);
@@ -93,7 +99,7 @@ test('E-455 step 3: the indexed WGSL programs read the word through weedGbufWord
     const own = wordRun(out, false);
     assert.deepEqual(wordRun(out, true), own, `${label}: the statics row's word, as the instance's own`);
     if (passes) {
-      assert.deepEqual(own[passes], [WORD, BAND + HIGH * 256], `${label}: the word, and the band with the id's high part`);
+      assert.deepEqual(own[passes], [WORD, passedY(passes)], `${label}: the word, and the band (with the id's high part for the G-buffer)`);
       assert.equal(wordRun(source, true)[passes][0], GBUF_STATICS_MARK, `${label}: before the rewrite, the mark`);
     }
     assert.equal(gbufWordFromStaticsWgsl(out), out, `${label}: a second pass changes nothing`);
