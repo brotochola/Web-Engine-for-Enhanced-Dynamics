@@ -26,6 +26,7 @@ const scenes = [
   { name: '🏘️ Buenos Aires', url: '/demos/buenosAiresScene/buenosAiresScene.js', export: 'BuenosAiresScene' },
   { name: '🔫 Buenos Aires: el juego', url: '/demos/buenosAiresGame/buenosAiresGameScene.js', export: 'BuenosAiresGameScene', game: true },
   { name: '🌽 Cops & Crops', url: '/demos/survivorsScene/survivorsScene.js', export: 'SurvivorsScene', game: true },
+  { name: '🚜 Hold the Barn', url: '/demos/towerDefenseScene/towerDefenseScene.js', export: 'TowerDefenseScene', game: true },
   { name: '💥 Blastforge', url: '/demos/blastforgeScene/blastforgeScene.js', export: 'BlastforgeScene' },
   { name: '🐦 Boids', url: '/demos/boidsScene/boidsScene.js' },
   { name: 'Box2D QueryAABB', url: '/demos/box2dQueryAabbScene/box2dQueryAabbScene.js' },
