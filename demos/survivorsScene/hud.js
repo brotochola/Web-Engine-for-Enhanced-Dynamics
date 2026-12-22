@@ -43,6 +43,10 @@ const CSS = `
 .cc-stop { position: absolute; right: .7em; bottom: 3.4em; pointer-events: auto; }
 .cc-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
   gap: 1em; padding: 1.4em; box-sizing: border-box; background: #0b1220b8; overflow: auto; cursor: default; }
+.cc-screen.splash { background: #0b1220 url(/demos/survivorsScene/img/splash.webp) 50% 0 / cover no-repeat; justify-content: flex-end; gap: .7em; }
+.cc-screen.splash::before { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(#0b122000, #0b1220e8 55%); pointer-events: none; }
+.cc-screen.splash > * { position: relative; }
+.cc-screen.splash h1 { position: absolute; left: -99em; }
 .cc-screen h1 { margin: 0; font: 900 4.6em/0.95 Impact, 'Arial Narrow', sans-serif; letter-spacing: .02em; color: #f2c14e; text-shadow: 0 .06em 0 #7a3f10, 0 .1em 0 #0b1016; text-align: center; }
 .cc-screen h2 { margin: 0; font-size: 2em; color: #f2c14e; text-align: center; }
 .cc-screen p { margin: 0; font-size: 1.12em; font-weight: 600; text-align: center; max-width: 40em; }
@@ -56,7 +60,9 @@ const CSS = `
 .cc-card strong { font-size: 1.25em; } .cc-card small { color: #f2c14e; font-size: .92em; } .cc-card span.about { font-weight: 600; font-size: 1em; }
 .cc-first .cc-card { width: 9.6em; } .cc-first .pic { width: 3.2em; height: 3.2em; }
 .cc-table { display: grid; grid-template-columns: auto auto; gap: .2em 1.6em; font-size: 1.2em; } .cc-table b { text-align: right; font-variant-numeric: tabular-nums; }
-@media (max-aspect-ratio: 4/5) { .cc-screen h1 { font-size: 3.4em; } .cc-first .cc-card { width: 8.4em; } }
+/* Upright, the picture whole, across the top. */
+@media (max-aspect-ratio: 4/3) { .cc-screen.splash { background-size: 100% auto; } .cc-screen.splash::before { display: none; } }
+@media (max-aspect-ratio: 4/5) { .cc-first .cc-card { width: 8.4em; } }
 `;
 
 export const el = (tag, className = '', html = '') => {
@@ -202,8 +208,9 @@ export class Hud {
     act();
   }
 
-  /** Puts a screen up: `parts` (nodes), and `keys`, what each key does while it is up. */
-  open(parts, keys = {}) {
+  /** Puts a screen up: `parts` (nodes), and `keys`, what each key does while it is up. `splash`: over the game's picture. */
+  open(parts, keys = {}, splash = false) {
+    this.screen.classList.toggle('splash', splash);
     this.screen.replaceChildren(...parts);
     this.screen.hidden = false;
     this.keys = keys;
