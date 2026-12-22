@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>WeedJS video recorder</title>
+  <style>
+    html, body { margin: 0; background: #000; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <!--
+    recordVideo.mjs's page: a scene in lockstep (config.manualStep), one frame a step, so every frame of the video is a
+    whole frame of the engine however long it took. The page's own parameters: module, export, width, height, config
+    (JSON merged over the scene's static config, an object into an object). Every other parameter is the scene's own and
+    reaches it as on the demos' page (WEED.params).
+  -->
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const sceneModule = params.get('module');
+    const exportName = params.get('export');
+    const width = Number(params.get('width')) || 1920;
+    const height = Number(params.get('height')) || 1080;
+    const overrides = JSON.parse(params.get('config') || '{}');
+
+    const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    function mergeConfig(base, over) {
+      const out = { ...base };
+      for (const [key, value] of Object.entries(over)) {
+        out[key] = isPlainObject(value) && isPlainObject(base?.[key]) ? mergeConfig(base[key], value) : value;
+      }
+      return out;
+    }
+
+    const WEED = (await import('/src/index.js')).default;
+    const SceneClass = (await import(sceneModule))[exportName];
+    if (!SceneClass) throw new Error(`export ${exportName} missing in ${sceneModule}`);
+    SceneClass.config = mergeConfig(SceneClass.config, { ...overrides, manualStep: true });
+
+    const game = new WEED.GameEngine({ autoResize: false, canvasWidth: width, canvasHeight: height, debug: false });
+    await game.loadScene(sceneModule, { export: exportName });
+    const scene = game.currentScene;
+
+    /** Everything on the page but the canvas (a scene's panel, its loading screen) out of the picture. */
+    function hideOverlays() {
+      for (const element of document.body.querySelectorAll('body > *')) {
+        if (element.tagName === 'SCRIPT' || element.tagName === 'CANVAS' || element.querySelector('canvas')) continue;
+        element.style.display = 'none';
+      }
+    }
+
+    function gpuName() {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const info = gl?.getExtension('WEBGL_debug_renderer_info');
+      return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown';
+    }
+
+    window.__weedRecord = {
+      gpu: gpuName(),
+      config: scene.config,
+      async step(count = 1, dtMs = 1000 / 60) {
+        for (let i = 0; i < count; i++) await scene.stepFrame(dtMs);
+        hideOverlays();
+      },
+      stepMs: () => scene.readWorkerStepMs(),
+      hour: () => WEED.Sun.hour,
+    };
+    window.__weedRecordReady = true;
+  </script>
+</body>
+</html>
