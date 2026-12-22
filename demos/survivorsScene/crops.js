@@ -49,10 +49,10 @@ export function inField(x, y, margin = 0) {
   return FIELDS.some((f) => Math.abs(x - f.x) < f.w / 2 + margin && Math.abs(y - f.y) < f.h / 2 + margin);
 }
 
-/** Plants every field (on the page, as the scene starts). Returns how many plants. */
-export function plantFields(random = rng) {
+/** Plants every field of `fields` (on the page, as the scene starts). Returns how many plants. */
+export function plantFields(random = rng, fields = FIELDS) {
   let planted = 0;
-  for (const field of FIELDS) {
+  for (const field of fields) {
     const plant = PLANTS[field.plant];
     const rows = Math.floor(field.h / plant.row);
     const columns = Math.floor(field.w / plant.gap);

@@ -326,9 +326,10 @@ let budget = 0;
 
 /**
  * A blast at (x, y): the fire, the light, the push on every body, the plants flattened, and `hurt(cop, damage, kickX,
- * kickY)` for each cop in reach (all of the damage out to the fireball, less past it). From a logic worker.
+ * kickY)` for each cop in reach (all of the damage out to the fireball, less past it). From a logic worker. `bodies` false:
+ * a scene without physics (Hold the Barn), whose cops only take the kick.
  */
-export function blast(x, y, radius, damage, hurt) {
+export function blast(x, y, radius, damage, hurt, bodies = true) {
   const now = Time.simNowMs;
   if (now > budgetUntil) {
     budgetUntil = now + 100;
@@ -343,7 +344,7 @@ export function blast(x, y, radius, damage, hurt) {
   if (particles > 200) SoundManager.play('explosion', x, y);
   flatten(x, y, radius * 1.9, false);
   flatten(x, y, radius * 0.9, true);
-  Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH, maskBits: COPS_MASK });
+  if (bodies) Box2d.explode({ x, y, radius: radius * PUSH_REACH, impulsePerLength: IMPULSE_PER_LENGTH, maskBits: COPS_MASK });
   const reach = radius * BLAST_REACH;
   const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, COPS_MASK, QUERY_BIT));
   for (let k = 0; k < count; k++) {
