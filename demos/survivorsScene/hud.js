@@ -8,6 +8,7 @@ import { clockText } from './waves.js';
 const { Camera } = WEED;
 
 const ICONS = '/demos/survivorsScene/img/icons.png';
+const SPLASH = '/demos/survivorsScene/img/splash.webp';
 const ICON_COUNT = WEAPONS.length + UPGRADES.length + SPECIALS.length;
 const BASE_W = 1280;
 const BASE_H = 720;
@@ -43,7 +44,7 @@ const CSS = `
 .cc-stop { position: absolute; right: .7em; bottom: 3.4em; pointer-events: auto; }
 .cc-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
   gap: 1em; padding: 1.4em; box-sizing: border-box; background: #0b1220b8; overflow: auto; cursor: default; }
-.cc-screen.splash { background: #0b1220 url(/demos/survivorsScene/img/splash.webp) 50% 0 / cover no-repeat; justify-content: flex-end; gap: .7em; }
+.cc-screen.splash { background: #0b1220 url(${SPLASH}) 50% 0 / cover no-repeat; justify-content: flex-end; gap: .7em; }
 .cc-screen.splash::before { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(#0b122000, #0b1220e8 55%); pointer-events: none; }
 .cc-screen.splash > * { position: relative; }
 .cc-screen.splash h1 { position: absolute; left: -99em; }
