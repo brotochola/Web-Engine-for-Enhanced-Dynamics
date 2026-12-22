@@ -330,8 +330,8 @@ export class SurvivorsScene extends Scene {
       el('p', '', `Hold the farm. They never stop coming.${best ? ` Your best: ${clockText(best)}.` : ''}`),
       el('h2', '', 'Pick your first weapon'),
       node,
-      el('p', '', Run.touch[0] ? 'Drag anywhere to move. Your weapons fire by themselves.' : 'WASD or the arrows move you, the mouse aims. Your weapons fire by themselves. The money they drop buys special weapons: choose one with 1 to 6, click to fire it. The wheel zooms, Q changes the gun in hand, Esc pauses.'),
-    ], keys);
+      el('p', '', Run.touch[0] ? 'Drag anywhere to move. Your weapons fire by themselves; tap a special weapon at the bottom to buy and fire it.' : 'WASD or the arrows move you, the mouse aims. Your weapons fire by themselves. The money they drop buys special weapons: choose one with 1 to 6, click to fire it. The wheel zooms, Q changes the gun in hand, Esc pauses.'),
+    ], keys, true);
   }
 
   levelUp() {
@@ -430,6 +430,7 @@ export class SurvivorsScene extends Scene {
 
   /** By touch: a finger anywhere is a stick, centred where it went down. */
   listenToTouch() {
+    Run.touch[0] = matchMedia('(pointer: coarse)').matches ? 1 : 0;
     let id = null;
     let x = 0;
     let y = 0;

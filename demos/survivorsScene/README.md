@@ -54,4 +54,5 @@ The rules in `catalog.js`, `waves.js` and `farm.js`'s layout touch no engine: `d
 
 The characters, the barn and its furniture, the loose objects, the trees, the mist and the gore are other demos' (see the
 credits in `demos/img/objetos/credits` and in the `.lpc` files). `img/` holds what was drawn for this one (the corn, the
-bale, the ploughed earth, the icons, the knife, the bolas, the mine, the sentry gun) and `sounds/` what was synthesized for it.
+bale, the ploughed earth, the icons, the knife, the bolas, the mine, the sentry gun; the title's
+picture was made with Gemini) and `sounds/` what was synthesized for it.
