@@ -22,6 +22,8 @@ let rayMs = 0;
 let falling = [];
 /** The button was down when a screen closed: that click was the screen's. */
 let letGo = false;
+/** Since then, ms the number keys are not heard. */
+let quietMs = 0;
 
 export function forgetSpecials() {
   waitMs = 0;
@@ -35,7 +37,15 @@ const _at = { x: 0, y: 0 };
 
 /** Every frame on the hero's thread: the numbers, the click, and what is still falling. `laser`: arsenal.js's. */
 export function runSpecials(hero, stats, ms, laser) {
-  for (let k = 0; k < SPECIALS.length; k++) if (Keyboard.isPressed(String(k + 1))) Run.special[0] = k;
+  if (Run.closed.exchange(0) > 0) {
+    letGo = true;
+    quietMs = 200;
+    Run.clicks.store(0);
+  }
+  // The key that picked a card chooses no weapon.
+  if ((quietMs -= ms) <= 0) {
+    for (let k = 0; k < SPECIALS.length; k++) if (Keyboard.isPressed(String(k + 1))) Run.special[0] = k;
+  }
   dropBombs(ms);
   if (rayMs > 0) {
     rayMs -= ms;
@@ -44,10 +54,6 @@ export function runSpecials(hero, stats, ms, laser) {
   waitMs -= ms;
   // A tap on the bar fires at once, at whoever is near; the mouse with each click, or while its button is down.
   const tapped = Run.tapped.load() > 0 && Run.tapped.exchange(0) > 0;
-  if (Run.closed.exchange(0) > 0) {
-    letGo = true;
-    Run.clicks.store(0);
-  }
   const k = Run.special[0];
   const special = SPECIALS[k];
   const down = special.held && Mouse.isButton0Down && Run.touch[0] === 0;
