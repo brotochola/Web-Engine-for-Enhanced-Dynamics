@@ -6,7 +6,7 @@
 
 ![npm](https://img.shields.io/npm/v/@weed.js/engine?label=npm&color=cb3837) ![license](https://img.shields.io/badge/license-ISC-blue) ![SharedArrayBuffer](https://img.shields.io/badge/zero--copy-SharedArrayBuffer-0f766e) ![WebGPU](https://img.shields.io/badge/WebGL%20%2B%20WebGPU-ready-5c3ee8)
 
-**[▶ Live demos](https://web-engine-for-enhanced-dynamics.vercel.app/demos/)** · **[▶ Engine showcase (video)](https://youtu.be/V_4fTu9eKwo)** · **[Documentation](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/README.md)**
+**[▶ Live demos](https://weed.js.org/demos/)** · **[▶ Engine showcase (video)](https://youtu.be/V_4fTu9eKwo)** · **[Documentation](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/README.md)**
 
 ![The Buenos Aires demo: 60,000 people walking a barrio from one in the afternoon to eleven at night, with the shadows of the sun, the street lamps and the headlights](https://raw.githubusercontent.com/brotochola/Web-Engine-for-Enhanced-Dynamics/main/screen-capture.avif)
 
@@ -122,7 +122,7 @@ New here? [Start a game by copy and paste](https://github.com/brotochola/Web-Eng
 
 ## Demos
 
-`npm run dev` (or the [live demo](https://web-engine-for-enhanced-dynamics.vercel.app/demos)) opens a scene picker; every scene runs on the same engine build, nothing is a separate app.
+`npm run dev` (or the [live demo](https://weed.js.org/demos/)) opens a scene picker; every scene runs on the same engine build, nothing is a separate app.
 
 - 🔥 **Burning Boxes** — WebGPU compute layer: a fire/smoke fluid sim (advection, buoyancy, pressure, swirls) driven straight from packed Box2D collider geometry and LiquidFun oil particles, stepped in WGSL on the GPU. `[demos/burningBoxesScene](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/tree/main/demos/burningBoxesScene)` · `[docs/guide/COMPUTE_LAYERS.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/COMPUTE_LAYERS.md)`
 - 🌊 **LiquidFun Fluid** — six liquid tools (water, oil, cream, dulce de leche, rigid "ice" groups, elastic jelly) with distinct viscosity/tension/group flags, dynamic Box2D boxes falling into the tanks. `[demos/liquidFunDemoScene](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/tree/main/demos/liquidFunDemoScene)` · `[docs/guide/LIQUIDFUN.md](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/LIQUIDFUN.md)`
