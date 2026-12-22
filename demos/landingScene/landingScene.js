@@ -96,6 +96,11 @@ export class LandingScene extends Scene {
     seed: 7,
     // A blast of the whole word kicks every brick: two commands each.
     physics: {
+      // Fast clicks loose the whole word: in a second or two 11,000 bricks pile on the ground in up to 108,000
+      // contacts, and in that surge Box2D's memory peaks at 188 to 196 MB with the engine's block (live: 128 MB;
+      // 20 clicks a second, 1920x1000 and 900x1300, 2026-12-22). The default 128 MB ran out and physics stopped.
+      // The peak (less the 27 MB block) and a quarter more, rounded up.
+      wasmMemoryMB: 256,
       commandRingCapacity: 32768,
       maxChainPoints: groundChainPoints(WORLD_W) + 64,
       maxJoints: 1024, // the ropes and the bridge, twice over while a rebuild waits for the old ones to go
