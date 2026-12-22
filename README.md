@@ -8,7 +8,9 @@
 
 **[▶ Live demos](https://web-engine-for-enhanced-dynamics.vercel.app/demos/)** · **[▶ Engine showcase (video)](https://youtu.be/V_4fTu9eKwo)** · **[Documentation](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/README.md)**
 
-![Web Engine for Enhanced Dynamics demo](https://raw.githubusercontent.com/brotochola/Web-Engine-for-Enhanced-Dynamics/main/screen-capture.gif)
+![The Buenos Aires demo: 60,000 people walking a barrio from one in the afternoon to eleven at night, with the shadows of the sun, the street lamps and the headlights](https://raw.githubusercontent.com/brotochola/Web-Engine-for-Enhanced-Dynamics/main/screen-capture.avif)
+
+*The Buenos Aires demo with 60,000 people, from day to night in 20 seconds, its light at the highest settings, recorded one engine frame at a time at 60 FPS.*
 
 Many browser games run simulation and rendering on a single thread. This engine does not. Physics, game logic, spatial queries, navigation and decals, render preparation, lighting, rendering and audio each run in their own worker and share memory through `SharedArrayBuffer`, with zero-copy data paths. The result is tens of thousands of simulated entities, real rigid-body physics, fluids, lighting and GPU compute at 60 FPS, in a browser tab, from a bundle of about 1.7 MB.
 
