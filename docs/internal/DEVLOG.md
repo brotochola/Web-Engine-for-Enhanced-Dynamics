@@ -6,6 +6,27 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 21 December 2026 (late night) — A Video Worth Putting at the Top of the README
+
+**One engine frame at a time.** The README opens with the Buenos Aires demo now: an animated AVIF at 60 FPS, filmed by
+`tests/bench/recordVideo.mjs`, which steps the engine one frame at a time (`manualStep`) and screenshots each, so no
+frame is ever dropped, whatever the light costs. Its `--root` serves another folder, so a worktree of an older revision
+films the same view, frame for frame, before and after a change.
+
+**Branches that stopped fighting.** Watching the first cut, the trees shimmered: their branches swapped places from one
+frame to the next. Each tree's six branches stand on the same foot, so pixel depth's last bits (the instance's place in
+the batch, which wraps every 128) were all that ordered them, and a tree whose branches crossed a multiple of 128 drew
+the later ones behind. The .lpc characters' layers had the same trouble and the same cure: each attached decoration
+now knows its place in its parent's list and the list's length, and takes its step from there.
+
+**People on the roofs.** With twice the crowd, people stood on top of the houses they were behind. Past 65 534
+entities, an entity's id carries a high part in the same word as its zIndex band, and the depth read that word whole:
+every entity past that index went to the front band. The depth now reads the band alone, and the video has 60 000
+people where the first cut had 30 000.
+
+**The barrio's own police.** The crowd had one riot police officer in eight. Now it is everyday people, and one in 150
+is an officer of the city's police on foot, an .lpc character walking the same errands.
+
 ## Monday 21 December 2026 (evening) — v0.24.0: Logic Looks Only at What Changed
 
 v0.24.0 gathers the days since v0.23.0. The frame logic hands pre-render copies only what moved: a SIMD copy, a
