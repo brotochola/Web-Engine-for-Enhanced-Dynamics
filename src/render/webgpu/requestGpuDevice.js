@@ -61,10 +61,21 @@ export function isGpuTimestampsInsidePasses() {
   return timestampsInsidePasses;
 }
 
+/**
+ * requestAdapter's options for `powerPreference`. Chrome ignores the option on Windows, where the OS picks the GPU, and
+ * warns in the console on each call that passes it (crbug.com/369219127): there the options leave it out.
+ * @param {GPUPowerPreference} powerPreference
+ */
+export function webGpuAdapterOptions(powerPreference) {
+  const navigator = globalThis.navigator;
+  const platform = navigator?.userAgentData?.platform || navigator?.userAgent || '';
+  return /Windows/.test(platform) ? {} : { powerPreference };
+}
+
 export async function requestWeedGpu(powerPreference = 'high-performance') {
   const navGpu = globalThis.navigator?.gpu;
   if (!navGpu || typeof navGpu.requestAdapter !== 'function') return null;
-  const adapter = await navGpu.requestAdapter({ powerPreference });
+  const adapter = await navGpu.requestAdapter(webGpuAdapterOptions(powerPreference));
   if (!adapter) return null;
   const wanted = ['timestamp-query', ...EXTRA_FEATURES];
   if (timestampsInsidePasses) wanted.push(TIMESTAMPS_INSIDE_PASSES);

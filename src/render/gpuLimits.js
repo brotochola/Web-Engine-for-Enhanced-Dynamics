@@ -7,6 +7,8 @@
  * The shape is { maxStorageBytes, maxBufferBytes, maxTextureSize }; a field the GPU does not report is 0.
  */
 
+import { webGpuAdapterOptions } from './webgpu/requestGpuDevice.js';
+
 /** WebGPU's adapter limits, or the device's: the storage binding, the buffer size and the largest 2D texture side. */
 export function limitsOfWebGpu(limits) {
   if (!limits) return null;
@@ -61,7 +63,7 @@ export async function probeGpuLimits(webgpu) {
     if (webgpu) {
       const gpu = globalThis.navigator?.gpu;
       if (!gpu || typeof gpu.requestAdapter !== 'function') return null;
-      const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+      const adapter = await gpu.requestAdapter(webGpuAdapterOptions('high-performance'));
       return adapter ? limitsOfWebGpu(adapter.limits) : null;
     }
     const canvas = typeof OffscreenCanvas !== 'undefined'

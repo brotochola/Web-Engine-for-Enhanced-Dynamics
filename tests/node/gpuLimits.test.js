@@ -73,6 +73,20 @@ test('the page asks the adapter it will draw with (WebGPU) or a context it loses
   assert.equal(lost, 1, 'the question\'s context is lost');
 });
 
+test('on Windows the adapter is asked without a power preference, which Chrome ignores there and warns about', async () => {
+  const adapter = { limits: {} };
+  for (const where of [{ userAgentData: { platform: 'Windows' } }, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }]) {
+    const asked = [];
+    const navigator = { ...where, gpu: { requestAdapter: async (opts) => { asked.push(opts); return adapter; } } };
+    await withGlobals({ navigator }, () => probeGpuLimits(true));
+    assert.deepEqual(asked, [{}], JSON.stringify(where));
+  }
+  const asked = [];
+  const navigator = { userAgentData: { platform: 'Linux' }, gpu: { requestAdapter: async (opts) => { asked.push(opts); return adapter; } } };
+  await withGlobals({ navigator }, () => probeGpuLimits(true));
+  assert.deepEqual(asked, [{ powerPreference: 'high-performance' }], 'elsewhere it still asks for the fast GPU');
+});
+
 test('a page that cannot ask (no WebGPU, no context, an adapter that refuses) gets null: the portable limits', async () => {
   assert.equal(await withGlobals({ navigator: {} }, () => probeGpuLimits(true)), null);
   assert.equal(await withGlobals({ navigator: { gpu: { requestAdapter: async () => null } } }, () => probeGpuLimits(true)), null);
