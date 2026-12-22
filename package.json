@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.24.22",
+  "version": "0.24.23",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -212,7 +212,7 @@
   "bugs": {
     "url": "https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/issues"
   },
-  "homepage": "https://web-engine-for-enhanced-dynamics.vercel.app/demos/",
+  "homepage": "https://weed.js.org/",
   "devDependencies": {
     "@babel/core": "^7.24.0",
     "cross-env": "^7.0.3",
