@@ -2,7 +2,7 @@
 // and what evolves. No engine here: demos/tests/survivorsScene.test.js runs all of it.
 //
 // A weapon's numbers (`base`), which its levels and the hero's upgrades change:
-//   everyMs   between two attacks          damage   of a hit (a cop starts at about 10 of health)
+//   everyMs   between two attacks          damage   of a hit (a cop starts at about 5 of health)
 //   count     bullets, beams, blades...    area     how wide: a blast's fireball, a beam's half width, a cloud (px)
 //   range     how far it reaches (px)      lastMs   how long it stays (a fire, a beam that turns)
 //   pierce    how many cops one shot goes through, or how many times a beam jumps
@@ -111,6 +111,24 @@ export const UPGRADES = Object.freeze([
   { key: 'luck', name: 'Lucky Charm', about: 'More criticals, more choices', per: 1, most: 5 },
 ].map((upgrade) => Object.freeze(upgrade)));
 
+/**
+ * The special weapons, on the number keys, for money (specials.js fires them). `price`: of the first load, `load`: how many
+ * shots it is, `held`: it fires while the button is down.
+ */
+export const SPECIALS = Object.freeze([
+  { key: 'minigun', name: 'Minigun', about: 'Hold it down', price: 50, load: 130, everyMs: 48, held: true },
+  { key: 'napalm', name: 'Napalm', about: 'A wall of fire', price: 80, load: 2, everyMs: 350 },
+  { key: 'sentry', name: 'Sentry Gun', about: 'It shoots by itself', price: 100, load: 1, everyMs: 300 },
+  { key: 'strike', name: 'Air Strike', about: 'Eleven bombs in a line', price: 130, load: 1, everyMs: 400 },
+  { key: 'ray', name: 'Death Ray', about: 'Sweep it with the mouse', price: 170, load: 1, everyMs: 4300 },
+  { key: 'big', name: 'The Big One', about: 'Stand back', price: 350, load: 1, everyMs: 900 },
+].map((special) => Object.freeze(special)));
+
+/** What a load of special `k` costs after `bought` of them. */
+export function priceOf(k, bought) {
+  return Math.round((SPECIALS[k].price * 1.12 ** bought) / 5) * 5;
+}
+
 export const weaponIndex = (key) => WEAPONS.findIndex((w) => w.key === key);
 export const upgradeIndex = (key) => UPGRADES.findIndex((u) => u.key === key);
 const UP = Object.freeze(Object.fromEntries(UPGRADES.map((u, k) => [u.key, k])));
@@ -165,7 +183,7 @@ export function changeText(by) {
 
 /** Experience from `level` to the next. */
 export function xpFor(level) {
-  return Math.floor(5 + 4 * (level - 1) ** 1.55);
+  return Math.floor(7 + 7 * (level - 1) ** 1.7);
 }
 
 const owned = (levels) => levels.reduce((n, level) => n + (level > 0 ? 1 : 0), 0);

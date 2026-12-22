@@ -5,22 +5,22 @@
 export const KIND = Object.freeze({ BEAT: 0, FAST: 1, RIOT: 2 });
 export const KINDS = Object.freeze([
   // Two characters each, a man and a woman. speed: px/s; hits: health it takes a strike; push: how far a hit throws it.
-  { characters: ['police-classic-man', 'police-classic-woman'], health: 10, speed: 50, hits: 5, xp: 1, radius: 4.6, push: 1 },
-  { characters: ['police-man', 'police-woman'], health: 16, speed: 76, hits: 7, xp: 2, radius: 4.6, push: 0.8 },
-  { characters: ['riot-man', 'riot-woman'], health: 65, speed: 43, hits: 11, xp: 6, radius: 5.4, push: 0.25 },
+  { characters: ['police-classic-man', 'police-classic-woman'], health: 5, speed: 50, hits: 5, xp: 1, radius: 4.6, push: 1 },
+  { characters: ['police-man', 'police-woman'], health: 8, speed: 76, hits: 7, xp: 2, radius: 4.6, push: 0.8 },
+  { characters: ['riot-man', 'riot-woman'], health: 26, speed: 43, hits: 11, xp: 6, radius: 5.4, push: 0.25 },
 ]);
 /** Every cop's .lpc character; CopState.character is an index in it (two a kind). */
 export const COP_CHARACTERS = KINDS.flatMap((kind) => kind.characters);
 
 /** Cops up at once `minute` into the run, at most `cap`. By night there are more. */
 export function copsWanted(minute, cap, night = 0) {
-  const byDay = 34 + 36 * minute + 30 * (1.42 ** minute - 1);
+  const byDay = 55 + 90 * minute + 70 * (1.55 ** minute - 1);
   return Math.min(cap, Math.round(byDay * (1 + 0.3 * night)));
 }
 
-/** How many come a second while there are fewer than wanted: the crowd is whole again in about 7 seconds. */
+/** How many come a second while there are fewer than wanted: the crowd is whole again in about 4 seconds. */
 export function copsPerSecond(wanted) {
-  return Math.max(6, wanted / 7);
+  return Math.max(12, wanted / 4);
 }
 
 /** The kind of the next cop: the beat cops from the start, the fast ones from minute 2, the riot police from minute 6. */
@@ -33,7 +33,7 @@ export function pickKind(minute, roll) {
 
 /** A cop's health, times its kind's: they get tougher for ever. */
 export function toughness(minute) {
-  return 1 + 0.16 * minute + 0.012 * minute * minute;
+  return 1 + 0.12 * minute + 0.01 * minute * minute;
 }
 
 /** How hard they hit, times their kind's. */
@@ -48,9 +48,9 @@ export function gunShare(minute) {
 
 /** What happens now and then besides the crowd: a ring closing round the hero, a charge across the field. */
 export const EVENT = Object.freeze({ RING: 0, CHARGE: 1 });
-export const EVENT_EVERY_S = 75;
+export const EVENT_EVERY_S = 60;
 export function eventSize(minute, cap) {
-  return Math.min(Math.round(cap * 0.12), Math.round(26 + 9 * minute));
+  return Math.min(Math.round(cap * 0.12), Math.round(50 + 30 * minute));
 }
 
 /** Seconds as the clock on the screen shows them. */

@@ -3,12 +3,13 @@
 
 import { AnimFsm, actionsOf } from '../buenosAiresGame/animacion.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
-import { fireAll, forgetArsenal } from './arsenal.js';
+import { fireAll, forgetArsenal, laser } from './arsenal.js';
 import { bot } from './bot.js';
 import { WEAPONS, heroStats, xpFor } from './catalog.js';
 import { clearView, flatten } from './crops.js';
 import { BOT, COPS_MASK, EDGE, FLOOR_Y, GOD, LAYER, PERSON_RADIUS, QUERY_BIT, WORLD_H, WORLD_W, ZOOM } from './params.js';
 import { PHASE, Run, minutes, playing } from './run.js';
+import { forgetSpecials, runSpecials } from './specials.js';
 import { Cop } from './cops.js';
 
 const {
@@ -79,9 +80,9 @@ export class Hero extends GameObject {
     Collider.setCollisionLayer(i, LAYER.HERO);
     // It weighs as much as a squad: it shoulders its way through a crowd.
     RigidBody.setMass(i, RigidBody.mass[i] * 14);
-    // By night a little light goes with the hero.
+    // By night the hero is just seen, whatever way the torch points (torches.js).
     LightEmitter.color[i] = 0xffe2b0;
-    LightEmitter.radius[i] = 300;
+    LightEmitter.radius[i] = 170;
     LightEmitter.elevation[i] = 30;
     LightEmitter.castShadows[i] = 0;
     LightEmitter.brightness[i] = 0;
@@ -91,6 +92,7 @@ export class Hero extends GameObject {
     this.sparedMs = 0;
     this.redMs = 0;
     forgetArsenal();
+    forgetSpecials();
     Run.hero[0] = i;
     Camera.followEntity(i, FOLLOW_SMOOTH);
     if (ZOOM > 0) Camera.setZoom(ZOOM);
@@ -99,7 +101,7 @@ export class Hero extends GameObject {
   tick(dtRatio, deltaTimeMs) {
     const i = this.index;
     const ms = Math.min(deltaTimeMs || 16.67, 100);
-    LightEmitter.brightness[i] = 0.5 * Sun.nightFactor;
+    LightEmitter.brightness[i] = 0.55 * Sun.nightFactor;
     clearView(i);
     if (!playing()) {
       this.go(0, 0, ms);
@@ -115,6 +117,7 @@ export class Hero extends GameObject {
     this.aim();
     this.zoom();
     fireAll(this, this.stats, ms);
+    runSpecials(this, this.stats, ms, laser);
     this.animate(Run.inHand[0] >= 0);
     flatten(this.x, this.y, 8);
   }
@@ -222,12 +225,12 @@ export class Hero extends GameObject {
     Run.aimY[0] = dy / d;
   }
 
-  /** The bigger the crowd, the farther back the camera: the picture always shows about the same share of it. */
+  /** The bigger the crowd, the farther back the camera; and as far as the wheel says. */
   zoom() {
     if (ZOOM > 0) return;
     const across = Math.max(Camera.canvasWidth / 760, Camera.canvasHeight / 430);
     const back = 1 / (1 + 0.55 * Math.min(1, Cop.activeCount / 6000));
-    Camera.targetZoom = Math.max(0.6, across * back);
+    Camera.targetZoom = Math.max(0.35, across * back * Run.zoom[0]);
   }
 
   animate(aiming) {

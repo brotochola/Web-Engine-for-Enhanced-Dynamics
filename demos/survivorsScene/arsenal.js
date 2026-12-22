@@ -7,7 +7,7 @@ import { CAUSE, CopState, hurtCop } from './cops.js';
 import { CREW_MOST, Mate, mateAims } from './crew.js';
 import { flatten, mow } from './crops.js';
 import {
-  BLUE, GAS, GREEN, JET, JET_CORE, JET_LIGHT, MUZZLE, RED, SPURT, VIOLET, drawBeam, drawOrbital, drawSparks,
+  BLUE, GAS, GREEN, JET, JET_CORE, JET_LIGHT, MUZZLE, RED, VIOLET, drawBeam, drawOrbital, drawSparks,
 } from './effects.js';
 import { COPS_MASK, FLOOR_Y, GUN_HEIGHT, HEIGHT_Y, QUERY_BIT, SOLIDS_MASK } from './params.js';
 import { Run } from './run.js';
@@ -218,7 +218,7 @@ function clearTo(x, y, ux, uy, length) {
  * A laser: drawn as particles along the line, cutting everyone on it and the crops under it. `thick`: how full the beam
  * is drawn; `held`: a beam that stays on, drawn every frame (one that does no harm this frame is drawn all the same).
  */
-function laser(x, y, ux, uy, length, width, damage, stats, colour, thick = 1, held = false) {
+export function laser(x, y, ux, uy, length, width, damage, stats, colour, thick = 1, held = false) {
   const reach = clearTo(x, y, ux, uy, length);
   const lift = GUN_HEIGHT * HEIGHT_Y * 0.8;
   drawBeam(x + ux * 9, y + uy * 9 - lift, x + ux * reach, y + uy * reach - lift, width, colour, thick, held);
@@ -258,7 +258,6 @@ FIRE[K.m16] = (hero, n, stats, ms, k) => {
     for (let h = 0; h < most; h++) {
       const { i } = hits[h];
       hurtCop(i, roll(n.damage, stats), ux * 90, uy * 90, CAUSE.SHOT);
-      if (h < 10) ParticleEmitter.emitPreset(SPURT, Transform.x[i], Transform.y[i], 14, 4, ux, uy);
     }
     const lift = GUN_HEIGHT * HEIGHT_Y;
     drawBeam(hero.x + ux * MUZZLE_PX, hero.y + uy * MUZZLE_PX - lift, hero.x + ux * reach, hero.y + uy * reach - lift, 2.4, TRACE, 0.7);
@@ -437,7 +436,6 @@ FIRE[K.blades] = (hero, n, stats, ms) => {
       const ux = Math.cos(angle);
       const uy = Math.sin(angle);
       hurtCop(i, roll(n.damage, stats), ux * 110, uy * 110, CAUSE.BLADE);
-      ParticleEmitter.emitPreset(SPURT, Transform.x[i], Transform.y[i], 13, 3, ux, uy);
     }
     if (rng() < 0.15) flatten(x, y, 8);
   }

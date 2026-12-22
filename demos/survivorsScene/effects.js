@@ -5,13 +5,15 @@ import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { flatten } from './crops.js';
 import { COPS_MASK, FLOOR_Y, HEIGHT_Y, QUERY_BIT } from './params.js';
 
-const { BLEND_MODES, Box2d, Decal, Flash, Grid, LAYER_KIND, ParticleEmitter, SoundManager, Time, Transform } = WEED;
+const { BLEND_MODES, Box2d, Decal, Flash, Grid, LAYER_KIND, ParticleEmitter, SoundManager, Time, Transform, rng } = WEED;
 
 const TAU = Math.PI * 2;
 /** The glowing things' layer: over the light, so they shine by night. */
 export const GLOW = 'glow';
-export const glowLayer = {
+/** For the scene's config.layers: the glow, and the blood among the people. */
+export const effectLayers = {
   [GLOW]: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 32768, zIndex: 4.5, blendMode: BLEND_MODES.ADD },
+  blood: { kind: LAYER_KIND.PARTICLES, maxParticlesPerThread: 131072, zIndex: 3.2, sortWithEntities: true },
 };
 
 // ---- the lasers ----
@@ -29,7 +31,7 @@ const BEAM = {
   scale: { from: { min: 0.5, max: 0.8 }, to: { min: 0.9, max: 1.3 } },
   tint: { min: 0, max: 0 },
   alpha: { from: { min: 0.1, max: 0.24 }, to: 0 },
-  lightRadius: 34,
+  lightRadius: 60,
   layer: GLOW,
 };
 /** Its white-hot middle. */
@@ -130,19 +132,87 @@ const ORBITAL_FLASH = Flash.define({ lifespan: 170, color: 0xc070ff, radius: 330
 
 // ---- blood ----
 
-const DROP = 1 / 24; // the blood picture's px
-export const SPURT = ParticleEmitter.define({
-  texture: 'blood',
-  spread: 0.7,
-  speed: { min: 30, max: 130 },
-  vz: { min: 10, max: 110 },
-  gravity: 620,
-  lifespan: 1600,
-  scale: { min: 0.7 * DROP, max: 2.2 * DROP },
-  alpha: { min: 0.6, max: 0.95 },
-  tint: { min: 0xaaaaaa, max: 0xffffff },
+/** The blood's layer: single drops, sorted among the people, many of them. */
+export const BLOOD = 'blood';
+const WHITE_PX = 8; // the built-in white square's side
+/** One size of drop: a square of `px` pixels, thrown fast and narrow (out) or slower and wide (back). */
+const drops = (px, out) => ParticleEmitter.define({
+  texture: '_white',
+  layer: BLOOD,
+  spread: out ? 0.42 : 0.7,
+  speed: out ? { min: 40, max: 470 } : { min: 20, max: 260 },
+  z: { min: -7, max: 7 },
+  vz: out ? { min: -20, max: 230 } : { min: 10, max: 190 },
+  gravity: 760,
+  drag: 0.4,
+  lifespan: 2200,
+  scale: px / WHITE_PX,
+  tint: { min: 0x6e0006, max: 0xe0181c },
+  alpha: { min: 0.85, max: 1 },
   stayOnTheFloor: true,
 });
+/** 1 × 1, 2 × 2 and 3 × 3 pixels, and the share of the drops each is. */
+const SIZES = [1, 2, 3].map((px) => ({ out: drops(px, true), back: drops(px, false) }));
+const SHARES = [0.5, 0.32, 0.18];
+/** What goes on along the shot; the rest comes back out of the wound it went in by. */
+const THROUGH = 0.64;
+/** Drops a frame each worker throws in full: past them, a wound bleeds the least one does. */
+const DROPS_A_FRAME = 24000;
+let dropsFrame = -1;
+let dropsLeft = 0;
+
+/** How much one wound bleeds: 100 to 1 000 drops, as often little as much. */
+export const LEAST_BLOOD = 100;
+export const MOST_BLOOD = 1000;
+
+/**
+ * A wound at (x, y), `height` px up, by something that went through along (ux, uy), a unit vector: `count` drops, on along
+ * it and back the way it came.
+ */
+export function bleed(x, y, height, ux, uy, count) {
+  const now = Time.simNowMs;
+  if (now !== dropsFrame) {
+    dropsFrame = now;
+    dropsLeft = DROPS_A_FRAME;
+  }
+  const n = dropsLeft >= count ? count : Math.min(count, LEAST_BLOOD);
+  dropsLeft -= n;
+  for (let k = 0; k < SIZES.length; k++) {
+    const of = n * SHARES[k];
+    const out = Math.round(of * THROUGH);
+    if (out > 0) ParticleEmitter.emitPreset(SIZES[k].out, x + ux * 3, y + uy * 3, height, out, ux, uy);
+    const back = Math.round(of) - out;
+    if (back > 0) ParticleEmitter.emitPreset(SIZES[k].back, x - ux * 3, y - uy * 3, height, back, -ux, -uy);
+  }
+}
+
+/** What drips from someone falling. */
+export const DRIP = ParticleEmitter.define({
+  texture: '_white',
+  layer: BLOOD,
+  angleXY: { min: 0, max: TAU },
+  speed: { min: 4, max: 40 },
+  vz: { min: 0, max: 70 },
+  gravity: 760,
+  lifespan: 1200,
+  scale: { min: 1 / WHITE_PX, max: 3 / WHITE_PX },
+  tint: { min: 0x6e0006, max: 0xe0181c },
+  stayOnTheFloor: true,
+});
+
+const POOL = { texture: '_whiteCircle_64x64', x: 0, y: 0, scaleX: 1, scaleY: 1, tint: 0x5a060a, alpha: 0.8 };
+/** The pool a body lies in: a few dark stains, one over another. */
+export function bloodPool(x, y, size) {
+  for (let k = 0; k < 4; k++) {
+    const wide = (0.1 + rng() * 0.26) * size * 1.5;
+    POOL.x = x + (rng() - 0.5) * 20;
+    POOL.y = y + (rng() - 0.5) * 11;
+    POOL.scaleX = wide;
+    POOL.scaleY = wide * 0.62;
+    POOL.tint = k < 2 ? 0x46040a : 0x7a0a10;
+    Decal.stamp(POOL);
+  }
+}
 
 // ---- fire and smoke ----
 
@@ -158,18 +228,6 @@ export const FLAMES = ParticleEmitter.define({
   alpha: { from: { min: 0.7, max: 1 }, to: 0 },
   lightRadius: 60,
   unshaded: true,
-});
-export const FIRE_SMOKE = ParticleEmitter.define({
-  texture: 'smoke',
-  angleXY: { min: 0, max: TAU },
-  speed: { min: 2, max: 10 },
-  z: { min: 20, max: 40 },
-  vz: { min: 20, max: 45 },
-  gravity: 0,
-  lifespan: { min: 1200, max: 2200 },
-  scale: { from: { min: 0.12, max: 0.2 }, to: { min: 0.4, max: 0.6 } },
-  tint: { min: 0x1e1e1e, max: 0x505050 },
-  alpha: { from: { min: 0.2, max: 0.35 }, to: 0 },
 });
 /** The flamethrower's stream (Buenos Aires: el juego's), and the glow on the floor under it. */
 export const JET_CORE = ParticleEmitter.define({

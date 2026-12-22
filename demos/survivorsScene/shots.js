@@ -1,7 +1,8 @@
 // shots.js: what the weapons leave in the world for a while: rockets, grenades, molotovs, bolas and mines (Shot), the
 // fires (Fire), and the knives that circle the hero (Blade, moved by arsenal.js).
 
-import { FIRE_SMOKE, FLAMES, ROCKET_FLAME, ROCKET_SMOKE, blast } from './effects.js';
+import { feedFire } from '../mistyFieldScene/mist.js';
+import { FLAMES, ROCKET_FLAME, ROCKET_SMOKE, blast } from './effects.js';
 import { CAUSE, hurtCop } from './cops.js';
 import { cropsAt, flatten } from './crops.js';
 import { COPS_MASK, FLOOR_Y, HEIGHT_Y, QUERY_BIT, SOLIDS_MASK } from './params.js';
@@ -200,38 +201,35 @@ export class FireState extends Component {
     hurtMs: Float32Array,
     damage: Float32Array,
     area: Float32Array,
-    size: Float32Array,
+    feedMs: Float32Array,
     phase: Float32Array,
     age: Uint8Array, // how many fires it comes from: a spreading one weakens
   };
 }
 const FIRE_HURTS_MS = 250;
 const FADE_MS = 500;
+/** Misty Field's camp fire, fed half as often, with a share of its smoke: many burn side by side. */
+const FEED_MS = 190;
+const SMOKE = 0.12;
 const SPREADS = 5;
 
 /** Flames on the floor: they burn whoever stands in them, and in the crops they spread. */
 export class Fire extends GameObject {
-  static components = [SpriteRenderer, LightEmitter, FireState];
+  static components = [LightEmitter, FireState];
 
-  onSpawned({ damage = 5, area = 22, lastMs = 3000, size = 1, age = 0 } = {}) {
+  onSpawned({ damage = 5, area = 22, lastMs = 3000, age = 0 } = {}) {
     const i = this.index;
     FireState.ms[i] = 0;
     FireState.lastMs[i] = lastMs;
     FireState.hurtMs[i] = rng() * FIRE_HURTS_MS;
     FireState.damage[i] = damage;
     FireState.area[i] = area;
-    FireState.size[i] = (0.19 + rng() * 0.09) * size;
+    FireState.feedMs[i] = rng() * FEED_MS;
     FireState.phase[i] = rng() * Math.PI * 2;
     FireState.age[i] = age;
-    SpriteRenderer.setSpritesheet(i, 'fire');
-    SpriteRenderer.setAnimation(i, 'fire');
-    SpriteRenderer.setAnimationSpeed(i, 0.8 + rng() * 0.5);
-    SpriteRenderer.setAnchor(i, 0.5, 0.92);
-    SpriteRenderer.setUnshaded(i, true);
-    SpriteRenderer.setScale(i, 0.01, 0.01);
     LightEmitter.active[i] = 1;
-    LightEmitter.color[i] = 0xff8a30;
-    LightEmitter.radius[i] = 190;
+    LightEmitter.color[i] = 0xff8a3c;
+    LightEmitter.radius[i] = 230;
     LightEmitter.brightness[i] = 0;
     LightEmitter.elevation[i] = 20;
     LightEmitter.castShadows[i] = 0;
@@ -255,11 +253,11 @@ function burn(i, ms) {
   const y = Transform.y[i];
   const strength = Math.min(1, age / 200, left / FADE_MS);
   const t = Time.simNowMs * 0.001 + FireState.phase[i];
-  const size = FireState.size[i] * strength * (1 + Math.sin(t * 9.1) * 0.07);
-  SpriteRenderer.setScale(i, FireState.phase[i] > Math.PI ? -size : size, size * (1 + Math.sin(t * 6.3) * 0.08));
-  LightEmitter.brightness[i] = strength * (0.5 + Math.sin(t * 17) * 0.1);
-  if (rng() < 0.3) ParticleEmitter.emitPreset(FLAMES, x + (rng() - 0.5) * 16, y + 1, 2 + rng() * 12, 1);
-  if (rng() < 0.05) ParticleEmitter.emitPreset(FIRE_SMOKE, x, y, 14, 1);
+  LightEmitter.brightness[i] = strength * (0.75 + Math.sin(t * 11) * 0.1 + Math.sin(t * 27) * 0.05);
+  if ((FireState.feedMs[i] -= ms) <= 0) {
+    FireState.feedMs[i] = FEED_MS;
+    if (rng() < strength) feedFire(x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 6, SMOKE);
+  }
   if ((FireState.hurtMs[i] -= ms) > 0) return;
   FireState.hurtMs[i] = FIRE_HURTS_MS;
   const area = FireState.area[i];
@@ -272,13 +270,13 @@ function burn(i, ms) {
   const sx = x + Math.cos(angle) * area * 1.5;
   const sy = y + Math.sin(angle) * area * 1.5 * FLOOR_Y;
   if (cropsAt(sx, sy, 9)) {
-    Fire.spawn({ x: sx, y: sy, damage: FireState.damage[i] * 0.85, area, lastMs: 2600, size: 0.85, age: FireState.age[i] + 1 });
+    Fire.spawn({ x: sx, y: sy, damage: FireState.damage[i] * 0.85, area, lastMs: 2600, age: FireState.age[i] + 1 });
   }
 }
 
 /** A pool of fire `radius` px wide round (x, y). */
 export function setFire(x, y, radius, damage, lastMs) {
-  const flames = Math.min(12, Math.max(3, Math.round((radius * radius) / 260)));
+  const flames = Math.min(9, Math.max(3, Math.round((radius * radius) / 420)));
   for (let k = 0; k < flames; k++) {
     const reach = Math.sqrt((k + 0.3) / flames) * radius * 0.8;
     const angle = k * 2.4 + rng() * 0.6;

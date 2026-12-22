@@ -2,16 +2,38 @@
 // For watching a long run, and for the tests that need one.
 
 import { COPS_MASK, EDGE, QUERY_BIT, WORLD_H, WORLD_W } from './params.js';
+import { Pickup } from './pickups.js';
 
-const { Grid, Time } = WEED;
+const { Grid, Time, Transform } = WEED;
 const _near = new Int32Array(1024);
 const DIRECTIONS = 16;
 const LOOK = [40, 85, 150];
+/** It goes for what lies this near (px). */
+const GEM_PX = 260;
+
+/** The way to the nearest thing to pick up, a unit vector into _gem; 0, 0 with nothing near. */
+function nearestPickup(hero) {
+  const lying = Pickup.getAllActive();
+  let best = GEM_PX * GEM_PX;
+  _gem.x = _gem.y = 0;
+  for (let k = 0; k < lying.length; k++) {
+    const dx = Transform.x[lying[k]] - hero.x;
+    const dy = Transform.y[lying[k]] - hero.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= best) continue;
+    best = d2;
+    const d = Math.sqrt(d2) || 1;
+    _gem.x = dx / d;
+    _gem.y = dy / d;
+  }
+}
+const _gem = { x: 0, y: 0 };
 
 /** Where to go from the hero's place into `out` (a unit vector). */
 export function bot(hero, out) {
   let bestScore = -Infinity;
   const turn = Time.simNowMs * 0.00006;
+  nearestPickup(hero);
   for (let k = 0; k < DIRECTIONS; k++) {
     const a = (k / DIRECTIONS) * Math.PI * 2;
     const c = Math.cos(a);
@@ -20,7 +42,8 @@ export function bot(hero, out) {
     const toX = WORLD_W * (0.5 + 0.28 * Math.cos(turn)) - hero.x;
     const toY = WORLD_H * (0.5 + 0.28 * Math.sin(turn)) - hero.y;
     const to = Math.sqrt(toX * toX + toY * toY) || 1;
-    let score = ((toX * c + toY * s) / to) * Math.min(1, to / 500) + (out.x * c + out.y * s) * 0.6;
+    let score = ((toX * c + toY * s) / to) * Math.min(1, to / 500) * 0.5
+      + (out.x * c + out.y * s) * 0.5 + (_gem.x * c + _gem.y * s) * 1.3;
     for (const far of LOOK) {
       const x = hero.x + c * far;
       const y = hero.y + s * far;
