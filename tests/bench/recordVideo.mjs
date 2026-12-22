@@ -12,7 +12,9 @@
  * --height (1920 x 1080), --fps (60: the step's dt is 1000 / fps), --warmup (frames stepped before the first captured,
  * 120), --frames (captured, 600), --every (frames stepped between two captured, 1), --out (.avif: an animated AVIF, AV1
  * at --crf 32; .mp4: H.264 at --crf 12), --stills <dir> (PNGs instead of a video), --preview <file.png> (the last frame,
- * written over every half second of video, to watch the run), --channel (chrome; chromium is Playwright's), --headed.
+ * written over every half second of video, to watch the run), --root <dir> (the folder served: a worktree of another
+ * revision, to film the same view before and after a change; the repository's own by default), --channel (chrome;
+ * chromium is Playwright's), --headed.
  * Holds tests/results/SITTING.lock while its browser runs, waiting for it when another run holds it (one browser at a
  * time on the owner's PC). ffmpeg: FFMPEG, else D:/ffmpeg/ffmpeg.exe, else the PATH's.
  */
@@ -109,7 +111,7 @@ async function main() {
     await new Promise((resolve) => setTimeout(resolve, 5000));
   }
   console.log(`lock taken ${new Date().toTimeString().slice(0, 8)}`);
-  const server = await createStaticBenchmarkServer(repoRoot, 0);
+  const server = await createStaticBenchmarkServer(typeof args.root === 'string' ? path.resolve(args.root) : repoRoot, 0);
   let browser = null;
   try {
     const query = new URLSearchParams(typeof args.query === 'string' ? args.query : '');
