@@ -29,7 +29,15 @@
   text-transform: uppercase;
 }
 
-#scene_grid {
+.scene_section_title {
+  margin: 6px 0 0;
+  flex: 0 0 auto;
+  color: #d8d8d8;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.scene_section {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -57,6 +65,21 @@
   text-overflow: ellipsis;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* The games are few: bigger, and in a colour of their own. */
+#games_grid .scene_chooser_button {
+  width: auto;
+  height: 52px;
+  padding: 0 22px;
+  background: #2b2410;
+  border-color: #8a6d1f;
+  font: 700 16px/50px system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#games_grid .scene_chooser_button:hover {
+  background: #3a3014;
+  border-color: #d9ad3a;
 }
 
 .scene_chooser_button:hover {

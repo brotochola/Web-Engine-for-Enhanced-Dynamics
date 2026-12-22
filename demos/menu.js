@@ -15,6 +15,7 @@ const game = new GameEngine({
 });
 window.game = game;
 
+/** `game: true`: one of the whole games, listed apart from the technical demos. */
 const scenes = [
   { name: '🦴 Adobe Animate', url: '/demos/adobeAnimateScene/adobeAnimateScene.js' },
   { name: '🐜 Ants', url: '/demos/bichosScene/bichosScene.js' },
@@ -23,7 +24,7 @@ const scenes = [
   { name: '⚽ Balls', url: '/demos/ballsScene/ballsScene.js' },
   { name: '☄️ Big Blast', url: '/demos/bigBlastScene/bigBlastScene.js', export: 'BigBlastScene' },
   { name: '🏘️ Buenos Aires', url: '/demos/buenosAiresScene/buenosAiresScene.js', export: 'BuenosAiresScene' },
-  { name: '🔫 Buenos Aires: el juego', url: '/demos/buenosAiresGame/buenosAiresGameScene.js', export: 'BuenosAiresGameScene' },
+  { name: '🔫 Buenos Aires: el juego', url: '/demos/buenosAiresGame/buenosAiresGameScene.js', export: 'BuenosAiresGameScene', game: true },
   { name: '💥 Blastforge', url: '/demos/blastforgeScene/blastforgeScene.js', export: 'BlastforgeScene' },
   { name: '🐦 Boids', url: '/demos/boidsScene/boidsScene.js' },
   { name: 'Box2D QueryAABB', url: '/demos/box2dQueryAabbScene/box2dQueryAabbScene.js' },
@@ -66,10 +67,16 @@ const scenes = [
   { name: 'Y-sort overlay (cpu / Z / bitonic)', url: '/tests/bench/stressScenes/ySortOverlayScene.js', export: 'YSortOverlayScene' },
   { name: '🔬 Zenithal Particles', url: '/demos/zenithalParticleTestScene/zenithalParticleTestScene.js' },
 ];
-// Alphabetical by name, its emoji aside, wherever a new entry goes above: the start page and the debug UI's
-// scene row both list them in this order.
+// The games first, then the technical demos, each alphabetical by name, its emoji aside, wherever a new entry goes above:
+// the start page and the debug UI's scene row both list them in this order.
 const sceneSortName = (entry) => entry.name.replace(/^[^\p{L}\p{N}]+/u, '');
-scenes.sort((a, b) => sceneSortName(a).localeCompare(sceneSortName(b), 'en', { sensitivity: 'base' }));
+scenes.sort((a, b) => Number(!!b.game) - Number(!!a.game) ||
+  sceneSortName(a).localeCompare(sceneSortName(b), 'en', { sensitivity: 'base' }));
+/** The start page's sections, each a heading and a grid of buttons. */
+const SECTIONS = [
+  { id: 'games_grid', title: 'Games', scenes: scenes.filter((entry) => entry.game) },
+  { id: 'scene_grid', title: 'Technical demos', scenes: scenes.filter((entry) => !entry.game) },
+];
 
 // Every scene load hides the start page and keeps the scene in the URL, so a reload (or a hot reload) comes back to
 // it: the list's buttons, the debug bar's Scene menu and game.loadScene from the console all come through here. Only
@@ -162,12 +169,13 @@ function layoutSceneList() {
   const cs = getComputedStyle(list);
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  const title = list.querySelector('.scene_list_title');
-  const titleGap = parseFloat(cs.rowGap || cs.gap) || 0;
-  const titleH = title ? title.offsetHeight : 0;
+  // What the demos' grid leaves for itself: the title, the headings and the games take theirs first.
+  const rowGap = parseFloat(cs.rowGap || cs.gap) || 0;
+  let taken = 0;
+  for (const part of list.children) if (part !== grid) taken += part.offsetHeight + parseFloat(getComputedStyle(part).marginTop) + rowGap;
   const availW = Math.max(0, Math.floor(list.clientWidth - padX) - 1);
-  const availH = Math.max(0, Math.floor(list.clientHeight - padY - titleH - titleGap) - 1);
-  const picked = pickSceneGrid(scenes.length, availW, availH);
+  const availH = Math.max(0, Math.floor(list.clientHeight - padY - taken) - 1);
+  const picked = pickSceneGrid(SECTIONS[1].scenes.length, availW, availH);
 
   grid.style.gap = SCENE_BTN_GAP + 'px';
   grid.style.width = (picked.cols * picked.w + SCENE_BTN_GAP * (picked.cols - 1)) + 'px';
@@ -191,19 +199,29 @@ if (direct) {
   title.textContent = 'WeedJS';
   list.appendChild(title);
 
-  const grid = document.createElement('div');
-  grid.id = 'scene_grid';
-  list.appendChild(grid);
+  for (const section of SECTIONS) {
+    const heading = document.createElement('h2');
+    heading.className = 'scene_section_title';
+    heading.id = `${section.id}_title`;
+    heading.textContent = section.title;
+    list.appendChild(heading);
 
-  for (let i = 0; i < scenes.length; i++) {
-    const scene = scenes[i];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'scene_chooser_button';
-    button.textContent = scene.name;
-    button.title = scene.name;
-    button.onclick = () => startScene(scene);
-    grid.appendChild(button);
+    const grid = document.createElement('div');
+    grid.id = section.id;
+    grid.className = 'scene_section';
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-labelledby', heading.id);
+    list.appendChild(grid);
+
+    for (const scene of section.scenes) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'scene_chooser_button';
+      button.textContent = scene.name;
+      button.title = scene.name;
+      button.onclick = () => startScene(scene);
+      grid.appendChild(button);
+    }
   }
 
   layoutSceneList();
