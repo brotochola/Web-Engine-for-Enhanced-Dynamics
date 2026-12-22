@@ -9,7 +9,7 @@ import { COP_POOL, Cop, copAssets } from './cops.js';
 import { CREW_MOST, Mate, crewAssets } from './crew.js';
 import { Crops, MAX_DECORATIONS } from './crops.js';
 import { Director, blockSolids } from './director.js';
-import { glowLayer } from './effects.js';
+import { effectLayers } from './effects.js';
 import { FARM_POOLS, Prop, Thing, Tree, buildFarm, farmAssets, plough } from './farm.js';
 import { Hero, heroAssets } from './hero.js';
 import { Hud, el } from './hud.js';
@@ -19,6 +19,8 @@ import {
 import { PICKUPS, Pickup } from './pickups.js';
 import { PHASE, Run } from './run.js';
 import { Blade, Fire, Shot } from './shots.js';
+import { Sentry } from './specials.js';
+import { COP_TORCHES, Torch } from './torches.js';
 import { clockText } from './waves.js';
 
 const { Camera, GameObject, LAYER_KIND, Layer, Scene, SoundManager, Sun, Time, Transform, seededRandom } = WEED;
@@ -71,13 +73,13 @@ export class SurvivorsScene extends Scene {
     seed: 1810,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // Nobody reads neighbour lists: what looks round itself asks the grid.
-    spatial: { cellSize: 64, maxNeighbors: 8, maxEntitiesPerCell: 160 },
+    spatial: { cellSize: 48, maxNeighbors: 8, maxEntitiesPerCell: 240 },
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     physics: {
       gravity: { x: 0, y: 0 }, sleeping: true, subStepCount: 1, wasmMemoryMB: 192,
       commandRingCapacity: Math.max(65536, 2 ** Math.ceil(Math.log2(4 * MAX_COPS + 32768))),
     },
-    particle: { maxParticlesPerThread: 16384, decals: true, decalsTileSize: 256, decalsResolution: 0.75 },
+    particle: { maxParticlesPerThread: 32768, decals: true, decalsTileSize: 256, decalsResolution: 1 },
     bullet: { maxBullets: 2048, maxImpactsPerFrame: 512 },
     decoration: { maxDecorations: MAX_DECORATIONS, maxAttachedDecorationsPerEntity: 8 },
     preRender: { startFadingDecorationsAtZoom: 0.3, hideDecorationsAtZoom: 0.15 },
@@ -93,27 +95,27 @@ export class SurvivorsScene extends Scene {
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
-      ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: 32768 }),
+      ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: 65536 }),
       ...bigBlastLayers(24000),
       ...mistLayers(MIST_PUFFS),
-      ...glowLayer,
+      ...effectLayers,
     },
     lighting: {
       enabled: true,
-      baseAmbient: 0.05,
+      baseAmbient: 0.03,
       shadows: SHADOWS,
       particleLights: true,
       maxFlashes: 32,
       maxShadowCastingLights: 12,
-      maxShadowsPerLight: 48,
+      maxShadowsPerLight: 96,
       resolution: 0.5,
       shadowResolution: 0.5,
       sun: {
         enabled: true, angle: (3 * Math.PI) / 4, elevation: 0.7, intensity: 1, shadowAlpha: 0.5, startHour: START_HOUR,
         maxElevation: 1.05, skyLight: 0.5,
         dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 6 },
-        // A moonlit night: dark enough for the lamps and the lasers, light enough to see them come.
-        night: { intensity: 0.5, color: 0x6f8ce8, from: 0.55, to: 0.15 },
+        // A dark night: what one sees is what the torches, the lamps, the fires and the lasers light.
+        night: { intensity: 0.1, color: 0x5470d0, from: 0.5, to: 0.12 },
         colors: [
           { hour: 0, color: 0x1a2440 }, { hour: 4.8, color: 0x3c5290 }, { hour: 5.6, color: 0x8a7a9c }, { hour: 6.4, color: 0xff9a60 },
           { hour: 8, color: 0xffe6c4 }, { hour: 12, color: 0xffffff }, { hour: 17, color: 0xffd9a0 }, { hour: 18.6, color: 0xff8a50 },
@@ -132,7 +134,9 @@ export class SurvivorsScene extends Scene {
     [Mate, CREW_MOST],
     [Blade, 32],
     [Shot, 400],
-    [Fire, 160],
+    [Fire, 220],
+    [Sentry, 8],
+    [Torch, 1 + COP_TORCHES],
     [Pickup, PICKUPS],
     [Thing, FARM_POOLS.things],
     [Prop, FARM_POOLS.props],
@@ -141,7 +145,7 @@ export class SurvivorsScene extends Scene {
   ];
 
   static assets = {
-    spritesheets: { ...farmAssets.spritesheets, fire: { json: '/demos/img/fuego/fuego.json', png: '/demos/img/fuego/fuego.png' } },
+    spritesheets: farmAssets.spritesheets,
     textures: {
       ...farmAssets.textures,
       ...mistTextures,
@@ -149,7 +153,7 @@ export class SurvivorsScene extends Scene {
       blood: '/demos/img/blood.png',
       smoke: '/demos/img/smoke.png',
       money: '/demos/img/drops/money.png',
-      ...Object.fromEntries(['gem', 'knife', 'bolas', 'mine', 'medkit', 'magnet'].map((name) => [name, `/demos/survivorsScene/img/${name}.png`])),
+      ...Object.fromEntries(['gem', 'knife', 'bolas', 'mine', 'medkit', 'magnet', 'sentry'].map((name) => [name, `/demos/survivorsScene/img/${name}.png`])),
     },
     LpcCharacters: { ...copAssets, ...heroAssets, ...crewAssets },
   };
@@ -163,6 +167,8 @@ export class SurvivorsScene extends Scene {
     laser: sound(own('laser'), 'sfx', 0.3),
     orbital: sound(own('orbital'), 'sfx', 0.4),
     hurt: sound([1, 2, 3, 4].map((n) => shared(`dolor${n}`)), 'sfx', 0.28, 0.9, 1.15),
+    buy: sound(own('buy'), 'ui', 0.6, 1, 1),
+    empty: sound(own('empty'), 'ui', 0.5, 1, 1),
     pickup: sound(own('pickup'), 'ui', 0.5, 1, 1),
     levelUp: sound(own('levelup'), 'ui', 0.6, 1, 1),
     evolve: sound(own('evolve'), 'ui', 0.7, 1, 1),
@@ -183,12 +189,21 @@ export class SurvivorsScene extends Scene {
     this.hud = new Hud();
     this.hud.stop.addEventListener('click', () => this.showPause());
     this.listenToTouch();
+    this.hud.onSpecial = (k, fire) => {
+      Run.special[0] = k;
+      if (fire) Run.tapped.add(1);
+    };
+    this._onWheel = (event) => {
+      if (!this._stopped && Run.phase[0] !== PHASE.TITLE) Run.zoom[0] = Math.min(1.6, Math.max(0.3, Run.zoom[0] * Math.exp(-event.deltaY * 0.001)));
+    };
+    addEventListener('wheel', this._onWheel, { passive: true });
   }
 
   createNewGame() {
     this._solids = buildFarm();
     Weather.spawn();
     Director.spawn();
+    for (let number = 0; number <= COP_TORCHES; number++) Torch.spawn({ x: HOME.x, y: HOME.y, number });
     this.reset();
     this.showTitle();
   }
@@ -228,7 +243,7 @@ export class SurvivorsScene extends Scene {
 
   /** Nothing of the last run left but the marks on the field. */
   reset() {
-    for (const Class of [Cop, Pickup, Shot, Fire, Blade, Mate, Hero]) Class.despawnAll();
+    for (const Class of [Cop, Pickup, Shot, Fire, Sentry, Blade, Mate, Hero]) Class.despawnAll();
     Run.hero[0] = -1;
     Run.phase[0] = PHASE.TITLE;
     Run.timeMs[0] = START_MINUTE * 60000;
@@ -237,6 +252,11 @@ export class SurvivorsScene extends Scene {
     Run.xpNeeded[0] = xpFor(1);
     Run.health[0] = Run.maxHealth[0] = heroStats(new Uint8Array(UPGRADES.length)).maxHealth;
     for (const box of ['levelUps', 'money', 'kills', 'hits', 'gained', 'loose', 'healed']) Run[box].store(0);
+    for (const box of ['clicks', 'broke', 'tapped', 'closed']) Run[box].store(0);
+    Run.special[0] = 0;
+    Run.ammo.fill(0);
+    Run.bought.fill(0);
+    Run.zoom[0] ||= 1;
     Run.weapons.fill(0);
     Run.upgrades.fill(0);
     Run.inHand[0] = -1;
@@ -261,6 +281,7 @@ export class SurvivorsScene extends Scene {
     Run.phase[0] = PHASE.PLAYING;
     this.hud.run(true);
     this.hud.close(this.playKeys());
+    Run.closed.add(1);
     this.hud.tell('They are coming.');
   }
 
@@ -287,6 +308,7 @@ export class SurvivorsScene extends Scene {
 
   go() {
     this.hud.close(this.playKeys());
+    Run.closed.add(1);
     if (!this._stopped) return;
     this._stopped = false;
     this.resume();
@@ -308,7 +330,7 @@ export class SurvivorsScene extends Scene {
       el('p', '', `Hold the farm. They never stop coming.${best ? ` Your best: ${clockText(best)}.` : ''}`),
       el('h2', '', 'Pick your first weapon'),
       node,
-      el('p', '', Run.touch[0] ? 'Drag anywhere to move. Your weapons fire by themselves.' : 'WASD or the arrows move you, the mouse aims. Your weapons fire by themselves. Q changes the gun in hand, Esc pauses.'),
+      el('p', '', Run.touch[0] ? 'Drag anywhere to move. Your weapons fire by themselves.' : 'WASD or the arrows move you, the mouse aims. Your weapons fire by themselves. The money they drop buys special weapons: choose one with 1 to 6, click to fire it. The wheel zooms, Q changes the gun in hand, Esc pauses.'),
     ], keys);
   }
 
@@ -425,6 +447,8 @@ export class SurvivorsScene extends Scene {
     };
     const down = (event) => {
       Run.touch[0] = event.pointerType === 'touch' ? 1 : 0;
+      const onField = !event.target.closest?.('.cc-screen, button, .debug-ui-header');
+      if (event.pointerType !== 'touch' && event.button === 0 && onField && Run.phase[0] === PHASE.PLAYING) Run.clicks.add(1);
       if (event.pointerType !== 'touch' || id !== null || event.target.closest?.('.cc-screen, button')) return;
       id = event.pointerId;
       x = event.clientX;
@@ -437,6 +461,7 @@ export class SurvivorsScene extends Scene {
 
   destroy() {
     this._stopTouch?.();
+    removeEventListener('wheel', this._onWheel);
     this.hud?.destroy();
     this.hud = null;
     return super.destroy();

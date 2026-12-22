@@ -239,10 +239,10 @@ const FIRE_SPARKS = ParticleEmitter.define({
   alpha: { from: 1, to: 0, ease: PARTICLE_EASE.CUBIC_IN },
 });
 
-/** A moment of a camp fire at (x, y): a lick of flame, its smoke, and now and then a few sparks. */
-export function feedFire(x, y) {
+/** A moment of a camp fire at (x, y): a lick of flame, its smoke (`smoke`: the share of moments with a puff), and now and then a few sparks. */
+export function feedFire(x, y, smoke = 1) {
   ParticleEmitter.emitPreset(FLAME, x, y, 0);
-  ParticleEmitter.emitPreset(FIRE_SMOKE, x, y, 0);
+  if (smoke === 1 || Math.random() < smoke) ParticleEmitter.emitPreset(FIRE_SMOKE, x, y, 0);
   if (Math.random() > 0.35) return;
   ParticleEmitter.emitPreset(FIRE_SPARKS, x, y, 0);
 }

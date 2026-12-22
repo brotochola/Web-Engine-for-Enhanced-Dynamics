@@ -3,7 +3,7 @@
 // Who writes what: the hero (hero.js, logic worker 0) the run and its levels; the page the cards the player took, while
 // the scene is paused; and any logic worker the mailboxes (hits, kills, what was picked up), which add up.
 
-import { UPGRADES, WEAPONS } from './catalog.js';
+import { SPECIALS, UPGRADES, WEAPONS } from './catalog.js';
 
 const { SharedResource } = WEED;
 
@@ -37,6 +37,17 @@ export class Run extends SharedResource {
     revision: Uint32Array,
     /** The weapon in hand (an index in WEAPONS), -1 none. */
     inHand: Int32Array,
+    /** The specials (specials.js): the one chosen, how much is loaded of each, and how many loads were bought. */
+    special: Int32Array,
+    ammo: { type: Int32Array, length: SPECIALS.length },
+    bought: { type: Int32Array, length: SPECIALS.length },
+    /** Clicks on the field; clicks with no money for it; a tap on the bar, to fire at once; a screen that closed. */
+    clicks: { type: Int32Array, atomic: true },
+    broke: { type: Int32Array, atomic: true },
+    tapped: { type: Int32Array, atomic: true },
+    closed: { type: Int32Array, atomic: true },
+    /** The wheel's zoom, times the camera's own. */
+    zoom: Float32Array,
     /** The touch stick, -1 to 1, and whether the page is played by touch (the gun in hand aims by itself then). */
     stickX: Float32Array,
     stickY: Float32Array,

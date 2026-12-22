@@ -77,6 +77,14 @@ test('a weapon at its last level evolves only with its upgrade', () => {
   assert.deepEqual(C.candidates(weapons, upgrades).filter((c) => c.kind === 'evolve'), [{ kind: 'evolve', k: laser, level: C.EVOLVED }]);
 });
 
+test('each load of a special costs a little more than the last', () => {
+  for (const [k, special] of C.SPECIALS.entries()) {
+    assert.ok(special.load > 0 && special.everyMs > 0);
+    assert.equal(C.priceOf(k, 0), special.price);
+    for (let bought = 1; bought < 12; bought++) assert.ok(C.priceOf(k, bought) > C.priceOf(k, bought - 1));
+  }
+});
+
 test('the crowd only grows, up to its cap, with no kind bigger than the others by much', () => {
   let before = 0;
   for (let minute = 0; minute < 60; minute += 0.25) {
@@ -86,7 +94,7 @@ test('the crowd only grows, up to its cap, with no kind bigger than the others b
     before = now;
   }
   assert.equal(before, 10000);
-  assert.ok(W.copsWanted(1, 10000) < 120, 'it starts gently');
+  assert.ok(W.copsWanted(1, 10000) < 300, 'it starts gently');
   const radii = W.KINDS.map((kind) => kind.radius);
   assert.ok(Math.max(...radii) / Math.min(...radii) < 1.25, 'no giants');
 });

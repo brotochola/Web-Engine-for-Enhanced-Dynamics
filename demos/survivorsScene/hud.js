@@ -2,13 +2,13 @@
 // pause, the end). The numbers are read from Run each frame; the screens work while the engine is stopped, so they live
 // on the page alone. Everything is sized in em and the root's font follows the window, so it fits any screen.
 
-import { SLOTS, UPGRADES, WEAPONS } from './catalog.js';
+import { SLOTS, SPECIALS, UPGRADES, WEAPONS, priceOf } from './catalog.js';
 import { clockText } from './waves.js';
 
 const { Camera } = WEED;
 
 const ICONS = '/demos/survivorsScene/img/icons.png';
-const ICON_COUNT = WEAPONS.length + UPGRADES.length;
+const ICON_COUNT = WEAPONS.length + UPGRADES.length + SPECIALS.length;
 const BASE_W = 1280;
 const BASE_H = 720;
 
@@ -34,6 +34,12 @@ const CSS = `
 .cc-life { position: absolute; width: 3.4em; height: .42em; margin-left: -1.7em; background: #1a0c0c; border: .1em solid #0b1016; border-radius: .1em; }
 .cc-life i { display: block; height: 100%; background: #e2383a; }
 .cc-say { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font-size: 1.7em; opacity: 0; transition: opacity .35s; }
+.cc-shop { position: absolute; left: 50%; bottom: .7em; transform: translateX(-50%); display: flex; gap: .4em; }
+.cc .cc-buy { position: relative; width: 4.3em; padding: .25em .2em .3em; display: grid; justify-items: center; gap: .1em; background: #101a28d0; border-color: #3b4a60; }
+.cc .cc-buy.on { border-color: #f2c14e; background: #2d2a18e0; } .cc .cc-buy.poor { opacity: .55; } .cc .cc-buy.loaded { border-color: #a8f08a; }
+.cc-buy .pic { width: 2.3em; height: 2.3em; } .cc-buy b { position: absolute; left: .3em; top: .1em; font-size: .85em; }
+.cc-buy span { font-size: .95em; font-variant-numeric: tabular-nums; color: #a8f08a; } .cc-buy.loaded span { color: #fff6dc; }
+.cc-name { position: absolute; left: 0; right: 0; bottom: 5.3em; text-align: center; font-size: .95em; opacity: .9; }
 .cc-stop { position: absolute; right: .7em; bottom: 3.4em; pointer-events: auto; }
 .cc-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
   gap: 1em; padding: 1.4em; box-sizing: border-box; background: #0b1220b8; overflow: auto; cursor: default; }
@@ -60,9 +66,9 @@ export const el = (tag, className = '', html = '') => {
   return node;
 };
 
-/** An icon's markup: the weapons' in the sheet first, then the upgrades'. */
+/** An icon's markup: the weapons' in the sheet first, then the upgrades', then the specials'. */
 function icon(kind, k) {
-  const at = kind === 'upgrade' ? WEAPONS.length + k : k;
+  const at = kind === 'special' ? WEAPONS.length + UPGRADES.length + k : kind === 'upgrade' ? WEAPONS.length + k : k;
   return `<i class="cc-icon" style="background-position:${(at / (ICON_COUNT - 1)) * 100}% 0"></i>`;
 }
 
@@ -83,7 +89,21 @@ export class Hud {
     this.stop.setAttribute('aria-label', 'Pause');
     this.screen = el('div', 'cc-screen');
     this.screen.hidden = true;
-    this.root.append(this.xp, this.clock, this.slots, this.count, this.life, this.say, this.stop, this.screen);
+    this.shop = el('div', 'cc-shop');
+    this.named = el('div', 'cc-name');
+    this.onSpecial = null;
+    this.buys = SPECIALS.map((special, k) => {
+      const button = el('button', 'cc-buy', `<b>${k + 1}</b><div class="pic">${icon('special', k)}</div><span></span>`);
+      button.title = `${special.name}: ${special.about}`;
+      // A mouse chooses here and fires on the field; a finger does both.
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        this.onSpecial?.(k, event.pointerType === 'touch');
+      });
+      this.shop.append(button);
+      return button;
+    });
+    this.root.append(this.xp, this.clock, this.slots, this.count, this.life, this.say, this.shop, this.named, this.stop, this.screen);
     document.body.append(this.root);
     this.shown = new Map();
     this.keys = null;
@@ -108,7 +128,7 @@ export class Hud {
 
   /** Shows or hides the run's numbers. */
   run(on) {
-    for (const part of [this.xp, this.clock, this.slots, this.count, this.life, this.stop]) part.hidden = !on;
+    for (const part of [this.xp, this.clock, this.slots, this.count, this.life, this.shop, this.named, this.stop]) part.hidden = !on;
   }
 
   /** Writes `value` only when it changed (a page that lays out nothing new costs nothing). */
@@ -128,12 +148,28 @@ export class Hud {
     this.set('money', run.money.load(), (v) => { this.count.children[1].textContent = `$${v.toLocaleString('en-US')}`; });
     this.set('life', Math.round((run.health[0] / Math.max(1, run.maxHealth[0])) * 100), (v) => { this.life.firstChild.style.width = `${v}%`; });
     this.set('slots', `${run.weapons.join()}|${run.upgrades.join()}|${run.inHand[0]}`, () => this.showSlots(run));
+    this.showShop(run);
     // Under the debug bar, where the page has one.
     const bar = document.querySelector('.debug-ui-header')?.offsetHeight ?? 0;
     this.set('bar', bar, (v) => this.root.style.setProperty('--bar', `${v}px`));
     const ratio = innerWidth / (Camera.canvasWidth || innerWidth);
     const at = Camera.worldToScreen(x, y);
     this.life.style.transform = `translate(${Math.round(at.x * ratio)}px, ${Math.round(at.y * ratio + 5 - bar)}px)`;
+  }
+
+  /** The specials: what a load costs, or how much is left of it. */
+  showShop(run) {
+    const money = run.money.load();
+    SPECIALS.forEach((special, k) => {
+      const price = priceOf(k, run.bought[k]);
+      const loaded = run.ammo[k] > 0;
+      const look = `cc-buy${k === run.special[0] ? ' on' : ''}${loaded ? ' loaded' : money < price ? ' poor' : ''}`;
+      this.set(`buy${k}`, look, (v) => { this.buys[k].className = v; });
+      this.set(`cost${k}`, loaded ? `x${run.ammo[k]}` : `$${price}`, (v) => { this.buys[k].lastChild.textContent = v; });
+    });
+    const { name, about } = SPECIALS[run.special[0]];
+    this.set('named', `${name}: ${about.toLowerCase()}`, (v) => { this.named.textContent = v; });
+    this.set('broke', run.broke.load(), (v) => { if (v > 0) this.tell('Not enough money for that one.'); });
   }
 
   showSlots(run) {

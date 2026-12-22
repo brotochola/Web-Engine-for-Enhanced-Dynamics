@@ -79,12 +79,13 @@ function take(kind, value) {
   if (kind !== GEM) SoundManager.play('pickup');
 }
 
-/** What a dead cop leaves at (x, y). With no gem free, its experience goes into the next one's. */
+/** What a dead cop leaves at (x, y). With hardly a gem free, its experience goes into the next one's. */
 export function drop(x, y, xp) {
   const loose = Run.loose.load() > 0 ? Run.loose.exchange(0) : 0;
-  if (!Pickup.spawn({ x: x + (rng() - 0.5) * 8, y: y + (rng() - 0.5) * 6, kind: GEM, value: xp + loose })) Run.loose.add(xp + loose);
+  if (Pickup.activeCount > PICKUPS - 100 || !Pickup.spawn({ x: x + (rng() - 0.5) * 8, y: y + (rng() - 0.5) * 6, kind: GEM, value: xp + loose })) Run.loose.add(xp + loose);
+  if (Pickup.activeCount > PICKUPS - 50) return;
   const roll = rng();
-  if (roll < 0.02) Pickup.spawn({ x: x + 9, y, kind: MONEY, value: 5 + Math.floor(rng() * 20) });
-  else if (roll < 0.0235) Pickup.spawn({ x: x + 9, y, kind: MEDKIT });
-  else if (roll < 0.0245) Pickup.spawn({ x: x + 9, y, kind: MAGNET });
+  if (roll < 0.04) Pickup.spawn({ x: x + 9, y, kind: MONEY, value: 5 + Math.floor(rng() * 16) });
+  else if (roll < 0.0425) Pickup.spawn({ x: x + 9, y, kind: MEDKIT });
+  else if (roll < 0.0432) Pickup.spawn({ x: x + 9, y, kind: MAGNET });
 }

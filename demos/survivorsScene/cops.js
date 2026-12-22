@@ -6,7 +6,7 @@
 
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
-import { SPURT, stampBody } from './effects.js';
+import { DRIP, LEAST_BLOOD, MOST_BLOOD, bleed, bloodPool, stampBody } from './effects.js';
 import { flatten } from './crops.js';
 import { drop } from './pickups.js';
 import { FLOOR_Y, LAYER, MAX_COPS } from './params.js';
@@ -37,9 +37,13 @@ const GUN_RANGE = 230;
 const AIM_MS = 620;
 const DYING_MS = 1500;
 const GRAVITY = 720;
-/** A kick (px/s) that tears a cop apart, and how many each worker tears in a frame at most (about 500 particles each). */
-const GIB_KICK = 560;
-const GIBS_PER_FRAME = 5;
+/**
+ * A blast's kick (px/s) that tears a cop apart; the share of the others that come apart, by what killed them (CAUSE); and
+ * how many each worker tears in a frame at most (about 800 particles each).
+ */
+const GIB_KICK = 400;
+const TORN = [0.28, 0, 0, 0.45, 0.45];
+const GIBS_PER_FRAME = 8;
 const DEATHS = ['die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
 const LEGS = ['walk', 'run', 'walk'];
 
@@ -138,7 +142,8 @@ export class Cop extends GameObject {
     const dy = ownerId >= 0 ? Transform.y[i] - Transform.y[ownerId] : 1;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
     hurtCop(i, damage, (dx / d) * 75, (dy / d) * 75, CAUSE.SHOT);
-    ParticleEmitter.emitPreset(SPURT, hitX, hitY, 14, 4, dx / d, dy / d);
+    // One that dies bleeds all it has (die); one that lives, a little.
+    if (CopState.health[i] > 0) bleed(hitX, hitY, 15, dx / d, dy / d, 20 + Math.floor(rng() * 60));
   }
 
   static tickAll(list, count, dtRatio) {
@@ -162,6 +167,7 @@ export class Cop extends GameObject {
         ay[i] = 0;
         if (act[i] === FLYING) fly(i, ms, s);
         else if ((CopState.ms[i] += ms) >= DYING_MS || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) layDown(i);
+        else if (CopState.cause[i] !== CAUSE.FIRE && rng() < 0.5) ParticleEmitter.emitPreset(DRIP, Transform.x[i], Transform.y[i], 14, 2);
         continue;
       }
       if (alive[i] !== 1) continue;
@@ -319,11 +325,16 @@ function die(i, kx, ky) {
   CopState.ms[i] = 0;
   Run.kills.add(1);
   drop(x, y, KINDS[CopState.kind[i]].xp);
-  if (cause === CAUSE.BLAST && kick > GIB_KICK && gibs < GIBS_PER_FRAME) {
+  const ux = kick > 0 ? kx / kick : 0;
+  const uy = kick > 0 ? ky / kick : 1;
+  if (cause !== CAUSE.FIRE) bleed(x, y, 16, ux, uy, LEAST_BLOOD + Math.floor(rng() * (MOST_BLOOD - LEAST_BLOOD + 1)));
+  if (gibs < GIBS_PER_FRAME && (cause === CAUSE.BLAST ? kick > GIB_KICK : rng() < TORN[cause])) {
     gibs++;
+    // A shot or a blade throws the pieces less far than a blast.
+    const more = cause === CAUSE.BLAST || kick < 1 ? 1 : 330 / kick;
     burstIntoGibs({
       x, y, character: COP_CHARACTERS[CopState.character[i]], direction: LpcAnimComponent.directionName(i) || 'down',
-      kickX: kx, kickY: ky, gibKick: GIB_KICK, bloodAmount: 0.5, size: CopState.size[i],
+      kickX: kx * more, kickY: ky * more, gibKick: 330, bloodAmount: 0.5, size: CopState.size[i],
     });
     Cop.despawn(i);
     return;
@@ -331,8 +342,6 @@ function die(i, kx, ky) {
   Collider.setCollisionMask(i, DEAD_MASK);
   LpcAnimComponent.setPlaybackRate(i, 1);
   LpcAnimComponent.tint[i] = cause === CAUSE.FIRE ? 0x5a5048 : cause === CAUSE.LASER ? 0x8a7a70 : 0xffffff;
-  const ux = kick > 0 ? kx / kick : 0;
-  const uy = kick > 0 ? ky / kick : 1;
   LpcAnimComponent.setFacing(i, Math.atan2(-uy, -ux));
   if (cause === CAUSE.BLAST) {
     // Thrown through the air.
@@ -346,7 +355,6 @@ function die(i, kx, ky) {
   CopState.act[i] = DYING;
   RigidBody.addVelocity(i, kx, ky);
   LpcAnimComponent.play(i, cause === CAUSE.FIRE || cause === CAUSE.LASER ? 'fall_backward' : DEATHS[Math.floor(rng() * DEATHS.length)], false);
-  if (cause !== CAUSE.FIRE && cause !== CAUSE.LASER) ParticleEmitter.emitPreset(SPURT, x, y, 14, cause === CAUSE.BLADE ? 16 : 11, ux, uy);
   if (rng() < 0.06) SoundManager.play('hurt', x, y);
 }
 
@@ -361,11 +369,11 @@ function fly(i, ms, s) {
   const vy = RigidBody.vy[i];
   if (z > 0 || CopState.vz[i] > 0) {
     Transform.setZ(i, Math.max(0, z));
-    bleedInFlight({ x, y, z, vx, vy, vz: CopState.vz[i], dtMs: ms, amount: 0.4 });
+    bleedInFlight({ x, y, z, vx, vy, vz: CopState.vz[i], dtMs: ms, amount: 1 });
     if (before < 280 && before + ms >= 280) LpcAnimComponent.play(i, 'blast_fly', true);
     return;
   }
-  bleedOnLanding({ x, y, vx, vy, impactSpeed: -CopState.vz[i], amount: 0.35 });
+  bleedOnLanding({ x, y, vx, vy, impactSpeed: -CopState.vz[i], amount: 0.9 });
   Transform.setZ(i, 0);
   CopState.act[i] = DYING;
   CopState.ms[i] = 0;
@@ -380,6 +388,7 @@ function layDown(i) {
   // It faces what killed it and lies away from it.
   const fallX = side === 'left' ? 1 : side === 'right' ? -1 : 0;
   const fallY = side === 'up' ? 1 : side === 'down' ? -1 : 0;
+  if (CopState.cause[i] !== CAUSE.FIRE) bloodPool(Transform.x[i], Transform.y[i], CopState.size[i]);
   const pieces = blownParts(COP_CHARACTERS[CopState.character[i]], 'down');
   stampBody(pieces, Transform.x[i], Transform.y[i], fallX, fallY || (fallX ? 0 : -1), CopState.size[i], LpcAnimComponent.tint[i]);
   Cop.despawn(i);
