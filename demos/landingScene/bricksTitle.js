@@ -2,7 +2,8 @@
 //
 // Each brick's own tick pulls it to its place with a spring, so the words wobble when something knocks them, and the
 // pointer pushes the bricks aside. The page blasts them (BrickState.mode = KICK): they spin away, fall, pile up on the
-// ground and fly home through everything; the nearest ones burn in burningBoxesScene's fire for a while. Bricks at
+// ground and fly home through everything; the nearest ones burn in burningBoxesScene's fire for a while, charring
+// darker as they burn and taking their color back once out. Bricks at
 // rest at home stop pulling, so Box2D sleeps them.
 
 import { FIRE_HEAT } from '../burningBoxesScene/fireLayer.js';
@@ -59,8 +60,16 @@ export class BrickState extends Component {
     kickY: Float32Array,
     spin: Float32Array,
     burn: Float32Array, // ms of fire left; the page lights it, the brick's tick puts it out
+    color: Uint32Array, // its own color: the char darkens it and fades back to it
+    char: Float32Array, // how burnt it looks, 0..CHAR_MAX: grows while it burns, fades after
   };
 }
+
+/** A burning brick chars toward this color, this much at most, over CHAR_MS of fire; once out it fades back in COOL_MS. */
+const CHAR_COLOR = 0x170d07;
+const CHAR_MAX = 0.8;
+const CHAR_MS = 1500;
+const COOL_MS = 5000;
 
 
 /** A burning brick is drawn with the entities and fed to the fire layer as a hot body. */
@@ -96,6 +105,8 @@ export class Brick extends GameObject {
     BrickState.kickY[i] = 0;
     BrickState.spin[i] = 0;
     BrickState.burn[i] = 0;
+    BrickState.color[i] = color;
+    BrickState.char[i] = 0;
     const side = size * 0.86; // a gap between neighbours: at home they never touch
     this.collider.width = side;
     this.collider.height = side;
@@ -114,6 +125,7 @@ export class Brick extends GameObject {
   tick(dtRatio, deltaTimeMs) {
     const i = this.index;
     if (BrickState.burn[i] > 0) this.burn(i, deltaTimeMs);
+    else if (BrickState.char[i] > 0) this.cool(i, deltaTimeMs);
     let mode = BrickState.mode[i];
     if (mode === KICK) {
       this.addVelocity(BrickState.kickX[i], BrickState.kickY[i]);
@@ -180,11 +192,15 @@ export class Brick extends GameObject {
     }
   }
 
-  /** Lights the brick for the fire layer, and puts it out when its time is up. */
+  /** Lights the brick for the fire layer, chars it, and puts it out when its time is up. */
   burn(i, deltaTimeMs) {
     if ((this.getFeedBits() & FIRE_HEAT) === 0) {
       this.setLayers(BURNING_LAYERS);
       this.setFeedBits(FIRE_HEAT);
+    }
+    if (BrickState.char[i] < CHAR_MAX) {
+      BrickState.char[i] = Math.min(CHAR_MAX, BrickState.char[i] + (deltaTimeMs / CHAR_MS) * CHAR_MAX);
+      this.setTint(mixColor(BrickState.color[i], CHAR_COLOR, BrickState.char[i]));
     }
     const left = BrickState.burn[i] - deltaTimeMs;
     if (left > 0) {
@@ -194,6 +210,13 @@ export class Brick extends GameObject {
     BrickState.burn[i] = 0;
     this.setFeedBits(0);
     this.setLayers(PLAIN_LAYERS);
+  }
+
+  /** Out of the fire, the char fades and the brick takes its own color back. */
+  cool(i, deltaTimeMs) {
+    const char = Math.max(0, BrickState.char[i] - (deltaTimeMs / COOL_MS) * CHAR_MAX);
+    BrickState.char[i] = char;
+    this.setTint(mixColor(BrickState.color[i], CHAR_COLOR, char));
   }
 
   trail(vx, vy) {
