@@ -1,7 +1,7 @@
 // pickups.js: what the dead leave: experience (gems), money now and then, and a first aid kit or a magnet more rarely.
 // They lie where they fell until the hero comes near; then they fly to the hero.
 
-import { Run, heroIndex, playing } from './run.js';
+import { Run, heroIndex, minutes, playing } from './run.js';
 
 const { Component, GameObject, SoundManager, SpriteRenderer, Time, Transform, rng } = WEED;
 
@@ -84,7 +84,8 @@ export function drop(x, y, xp) {
   const loose = Run.loose.load() > 0 ? Run.loose.exchange(0) : 0;
   if (Pickup.activeCount > PICKUPS - 100 || !Pickup.spawn({ x: x + (rng() - 0.5) * 8, y: y + (rng() - 0.5) * 6, kind: GEM, value: xp + loose })) Run.loose.add(xp + loose);
   if (Pickup.activeCount > PICKUPS - 50) return;
-  const roll = rng();
+  // The more there are to kill, the fewer carry something.
+  const roll = rng() * (1 + 0.35 * minutes());
   if (roll < 0.04) Pickup.spawn({ x: x + 9, y, kind: MONEY, value: 5 + Math.floor(rng() * 16) });
   else if (roll < 0.0425) Pickup.spawn({ x: x + 9, y, kind: MEDKIT });
   else if (roll < 0.0432) Pickup.spawn({ x: x + 9, y, kind: MAGNET });
