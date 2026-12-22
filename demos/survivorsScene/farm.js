@@ -375,12 +375,12 @@ function sowGrass() {
 }
 
 /** The ploughed earth under the fields, a patch at a time: call it every frame until it returns true. */
-export function plough(state, patches = 60) {
+export function plough(state, patches = 60, fields = FIELDS) {
   const ROW_STEP = 64 / 96; // eight furrows
   const w = 128 * 0.82;
   const h = 96 * 0.82;
   for (let n = 0; n < patches; n++) {
-    const field = FIELDS[state.field];
+    const field = fields[state.field];
     if (!field) return true;
     const columns = Math.ceil((field.w + 40) / (w * 0.72));
     const rows = Math.ceil((field.h + 36) / (h * ROW_STEP));
