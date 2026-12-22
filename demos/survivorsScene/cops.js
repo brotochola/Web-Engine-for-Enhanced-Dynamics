@@ -167,7 +167,7 @@ export class Cop extends GameObject {
         ay[i] = 0;
         if (act[i] === FLYING) fly(i, ms, s);
         else if ((CopState.ms[i] += ms) >= DYING_MS || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) layDown(i);
-        else if (CopState.cause[i] !== CAUSE.FIRE && rng() < 0.5) ParticleEmitter.emitPreset(DRIP, Transform.x[i], Transform.y[i], 14, 2);
+        else if (CopState.cause[i] !== CAUSE.FIRE && rng() < 0.16) ParticleEmitter.emitPreset(DRIP, Transform.x[i], Transform.y[i], 14, 6);
         continue;
       }
       if (alive[i] !== 1) continue;
