@@ -63,6 +63,12 @@ const FIRE_BODIES = MAX_BURNING * 9;
 /** How long a brick burns (ms), and how far from the blast (in brick sizes, the same count on any screen) it lights them. */
 const BURN_MS = [6000, 10000];
 const BURN_BRICKS = 18;
+/**
+ * The blast's flames (fx.js) fly past its reach and fall on the letters around it: every brick within SCORCH_REACH times
+ * the reach chars too, SCORCH dark out to half of it and lighter beyond, and takes its color back as a burnt one does.
+ */
+const SCORCH_REACH = 2.2;
+const SCORCH = 0.75;
 /** The chapters the scene acts in. */
 const HERO = 0;
 const FLUIDS = 1;
@@ -91,6 +97,8 @@ function landingFire() {
   u.uFireCool.value = 3;
   u.uFireNoise.value = 0.35;
   u.uSwirlForce.value = 0.85;
+  // A faint ember over a burning brick: the brick itself chars dark under it (bricksTitle.js).
+  u.uEmberAlpha.value = 0.3;
   return layer;
 }
 
@@ -267,11 +275,12 @@ export class LandingScene extends Scene {
 
   /**
    * An explosion at (x, y) (fx.js). The bricks within reach fly off (the page writes their kick, their own ticks apply
-   * it), and the nearest ones catch fire.
+   * it), the nearest ones catch fire, and the flames char every brick in and around the reach.
    */
   blast(x, y) {
     const reach = 150 * this.unit + 40;
     const lit = this.word.size * BURN_BRICKS;
+    const scorchReach = reach * SCORCH_REACH;
     const list = Brick.getAllActive();
     let burning = 0;
     if (FIRE_ON) for (let k = 0; k < list.length; k++) if (BrickState.burn[list[k]] > 0) burning++;
@@ -281,8 +290,11 @@ export class LandingScene extends Scene {
       const dx = brick.x - x;
       const dy = brick.y - y;
       const d2 = dx * dx + dy * dy;
-      if (d2 > reach * reach) continue;
+      if (d2 > scorchReach * scorchReach) continue;
       const d = Math.sqrt(d2) || 1;
+      const scorch = SCORCH * Math.min(1, 2 * (1 - d / scorchReach));
+      if (scorch > BrickState.char[i]) BrickState.char[i] = scorch;
+      if (d > reach) continue;
       const f = 1 - d / reach;
       const speed = (450 + 2300 * f) * Math.max(0.6, this.unit);
       const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.7;

@@ -68,8 +68,8 @@ export class BrickState extends Component {
 /** A burning brick chars toward this color, this much at most, in CHAR_MS of fire; once out it fades back in COOL_MS. */
 const CHAR_COLOR = 0x170d07;
 const CHAR_MAX = 0.8;
-const CHAR_MS = 1500;
-const COOL_MS = 5000;
+const CHAR_MS = 250;
+const COOL_MS = 8000;
 
 
 /** A burning brick is drawn with the entities and fed to the fire layer as a hot body. */
