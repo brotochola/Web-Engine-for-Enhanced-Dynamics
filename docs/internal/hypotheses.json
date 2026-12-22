@@ -26429,7 +26429,8 @@
         "R-2828",
         "R-2829",
         "R-2836",
-        "R-2839"
+        "R-2839",
+        "R-3077"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -62266,6 +62267,15 @@
       "commits": [
         "7b99d956"
       ]
+    },
+    {
+      "id": "R-3077",
+      "date": "2026-12-21",
+      "time": "23:18",
+      "timeFrom": "recorded",
+      "title": "measure:all + scoreboards of v0.24.0 against v0.23.0 (GitHub, this PC, the ASUS): bunnyMark logic -30 to -34 %, bullets -10 %; balls physics +14 to +34 % where E-663 gives 2 Box2D threads; boids logic +57 % on ARM, open",
+      "verdict": "note",
+      "text": "v0.24.0 (c383e790) against v0.23.0 (fd33fe9f), measured 2026-12-21 on three kinds of machine. Each side ran its own scenes (`--full-rev`), since the balls scene and the stress scenes changed between the two releases.\n\n**GitHub (measure:all, 74 jobs, saved as docs/internal/measures/2026-12-21-measure-v0-23-0-v0-24-0.json).**\n- Suites: 5 389 passed and 0 failed (7 not run) on Linux, Linux ARM, Windows and Windows ARM; demos 250/250 on all four. Races: 0 bad in every engine case on all three machines that run them.\n- Kernels: of 119, one is faster on two machines or more: bulletTickWasm wasm_lean, +15.2 % on Linux x64, +16.1 % on Windows x64 and +2.4 % on ARM. One is slower: tickLoop, −3.6 % on Linux x64 and −9.7 % ± 9.9 on ARM. The median of all kernels moved by 0.0 to −0.1 %.\n- Scenes, STEP_MS less WAIT_MS, nothing drawn:\n  - bunnyMark logic −30 to −34 % (both architectures).\n  - Predator logic −20 % on ARM; −36 to −41 % on x64, but under its limit.\n  - predatorCrowd pre-render −9 to −11 % on x64.\n- Worse:\n  - balls physics +19 % on x64 and +34 % on ARM, past the limit on 4/4 VMs. v0.23.0's balls scene forced 4 Box2D threads; v0.24.0 takes the engine default (E-663, half the logical CPUs), which is 2 on GitHub's 4-vCPU VMs. This is E-663's known trade-off, not slower code.\n  - boids logic +57 % on ARM (0.36 → 0.53 ms, limit 46, the bundled scene; the scene from sources +59 % ± 91); x64 +6 %, a tie. Likely E-699's cost for entities that move and turn every frame, but larger on ARM than the 4–8 % on record. Not looked into: the owner closed the backlog on 12-21.\n- Size: bundles +1.3 to +1.6 %; engine.wasm 388.8 → 442.6 KB (+13.8 %, the new SIMD kernels).\n\n**This PC (scoreboard, 53 rows, KEEP from a worktree at c383e790, loads calibrated here, Node suite skipped since the release ran it).**\n- Kept or better:\n  - rayVsBox2d: logic better, kernel +4.1 %.\n  - spawn: logic −4.3 %.\n  - audioStorm: logic −11.5 %.\n  - textureUpload: pixi −3.6 %.\n  - Kernels: decorations +4.1 %, audioSlots +8.3 %, messageRingMixed +8.2 %, layerFeedBodies +4.9 %.\n- Ties: box2d (a 16-thread machine takes 4 threads either way; flagged, not confirmed over 4 ABAB pairs, −3.6 % median), ray, visPoly, tilemap, steadyCombat, and the other kernels.\n- Worse, kernels only: despawnLists −4.1 % and messageRing4 −4.4 %. Neither moved on GitHub or the ASUS.\n- 25 FAIL rows are protocol rows: a stress primary under the 6 ms floor at the calibrated load, or a protocol ceiling. They are not regressions.\n- The run was paused twice for the video session (rows cut mid-way were run again); every kept row finished before any edit to src/.\n\n**ASUS (HD 620, 2 cores / 4 threads; scoreboard, 53 rows, headed rows in the desktop session, loads calibrated there).**\n- Kept or better:\n  - bullets: misc −10.1 %.\n  - tilemap: logic −6.0 %.\n  - spawn: logic −4.1 %.\n  - liquidfunCouple: kernel +13.7 %.\n  - Kernels: gameObjectAccess +25.9 %, messageRing1 +25.7 %, decorations +19.9 %, audioSlots +16.1 %, painterRadix +7.6 %, tweenPool +5.0 %, atlasFrameScan +4.5 %.\n- Worse:\n  - box2d: physics +14.1 %, E-663's threads again (4 logical CPUs, so 2 threads where v0.23.0's scene forced 4).\n  - steadyCombat: logic 0.21 → 0.27 ms (+29 %, coefficient of variation 11–17 %; this PC reads +12 %, a tie).\n  - atlasPack: kernel −18.4 %, but the packer is unchanged and GitHub and this PC read it flat. This run's noise.\n- 25 FAIL rows are protocol rows, as on this PC.\n\nVerdict: v0.24.0 keeps or ties everything except E-663's thread trade-off on 4-thread machines, and boids logic on ARM (open, not pursued)."
     }
   ],
   "leads": [
