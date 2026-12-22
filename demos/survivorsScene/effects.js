@@ -157,7 +157,7 @@ const SHARES = [0.5, 0.32, 0.18];
 /** What goes on along the shot; the rest comes back out of the wound it went in by. */
 const THROUGH = 0.64;
 /** Drops a frame each worker throws in full: past them, a wound bleeds the least one does. */
-const DROPS_A_FRAME = 24000;
+const DROPS_A_FRAME = 9000;
 let dropsFrame = -1;
 let dropsLeft = 0;
 
