@@ -1,0 +1,38 @@
+1.0 min  astar 4 rates, 41.2 s
+1.0 min  audioMetrics 2 rates, 2.1 s
+1.2 min  auditFix 12 rates, 12.4 s
+1.7 min  bodyDirtyFlush 6 rates, 24.9 s
+3.4 min  collisionHooks 28 rates, 97.1 s
+3.6 min  computePack 12 rates, 11.6 s
+3.7 min  despawnBatch 3 rates, 7.9 s
+3.9 min  entityInstanceBoot 2 rates, 8.4 s
+5.0 min  fsmTickAll 12 rates, 66.7 s
+5.0 min  gbufByRow 0 rates, 2.1 s
+5.0 min  gpuPackKeyed 1 rates, 1.6 s
+6.7 min  keyedPose 6 rates, 98.2 s
+7.4 min  liquidFunBodyCouple 0 rates, 42 s
+8.1 min  liquidFunOverlapSubstep 0 rates, 42.8 s
+8.1 min  liquidFunSparseStep 0 rates, 2.9 s
+8.5 min  messageRing 5 rates, 12.8 s
+8.5 min  navGrid 1 rates, 3.3 s
+8.7 min  painterRadix 3 rates, 10.8 s
+8.8 min  particleShot 6 rates, 8.2 s
+9.3 min  preRenderPersistWasm wasm 2 rates, 17.7 s
+9.4 min  querySnapshotRead 2 rates, 6.6 s
+9.7 min  rayVsBox2d 4 rates, 19.8 s
+11.7 min  saveRestore 0 rates, 117.1 s
+11.9 min  setter 7 rates, 11.8 s
+12.1 min  shadowStampWasm 1 rates, 11 s
+12.1 min  spatialPublishRecount 3 rates, 2 s
+12.2 min  spawnCommandRing 1 rates, 3.7 s
+12.4 min  spinLock 9 rates, 17 s
+12.5 min  tileMap 6 rates, 4.2 s
+12.6 min  tweenPool 2 rates, 4.5 s
+14.3 min  wallRow 6 rates, 99.4 s
+14.3 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+14.3 min  childPlace FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\childPlaceLayout.js' imported from D:\a
+14.3 min  lpcEventScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\logicScanLayout.js' imported from D:\a\
+15.8 min  preRenderCollectWasm wasm 16 rates, 88.1 s (the kernel of a)
+15.8 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+15.8 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 37 comparisons ran

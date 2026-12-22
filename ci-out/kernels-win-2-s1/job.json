@@ -1,0 +1,25 @@
+{
+ "id": "kernels-win-2-s1",
+ "task": "sweep",
+ "args": {
+  "plan": "ci-request.json",
+  "rounds": 5,
+  "shard": "1/4"
+ },
+ "machineKey": "win",
+ "machine": {
+  "platform": "win32",
+  "arch": "x64",
+  "release": "10.0.26100",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "threads": 4,
+  "memoryGB": 16,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "win25-vs2026 20261213.340.1",
+  "sha": "7b97f5eebc137152e05a62b706744b56a9c7ca66"
+ },
+ "started": "2026-12-21T23:14:12.614Z",
+ "status": 0,
+ "minutes": 8.7
+}

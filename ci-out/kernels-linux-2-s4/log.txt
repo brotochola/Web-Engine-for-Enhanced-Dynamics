@@ -1,0 +1,38 @@
+0.7 min  astar 4 rates, 32.7 s
+0.7 min  audioMetrics 2 rates, 1.2 s
+0.8 min  auditFix 12 rates, 7.9 s
+1.1 min  bodyDirtyFlush 6 rates, 18.7 s
+2.3 min  collisionHooks 28 rates, 62.1 s
+2.4 min  computePack 12 rates, 8.6 s
+2.5 min  despawnBatch 3 rates, 4.7 s
+2.6 min  entityInstanceBoot 2 rates, 5.1 s
+3.2 min  fsmTickAll 12 rates, 39.2 s
+3.3 min  gbufByRow 0 rates, 1.4 s
+3.3 min  gpuPackKeyed 1 rates, 0.9 s
+5.3 min  keyedPose 6 rates, 120.1 s
+5.8 min  liquidFunBodyCouple 0 rates, 32.7 s
+6.4 min  liquidFunOverlapSubstep 0 rates, 34.7 s
+6.4 min  liquidFunSparseStep 0 rates, 2.1 s
+6.7 min  messageRing 5 rates, 8.7 s
+6.7 min  navGrid 1 rates, 2 s
+6.8 min  painterRadix 3 rates, 4.2 s
+6.9 min  particleShot 6 rates, 5.3 s
+7.1 min  preRenderPersistWasm wasm 2 rates, 7.1 s
+7.1 min  querySnapshotRead 2 rates, 4.1 s
+7.4 min  rayVsBox2d 4 rates, 13.4 s
+8.8 min  saveRestore 0 rates, 86.7 s
+8.9 min  setter 7 rates, 8.1 s
+9.0 min  shadowStampWasm 1 rates, 3.1 s
+9.0 min  spatialPublishRecount 3 rates, 1.4 s
+9.0 min  spawnCommandRing 1 rates, 1.8 s
+9.2 min  spinLock 9 rates, 11.7 s
+9.3 min  tileMap 6 rates, 3.2 s
+9.3 min  tweenPool 2 rates, 2.5 s
+10.5 min  wallRow 6 rates, 69 s
+10.5 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+10.5 min  childPlace FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/childPlaceLayout.js' impor
+10.5 min  lpcEventScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/logicScanLayout.js' import
+11.5 min  preRenderCollectWasm wasm 16 rates, 58 s (the kernel of a)
+11.5 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.5 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 37 comparisons ran

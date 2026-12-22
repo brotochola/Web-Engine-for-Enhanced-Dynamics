@@ -1,0 +1,38 @@
+0.3 min  angularSweep 5 rates, 4.8 s
+0.3 min  atlasPack 2 rates, 1 s
+0.3 min  audioPanel 2 rates, 2.3 s
+0.4 min  bodyPack 1 rates, 2.2 s
+0.4 min  cameraDeadzone 1 rates, 1.2 s
+0.6 min  colliderFillPack 9 rates, 9.7 s
+0.6 min  componentGetter 2 rates, 2.3 s
+0.7 min  contacts 2 rates, 4.5 s
+1.9 min  easeDispatch 15 rates, 70.8 s
+2.0 min  fl4Head 4 rates, 7.3 s
+2.2 min  gameObjectAccess 2 rates, 13.2 s
+2.2 min  gpuPackCastersKeyed 2 rates, 1.9 s
+2.6 min  layerCollect 2 rates, 16.2 s
+2.9 min  liquidFunComputeDepth 1 rates, 18.6 s
+2.9 min  liquidFunReactive 0 rates, 1 s
+2.9 min  logicBlockRange 2 rates, 1.1 s
+3.0 min  moveExport 2 rates, 3.4 s
+3.8 min  neighborAggregates 4 rates, 51.6 s
+4.3 min  pairKeySmi 2 rates, 27.6 s
+4.4 min  preRenderEmitWasm 2 rates, 3.8 s
+4.4 min  prismaticJoint 1 rates, 1.6 s
+4.4 min  replacePolygons 1 rates, 1.8 s
+4.9 min  shadowStamp 6 rates, 22.7 s
+5.0 min  solidSegmentsWasm shipped 1 rates, 6.9 s
+5.8 min  spatialGridMovers auto 5 rates, 43.4 s
+5.9 min  spatialRebuildWasm 1 rates, 7 s
+5.9 min  spawnPath 6 rates, 4.2 s
+6.0 min  spriteNameRead 20 rates, 6 s
+7.0 min  tickAllInterval 18 rates, 59.5 s
+7.1 min  timeScale 1 rates, 0.9 s
+7.1 min  visibilitySweepWasm 2 rates, 5.2 s
+7.2 min  bakeLoops FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/demos/lightBenchScene/tools/png.mjs
+7.2 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.261 || as it was at a: b: exit 0:   still   joints 0.000   step 0.260
+7.2 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+7.2 min  placeChildren FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/workers/childPlaceClient.js' im
+7.2 min  rayLosCrowd FAILED b: exit 1: crowd: 6000 soldiers (squad radius 813 px), 3000 civilians, world 2944 px, 0 cell entries past 96; 24000 rays || as it was at a: b: exit 1: crowd: 60
+7.2 min  screenScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/logicScanLayout.js' import
+31 of 37 comparisons ran

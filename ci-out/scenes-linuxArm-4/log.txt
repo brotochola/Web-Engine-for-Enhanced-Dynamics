@@ -1,0 +1,12 @@
+Preparing worktree (detached HEAD fd33fe9)
+Preparing worktree (detached HEAD c383e79)
+Updating files:  98% (3825/3881)Updating files:  99% (3843/3881)Updating files: 100% (3881/3881)Updating files: 100% (3881/3881), done.
+2.4 min  bunnyMark  logic 0.96>0.66  renderer 0.46>0.45  misc 0.01>0.01  preRender 0.37>0.36
+4.3 min  predator  logic 0.47>0.45  spatial 1.17>1.30  physics 1.18>1.13  renderer 1.45>1.50  misc 0.05>0.04  preRender 0.67>0.65  lighting 0.18>0.19
+6.3 min  predatorCrowd  logic 1.49>1.24  spatial 8.02>7.89  physics 7.77>7.95  renderer 3.41>3.22  misc 0.07>0.06  preRender 3.70>3.56  lighting 0.95>0.90
+8.2 min  boids  logic 0.32>0.59  spatial 2.87>2.77  physics 3.08>2.88  renderer 0.69>0.67  misc 0.01>0.01  preRender 0.73>0.81
+10.0 min  balls  logic 0.23>0.30  spatial 0.34>0.32  physics 3.98>5.39  renderer 0.47>0.43  misc 0.01>0.01  preRender 0.31>0.32
+11.9 min  littleCity  logic 1.95>1.99  spatial 2.72>2.66  physics 3.53>3.56  renderer 0.97>0.93  misc 0.03>0.02  preRender 0.28>0.27
+13.6 min  particleEmit  logic 0.07>0.08  spatial 0.02>0.03  physics 0.07>0.06  renderer 0.36>0.36  misc 0.01>0.01  preRender 0.09>0.10
+15.4 min  decals  logic 0.16>0.16  spatial 0.02>0.02  physics 0.06>0.06  renderer 0.48>0.48  misc 0.01>0.01  preRender 0.08>0.08
+17.2 min  ray  logic 1.67>1.67  spatial 0.04>0.04  physics 0.08>0.08  renderer 0.29>0.28  misc 0.01>0.01  preRender 0.18>0.18

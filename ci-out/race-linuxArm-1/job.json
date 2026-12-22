@@ -1,0 +1,26 @@
+{
+ "id": "race-linuxArm-1",
+ "task": "race",
+ "args": {
+  "seconds": 15,
+  "rounds": 2
+ },
+ "machineKey": "linuxArm",
+ "machine": {
+  "platform": "linux",
+  "arch": "arm64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "Neoverse-N2",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24-arm64 20261213.212.1",
+  "sha": "7b97f5eebc137152e05a62b706744b56a9c7ca66",
+  "threadsPerCore": 1,
+  "caches": "L1d 256 KiB (4 instances), L2 4 MiB (4 instances), L3 128 MiB (1 instance)"
+ },
+ "started": "2026-12-21T23:45:27.306Z",
+ "status": 0,
+ "minutes": 12.1
+}

@@ -1,0 +1,38 @@
+0.8 min  astar 4 rates, 34.1 s
+0.8 min  audioMetrics 2 rates, 1.5 s
+1.0 min  auditFix 12 rates, 10.4 s
+1.5 min  bodyDirtyFlush 6 rates, 33.5 s
+3.1 min  collisionHooks 28 rates, 88.8 s
+3.3 min  computePack 12 rates, 9.6 s
+3.3 min  despawnBatch 3 rates, 5.3 s
+3.4 min  entityInstanceBoot 2 rates, 5.4 s
+4.3 min  fsmTickAll 12 rates, 54.6 s
+4.4 min  gbufByRow 0 rates, 1.4 s
+4.4 min  gpuPackKeyed 1 rates, 1 s
+5.7 min  keyedPose 6 rates, 78.3 s
+6.4 min  liquidFunBodyCouple 0 rates, 40.3 s
+7.0 min  liquidFunOverlapSubstep 0 rates, 40.6 s
+7.1 min  liquidFunSparseStep 0 rates, 2.5 s
+7.4 min  messageRing 5 rates, 11.1 s
+7.4 min  navGrid 1 rates, 2.2 s
+7.5 min  painterRadix 3 rates, 5.8 s
+7.6 min  particleShot 6 rates, 5.8 s
+7.8 min  preRenderPersistWasm wasm 2 rates, 8.4 s
+7.9 min  querySnapshotRead 2 rates, 5.1 s
+8.2 min  rayVsBox2d 4 rates, 16.1 s
+9.6 min  saveRestore 0 rates, 82.6 s
+9.7 min  setter 7 rates, 9.8 s
+9.8 min  shadowStampWasm 1 rates, 3.3 s
+9.8 min  spatialPublishRecount 3 rates, 1.6 s
+9.8 min  spawnCommandRing 1 rates, 2.3 s
+10.1 min  spinLock 9 rates, 13.5 s
+10.1 min  tileMap 6 rates, 3.4 s
+10.2 min  tweenPool 2 rates, 3.3 s
+11.4 min  wallRow 6 rates, 72 s
+11.4 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+11.4 min  childPlace FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/childPlaceLayout.js' impor
+11.4 min  lpcEventScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/logicScanLayout.js' import
+12.6 min  preRenderCollectWasm wasm 16 rates, 71.3 s (the kernel of a)
+12.6 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+12.6 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 37 comparisons ran

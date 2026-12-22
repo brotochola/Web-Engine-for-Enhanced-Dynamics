@@ -1,0 +1,38 @@
+1.0 min  attachedGpu 54 rates, 47.7 s
+1.3 min  audioSlot 6 rates, 16.1 s
+1.7 min  bodyAccelerations 1 rates, 21.4 s
+2.0 min  bodyStep 0 rates, 20.1 s
+4.2 min  childCompose 2 rates, 131.7 s
+4.3 min  colliderFixtureBounds 2 rates, 5.7 s
+4.8 min  compoundSolid 5 rates, 31.5 s
+4.9 min  decorationSpatial 1 rates, 1.8 s
+5.2 min  emitCall 2 rates, 20.2 s
+11.7 min  framePositionsCapture 48 rates, 391.4 s
+13.7 min  gpuPackKeyedCrossCore 1 rates, 1.5 s
+23.0 min  keyboardInput 3 rates, 558.1 s
+23.1 min  layerFeed 1 rates, 3.8 s
+24.0 min  liquidFunExtract 3 rates, 55.1 s
+24.1 min  liquidFunRigidDamping 0 rates, 6.3 s
+24.2 min  logicCapture 2 rates, 1.9 s
+24.4 min  meshCornersWasm wasm 1 rates, 14.1 s
+24.6 min  navFlowfieldWasm 2 rates, 12.2 s
+24.7 min  opaqueKeyedRows 6 rates, 6.5 s
+25.0 min  particleEase 12 rates, 20.3 s
+25.3 min  preRenderEmitWasm wasmKeyedSkip 2 rates, 13.9 s
+25.3 min  publishPose 2 rates, 3.9 s
+26.1 min  ray 6 rates, 43.1 s
+26.1 min  saveEncode 4 rates, 4.7 s
+26.3 min  setAnimation 2 rates, 6.9 s
+26.5 min  spatial 2 rates, 13.6 s
+26.7 min  spatialWorker 1 rates, 15.5 s
+27.1 min  spawnSoA 3 rates, 23.6 s
+27.2 min  staticFlowfieldSample 2 rates, 2.3 s
+27.3 min  tickLoop 2 rates, 7.8 s
+27.4 min  treiber 2 rates, 3.5 s
+30.6 min  waitSpinNotify 36 rates, 192.8 s
+30.6 min  animScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\logicScanLayout.js' imported from D:\a\
+32.6 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+32.6 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+32.6 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+32.6 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+32 of 37 comparisons ran

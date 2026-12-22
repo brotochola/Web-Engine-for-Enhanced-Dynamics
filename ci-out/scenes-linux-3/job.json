@@ -1,0 +1,27 @@
+{
+ "id": "scenes-linux-3",
+ "task": "sceneAb",
+ "args": {
+  "a": "fd33fe9f7303d3895a1ba35a2aae42d2f6d24a26",
+  "b": "c383e79017e4ca47c53ecd13d2a6cbbb91a565dd",
+  "pairs": 3
+ },
+ "machineKey": "linux",
+ "machine": {
+  "platform": "linux",
+  "arch": "x64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24 20261129.29.1",
+  "sha": "7b97f5eebc137152e05a62b706744b56a9c7ca66",
+  "threadsPerCore": 2,
+  "caches": "L1d 64 KiB (2 instances), L2 2 MiB (2 instances), L3 32 MiB (1 instance)"
+ },
+ "started": "2026-12-21T23:19:39.025Z",
+ "status": 0,
+ "minutes": 16.4
+}

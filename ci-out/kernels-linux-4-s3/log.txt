@@ -1,0 +1,38 @@
+0.7 min  attachedGpu 54 rates, 30.1 s
+0.9 min  audioSlot 6 rates, 8 s
+1.1 min  bodyAccelerations 1 rates, 13.2 s
+1.3 min  bodyStep 0 rates, 12.7 s
+2.3 min  childCompose 2 rates, 57.6 s
+2.3 min  colliderFixtureBounds 2 rates, 2.9 s
+2.6 min  compoundSolid 5 rates, 14.6 s
+2.6 min  decorationSpatial 1 rates, 0.9 s
+2.8 min  emitCall 2 rates, 12.1 s
+6.1 min  framePositionsCapture 48 rates, 201.3 s
+8.1 min  gpuPackKeyedCrossCore 1 rates, 0.8 s
+11.8 min  keyboardInput 3 rates, 221.3 s
+11.9 min  layerFeed 1 rates, 1.6 s
+12.8 min  liquidFunExtract 3 rates, 54.5 s
+12.8 min  liquidFunRigidDamping 0 rates, 3.6 s
+12.8 min  logicCapture 2 rates, 1.2 s
+12.9 min  meshCornersWasm wasm 1 rates, 3.9 s
+13.0 min  navFlowfieldWasm 2 rates, 2.9 s
+13.0 min  opaqueKeyedRows 6 rates, 4 s
+13.1 min  preRenderEmitWasm wasmKeyedSkip 2 rates, 3.5 s
+13.1 min  publishPose 2 rates, 2.2 s
+13.6 min  ray 6 rates, 26.7 s
+13.6 min  saveEncode 4 rates, 2.5 s
+13.7 min  setAnimation 2 rates, 4 s
+13.8 min  spatial 2 rates, 7.4 s
+14.0 min  spatialWorker 1 rates, 8.8 s
+14.1 min  spawnSoA 3 rates, 10.3 s
+14.2 min  staticFlowfieldSample 2 rates, 1.5 s
+14.2 min  tickLoop 2 rates, 3.1 s
+14.2 min  treiber 2 rates, 1.9 s
+17.3 min  waitSpinNotify 36 rates, 184.6 s
+17.3 min  animScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/logicScanLayout.js' import
+19.3 min  gatherInstancedRows FAILED b: spawnSync /opt/hostedtoolcache/node/22.16.0/x64/bin/node ETIMEDOUT || as it was at a: b: spawnSync /opt/hostedtoolcache/node/22.16.0/x64/bin/node ETIMEDOUT
+19.3 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+19.3 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+19.3 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+19.4 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+31 of 37 comparisons ran

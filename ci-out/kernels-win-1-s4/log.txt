@@ -1,0 +1,38 @@
+0.7 min  astar 4 rates, 27.1 s
+0.8 min  audioMetrics 2 rates, 1.9 s
+0.9 min  auditFix 12 rates, 7.8 s
+1.2 min  bodyDirtyFlush 6 rates, 16.9 s
+2.2 min  collisionHooks 28 rates, 54.7 s
+2.3 min  computePack 12 rates, 7.6 s
+2.4 min  despawnBatch 3 rates, 4.9 s
+2.5 min  entityInstanceBoot 2 rates, 4.9 s
+3.1 min  fsmTickAll 12 rates, 35.9 s
+3.1 min  gbufByRow 0 rates, 1.3 s
+3.1 min  gpuPackKeyed 1 rates, 1 s
+4.2 min  keyedPose 6 rates, 64.8 s
+4.6 min  liquidFunBodyCouple 0 rates, 26.6 s
+5.1 min  liquidFunOverlapSubstep 0 rates, 27.2 s
+5.1 min  liquidFunSparseStep 0 rates, 1.7 s
+5.3 min  messageRing 5 rates, 8.4 s
+5.3 min  navGrid 1 rates, 2.1 s
+5.4 min  painterRadix 3 rates, 5 s
+5.5 min  particleShot 6 rates, 6.2 s
+6.0 min  preRenderPersistWasm wasm 2 rates, 12 s
+6.1 min  querySnapshotRead 2 rates, 5.4 s
+6.3 min  rayVsBox2d 4 rates, 11.9 s
+6.7 min  setter 7 rates, 7.8 s
+6.8 min  shadowStampWasm 1 rates, 7.6 s
+6.8 min  spatialPublishRecount 3 rates, 1.7 s
+6.9 min  spawnCommandRing 1 rates, 2.2 s
+7.1 min  spinLock 9 rates, 11.7 s
+7.1 min  tileMap 6 rates, 3.3 s
+7.2 min  tweenPool 2 rates, 3.4 s
+8.0 min  wallRow 6 rates, 49.4 s
+8.0 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+8.0 min  childPlace FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\childPlaceLayout.js' imported from D:\a
+8.0 min  lpcEventScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\logicScanLayout.js' imported from D:\a\
+8.9 min  preRenderCollectWasm wasm 16 rates, 54.8 s (the kernel of a)
+10.2 min  saveRestore 0 rates, 77.2 s (the kernel of a)
+10.2 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+10.2 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 37 comparisons ran

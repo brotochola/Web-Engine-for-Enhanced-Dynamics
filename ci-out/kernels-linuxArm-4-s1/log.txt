@@ -1,0 +1,38 @@
+0.2 min  accessorTables 3 rates, 2.2 s
+0.2 min  atlasFrameScan 2 rates, 1.6 s
+0.3 min  audioMixer 4 rates, 2.6 s
+0.6 min  bodyForceCall 18 rates, 19.5 s
+1.0 min  bulletTickWasm wasm_lean 5 rates, 25.7 s
+1.1 min  clearShapes 1 rates, 2.7 s
+1.2 min  componentField 2 rates, 9.7 s
+1.3 min  computePoseSnapshot 2 rates, 4 s
+1.5 min  directionalSprite 27 rates, 12.9 s
+1.6 min  fsmTick 1 rates, 4.6 s
+1.7 min  glowSplit 12 rates, 4.5 s
+1.9 min  gpuQueuePack 3 rates, 10.5 s
+1.9 min  liquidFunCapturePairs 1 rates, 0.8 s
+2.1 min  liquidFunPassProfile 16 rates, 15 s
+2.2 min  liquidFunStrictContact 0 rates, 3.1 s
+7.2 min  lpcEventsScan 20 rates, 298.8 s
+7.2 min  mouseRead 1 rates, 1.6 s
+7.3 min  neighborAccess 3 rates, 6.1 s
+7.4 min  painterRadixWasm simd_inplace 5 rates, 7.1 s
+7.5 min  physicsImportCalls 1 rates, 2.2 s
+7.6 min  preRenderEmitAdobe wasm 1 rates, 6.2 s
+7.7 min  preRenderPersistWasm keyed 1 rates, 7.6 s
+7.8 min  querySystem 4 rates, 7.4 s
+7.9 min  rebuildOwnedRows 3 rates, 7.7 s
+8.0 min  sceneryCam 2 rates, 1.4 s
+8.2 min  skipWork 6 rates, 16.5 s
+8.4 min  spatialGatherWasm ordered 1 rates, 10.9 s
+8.6 min  spatialPublishWasm 2 rates, 8.2 s
+8.6 min  spawnOptions 1 rates, 2.7 s
+8.7 min  spriteBounds 2 rates, 4 s
+8.7 min  textureUpload 1 rates, 1 s
+9.2 min  tilemapGid 2 rates, 29.8 s
+9.3 min  visibilityPolar 2 rates, 4.3 s
+9.3 min  bakeLoopsKernel FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/demos/lightBenchScene/tools/png.mjs
+9.3 min  facingScan FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/a/src/core/logicScanLayout.js' import
+9.3 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+9.3 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+33 of 37 comparisons ran

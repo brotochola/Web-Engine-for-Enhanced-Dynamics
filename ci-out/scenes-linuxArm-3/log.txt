@@ -1,0 +1,11 @@
+Preparing worktree (detached HEAD fd33fe9)
+Preparing worktree (detached HEAD c383e79)
+2.4 min  bunnyMark  logic 0.95>0.65  renderer 0.45>0.45  misc 0.01>0.01  preRender 0.37>0.37
+4.3 min  predator  logic 0.47>0.50  spatial 1.15>1.17  physics 1.11>1.34  renderer 1.45>1.44  misc 0.06>0.05  preRender 0.71>0.63  lighting 0.19>0.20
+6.3 min  predatorCrowd  logic 1.29>1.35  spatial 8.22>7.68  physics 7.16>7.83  renderer 3.01>3.23  misc 0.06>0.06  preRender 3.53>3.61  lighting 0.92>0.89
+8.2 min  boids  logic 0.31>0.51  spatial 3.03>2.82  physics 3.02>3.11  renderer 0.68>0.76  misc 0.01>0.01  preRender 0.78>1.04
+10.0 min  balls  logic 0.22>0.26  spatial 0.33>0.34  physics 4.08>5.37  renderer 0.48>0.43  misc 0.01>0.01  preRender 0.32>0.29
+11.9 min  littleCity  logic 1.87>1.93  spatial 2.78>2.70  physics 3.42>3.36  renderer 0.95>0.96  misc 0.02>0.01  preRender 0.45>0.28
+13.6 min  particleEmit  logic 0.06>0.07  spatial 0.02>0.02  physics 0.05>0.05  renderer 0.32>0.32  misc 0.01>0.01  preRender 0.08>0.07
+15.4 min  decals  logic 0.15>0.17  spatial 0.02>0.02  physics 0.06>0.06  renderer 0.47>0.48  misc 0.01>0.01  preRender 0.08>0.08
+17.2 min  ray  logic 1.66>1.66  spatial 0.04>0.04  physics 0.07>0.06  renderer 0.26>0.24  misc 0.00>0.01  preRender 0.16>0.16
