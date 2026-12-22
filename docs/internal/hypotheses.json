@@ -15935,7 +15935,8 @@
       "records": [
         "R-1315",
         "R-1959",
-        "R-2700"
+        "R-2700",
+        "R-3076"
       ]
     },
     {
@@ -30555,7 +30556,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2770"
+        "R-2770",
+        "R-3075"
       ],
       "result": "Fixed: 0 px differ at every batch position (was up to 5 791 px), WebGL and WebGPU",
       "statusText": "The owner, 2026-12-13, in Predators LPC (N-491): a blond long-haired man's hair goes behind his torso by turns, walking up and lying dead. All of a piece root's layers stand on its foot (N-534), so pixel depth's painter step (an instance's low 7 bits) alone orders them; a root whose layers crossed a multiple of 128 drew the later ones behind, and the batch's order moves as entities come and go. Probe: lpcDeathScene ?before=<n>.",
@@ -62238,6 +62240,31 @@
       "text": "Found by v0.24.0's pre-release checks (2026-12-21): smokeNewGame's \"nothing on the console\" failed in 2-3 of its runs\nwith \"Ball wrote Transform.x[i] directly\" (and rotS): the template's Ball is a body whose pose only physics writes.\n\nCause: E-695 copies classes with a body by their marks, so the debug build's unmarked-pose check (E-692) began to read\nbodies. Physics writes a body's pose in its step and marks it after the step's publish, on its own thread, so a moving\nbody read between the two showed on consecutive turns of the check's window and was named. No lost pose: the real\nphysics worker stepped synchronously (three balls pushed, colliding and stopping, a wall, 400 steps) left no pose\nchanged without a mark.\n\nFix (0c058622): the check leaves out entities with a body made (physics owns their pose). Test: a body caught between\nits write and its mark on four turns in a row is not named (red before the fix), an entity of the same class without a\nbody still is. smokeNewGame passed twice after it; the other bundle smokes passed.",
       "commits": [
         "0c058622"
+      ]
+    },
+    {
+      "id": "R-3075",
+      "date": "2026-12-21",
+      "time": "21:56",
+      "timeFrom": "recorded",
+      "title": "Attached decorations (tree branches) keep their order across the painter step's wrap",
+      "verdict": "kept",
+      "text": "The owner, 2026-12-21, in the README's video of the Buenos Aires demo: the trees' branches fight for their place\n(\"ramas que pelean por zindex\"). N-656's case for DX-GPUDECO's attached decorations: an Arbol's six branches (Rama)\nshare one depth foot (their parent's plus sortOffsetY 25.2; innerZ moves only a face's depth), so the painter step\n(instance & 127) alone ordered them, and a run that straddled a multiple of 128 drew its later branches behind.\n\nFix (eb8199b2): the attach texel's last word (DECO_ATTACH.RUN) holds the slot's index in its parent's run and the run's\nlength; DecorationRuns owes a run its words when a slot links in or out (takeRanks), the pixi worker writes them\nbefore the copy's upload, and the shaders give an attached row N-656's step (root step clamped so the last fits, plus\nits index). Rows that are neither keep gl_InstanceID & 127.\n\nEvidence: recordVideo --root (571353d3) filmed the same 90 frames before (947d1d44's worktree) and after, 30 000\npeople, zoom 1.6, camera panning 40 px/s, GTX 1650 WebGL: 77 of 90 frames differ, only in branches; zoomed, the\nbranches swap from frame to frame before and hold after. With the camera still, nothing differs (no wrap moves).\nWebGPU draws as WebGL (frame difference 0.013 / 255 on average). Node suite 5 398 green.",
+      "commits": [
+        "571353d3",
+        "eb8199b2"
+      ]
+    },
+    {
+      "id": "R-3076",
+      "date": "2026-12-21",
+      "time": "21:56",
+      "timeFrom": "recorded",
+      "title": "Pixel depth read the id's high part as the zIndex band: entities past 65 534 drew in front",
+      "verdict": "kept",
+      "text": "Found filming the README's video with 60 000 people: people stood on the roofs and walls of the houses they were\nbehind. The G-buffer words' y carries N-185's high id part over the zIndex band (bits 8-12); every reader took\ny mod 256 but pixel depth's fragment body (vDepthWord), which clamped the whole y to band 7: every entity past index\n65 534 drew in front of everything at its place.\n\nFix (7b99d956): the depth vertex sends vDepthWord's y mod 256 (GLSL and WGSL). The barrio has 16 800 entities before\nits people, so the first past 65 534 is person ~48 800: 42 000 people showed none, 50 000 a few, 60 000 many from the\nsecond frame; after, none on WebGL nor WebGPU (GTX 1650). gbufWordFromStatics.test.js had pinned the whole y on\nvDepthWord: it now holds the band there and the whole y on vGbuf; pixelDepth.test.js runs the vertex with high parts\n0, 1 and 16.",
+      "commits": [
+        "7b99d956"
       ]
     }
   ],
