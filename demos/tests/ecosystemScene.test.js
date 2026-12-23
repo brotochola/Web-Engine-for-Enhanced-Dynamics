@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import '../../tests/helpers/registerWebRoot.mjs';
 
 // The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live
-// on it; and a plot that one plant holds, spends and leaves to rest.
+// on it; a plot that one plant holds, spends and leaves to rest; and what genes make of a body.
 
 const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, makeLand } = await import('../ecosystemScene/land.js');
-const { SOIL_RULES } = await import('../ecosystemScene/rules.js');
+const { GENE_RULES, SOIL_RULES } = await import('../ecosystemScene/rules.js');
 const { Soil, feed, leavePlot, plotAt, richness, setSpent, spentAt, takePlot } = await import('../ecosystemScene/soil.js');
+const G = await import('../ecosystemScene/genes.js');
+const { animalBody } = await import('../ecosystemScene/animalBody.js');
+const { plantBody, suits } = await import('../ecosystemScene/plantBody.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
 const SIDE = 512;
@@ -83,6 +86,64 @@ test('one plant holds a plot; bare, the plot rests and comes back, and the clock
   setSpent(plot, 0.8, 65530);
   assert.ok(spentAt(plot, 65536) > 0.7);
   assert.equal(plotAt(-1, 5), -1);
+});
+
+/** `count` genomes of `genes` numbers, one after another. */
+function genomes(count, genes) {
+  const all = new Uint8Array(count * genes);
+  const one = new Uint8Array(genes);
+  for (let k = 0; k < count; k++) all.set(G.founder(k, 3, one), k * genes);
+  return all;
+}
+
+test('the same genome makes the same body, wherever it is kept; and near genomes make near bodies', () => {
+  const all = genomes(400, G.ANIMAL_GENES);
+  let near = 0;
+  let far = 0;
+  for (let k = 0; k < 399; k++) {
+    const row = k * G.ANIMAL_GENES;
+    const mine = { ...animalBody(all, row, {}) };
+    const copy = all.slice(row, row + G.ANIMAL_GENES);
+    assert.deepEqual({ ...animalBody(copy, 0, {}) }, mine);
+    copy[k % G.ANIMAL_GENES] = Math.min(255, copy[k % G.ANIMAL_GENES] + 12);
+    near += Math.abs(animalBody(copy, 0, {}).speed - mine.speed);
+    far += Math.abs(animalBody(all, row + G.ANIMAL_GENES, {}).speed - mine.speed);
+  }
+  assert.ok(near * 8 < far, `${near} against ${far}`);
+});
+
+test('no animal is good at everything: what they share is one budget', () => {
+  const all = genomes(2000, G.ANIMAL_GENES);
+  for (let k = 0; k < 2000; k++) {
+    const body = animalBody(all, k * G.ANIMAL_GENES, {});
+    const good = [(body.digests - 0.35) / 0.65, body.resists, body.old / 260 - 0.5];
+    assert.ok(good.reduce((a, b) => a + b) <= 3 + 1e-6);
+    assert.ok(body.radius >= 3.5 && body.radius <= 11 && body.speed > 5 && body.speed < 91, JSON.stringify(body));
+  }
+});
+
+test('a child has each gene from one parent or the other, and stays of their species', () => {
+  const all = genomes(2, G.PLANT_GENES);
+  const child = G.cross(all, 0, all, G.PLANT_GENES, new Uint8Array(G.PLANT_GENES));
+  child.forEach((gene, g) => assert.ok(gene === all[g] || gene === all[G.PLANT_GENES + g]));
+  assert.equal(G.apart(all, 0, all, 0, G.PLANT_GENES), 0);
+  assert.ok(G.apart(all, 0, all, G.PLANT_GENES, G.PLANT_GENES) > GENE_RULES.species);
+  for (let k = 0; k < 200; k++) {
+    const young = G.mutate(all.slice(0, G.PLANT_GENES));
+    assert.ok(G.apart(young, 0, all, 0, G.PLANT_GENES) < GENE_RULES.species);
+  }
+});
+
+test('a plant grows best in its own climate, and one that stands many is never at its best', () => {
+  Land.cells.fill(128);
+  const at = { wet: 128 / 255, warm: 128 / 255 };
+  const narrow = { ...at, breadth: 0.08, best: 1.38 };
+  const wide = { ...at, breadth: 0.32, best: 0.62 };
+  assert.ok(suits(narrow, 100, 100) > suits(wide, 100, 100));
+  Land.cells.fill(200);
+  assert.ok(suits(narrow, 100, 100) < suits(wide, 100, 100));
+  const body = plantBody(genomes(1, G.PLANT_GENES), 0, {});
+  assert.ok(body.seeds >= 1 && body.seeds <= 4 && body.seedLife > 0);
 });
 
 test('animals decide every 10 frames and plants every 200, and the scene lets them', () => {

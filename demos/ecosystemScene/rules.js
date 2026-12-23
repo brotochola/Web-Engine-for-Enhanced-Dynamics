@@ -10,23 +10,32 @@ function tuned(kind, rules) {
   return Object.freeze(rules);
 }
 
+export const GENE_RULES = tuned('gene', {
+  slips: 0.08, // the chance of each gene to change a little in a child
+  slip: 0.09, // by this much at most
+  leaps: 0.003, // and to become any number
+  species: 0.16, // two whose genomes are farther apart than this cannot breed (two at random are about 0.33 apart)
+  animals: 6, // how many species of animals there are at the start
+  plants: 14, // and of plants
+});
+
 export const SOIL_RULES = tuned('soil', {
   renewsIn: 140, // a wholly spent plot of the best land comes back in this long, bare; the poorest takes four times that
 });
 
+// These are for a middling body: each one's genes move them (plantBody.js, animalBody.js).
 export const PLANT_RULES = tuned('plant', {
-  growsIn: 18, // from nothing to full size on the best fresh soil
+  growsIn: 14, // from nothing to full size on the best fresh soil, in a climate that suits it
   starvesIn: 260, // from full size to nothing on a soil that gives nothing
-  spendsIn: 260, // a full-grown one spends its whole plot, more or less
+  spendsIn: 260, // a full-grown one spends its whole plot
   returns: 0.25, // of its plot, when it dies on its feet
-  poor: 0.12, // the least a soil has to have to give for a seed to sprout, and by chance up to 0.2 more
-  seedLife: 0.12, // its life as it sprouts, 0 to 1
-  adult: 0.5, // it throws seeds from this life up
-  seeds: 0.4, // the chance of one at each of its ticks (200 frames)
-  near: 110, // most fall within this
-  far: 2600, // a few, within this
-  carried: 0.06, // the share of those few
-  windEvery: 2400, // a bare plot gets a seed from nowhere in particular once in this long, on the average
+  poor: 0.12, // the least a plot has to have to give a plant for its seed to sprout, and by chance up to 0.2 more
+  seeds: 0.35, // the chance it throws its seeds at each of its ticks (200 frames), once adult
+  seedCost: 0.3, // what a seed costs it, of the life the seed gets
+  far: 2600, // a few seeds go up to this far
+  carried: 0.05, // the share of those few
+  windEvery: 2400, // a bare plot gets a seed from anywhere once in this long, on the average
+  strangers: 0.2, // the share of those that are of a species of the start, and not of a plant that lives
 });
 
 export const ANIMAL_RULES = tuned('animal', {
@@ -35,16 +44,12 @@ export const ANIMAL_RULES = tuned('animal', {
   walking: 0.012, // energy a px walked, for one of 5 px
   thrift: 0.45, // of what living costs, what it costs one with next to no energy left
   old: 260, // the age at which living costs twice what it cost when young; it grows with the cube of the age
-  adult: 30, // it gives birth from this age
+  adult: 30, // it can breed from this age
   rest: 24, // and once in this long at most
-  spare: 0.88, // with this share of the energy it can hold, or more
-  gives: 0.45, // and gives the young this share of it
-  plantEnergy: 70, // what a whole plant gives; one of half its life gives a quarter
+  spare: 0.8, // it looks for a mate from this share of the energy it can hold, until it is down to half
+  plantEnergy: 130, // what a whole plant gives to one that digests it all; one of half its life gives a quarter
   bites: 0.25, // of a plant's life a second
-  hungry: 0.7, // it looks for food under this share of its energy
-  full: 0.97, // and eats until this one
-  worth: 0.35, // it chooses no plant with less life than this
+  full: 0.97, // it eats until this share of its energy
   drops: 0.06, // the chance a second that it drops a seed it carries, with its dung
   dung: 0.2, // what its dung gives a bare plot back, of what the plot can give
-  stroll: 0.35, // its pace when it is not hungry, of its speed
 });

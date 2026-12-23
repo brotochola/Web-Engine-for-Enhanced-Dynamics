@@ -9,11 +9,17 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 
 - **Soil** (`soil.js`): the land is cut in plots of 32 px, and one plant fits in each. What a plot can give is its fertility (by
   rain, warmth and height: `land.js`) less what was taken from it. Under a plant it is spent; bare, it comes back.
-- **A plant** (`plant.js`) grows by what its plot gives and shrinks by what living costs. Big enough, it throws seeds: most near, a
-  few far. It dies when its soil is spent, or when it is eaten whole.
+- **Genes** (`genes.js`): a genome is a sequence of numbers, 24 for an animal and 16 for a plant, and no gene means anything by itself.
+  A fixed table mixes them: every trait, and the colour, is a sum of some genes and of some pairs multiplied. A child has each gene
+  from one parent or the other, now and then changed. Two whose genomes are too far apart cannot breed: that is all a species is.
+- **What each trait costs** is in `animalBody.js` and `plantBody.js`. An animal's speed, sight, bite, digestion, resistance to poison
+  and long life share one budget. A plant that stands many climates is never at its best in one; one that grows fast spends its
+  soil fast; poison slows it; its seeds are many and weak or few and strong.
+- **A plant** (`plant.js`) grows by what its plot gives and how the climate suits it, and shrinks by what living costs. Adult, it throws
+  seeds, crossed with a neighbour of its species if there is one. It dies when its soil is spent, or when it is eaten whole.
 - **An animal** (`animal.js`) spends energy to live, more with its size and its age, and to walk. Hungry, it goes to the nearest
-  plant worth it; with none in sight, towards where more grows. At no energy it dies. With energy to spare it gives birth, alone,
-  and gives part of it to the young, which takes after it in size, speed and colour.
+  plant worth it; with none in sight, towards where more grows. At no energy it dies. With energy to spare it looks for a mate, and
+  the two give the young part of theirs.
 - **Seeds travel in dung**: one that ate a plant whole carries a seed of it and leaves it wherever it goes. On sand, on tired soil
   or under another plant the seed is lost. The dung feeds a bare plot.
 - What holds them down is food and soil. The pools (`?maxAnimals`, `?maxPlants`) are meant to be out of reach, and the panel says
@@ -27,8 +33,8 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 | Stage | |
 |---|---|
 | 1. The land, and everyone on it | done |
-| **2. Energy** | done: plants, soil, eating, hunger, age; births without genes, so that there is something to watch |
-| 3. Genes | a sequence of numbers; how they combine gives the colour and every trait; two parents, mutation |
+| 2. Energy | done: plants, soil, eating, hunger, age |
+| **3. Genes** | done: of animals and plants |
 | 4. Hunting | attack, flight, carrion |
 | 5. Balance | runs of many generations, until it holds by itself |
 
@@ -50,4 +56,4 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 
 The corn is Cops & Crops' (`demos/survivorsScene/img`). `img/` holds single pictures cut from sheets in `demos/img/objetos`: the
 wheat and the tuft from `gandalfhardcore_platformer`, the sunflowers from `cainos_village_props` (their credits are in
-`demos/img/objetos/credits`). Which one a plant wears goes by the rain and the warmth where it sprouts (`plantKinds.js`).
+`demos/img/objetos/credits`). Which one a plant wears, and its tint, come from its genes (`plantBody.js`).

@@ -3,11 +3,13 @@
 
 import { Animal } from './animal.js';
 import { Census } from './census.js';
+import { Genomes } from './genes.js';
 import { Hud } from './hud.js';
-import { Land, WORLD, fertility, makeLand, walkable } from './land.js';
-import { ANIMALS, LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
-import { Plant, Wind, sow } from './plant.js';
-import { plantTextures } from './plantKinds.js';
+import { Land, WORLD, makeLand } from './land.js';
+import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
+import { Plant, Wind } from './plant.js';
+import { plantTextures } from './plantBody.js';
+import { settle } from './settle.js';
 import { Soil } from './soil.js';
 import { Walk } from './walk.js';
 
@@ -48,7 +50,7 @@ export class EcosystemScene extends Scene {
 
   static assets = { textures: plantTextures };
 
-  static sharedResources = [[Land, Land.schema], [Soil, Soil.schema], [Census, Census.schema]];
+  static sharedResources = [[Land, Land.schema], [Soil, Soil.schema], [Census, Census.schema], [Genomes, Genomes.schema]];
 
   static entities = [
     [Plant, MAX_PLANTS],
@@ -68,49 +70,18 @@ export class EcosystemScene extends Scene {
     this.listen();
   }
 
-  /** A few of each, in the best place of the land: what becomes of them is the thing to watch. */
+  /** A few of each: what becomes of them is the thing to watch. */
   createNewGame() {
-    const { rng } = this;
-    const [x, y] = this.greenest();
-    this.settle(PLANTS, x, y, 47, (px, py) => sow(px, py, 0.3 + rng() * 0.7));
-    this.settle(ANIMALS, x, y, 40, (px, py) => walkable(px, py) && Animal.spawnIndex({ x: px, y: py }) >= 0);
+    const [x, y] = settle(this.rng);
     for (let k = 0; k < LOGIC_WORKERS; k++) Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
     Wind.spawn();
-    Camera.setZoom(0.5);
+    Camera.setZoom(0.45);
     Camera.centerOn(x, y);
     this._hud = new Hud();
   }
 
   update() {
     this._hud?.update();
-  }
-
-  /** Has `settles` take `count` places round (x, y), as far out as gives each one `apart` px (a poor land gets fewer). */
-  settle(count, x, y, apart, settles) {
-    const { rng } = this;
-    const reach = apart * Math.sqrt(count);
-    for (let made = 0, tries = count * 30; made < count && tries > 0; tries--) {
-      const a = rng() * Math.PI * 2;
-      const d = Math.sqrt(rng()) * reach;
-      if (settles(x + Math.cos(a) * d, y + Math.sin(a) * d)) made++;
-    }
-  }
-
-  /** Where to look first: the best of some places, by the soil round them. */
-  greenest() {
-    let best = [WORLD / 2, WORLD / 2];
-    let most = -1;
-    for (let t = 0; t < 400; t++) {
-      const x = WORLD * (0.2 + this.rng() * 0.6);
-      const y = WORLD * (0.2 + this.rng() * 0.6);
-      let sum = 0;
-      for (let k = 0; k < 24; k++) sum += fertility(x + Math.cos(k * 2.4) * k * 50, y + Math.sin(k * 2.4) * k * 50);
-      if (sum > most) {
-        most = sum;
-        best = [x, y];
-      }
-    }
-    return best;
   }
 
   /** A drag moves the view, two fingers zoom it. */

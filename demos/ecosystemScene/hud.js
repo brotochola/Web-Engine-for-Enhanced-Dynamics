@@ -3,10 +3,12 @@
 
 import { Animal, AnimalState, HOLDS } from './animal.js';
 import { Census } from './census.js';
+import { ANIMAL_GENES, Genomes, PLANT_GENES, apart } from './genes.js';
 import { WORLD } from './land.js';
 import { MAX_ANIMALS, MAX_PLANTS } from './params.js';
 import { Plant, PlantState } from './plant.js';
-import { Soil, plotAt, richness, spentAt } from './soil.js';
+import { GENE_RULES } from './rules.js';
+import { plantOn, plotAt, richness, spentAt } from './soil.js';
 
 const { Time } = WEED;
 
@@ -24,7 +26,7 @@ const TALL = 54;
 const CSS = `
 .eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:${WIDE}px;padding:10px 12px;border-radius:8px;color:#efefef;
   background:rgba(25,25,25,.86);box-shadow:0 0 0 1px rgba(255,255,255,.1);font:12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
-  user-select:none}
+  user-select:none;max-height:calc(100vh - 84px);overflow-y:auto;scrollbar-width:thin}
 .eco-hud header{display:flex;justify-content:space-between;align-items:center;color:#9c9c9c}
 .eco-hud header button{font:inherit;color:inherit;background:none;border:0;padding:2px 6px;margin:-2px -6px;cursor:pointer;border-radius:4px}
 .eco-hud header button:hover,.eco-hud header button:focus-visible{color:#efefef;background:rgba(255,255,255,.1);outline:none}
@@ -48,16 +50,32 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const KINDS = [
   {
     key: 'animals', name: 'Animals', color: '#338ced', most: MAX_ANIMALS,
-    rows: { born: 'Born a minute', died: 'Died a minute', energy: 'Energy, average', hungry: 'Looking for food', age: 'Age, average' },
+    rows: { species: 'Species, about', born: 'Born a minute', died: 'Died a minute', energy: 'Energy, average', hungry: 'Looking for food', age: 'Age, average' },
   },
   {
     key: 'plants', name: 'Plants', color: '#0aac23', most: MAX_PLANTS,
     rows: {
-      sprouted: 'Sprouted a minute', dropped: 'Seeds in dung a minute', throve: 'Of those, sprouted', eaten: 'Eaten whole a minute', withered: 'Withered a minute', life: 'Size, average',
+      kinds: 'Species, about', sprouted: 'Sprouted a minute', dropped: 'Seeds in dung a minute', throve: 'Of those, sprouted', eaten: 'Eaten whole a minute', withered: 'Withered a minute', life: 'Grown, average',
       covered: 'Good soil with a plant', spent: 'Good soil spent',
     },
   },
 ];
+
+/** The traits, averaged over a sample: what the genes made of them at the start, and make now. */
+const TRAITS = [
+  { name: 'Size', of: Animal, column: () => AnimalState.radius, unit: 'px', digits: 1 },
+  { name: 'Speed', of: Animal, column: () => AnimalState.speed, unit: 'px/s' },
+  { name: 'Sight', of: Animal, column: () => AnimalState.sight, unit: 'px' },
+  { name: 'Digestion', of: Animal, column: () => AnimalState.digests, share: true },
+  { name: 'Resists poison', of: Animal, column: () => AnimalState.resists, share: true },
+  { name: 'Plant size', of: Plant, column: () => PlantState.size, share: true },
+  { name: 'Plant poison', of: Plant, column: () => PlantState.defence, share: true },
+  { name: 'Seeds at a time', of: Plant, column: () => PlantState.seeds, digits: 1 },
+  { name: 'Seeds go', of: Plant, column: () => PlantState.reach, unit: 'px' },
+];
+/** Seconds from one count of the species to the next, and how many genomes it compares. */
+const KINDS_EVERY = 5;
+const KINDS_SAMPLE = 260;
 
 export class Hud {
   constructor() {
@@ -67,6 +85,8 @@ export class Hud {
     this.step = 1; // looks a point stands for
     this.waited = 0;
     this.hover = -1;
+    this.first = null; // the traits' averages at the start
+    this.kinds = { species: 0, kinds: 0, at: -Infinity };
     this.plots = goodPlots();
     this.cells = {};
     this.charts = [];
@@ -119,6 +139,20 @@ export class Hud {
       }
       root.append(section);
     }
+    const section = document.createElement('section');
+    const title = document.createElement('h3');
+    title.textContent = 'Traits, average: at the start → now';
+    section.append(title);
+    this.traits = TRAITS.map(({ name }) => {
+      const row = document.createElement('p');
+      const label = document.createElement('span');
+      label.textContent = name;
+      const value = document.createElement('span');
+      row.append(label, value);
+      section.append(row);
+      return value;
+    });
+    root.append(section);
     document.body.append(root);
     this.root = root;
   }
@@ -133,9 +167,33 @@ export class Hud {
     if (now < this.nextMs) return;
     this.nextMs = now + EVERY_MS;
     const look = this.look();
+    if (look.s - this.kinds.at >= KINDS_EVERY) this.countKinds(look.s);
+    this.showTraits();
     this.keep(look);
     this.show(look);
     this.draw();
+  }
+
+  countKinds(at) {
+    this.kinds = {
+      at,
+      species: species(Animal, Genomes.animals, ANIMAL_GENES),
+      kinds: species(Plant, Genomes.plants, PLANT_GENES),
+    };
+  }
+
+  showTraits() {
+    const now = TRAITS.map(({ of, column }) => {
+      const values = column();
+      let sum = 0;
+      return each(of, (i) => { sum += values[i]; }, (n) => sum / n);
+    });
+    this.first ??= now;
+    now.forEach((value, k) => {
+      const { share, unit = '', digits = 0 } = TRAITS[k];
+      const say = (v) => (!Number.isFinite(v) ? '–' : share ? `${Math.round(v * 100)}` : v.toFixed(digits));
+      this.traits[k].textContent = `${say(this.first[k])} → ${say(value)} ${share ? '%' : unit}`;
+    });
   }
 
   look() {
@@ -150,7 +208,7 @@ export class Hud {
     let covered = 0;
     let spent = 0;
     for (const plot of this.plots) {
-      covered += Soil.taken.load(plot);
+      covered += plantOn(plot) >= 0 ? 1 : 0;
       spent += spentAt(plot, second);
     }
     return { covered: covered / this.plots.length, spent: spent / this.plots.length };
@@ -174,7 +232,7 @@ export class Hud {
     this.time.textContent = `Time ${clock(look.s)}`;
     const text = {
       energy: percent(look.energy), hungry: percent(look.hungry), age: Number.isFinite(look.age) ? clock(look.age) : '–',
-      life: percent(look.life), covered: percent(look.covered), spent: percent(look.spent),
+      species: number(this.kinds.species), kinds: number(this.kinds.kinds), life: percent(look.life), covered: percent(look.covered), spent: percent(look.spent),
     };
     for (const key of COUNTED) text[key] = rate(key);
     for (const { key, most } of KINDS) {
@@ -254,13 +312,30 @@ function goodPlots() {
   return plots.length > 0 ? plots : [0];
 }
 
-/** Every nth of a class's living, SAMPLE of them at most. */
-function each(Class, read) {
+/**
+ * About how many species there are among a sample: each genome joins the first one of a group it could breed with, or starts a
+ * group; groups of one or two are taken for chance.
+ */
+function species(Class, genomes, genes) {
+  const ids = Class.getAllActive();
+  const groups = [];
+  const step = Math.max(1, ids.length / KINDS_SAMPLE);
+  for (let k = 0; k < ids.length; k += step) {
+    const row = (ids[k | 0] - Class.startIndex) * genes;
+    const group = groups.find((g) => apart(genomes, g.row, genomes, row, genes) < GENE_RULES.species);
+    if (group) group.count++;
+    else groups.push({ row, count: 1 });
+  }
+  return groups.filter((g) => g.count > 2 || ids.length < 20).length;
+}
+
+/** Every nth of a class's living, SAMPLE of them at most; returns what `ends` makes of how many. */
+function each(Class, read, ends = (n) => n) {
   const ids = Class.getAllActive();
   const step = Math.max(1, Math.ceil(ids.length / SAMPLE));
   let n = 0;
   for (let k = 0; k < ids.length; k += step, n++) read(ids[k]);
-  return n;
+  return ends(n);
 }
 
 function sampleAnimals() {
