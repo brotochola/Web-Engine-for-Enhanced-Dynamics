@@ -37,6 +37,7 @@ const scenes = [
   { name: '🧵 Custom workers', url: '/demos/customWorkerScene/customWorkerScene.js', export: 'CustomWorkerScene' },
   { name: '🔗 Constraints', url: '/demos/constraintsTestScene/constraintsTestScene.js' },
   { name: '⛰️ Destructible Terrain', url: '/demos/destructibleTerrainScene/destructibleTerrainScene.js' },
+  { name: '🌍 Ecosystem', url: '/demos/ecosystemScene/ecosystemScene.js', export: 'EcosystemScene' },
   { name: '🔦 Floor Relief', url: '/demos/floorReliefScene/floorReliefScene.js', export: 'FloorReliefScene' },
   { name: '⚙️ Gear Chain', url: '/demos/gearChainScene/gearChainScene.js' },
   { name: '🌌 GPU Galaxy', url: '/demos/gpuGalaxyScene/gpuGalaxyScene.js', export: 'GpuGalaxyScene' },
