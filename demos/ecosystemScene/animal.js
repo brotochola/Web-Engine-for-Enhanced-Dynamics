@@ -84,6 +84,8 @@ export class Animal extends GameObject {
     AnimalState.shade[i] = SHADES;
     SpriteRenderer.setSprite(i, '_whiteCircle_64x64');
     SpriteRenderer.setDisplaySize(i, radius * 2);
+    // It stands on its place, as the plants do on theirs: who is lower on the screen is in front.
+    SpriteRenderer.setAnchor(i, 0.5, 0.85);
     SpriteRenderer.setAlpha(i, 1);
     SpriteRenderer.setTint(i, brightTint(AnimalState.hue[i]));
     // A point in the grid, with a list of whom it sees: the animals and the plants.

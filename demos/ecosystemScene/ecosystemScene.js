@@ -7,6 +7,7 @@ import { Hud } from './hud.js';
 import { Land, WORLD, fertility, makeLand, walkable } from './land.js';
 import { ANIMALS, LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
 import { Plant, Wind, sow } from './plant.js';
+import { plantTextures } from './plantKinds.js';
 import { Soil } from './soil.js';
 import { Walk } from './walk.js';
 
@@ -31,7 +32,7 @@ export class EcosystemScene extends Scene {
     logic: { numberOfLogicWorkers: LOGIC_WORKERS, staggeredUpdates: true },
     particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
-    renderer: { backend: 'webgl', ySort: false, atlasScaleMode: 'linear' },
+    renderer: { backend: 'webgl', ySort: true, atlasScaleMode: 'linear' },
     layers: {
       land: {
         zIndex: 0,
@@ -45,9 +46,10 @@ export class EcosystemScene extends Scene {
     },
   };
 
+  static assets = { textures: plantTextures };
+
   static sharedResources = [[Land, Land.schema], [Soil, Soil.schema], [Census, Census.schema]];
 
-  // Plants first: they are drawn under the animals.
   static entities = [
     [Plant, MAX_PLANTS],
     [Animal, MAX_ANIMALS],
