@@ -1,5 +1,6 @@
 // land.js: the land, in shared memory. Four bytes a cell, one block: every thread reads it, and the ground's shader draws
-// the same bytes as a picture. Made with Perlin noise by the LandWorkers (landWorker.js), before anything spawns.
+// the same bytes as a picture. The page makes it with Perlin noise as the scene loads (makeLand), before anything spawns.
+// What the plants take from the soil is soil.js.
 
 import { LAND_SIDE, SEED } from './params.js';
 
@@ -15,7 +16,7 @@ export const WET = 1;
 export const WARM = 2;
 export const FERTILE = 3;
 
-/** Heights: water below SEA, bare rock from ROCK up. Nobody walks on either. shaders/land.frag and .wgsl have them too. */
+/** Heights: water below SEA, bare rock from ROCK up. Nobody walks on either. shaders/land.frag has them too. */
 export const SEA = 96;
 export const ROCK = 196;
 
@@ -32,19 +33,6 @@ export function cellAt(x, y) {
   c = c < 0 ? 0 : c >= LAND_SIDE ? LAND_SIDE - 1 : c;
   r = r < 0 ? 0 : r >= LAND_SIDE ? LAND_SIDE - 1 : r;
   return r * LAND_SIDE + c;
-}
-
-/** Spreads a number's low 16 bits out, a 0 between each two. */
-function spread(n) {
-  n = (n | (n << 8)) & 0x00ff00ff;
-  n = (n | (n << 4)) & 0x0f0f0f0f;
-  n = (n | (n << 2)) & 0x33333333;
-  return (n | (n << 1)) & 0x55555555;
-}
-
-/** Where a cell falls along a Z-order curve: cells near each other have near numbers. */
-export function curveAt(column, row) {
-  return (spread(row | 0) * 2 + spread(column | 0)) >>> 0;
 }
 
 /** Whether an animal can stand at (x, y): neither water nor rock. */
@@ -66,49 +54,80 @@ const smooth = (a, b, v) => {
 
 /** Cells a continent's feature spans: seas and ranges are this wide whatever the land's size. */
 const FEATURE = 420;
+/** The noise is worked out once in this many cells a side, and between them by straight lines. */
+const COARSE = 4;
 
 /**
- * Writes the rows [from, to) of a land of `side` cells a side into `cells`. The same seed makes the same land, whoever
- * writes which rows.
+ * Writes a land of `side` cells a side into `cells`; the same seed makes the same land. The wide noise is read on a coarse
+ * grid (a sixteenth of the cells) and only its last octave on every cell.
  */
-export function makeLand(cells, side, from, to, seed = SEED) {
+export function makeLand(cells, side, seed = SEED) {
+  const wide = coarseNoise(side, seed);
+  const { points, ground, crest, wet, warm, patch } = wide;
+  const fine = new Noise2D(seed * 5 + 1);
+  const grain = 32 / FEATURE;
+  for (let r = 0; r < side; r++) {
+    const fr = (r % COARSE) / COARSE;
+    const row = ((r / COARSE) | 0) * points;
+    for (let c = 0; c < side; c++) {
+      const fc = (c % COARSE) / COARSE;
+      const p = row + ((c / COARSE) | 0);
+      const w00 = (1 - fr) * (1 - fc);
+      const w01 = (1 - fr) * fc;
+      const w10 = fr * (1 - fc);
+      const w11 = fr * fc;
+      const at = (field) => field[p] * w00 + field[p + 1] * w01 + field[p + points] * w10 + field[p + points + 1] * w11;
+
+      // The sea closes the world on every side.
+      const edge = Math.min(c, r, side - 1 - c, side - 1 - r) / (side * 0.09);
+      const rise = at(ground) + fine.sample(c * grain, r * grain) * 0.033 - 1.5 * (1 - smooth(0, 1, edge));
+      // Ranges stand along the lines where their noise crosses 0, inland only.
+      const ridge = at(crest);
+      const peaks = ridge > 0 ? ridge * ridge * smooth(0.1, 0.38, rise) * 0.6 : 0;
+      const lift = rise < 0 ? rise * 0.9 : rise * 0.34 + peaks;
+      const height = Math.round(Math.min(255, Math.max(0, SEA + lift * 175)));
+
+      const up = clamp01((height - SEA) / (255 - SEA));
+      const heat = clamp01(0.92 - Math.abs(r / side - 0.5) * 1.25 + at(warm) - up * 0.55);
+      const rain = clamp01(0.5 + at(wet) + (1 - smooth(0, 0.12, up)) * 0.12);
+      let fertile = 0;
+      if (height >= SEA + 2 && height < ROCK) {
+        // Rain and warmth make it; height and bare sand take it away.
+        fertile = smooth(0.16, 0.72, rain) * smooth(0.12, 0.5, heat) * (1 - smooth(0.3, 0.62, up)) * smooth(0, 6, height - SEA);
+        fertile *= 0.55 + 0.45 * clamp01(0.5 + at(patch));
+      }
+      const cell = (r * side + c) * 4;
+      cells[cell + HEIGHT] = height;
+      cells[cell + WET] = Math.round(rain * 255);
+      cells[cell + WARM] = Math.round(heat * 255);
+      cells[cell + FERTILE] = Math.round(clamp01(fertile) * 255);
+    }
+  }
+}
+
+/** The wide noise on the coarse grid, a point past the land's edge on the far sides. */
+function coarseNoise(side, seed) {
   const shape = new Noise2D(seed * 5 + 1);
   const bend = new Noise2D(seed * 5 + 2);
   const range = new Noise2D(seed * 5 + 3);
   const rain = new Noise2D(seed * 5 + 4);
   const heat = new Noise2D(seed * 5 + 5);
-  for (let r = from; r < to; r++) {
-    const v = r / FEATURE;
-    for (let c = 0; c < side; c++) {
-      const u = c / FEATURE;
+  const points = Math.ceil(side / COARSE) + 1;
+  const field = () => new Float32Array(points * points);
+  const wide = { points, ground: field(), crest: field(), wet: field(), warm: field(), patch: field() };
+  for (let r = 0, p = 0; r < points; r++) {
+    const v = (r * COARSE) / FEATURE;
+    for (let c = 0; c < points; c++, p++) {
+      const u = (c * COARSE) / FEATURE;
       // The coasts wind: the noise is read at a place bent by more noise.
       const bu = u + bend.fbm(u * 1.7, v * 1.7, 3) * 0.35;
       const bv = v + bend.fbm(u * 1.7 + 41.3, v * 1.7 + 17.9, 3) * 0.35;
-      // The sea closes the world on every side.
-      const edge = Math.min(c, r, side - 1 - c, side - 1 - r) / (side * 0.09);
-      const ground = 0.16 + shape.fbm(bu, bv, 6) * 1.05 - 1.5 * (1 - smooth(0, 1, edge));
-      // Ranges stand along the lines where their noise crosses 0, inland only.
-      const crest = 1 - Math.abs(range.fbm(bu * 0.9 + 9.1, bv * 0.9 + 3.7, 4)) * 3.4;
-      const inland = smooth(0.1, 0.38, ground);
-      const peaks = crest > 0 ? crest * crest * inland * 0.6 : 0;
-      const lift = ground < 0 ? ground * 0.9 : ground * 0.34 + peaks;
-      const height = Math.round(Math.min(255, Math.max(0, SEA + lift * 175)));
-
-      const up = clamp01((height - SEA) / (255 - SEA));
-      const warm = clamp01(0.92 - Math.abs(r / side - 0.5) * 1.25 + heat.fbm(u * 0.8, v * 0.8, 3) * 0.45 - up * 0.55);
-      const wet = clamp01(0.5 + rain.fbm(u * 1.3, v * 1.3, 5) * 1.15 + (1 - smooth(0, 0.12, up)) * 0.12);
-
-      let fertile = 0;
-      if (height >= SEA + 2 && height < ROCK) {
-        // Rain and warmth make it; height and bare sand take it away.
-        fertile = smooth(0.16, 0.72, wet) * smooth(0.12, 0.5, warm) * (1 - smooth(0.3, 0.62, up)) * smooth(0, 6, height - SEA);
-        fertile *= 0.55 + 0.45 * clamp01(0.5 + rain.fbm(u * 9 + 5.5, v * 9 + 8.1, 2) * 1.6);
-      }
-      const at = (r * side + c) * 4;
-      cells[at + HEIGHT] = height;
-      cells[at + WET] = Math.round(wet * 255);
-      cells[at + WARM] = Math.round(warm * 255);
-      cells[at + FERTILE] = Math.round(clamp01(fertile) * 255);
+      wide.ground[p] = 0.16 + shape.fbm(bu, bv, 5) * 1.05;
+      wide.crest[p] = 1 - Math.abs(range.fbm(bu * 0.9 + 9.1, bv * 0.9 + 3.7, 4)) * 3.4;
+      wide.wet[p] = rain.fbm(u * 1.3, v * 1.3, 5) * 1.15;
+      wide.warm[p] = heat.fbm(u * 0.8, v * 0.8, 3) * 0.45;
+      wide.patch[p] = rain.fbm(u * 9 + 5.5, v * 9 + 8.1, 2) * 1.6;
     }
   }
+  return wide;
 }
