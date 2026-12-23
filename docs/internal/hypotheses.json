@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -33627,6 +33627,43 @@
       ],
       "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
       "next": "A test variant wasm/test/spatialGatherReject4.c timed against the shipped kernel (Node and Chrome, dense and Boids-like cases); no change in src/."
+    },
+    {
+      "date": "2026-12-23",
+      "refs": [],
+      "records": [
+        "R-3079"
+      ],
+      "result": "a bucket holds ceil(pool / tickInterval) ids: 153 -> 0.8 MB reserved a logic worker (200 000 on 200); resident memory unchanged",
+      "kind": "bug",
+      "area": "logic memory",
+      "status": "kept-hygiene",
+      "id": "N-725",
+      "title": "Each tickInterval bucket was as long as the whole pool: 200 buckets of a pool of 200 000 reserved 153 MB in every logic worker",
+      "aliases": [
+        "tick bucket memory"
+      ],
+      "statusText": "Filed 2026-12-23 from a read of _rebuildTickBuckets (the ecosystem demo: 200 000 plants on a tickInterval of 200).",
+      "next": "A bucket as long as its share of the pool: ceil(pool / tickInterval)."
+    },
+    {
+      "date": "2026-12-23",
+      "refs": [],
+      "records": [
+        "R-3080"
+      ],
+      "result": "tickBucketChurnScene ?logic=2: logic1 1.512 -> 0.341 ms (-79 %), logic0 -37 %; at 700 000 7.873 -> 0.530 (-93 %), logic0 -33 %; short intervals and sparse pools as before",
+      "kind": "speed",
+      "area": "logic",
+      "status": "kept",
+      "id": "E-717",
+      "title": "Every logic worker builds all the tickInterval buckets of a type on each frame its list changes, to read one: a type born and dying all the time on a long interval",
+      "aliases": [
+        "stale tick buckets",
+        "fillTickBucket"
+      ],
+      "statusText": "Filed 2026-12-23 from a read of _rebuildTickBuckets (the ecosystem demo). E-180 had taken away the rebuilds other types caused.",
+      "next": "Build only the bucket the frame ticks, looked for in the sorted list. Owner: logic in tickBucketChurnScene."
     }
   ],
   "records": [
@@ -62288,6 +62325,31 @@
       "text": "**note.** The home page (landingScene) stopped with \"Box2D ran out of memory\" at the default 128 MB after fast clicks on the title. Not a leak: at 1 GB and 20 clicks a second for 60 s, the live heap (mallinfo, with the 27 MB engine block) held at 128 MB and the peak (sbrk) stopped rising after the first 4 s. What it needs is a surge: fast clicks loose all 11,000 bricks in a second or two, and contacts go from ~90 to 108,000 (141,000 on a 900x1300 window, where the bricks are 3.4 px and Box2D's 2 px speculative distance takes in ~13 neighbours each). Box2D then costs ~850 bytes a contact live, and the peak runs 1.25 to 1.5 times the live heap: 1920x1000 live 128 / peak 188 MB, 900x1300 live 197 / peak 245 MB. Most of that gap is the step's arena (arena_allocator.c): a step that outgrows it mallocs each extra item while the old arena is still held, and the end of the step frees it and mallocs 1.5x the step's most, so a surge leaves the old arena as a hole under the new top. The demo now sets `physics.wasmMemoryMB: 256` (commit 72021b2e; 60 s at 17 clicks a second, peaks 175 and 245 of 283 MB, no abort).\n\nOpen for the engine, not done: (1) the arena's surge cost (grow before the step from the contact count, or grow to the step's most without the extra half) would bring the peak near the live heap; a change in the Box2D fork, both builds, the LiquidFun gate. (2) The 128 MB default fits the 2026-10-24 survey (89.7 MB at 12,004 bodies, 43k contacts) but not 11,000 small boxes piled up; a default sized from the scene's body pool is a candidate. (3) Running out is still fatal for the scene: the memory never grows by design (BOX2D_MEMORY_PLAN.md, section 2).",
       "commits": [
         "72021b2e"
+      ]
+    },
+    {
+      "id": "R-3079",
+      "date": "2026-12-23",
+      "time": "17:23",
+      "timeFrom": "recorded",
+      "title": "N-725 fixed: an interval bucket holds its share of the pool (200 000 on 200: 153 -> 0.8 MB reserved a logic worker; resident memory the same)",
+      "verdict": "kept-hygiene",
+      "text": "**Kept as hygiene (f2abe44): each interval bucket holds its share of the pool, `ceil(pool / tickInterval)` ids, not the whole pool.** 2026-12-23, a shared Linux container with 2 vCPUs and no GPU, Chrome for Testing 159 headless, `--src --no-draw`.\n\nA type's ids are contiguous and the phase is the id's, so a phase has at most one id in `tickInterval` of the pool's. The bytes a logic worker asks for: pool 200 000 on interval 200, 152.6 -> 0.76 MB; 700 000, 534 -> 2.67 MB; 100 000 on 10, 3.8 -> 0.38 MB; 16 000 on 4, 0.12 -> 0.03 MB.\n\nWhat it cost was address space, not memory in use. In tickBucketChurnScene `?logic=2` the renderer process's private writable memory (VmData) falls 1 510 -> 1 167 MB (`&pool=700000`: 2 920 -> 1 840 MB) and its resident memory stays (RssAnon 281 -> 281 MB; 550 -> 555): the pages were never written. A worker that only allocates 200 arrays of 200 000 ids and writes 1 000 in each: +153 MB in `measureUserAgentSpecificMemory`, a few MB resident. The engine's memory panel never counted it (it adds up the scene's SharedArrayBuffers). Not measured: Windows, where private memory may count against the commit limit when it is reserved.\n\nA worker other than logic0 may walk the list while logic0 moves its rows and meet an id twice, so a count is held to the bucket's length. Kernel (tickBucketChurnMicrobench, 5 alternating processes a side, checksums equal): plants200k 0.819 -> 0.788 ms, animals100k 0.464 -> 0.411, crowd16k 0.065 -> 0.062: nothing slower. Tests: tickBucketParity.test.js (the ids each frame ticks, their order and the workers' split against the definition; it passes on the code before the change too, but for the length).",
+      "commits": [
+        "f2abe44"
+      ]
+    },
+    {
+      "id": "R-3080",
+      "date": "2026-12-23",
+      "time": "17:23",
+      "timeFrom": "recorded",
+      "title": "E-717 kept: an interval bucket built on the frame that ticks it (tickBucketChurnScene: logic1 -79 % at 200 000, -93 % at 700 000; logic0 -37 and -33 %)",
+      "verdict": "kept",
+      "text": "**Kept (50034cc): a change of a type's active list leaves its interval buckets stale, and each is built on the frame that ticks it.** 2026-12-23, a shared Linux container with 2 vCPUs and no GPU, Chrome for Testing 159 headless, `--src --no-draw`, each revision in a worktree of its own, 8 s of warm-up and 8 s measured (the protocol's are 10 and 10).\n\nE-180 rebuilt a type's buckets only when its own list changed; a type born and dying every frame still built all `tickInterval` of them every frame, on every logic worker, to read one. Now the frame's bucket alone is looked for in the sorted list (`fillTickBucket`: each id near where the last stride says), where that reads less than the walk that builds them all: `span x 6 < count x interval`, a long interval in a pool that is not nearly empty. Elsewhere (intervals up to 6, sparse pools) the walk is the one it was. The same ids tick, in the same order, split the same.\n\nPremise: one rebuild took 0.8 to 0.9 ms at 200 000 and 2.8 to 3.2 ms at 700 000 in Node, more in the scene, where logic0 has just rewritten the list: logic1, which does little else, 1.5 and 7.9 ms.\n\ntickBucketChurnScene (interval 200, 95 % alive, 40 births and 40 deaths a frame, `?logic=2`), step - wait, medians of 4 pairs:\n\n| | before | after | |\n| --- | --- | --- | --- |\n| logic0, pool 200 000 | 5.391 ms | 3.700 | -36.6 %, worse 0/4 |\n| logic1, pool 200 000 | 1.512 | 0.341 | -79.0 %, 0/4 |\n| logic0, pool 700 000 | 15.023 | 10.195 | -33.4 %, 0/4 |\n| logic1, pool 700 000 | 7.873 | 0.530 | -92.9 %, 0/4 |\n| logic1, tick(), 100 000 on 10, 3 pairs | 0.869 | 0.465 | -33.7 %, 0/3 (logic0 -6.7 %, 1/3) |\n\nA/A of the first row's scene, 3 pairs: logic0 -0.5 % (from -15 to +10), logic1 +3.5 % (from -22 to +19).\n\nKernel (tickBucketChurnMicrobench, 5 alternating processes a side, checksums equal): plants200k 0.897 -> 0.034 ms a frame, plants700k 3.174 -> 0.162, half empty 0.548 -> 0.040, animals100k (interval 10) 0.490 -> 0.157, a change every 20 frames 0.062 -> 0.027, no change 0.011 -> 0.009, crowd16k (interval 4) 0.067 -> 0.064, sparse crowd 0.0153 -> 0.0167, a pool of 200 000 with 400 alive 0.004 -> 0.006.\n\nGuards, too noisy here to see less than about 10 %: Predator 4 pairs, logic 1 ms, every worker between -50 and +39 % together (A/A of 3 pairs -27 to +48 %). Boids read spatial +16 and +11 % in 4/4, which this change cannot reach (no births: its buckets are built once); a second sitting with an A/A inside, 6 rounds, read spatial0 +7.8 % and physics +6.2 % for the same code and +9.3 and +9.9 % for the change: no difference seen. A Predator gate on a quiet PC is missing.\n\nWhat is left on logic0 in that scene is mostly the lists' own upkeep: 40 births merged into a list of 190 000 walk it whole, 0.85 ms a list and there are two (665 000: 3.0 ms); 40 deaths, compacted by runs since E-344, 0.08 ms.",
+      "commits": [
+        "50034cc",
+        "ef844be"
       ]
     }
   ],
