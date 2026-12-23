@@ -6,6 +6,7 @@ import {
   logicWorkerThatShouldTick,
   logicBlockRange,
   tickBucketPhase,
+  fillTickBucket,
 } from '../../src/util/logicOwner.js';
 
 test('resolveForceProcessOnLogicWorker ignores force when only one worker', () => {
@@ -65,4 +66,62 @@ test('logicBlockRange covers every slot once', () => {
     for (let s = 0; s < count; s++) assert.equal(seen[s], 1);
   }
   assert.deepEqual(logicBlockRange(10, 0, 1), { start: 0, end: 10 });
+});
+
+test('fillTickBucket finds the ids of a phase that a walk of the whole list finds', () => {
+  let s = 0x9e3779b1 | 0;
+  const rng = () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+  let found = 0;
+  for (let round = 0; round < 400; round++) {
+    const pool = 1 + Math.floor(rng() * 900);
+    const start = Math.floor(rng() * 500);
+    const interval = 2 + Math.floor(rng() * (round % 2 ? 12 : 250));
+    const share = [1, 0.95, 0.5, 0.05, 0][round % 5];
+    const clumps = round % 3 === 0; // the free slots in stretches
+    const list = new Uint16Array(1 + pool).fill(65535); // rows past the count hold anything
+    let n = 0;
+    let lives = true;
+    for (let i = 0; i < pool; i++) {
+      if (!clumps || rng() < 0.03) lives = rng() < share;
+      if (lives) list[1 + n++] = start + i;
+    }
+    list[0] = n;
+    const bucket = new Uint16Array(Math.ceil(pool / interval));
+    for (let phase = 0; phase < interval; phase++) {
+      const want = Array.from(list.subarray(1, 1 + n)).filter((id) => tickBucketPhase(id, interval) === phase);
+      const got = fillTickBucket(bucket, list, n, interval, phase);
+      assert.deepEqual(Array.from(bucket.subarray(0, got)), want, `pool ${pool} at ${start}, interval ${interval}, phase ${phase}`);
+      found += got;
+    }
+  }
+  assert.ok(found > 10000);
+});
+
+test('fillTickBucket ends inside the bucket on a list another worker is moving', () => {
+  // Rows met twice, missed or out of order, as a reader meets them in the middle of an edit.
+  let s = 12345;
+  const rng = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const pool = 600;
+  for (let round = 0; round < 500; round++) {
+    const interval = 2 + Math.floor(rng() * 200);
+    const list = new Uint16Array(1 + pool);
+    list[0] = pool;
+    for (let i = 0; i < pool; i++) list[1 + i] = 40 + i;
+    for (let k = 0; k < 20; k++) list[1 + Math.floor(rng() * pool)] = 40 + Math.floor(rng() * pool);
+    const bucket = new Uint16Array(Math.ceil(pool / interval));
+    const phase = Math.floor(rng() * interval);
+    const got = fillTickBucket(bucket, list, pool, interval, phase);
+    assert.ok(got <= bucket.length);
+    let before = -1;
+    for (const id of bucket.subarray(0, got)) {
+      assert.equal(tickBucketPhase(id, interval), phase, 'only ids of the phase');
+      assert.ok(id > before, 'each once, ascending');
+      before = id;
+    }
+  }
 });

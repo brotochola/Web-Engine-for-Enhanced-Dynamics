@@ -198,3 +198,48 @@ test('the same with 32-bit ids', { concurrency: false }, async () => {
     restore(width);
   }
 });
+
+test('a list that changes every frame has one bucket built a frame, a still one none; a short interval builds them all', { concurrency: false }, async () => {
+  const width = entityIdWidth();
+  try {
+    for (const [interval, together] of [[200, false], [4, true]]) {
+      const pool = 4000;
+      const { lw, info, Type, list } = await setup({ kind: 'tickAll', body: false, interval, pool, offset: 0, workers: 1, worker: 0 });
+      for (let i = 0; i < pool; i++) {
+        list[1 + i] = i;
+        Transform.active[i] = 1;
+      }
+      list[0] = pool;
+      GameObject._typeListChanged(Type);
+      let walks = 0;
+      const rebuild = lw._rebuildTickBuckets;
+      lw._rebuildTickBuckets = function (...args) {
+        walks++;
+        return rebuild.apply(this, args);
+      };
+      const frame = (f) => {
+        lw.frameNumber = f;
+        lw.update(16.67, 1, false);
+      };
+      const stale = () => info._bucketStale.reduce((a, b) => a + b, 0);
+      const { _buckets: buckets } = info;
+      let f = 1;
+      for (; f <= 20; f++) {
+        GameObject._removeFromTypeActiveList(Type, f * 3);
+        frame(f);
+        assert.equal(stale(), together ? 0 : interval - 1, `frame ${f}: the frame's bucket is fresh`);
+      }
+      assert.equal(walks, together ? 20 : 0);
+      // The list still: each bucket built once, on its own frame, then none.
+      for (; f <= 20 + interval; f++) frame(f);
+      assert.equal(stale(), 0);
+      assert.equal(walks, together ? 20 : 0);
+      const made = info._buckets;
+      assert.notEqual(made, buckets, 'made on the first frame');
+      for (; f <= 20 + 2 * interval; f++) frame(f);
+      assert.equal(info._buckets, made, 'and never again');
+    }
+  } finally {
+    restore(width);
+  }
+});

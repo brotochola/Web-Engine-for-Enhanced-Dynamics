@@ -78,6 +78,7 @@ import {
   logicWorkerThatShouldTick,
   resolveForceProcessOnLogicWorker,
   tickBucketPhase,
+  fillTickBucket,
 } from '../util/logicOwner.js';
 
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
@@ -256,6 +257,12 @@ const HIT_STATIC = 8;
 const ENTER_METHOD = 16;
 const EXIT_METHOD = 32;
 const HIT_METHOD = 64;
+
+/**
+ * Finding one id of a bucket in the type's sorted active list costs about as much as this many rows of the walk that
+ * builds every bucket (tickBucketChurnMicrobench): _freshTickBucket takes the cheaper of the two.
+ */
+const TICK_BUCKET_SEARCH = 6;
 
 /** Stale pairs owned by another logic worker are dropped at least this often. */
 const FOREIGN_SWEEP_FRAMES = 30;
@@ -1004,7 +1011,7 @@ class LogicWorker extends AbstractWorker {
             const rawInterval = EntityClass.tickInterval;
             const tickInterval = rawInterval == null ? 1 : (rawInterval | 0);
             if (tickInterval > 1 && GameObject.nextTick) {
-              // E-527: tickAll every N frames, through the buckets tick() ticks from (_rebuildTickBuckets): each frame,
+              // E-527: tickAll every N frames, through the buckets tick() ticks from (_freshTickBucket): each frame,
               // the entities tick() would tick on it. The bucket fields are declared here (E-349); per phase, a view
               // of the bucket from this worker's first row, and that row, as E-218 keeps one of the list.
               this.tickAllBucketTypes.push({
@@ -1021,6 +1028,7 @@ class LogicWorker extends AbstractWorker {
                 _bucketCap: 0,
                 _bucketStampCount: -1,
                 _bucketStampVer: -1,
+                _bucketStale: new Uint8Array(0),
                 _bucketViews: [],
                 _bucketViewFrom: new Int32Array(0),
               });
@@ -1044,7 +1052,7 @@ class LogicWorker extends AbstractWorker {
             const tickInterval = rawInterval == null ? 1 : (rawInterval | 0);
 
             if (tickInterval > 1 && GameObject.nextTick) {
-              // E-349: the bucket fields _tickIntervalBucket and _rebuildTickBuckets keep are declared here, so the
+              // E-349: the bucket fields _tickIntervalBucket and _freshTickBucket keep are declared here, so the
               // literal keeps one map; added on the first frame, they gave it a second and the bucket loop compiled
               // twice. A stamp count of -1 makes the first frame rebuild; an interval of 0 makes it allocate.
               const decimated = {
@@ -1063,6 +1071,7 @@ class LogicWorker extends AbstractWorker {
                 _bucketCap: 0,
                 _bucketStampCount: -1,
                 _bucketStampVer: -1,
+                _bucketStale: new Uint8Array(0),
               };
               this.decimatedTypes.push(decimated);
               if (directionalEntry !== null) directionalEntry.decimated = decimated;
@@ -1997,7 +2006,7 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * E-527: the tickAll types with tickInterval > 1. Each frame a type's tickAll gets the entities tick() would tick on
-   * it: the frame's bucket (_rebuildTickBuckets), split among the workers as _tickIntervalBucket splits it; for a type
+   * it: the frame's bucket (_freshTickBucket), split among the workers as _tickIntervalBucket splits it; for a type
    * with entities pinned to a worker, the list's own split (the forced loop) and each entity's phase. It gets the frame's
    * dtRatio, as tick() does. Accelerations are reset only for the entities ticked this frame: the others keep their last
    * steering, as off-tick tick() entities do. A copy of _runTickAllTypes' loops, so that one stays as it was (E-218); its
@@ -2013,7 +2022,6 @@ class LogicWorker extends AbstractWorker {
     const scratch = this._tickAllScratch;
     const forceProcessOnLogicWorker = GameObject.forceProcessOnLogicWorker;
     const entityTypeHasForcedLogicWorker = GameObject.entityTypeHasForcedLogicWorker;
-    const versions = GameObject.typeListVersions;
 
     for (let t = 0; t < typeCount; t++) {
       const typeInfo = types[t];
@@ -2050,23 +2058,12 @@ class LogicWorker extends AbstractWorker {
           scratch[n++] = entityIndex;
         }
       } else {
-        // Rebuilt when the type's own list changed (E-180), as _tickIntervalBucket rebuilds.
-        const ver =
-          versions !== null
-            ? Atomics.load(versions, typeInfo.entityType)
-            : this.queryVersionData
-              ? Atomics.load(this.queryVersionData, 0)
-              : 0;
-        if (typeInfo._bucketStampCount !== count || typeInfo._bucketStampVer !== ver) {
-          const previous = typeInfo._buckets;
-          this._rebuildTickBuckets(typeInfo, activeList, count, interval);
-          typeInfo._bucketStampCount = count;
-          typeInfo._bucketStampVer = ver;
-          if (typeInfo._buckets !== previous) {
-            // New buckets: each phase's view is its bucket, from row 0.
-            typeInfo._bucketViews = typeInfo._buckets.slice();
-            typeInfo._bucketViewFrom = new Int32Array(interval);
-          }
+        const previous = typeInfo._buckets;
+        this._freshTickBucket(typeInfo, activeList, count, interval, phase);
+        if (typeInfo._buckets !== previous) {
+          // New buckets: each phase's view is its bucket, from row 0.
+          typeInfo._bucketViews = typeInfo._buckets.slice();
+          typeInfo._bucketViewFrom = new Int32Array(interval);
         }
         const bucket = typeInfo._buckets[phase];
         const nAll = typeInfo._bucketCounts[phase];
@@ -2283,10 +2280,9 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * tickInterval > 1 without per-frame screen callbacks: one prebuilt id list per phase.
+   * tickInterval > 1 without per-frame screen callbacks: one id list per phase (_freshTickBucket keeps the frame's).
    * Phase matches the old countdown: first frame is frameNumber 1, entity i starts at (i % interval) + 1.
-   * Rebuild only when the active count or the type's own list version changes (E-180: the global query version
-   * moves with every spawn and despawn of any type, and every interval type rebuilt). No alloc on the steady frame.
+   * No alloc on the steady frame.
    */
   /** The tickInterval buckets of a type no entity of which is forced onto a worker (update() sends forced ones elsewhere). */
   _tickIntervalBucket(
@@ -2294,26 +2290,11 @@ class LogicWorker extends AbstractWorker {
     dtRatio, deltaTime, accTime, transformActive, gameObjects,
     rbAx, rbAy, rbAa, totalWorkers, myIndex
   ) {
-    const versions = GameObject.typeListVersions;
-    const ver =
-      versions !== null
-        ? Atomics.load(versions, typeInfo.entityType)
-        : this.queryVersionData
-          ? Atomics.load(this.queryVersionData, 0)
-          : 0;
-    if (
-      !typeInfo._buckets ||
-      typeInfo._bucketStampCount !== count ||
-      typeInfo._bucketStampVer !== ver
-    ) {
-      this._rebuildTickBuckets(typeInfo, activeList, count, interval);
-      typeInfo._bucketStampCount = count;
-      typeInfo._bucketStampVer = ver;
-    }
+    const phase = frameNum % interval;
+    this._freshTickBucket(typeInfo, activeList, count, interval, phase);
     // E-364: this frame's bucket is the one _resolveDirections resolves for a directional type.
     typeInfo._bucketFrame = frameNum;
 
-    const phase = frameNum % interval;
     const list = typeInfo._buckets[phase];
     const nAll = typeInfo._bucketCounts[phase];
     let from = 0;
@@ -2353,24 +2334,61 @@ class LogicWorker extends AbstractWorker {
     return visited;
   }
 
-  _rebuildTickBuckets(typeInfo, activeList, count, interval) {
+  /**
+   * The frame's bucket (`phase`) up to date with the type's active list. A change of the list (its count, or the
+   * type's list version, E-180) leaves every bucket stale, and a stale one is built on the frame that ticks it: a type
+   * born and dying all the time built its `interval` buckets on every frame to read one. That one alone is searched
+   * for in the sorted list where that reads less than the walk that builds them all (TICK_BUCKET_SEARCH): on a long
+   * interval in a pool that is not nearly empty.
+   */
+  _freshTickBucket(typeInfo, activeList, count, interval, phase) {
+    const versions = GameObject.typeListVersions;
+    const ver =
+      versions !== null
+        ? Atomics.load(versions, typeInfo.entityType)
+        : this.queryVersionData
+          ? Atomics.load(this.queryVersionData, 0)
+          : 0;
+    if (typeInfo._bucketStampCount !== count || typeInfo._bucketStampVer !== ver) {
+      typeInfo._bucketStampCount = count;
+      typeInfo._bucketStampVer = ver;
+      this._staleTickBuckets(typeInfo, activeList, interval);
+    }
+    if (typeInfo._bucketStale[phase] === 0) return;
+    const span = count > 0 ? activeList[count] - activeList[1] + 1 : 0;
+    if (span * TICK_BUCKET_SEARCH < count * interval) {
+      typeInfo._bucketCounts[phase] = fillTickBucket(typeInfo._buckets[phase], activeList, count, interval, phase);
+      typeInfo._bucketStale[phase] = 0;
+    } else {
+      this._rebuildTickBuckets(typeInfo, activeList, count, interval);
+    }
+  }
+
+  /**
+   * Every bucket of the type stale, and its buckets made on first use. A type's ids are contiguous, so a phase has at
+   * most one in `interval` of the pool's: that is a bucket's length (each was the pool's: 200 buckets of a pool of
+   * 200 000 reserved 153 MB in every logic worker).
+   */
+  _staleTickBuckets(typeInfo, activeList, interval) {
     const cap = activeList.length > 1 ? activeList.length - 1 : 1;
-    let buckets = typeInfo._buckets;
-    let counts = typeInfo._bucketCounts;
-    if (!buckets || typeInfo._bucketInterval !== interval || cap > typeInfo._bucketCap) {
-      // A type's ids are contiguous, so a phase has at most one in `interval` of the pool's: that is a bucket's length
-      // (each was the pool's: 200 buckets of a pool of 200 000 reserved 153 MB in every logic worker).
+    if (!typeInfo._buckets || typeInfo._bucketInterval !== interval || cap > typeInfo._bucketCap) {
       const length = Math.ceil(cap / interval);
-      buckets = new Array(interval);
+      const buckets = new Array(interval);
       for (let b = 0; b < interval; b++) buckets[b] = new (EntityIdArray())(length);
-      counts = new Int32Array(interval);
       typeInfo._buckets = buckets;
-      typeInfo._bucketCounts = counts;
+      typeInfo._bucketCounts = new Int32Array(interval);
+      typeInfo._bucketStale = new Uint8Array(interval);
       typeInfo._bucketInterval = interval;
       typeInfo._bucketCap = cap;
-    } else {
-      counts.fill(0);
     }
+    typeInfo._bucketStale.fill(1);
+  }
+
+  /** Every bucket of the type from one walk of its active list. */
+  _rebuildTickBuckets(typeInfo, activeList, count, interval) {
+    const buckets = typeInfo._buckets;
+    const counts = typeInfo._bucketCounts;
+    counts.fill(0);
     for (let idx = 0; idx < count; idx++) {
       const id = activeList[1 + idx];
       const phase = tickBucketPhase(id, interval);
@@ -2382,6 +2400,7 @@ class LogicWorker extends AbstractWorker {
     // bucket's end (the list's version moves after the edit, and the buckets are built again).
     const room = buckets[0].length;
     for (let b = 0; b < interval; b++) counts[b] = Math.min(counts[b], room);
+    typeInfo._bucketStale.fill(0);
   }
 
   /**
