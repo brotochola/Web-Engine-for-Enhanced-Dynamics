@@ -10,7 +10,7 @@ const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, makeLand } = await import('../ec
 const { GENE_RULES, SOIL_RULES } = await import('../ecosystemScene/rules.js');
 const { Soil, feed, leavePlot, plotAt, richness, setSpent, spentAt, takePlot } = await import('../ecosystemScene/soil.js');
 const G = await import('../ecosystemScene/genes.js');
-const { animalBody } = await import('../ecosystemScene/animalBody.js');
+const { animalBody, animalFounder } = await import('../ecosystemScene/animalBody.js');
 const { plantBody, suits } = await import('../ecosystemScene/plantBody.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
@@ -119,6 +119,24 @@ test('no animal is good at everything: what they share is one budget', () => {
     const good = [(body.digests - 0.35) / 0.65, body.resists, body.old / 260 - 0.5];
     assert.ok(good.reduce((a, b) => a + b) <= 3 + 1e-6);
     assert.ok(body.radius >= 3.5 && body.radius <= 11 && body.speed > 5 && body.speed < 91, JSON.stringify(body));
+  }
+});
+
+test('leaves or meat: nobody lives well on both, and the start has some of each', () => {
+  const all = genomes(2000, G.ANIMAL_GENES);
+  let hunters = 0;
+  for (let k = 0; k < 2000; k++) {
+    const { leaves, meat, digests, hunts } = animalBody(all, k * G.ANIMAL_GENES, {});
+    assert.ok(leaves + meat <= digests + 1e-6, `${leaves} of leaves and ${meat} of meat`);
+    hunters += hunts;
+  }
+  assert.ok(hunters > 100 && hunters < 1900, `${hunters} hunters of 2000`);
+  const genome = new Uint8Array(G.ANIMAL_GENES);
+  for (let kind = 0; kind < GENE_RULES.animals; kind++) {
+    const { hunts } = animalBody(animalFounder(kind, genome), 0, {});
+    assert.equal(hunts, kind < GENE_RULES.hunters ? 1 : 0, `species ${kind}`);
+    const first = genome.slice();
+    assert.deepEqual(animalFounder(kind, genome.fill(0)), first);
   }
 });
 

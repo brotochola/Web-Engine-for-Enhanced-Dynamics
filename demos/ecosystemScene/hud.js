@@ -19,7 +19,7 @@ const WINDOW = 10;
 const MOST_POINTS = 480;
 const SAMPLE = 3000;
 /** What the census counts, shown as so many a minute. */
-const COUNTED = Object.keys(Census.schema);
+const COUNTED = Object.keys(Census.schema).filter((key) => key !== 'bodies');
 const WIDE = 252;
 const TALL = 54;
 
@@ -38,6 +38,7 @@ const CSS = `
 .eco-hud canvas{display:block;width:100%;height:${TALL}px;margin:4px 0 2px;touch-action:none}
 .eco-hud p{display:flex;justify-content:space-between;margin:0;color:#9c9c9c}
 .eco-hud p span:last-child{color:#efefef;font-variant-numeric:tabular-nums}
+.eco-hud summary{color:#9c9c9c;cursor:pointer}
 .eco-hud .full{color:#fab219}
 `;
 
@@ -50,7 +51,14 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const KINDS = [
   {
     key: 'animals', name: 'Animals', color: '#338ced', most: MAX_ANIMALS,
-    rows: { species: 'Species, about', born: 'Born a minute', died: 'Died a minute', energy: 'Energy, average', hungry: 'Looking for food', age: 'Age, average' },
+    rows: {
+      species: 'Species, about', born: 'Born a minute', starved: 'Starved a minute', energy: 'Energy, average', hungry: 'Looking for food',
+      age: 'Age, average',
+    },
+  },
+  {
+    key: 'hunters', name: 'Of them, eat meat', color: '#e76624', most: Infinity,
+    rows: { killed: 'Killed by them a minute', bodies: 'Bodies lying about' },
   },
   {
     key: 'plants', name: 'Plants', color: '#0aac23', most: MAX_PLANTS,
@@ -67,6 +75,9 @@ const TRAITS = [
   { name: 'Speed', of: Animal, column: () => AnimalState.speed, unit: 'px/s' },
   { name: 'Sight', of: Animal, column: () => AnimalState.sight, unit: 'px' },
   { name: 'Digestion', of: Animal, column: () => AnimalState.digests, share: true },
+  { name: 'Taste for meat', of: Animal, column: () => AnimalState.meat, share: true },
+  { name: 'Boldness', of: Animal, column: () => AnimalState.bold, share: true },
+  { name: 'Fear', of: Animal, column: () => AnimalState.fear, share: true },
   { name: 'Resists poison', of: Animal, column: () => AnimalState.resists, share: true },
   { name: 'Plant size', of: Plant, column: () => PlantState.size, share: true },
   { name: 'Plant poison', of: Plant, column: () => PlantState.defence, share: true },
@@ -81,7 +92,7 @@ export class Hud {
   constructor() {
     this.nextMs = 0;
     this.looks = []; // the last WINDOW counts, for the rates
-    this.points = []; // { s, animals, plants } since the start
+    this.points = []; // { s, animals, hunters, plants } since the start
     this.step = 1; // looks a point stands for
     this.waited = 0;
     this.hover = -1;
@@ -140,16 +151,20 @@ export class Hud {
       root.append(section);
     }
     const section = document.createElement('section');
-    const title = document.createElement('h3');
+    const details = document.createElement('details');
+    // Open where it fits.
+    details.open = innerHeight > 940;
+    const title = document.createElement('summary');
     title.textContent = 'Traits, average: at the start → now';
-    section.append(title);
+    details.append(title);
+    section.append(details);
     this.traits = TRAITS.map(({ name }) => {
       const row = document.createElement('p');
       const label = document.createElement('span');
       label.textContent = name;
       const value = document.createElement('span');
       row.append(label, value);
-      section.append(row);
+      details.append(row);
       return value;
     });
     root.append(section);
@@ -198,7 +213,7 @@ export class Hud {
 
   look() {
     const s = Time.simNowMs / 1000;
-    const look = { s, animals: Animal.activeCount, plants: Plant.activeCount, ...sampleAnimals(), life: sampleLife(), ...this.soil(s | 0) };
+    const look = { s, ...count(), plants: Plant.activeCount, ...sampleAnimals(), life: sampleLife(), ...this.soil(s | 0) };
     for (const key of COUNTED) look[key] = Census[key].load();
     return look;
   }
@@ -219,7 +234,7 @@ export class Hud {
     if (this.looks.length > WINDOW + 1) this.looks.shift();
     if (++this.waited < this.step && this.points.length > 0) return;
     this.waited = 0;
-    this.points.push({ s: look.s, animals: look.animals, plants: look.plants });
+    this.points.push({ s: look.s, animals: look.animals, hunters: look.hunters, plants: look.plants });
     if (this.points.length < MOST_POINTS) return;
     this.points = this.points.filter((_, k) => k % 2 === 0);
     this.step *= 2;
@@ -232,7 +247,7 @@ export class Hud {
     this.time.textContent = `Time ${clock(look.s)}`;
     const text = {
       energy: percent(look.energy), hungry: percent(look.hungry), age: Number.isFinite(look.age) ? clock(look.age) : '–',
-      species: number(this.kinds.species), kinds: number(this.kinds.kinds), life: percent(look.life), covered: percent(look.covered), spent: percent(look.spent),
+      species: number(this.kinds.species), kinds: number(this.kinds.kinds), life: percent(look.life), covered: percent(look.covered), spent: percent(look.spent), bodies: number(look.bodies),
     };
     for (const key of COUNTED) text[key] = rate(key);
     for (const { key, most } of KINDS) {
@@ -338,12 +353,28 @@ function each(Class, read, ends = (n) => n) {
   return ends(n);
 }
 
+/** The living, one by one: how many, and how many of them hunt. */
+function count() {
+  const { dead, hunts } = AnimalState;
+  let animals = 0;
+  let hunters = 0;
+  for (const i of Animal.getAllActive()) {
+    if (dead[i] === 1) continue;
+    animals++;
+    hunters += hunts[i];
+  }
+  return { animals, hunters, bodies: Census.bodies.load() };
+}
+
 function sampleAnimals() {
-  const { energy, mass, eats, age } = AnimalState;
+  const { energy, mass, eats, age, dead } = AnimalState;
   let share = 0;
   let hungry = 0;
   let years = 0;
-  const n = each(Animal, (i) => {
+  let n = 0;
+  each(Animal, (i) => {
+    if (dead[i] === 1) return;
+    n++;
     share += energy[i] / (HOLDS * mass[i]);
     hungry += eats[i];
     years += age[i];

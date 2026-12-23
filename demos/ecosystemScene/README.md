@@ -20,6 +20,12 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 - **An animal** (`animal.js`) spends energy to live, more with its size and its age, and to walk. Hungry, it goes to the nearest
   plant worth it; with none in sight, towards where more grows. At no energy it dies. With energy to spare it looks for a mate, and
   the two give the young part of theirs.
+- **Leaves or meat**: one gene mix says what an animal lives on, and one half way gets little out of both. Who hunts wears a dark
+  rim. It goes for the bodies of the dead and for the living of other species that it dares to attack (its bite, its size and its
+  boldness against the other's size), runs faster than it walks, and pays for it.
+- **The hunted** see a hunter from as far as their fear says, drop what they were at and run. Struck, a bold one strikes back. The
+  strikes take energy; at none, it falls.
+- **A body** lies where it fell, with less on it if it starved. It is eaten or it rots, and then it feeds its plot.
 - **Seeds travel in dung**: one that ate a plant whole carries a seed of it and leaves it wherever it goes. On sand, on tired soil
   or under another plant the seed is lost. The dung feeds a bare plot.
 - What holds them down is food and soil. The pools (`?maxAnimals`, `?maxPlants`) are meant to be out of reach, and the panel says
@@ -34,8 +40,8 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 |---|---|
 | 1. The land, and everyone on it | done |
 | 2. Energy | done: plants, soil, eating, hunger, age |
-| **3. Genes** | done: of animals and plants |
-| 4. Hunting | attack, flight, carrion |
+| 3. Genes | done: of animals and plants |
+| 4. Hunting | done: attack, flight, carrion |
 | 5. Balance | runs of many generations, until it holds by itself |
 
 ## How it runs
@@ -47,6 +53,8 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
   worker, adds every animal's velocity to its place every frame.
 - **A bite does not wait for the plant's tick**: the animal takes the life off the plant's column there and then. The plant only
   removes itself, in its own tick.
+- **A strike does wait for the struck one's tick**: it adds to its `hurt`, and that animal alone takes it off its energy and falls. So
+  no two workers settle one death.
 - **Neighbour lists last 20 frames** and only animals have one. A list says who is near; their places are read as they are.
 - **Keeping apart**: an animal looks at where it and each neighbour will be at its next tick. If they would stand too close it
   gives half of the way, and the neighbour the other half. It is not solid as bodies are: some still touch in passing.
