@@ -92,8 +92,9 @@ export function makeLand(cells, side, seed = SEED) {
       const rain = clamp01(0.5 + at(wet) + (1 - smooth(0, 0.12, up)) * 0.12);
       let fertile = 0;
       if (height >= SEA + 2 && height < ROCK) {
-        // Rain and warmth make it; height and bare sand take it away.
-        fertile = smooth(0.16, 0.72, rain) * smooth(0.12, 0.5, heat) * (1 - smooth(0.3, 0.62, up)) * smooth(0, 6, height - SEA);
+        // Height and bare sand take it away. Rain and warmth only help: which climate is good is each plant's own affair.
+        fertile = (0.38 + 0.62 * smooth(0.16, 0.72, rain)) * (0.45 + 0.55 * smooth(0.12, 0.5, heat));
+        fertile *= (1 - smooth(0.3, 0.62, up)) * smooth(0, 6, height - SEA);
         fertile *= 0.55 + 0.45 * clamp01(0.5 + at(patch));
       }
       const cell = (r * side + c) * 4;

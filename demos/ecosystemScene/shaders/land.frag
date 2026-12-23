@@ -28,7 +28,7 @@ void main() {
   } else {
     vec3 dry = mix(vec3(0.50, 0.49, 0.44), vec3(0.73, 0.63, 0.43), t.b);
     vec3 green = mix(vec3(0.33, 0.42, 0.33), vec3(0.30, 0.42, 0.20), t.b);
-    col = mix(dry, green, smoothstep(0.02, 0.6, t.a));
+    col = mix(dry, green, smoothstep(0.3, 0.72, t.g) * smoothstep(0.1, 0.45, t.a));
     col = mix(vec3(0.80, 0.73, 0.55), col, smoothstep(SEA, SEA + 0.02, h));
     col = mix(col, vec3(0.40, 0.38, 0.37), smoothstep(ROCK - 0.05, ROCK, h));
     col = mix(col, vec3(0.90, 0.92, 0.95), smoothstep(ROCK + 0.07, ROCK + 0.13, h));
