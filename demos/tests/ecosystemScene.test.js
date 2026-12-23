@@ -3,23 +3,24 @@ import assert from 'node:assert/strict';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The ecosystem's land, as its workers make it: the same bytes whoever makes which rows, closed by the sea, with room and
-// soil for the ones that live on it.
+// The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live
+// on it; and a plot that one plant holds, spends and leaves to rest.
 
-const { CELL, FERTILE, HEIGHT, ROCK, SEA, curveAt, makeLand } = await import('../ecosystemScene/land.js');
+const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, makeLand } = await import('../ecosystemScene/land.js');
+const { SOIL_RULES } = await import('../ecosystemScene/rules.js');
+const { Soil, feed, leavePlot, plotAt, richness, setSpent, spentAt, takePlot } = await import('../ecosystemScene/soil.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
 const SIDE = 512;
 const whole = new Uint8Array(SIDE * SIDE * 4);
-makeLand(whole, SIDE, 0, SIDE, 7);
+makeLand(whole, SIDE, 7);
 
-test('the land is the same whoever makes which rows, and another seed makes another', () => {
-  const inParts = new Uint8Array(whole.length);
-  for (const [from, to] of [[300, SIDE], [0, 100], [100, 300]]) makeLand(inParts, SIDE, from, to, 7);
-  assert.deepEqual(inParts, whole);
-  const other = new Uint8Array(SIDE * 40 * 4);
-  makeLand(other, SIDE, 0, 40, 8);
-  assert.notDeepEqual(other, whole.slice(0, other.length));
+test('a seed makes the same land every time, and another seed another land', () => {
+  const again = new Uint8Array(whole.length);
+  makeLand(again, SIDE, 7);
+  assert.deepEqual(again, whole);
+  makeLand(again, SIDE, 8);
+  assert.notDeepEqual(again, whole);
 });
 
 test('the sea closes the world on every side', () => {
@@ -44,17 +45,50 @@ test('things grow on dry land only, and there is enough of it', () => {
   assert.ok(green > SIDE * SIDE * 0.08, `${green} fertile cells`);
 });
 
-test('the curve gives every cell a place of its own, a square of cells after another', () => {
-  const seen = new Set();
-  for (let r = 0; r < 32; r++) for (let c = 0; c < 32; c++) seen.add(curveAt(c, r));
-  assert.equal(seen.size, 32 * 32);
-  assert.equal(Math.max(...seen), 32 * 32 - 1);
+/** Binds the shared memory the scene would: plain arrays, and mailboxes over one. */
+function bind(Class) {
+  for (const [key, { type, length, mailbox }] of Object.entries(Class.schema)) {
+    const view = new type(length);
+    Class[key] = !mailbox ? view : {
+      view,
+      load: (i = 0) => view[i],
+      store: (v, i = 0) => { view[i] = v; },
+      compareExchange: (was, now, i = 0) => {
+        const had = view[i];
+        if (had === was) view[i] = now;
+        return had;
+      },
+    };
+  }
+}
+
+test('one plant holds a plot; bare, the plot rests and comes back, and the clock may go round', () => {
+  bind(Land);
+  bind(Soil);
+  Land.cells.fill(255);
+  const plot = plotAt(1000, 2000);
+  assert.equal(richness(plot), 1);
+  assert.equal(takePlot(plot, 10), true);
+  assert.equal(takePlot(plot, 10), false, 'another one took it');
+  setSpent(plot, 0.8, 100);
+  assert.ok(Math.abs(spentAt(plot, 100 + SOIL_RULES.renewsIn) - 0.8) < 1e-3, 'it came back under a plant');
+  feed(plot, 0.5, 100);
+  assert.ok(Math.abs(spentAt(plot, 100) - 0.8) < 1e-3, 'dung fed a plot that is taken');
+  leavePlot(plot);
+  assert.ok(Math.abs(spentAt(plot, 100 + SOIL_RULES.renewsIn / 2) - 0.3) < 1e-3);
+  assert.equal(spentAt(plot, 100 + SOIL_RULES.renewsIn), 0);
+  feed(plot, 0.5, 100);
+  assert.ok(Math.abs(spentAt(plot, 100) - 0.3) < 1e-3);
+  // The second is kept in 16 bits.
+  setSpent(plot, 0.8, 65530);
+  assert.ok(spentAt(plot, 65536) > 0.7);
+  assert.equal(plotAt(-1, 5), -1);
 });
 
-test('animals decide every 10 frames and plants every 20, and the scene lets them', () => {
-  const intervals = Object.fromEntries(EcosystemScene.entities.map(([Class]) => [Class.name, Class.tickInterval]));
-  assert.equal(intervals.Animal, 10);
-  assert.equal(intervals.Plant, 20);
+test('animals decide every 10 frames and plants every 200, and the scene lets them', () => {
+  const classes = Object.fromEntries(EcosystemScene.entities.map(([Class]) => [Class.name, Class]));
+  assert.equal(classes.Animal.tickInterval, 10);
+  assert.equal(classes.Plant.tickInterval, 200);
   assert.equal(EcosystemScene.config.logic.staggeredUpdates, true);
   assert.equal(EcosystemScene.config.worldWidth % CELL, 0);
 });

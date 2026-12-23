@@ -2,10 +2,12 @@
 // arrows move the view, the wheel or a pinch zooms. README.md has the plan; params.js, what the URL can change.
 
 import { Animal } from './animal.js';
-import { CELL, Land, WORLD, curveAt, fertility, walkable } from './land.js';
-import { LandWorker } from './landWorker.js';
-import { ANIMALS, BACKEND, LAND_SIDE, LOGIC_WORKERS, PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
-import { Plant } from './plant.js';
+import { Census } from './census.js';
+import { Hud } from './hud.js';
+import { Land, WORLD, fertility, makeLand, walkable } from './land.js';
+import { ANIMALS, LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
+import { Plant, Wind, sow } from './plant.js';
+import { Soil } from './soil.js';
 import { Walk } from './walk.js';
 
 const { Scene, Camera, Layer } = WEED;
@@ -19,75 +21,77 @@ export class EcosystemScene extends Scene {
     worldHeight: WORLD,
     seed: SEED,
     physics: { enabled: false },
-    // Only the animals are in the grid (plant.js), and an animal's list is made afresh for each of its ticks, no oftener.
+    // Animals and plants are in the grid; only the animals have a list. It says who is near, and their places are read as
+    // they are, so it may last a few of their ticks.
     spatial: {
-      cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 96, neighborTickInterval: 10, neighborReuseSkin: 0,
+      cellSize: 128, maxNeighbors: 128, maxEntitiesPerCell: 128, neighborTickInterval: LISTS_EVERY, neighborReuseMaxFrames: LISTS_EVERY + 10,
+      neighborReuseSkin: 0,
       numberOfSpatialWorkers: SPATIAL_WORKERS,
     },
     logic: { numberOfLogicWorkers: LOGIC_WORKERS, staggeredUpdates: true },
     particle: { maxParticlesPerThread: 0, decals: false },
     lighting: { enabled: false },
-    // Every plant's picture. From far off they are under a pixel, and the land's own green stands for them.
-    decoration: { maxDecorations: PLANTS },
-    preRender: { startFadingDecorationsAtZoom: 0.16, hideDecorationsAtZoom: 0.08 },
-    renderer: { backend: BACKEND, ySort: false, atlasScaleMode: 'linear' },
+    renderer: { backend: 'webgl', ySort: false, atlasScaleMode: 'linear' },
     layers: {
       land: {
         zIndex: 0,
         shader: {
-          fragment: { webgl: SHADERS + 'land.frag', webgpu: SHADERS + 'land.wgsl' },
+          fragment: { webgl: SHADERS + 'land.frag' },
           worldRect: { width: WORLD, height: WORLD },
           textures: [{ name: 'land', format: 'rgba8unorm', size: { width: LAND_SIDE, height: LAND_SIDE } }],
           uniforms: { uSide: { value: LAND_SIDE, type: 'f32' } },
         },
       },
-      // Over the land and under the animals.
-      plants: { zIndex: 1, maxItems: PLANTS, ySort: false },
     },
   };
 
-  static sharedResources = [[Land, Land.schema]];
-  static customWorkers = [[LandWorker, { count: 4 }]];
+  static sharedResources = [[Land, Land.schema], [Soil, Soil.schema], [Census, Census.schema]];
 
+  // Plants first: they are drawn under the animals.
   static entities = [
-    [Plant, PLANTS],
-    [Animal, ANIMALS],
+    [Plant, MAX_PLANTS],
+    [Animal, MAX_ANIMALS],
     [Walk, LOGIC_WORKERS],
+    [Wind, 1],
   ];
 
   _touches = new Map();
   _stopListening = null;
+  _hud = null;
 
   create() {
+    makeLand(Land.cells, LAND_SIDE);
     Layer.get('land').updateTexture('land', Land.cells);
     Camera.setFree(true, { maxZoom: MAX_ZOOM, panSpeed: 14, smoothing: 0.25 });
     this.listen();
   }
 
+  /** A few of each, in the best place of the land: what becomes of them is the thing to watch. */
   createNewGame() {
-    this.settle(Plant, PLANTS, (x, y) => fertility(x, y) > this.rng());
-    this.settle(Animal, ANIMALS, (x, y) => walkable(x, y) && 0.05 + fertility(x, y) > this.rng());
-    for (let k = 0; k < LOGIC_WORKERS; k++) Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
+    const { rng } = this;
     const [x, y] = this.greenest();
-    Camera.setZoom(0.6);
+    this.settle(PLANTS, x, y, 47, (px, py) => sow(px, py, 0.3 + rng() * 0.7));
+    this.settle(ANIMALS, x, y, 40, (px, py) => walkable(px, py) && Animal.spawnIndex({ x: px, y: py }) >= 0);
+    for (let k = 0; k < LOGIC_WORKERS; k++) Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
+    Wind.spawn();
+    Camera.setZoom(0.5);
     Camera.centerOn(x, y);
+    this._hud = new Hud();
   }
 
-  /**
-   * Spawns `count` of a class at random places that `suits` takes (a land with next to none gets fewer), in the order of
-   * a curve that keeps near places together. Ids go up along it, so those who live close are close in memory too: with
-   * ids strewn at random over the land, the spatial worker waited on memory for most of its time.
-   */
-  settle(Class, count, suits) {
+  update() {
+    this._hud?.update();
+  }
+
+  /** Has `settles` take `count` places round (x, y), as far out as gives each one `apart` px (a poor land gets fewer). */
+  settle(count, x, y, apart, settles) {
     const { rng } = this;
-    const places = [];
-    for (let tries = count * 60; places.length < count && tries > 0; tries--) {
-      const x = rng() * WORLD;
-      const y = rng() * WORLD;
-      if (suits(x, y)) places.push({ x, y, at: curveAt(x / CELL, y / CELL) });
+    const reach = apart * Math.sqrt(count);
+    for (let made = 0, tries = count * 30; made < count && tries > 0; tries--) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * reach;
+      if (settles(x + Math.cos(a) * d, y + Math.sin(a) * d)) made++;
     }
-    places.sort((a, b) => a.at - b.at);
-    for (const { x, y } of places) Class.spawnIndex({ x, y });
   }
 
   /** Where to look first: the best of some places, by the soil round them. */
@@ -112,7 +116,7 @@ export class EcosystemScene extends Scene {
     const touches = this._touches;
     let spread = 0;
     const down = (event) => {
-      if (event.target.closest?.('button, .debug-ui-header')) return;
+      if (event.target.closest?.('button, .eco-hud, .debug-ui-header')) return;
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       spread = 0;
     };
@@ -141,6 +145,8 @@ export class EcosystemScene extends Scene {
   async destroy() {
     this._stopListening?.();
     this._stopListening = null;
+    this._hud?.remove();
+    this._hud = null;
     await super.destroy();
   }
 }
