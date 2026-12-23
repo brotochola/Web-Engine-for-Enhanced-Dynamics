@@ -48,7 +48,7 @@ export class EcosystemScene extends Scene {
     },
   };
 
-  static assets = { textures: plantTextures };
+  static assets = { textures: { ...plantTextures, hunter: '/demos/ecosystemScene/img/hunter.png' } };
 
   static sharedResources = [[Land, Land.schema], [Soil, Soil.schema], [Census, Census.schema], [Genomes, Genomes.schema]];
 

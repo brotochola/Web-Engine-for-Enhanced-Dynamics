@@ -7,7 +7,9 @@ const counter = () => ({ type: Int32Array, mailbox: true });
 export class Census extends SharedResource {
   static schema = {
     born: counter(),
-    died: counter(),
+    starved: counter(), // or died of age, which starves them too
+    killed: counter(), // by who eats meat
+    bodies: counter(), // of those dead that still lie there (they hold their places in the pool)
     dropped: counter(), // seeds the animals left in their dung
     throve: counter(), // those of them that sprouted
     sprouted: counter(), // from any seed

@@ -16,6 +16,7 @@ export const GENE_RULES = tuned('gene', {
   leaps: 0.003, // and to become any number
   species: 0.16, // two whose genomes are farther apart than this cannot breed (two at random are about 0.33 apart)
   animals: 6, // how many species of animals there are at the start
+  hunters: 2, // how many of those eat meat
   plants: 14, // and of plants
 });
 
@@ -49,6 +50,14 @@ export const ANIMAL_RULES = tuned('animal', {
   spare: 0.8, // it looks for a mate from this share of the energy it can hold, until it is down to half
   plantEnergy: 130, // what a whole plant gives to one that digests it all; one of half its life gives a quarter
   bites: 0.25, // of a plant's life a second
+  strikes: 150, // the energy a second that one of 5 px and middling bite takes from who it attacks
+  fightsBack: 0.5, // what the attacked strikes back with, of its own strength, at its boldest
+  flesh: 90, // the energy in the body of one of 5 px, once dead
+  tears: 130, // of it a second, for one of 5 px
+  rots: 1.6, // of it a second, for one of 5 px, that nobody gets
+  carcass: 0.5, // what a body gives back to the plot it rots on, of what the plot can give
+  sprint: 1.6, // its speed after its prey or away from its hunter, of its speed
+  effort: 5, // how much dearer a px of that is
   full: 0.97, // it eats until this share of its energy
   drops: 0.06, // the chance a second that it drops a seed it carries, with its dung
   dung: 0.2, // what its dung gives a bare plot back, of what the plot can give

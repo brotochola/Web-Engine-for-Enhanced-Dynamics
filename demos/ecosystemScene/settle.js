@@ -10,6 +10,8 @@ import { GENE_RULES } from './rules.js';
 /** px between two of them, on the average. */
 const PLANTS_APART = 47;
 const ANIMALS_APART = 26;
+/** How big a herd of hunters is, of another's. */
+const HUNTERS = 0.3;
 /** px from the middle to the herds. */
 const HERDS_AT = 700;
 
@@ -21,7 +23,9 @@ export function settle(rng) {
   for (let kind = 0; kind < herds; kind++) {
     const a = (kind / herds) * Math.PI * 2;
     const at = herds > 1 ? HERDS_AT : 0;
-    spread(rng, Math.ceil(ANIMALS / herds), x + Math.cos(a) * at, y + Math.sin(a) * at, ANIMALS_APART,
+    // Fewer of those that live off the others.
+    const many = (ANIMALS / herds) * (kind < GENE_RULES.hunters ? HUNTERS : 1);
+    spread(rng, Math.ceil(many), x + Math.cos(a) * at, y + Math.sin(a) * at, ANIMALS_APART,
       (px, py) => walkable(px, py) && Animal.spawnIndex({ x: px, y: py, kind }) >= 0);
   }
   return [x, y];

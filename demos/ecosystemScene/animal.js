@@ -5,20 +5,23 @@
 // the only way to get more, and at none it dies. Living costs more the older it is, so nobody lasts.
 // One that ate a plant whole carries a seed of it and leaves it in its dung, wherever that is: on sand, on tired soil or
 // under another plant it is lost.
+// Who eats meat (it wears a dark rim) goes for the bodies of the dead, and for the living that it dares to: its strikes take
+// their energy, and at none they fall. The hunted see it coming, run, and strike back if they are bold. A body lies there until
+// it is eaten or rots, and feeds the soil.
 // One with energy to spare looks for a mate of its species, and the two of them give the young part of theirs. What each is like
 // comes from its genes (animalBody.js), read once, at birth.
 // There is no physics engine: two that stand too close each go half of the way apart until they next decide.
 
-import { animalBody } from './animalBody.js';
+import { animalBody, animalFounder } from './animalBody.js';
 import { Census } from './census.js';
-import { ANIMAL_GENES, Genomes, PLANT_GENES, apart, cross, founder, mutate } from './genes.js';
+import { ANIMAL_GENES, Genomes, PLANT_GENES, apart, cross, mutate } from './genes.js';
 import { walkable } from './land.js';
-import { MAX_ANIMALS, SEED } from './params.js';
+import { MAX_ANIMALS } from './params.js';
 import { Plant, PlantState, bitePlant, drop } from './plant.js';
 import { ANIMAL_RULES as R, GENE_RULES } from './rules.js';
-import { plantOn, plotAt } from './soil.js';
+import { feed, plantOn, plotAt } from './soil.js';
 
-const { GameObject, Component, Collider, Grid, SpriteRenderer, Transform, rng } = WEED;
+const { GameObject, Component, Collider, Grid, SpriteRenderer, Time, Transform, rng } = WEED;
 
 const TICK_EVERY = 10;
 /** px two of them keep between their edges. */
@@ -36,6 +39,8 @@ export const HOLDS = R.holds;
 const TIRED = 0.5;
 /** Two this near, edge to edge, are together, px. */
 const TOUCH = GAP + 5;
+/** It does not look at what it gets less than this out of. */
+const LEAST = 0.12;
 /** How it smells what grows farther off when it sees nothing to eat: at these px, that way. */
 const SMELLS = [130, 210, 300, 410, 540];
 /** Steps its picture fades in as it starves. */
@@ -51,7 +56,11 @@ export class AnimalState extends Component {
     vy: Float32Array,
     eats: Uint8Array, // 1 from when it gets hungry until it is full
     wants: Uint8Array, // 1 while it looks for a mate
-    food: Int32Array, // the plant it chose, -1 for none
+    dead: Uint8Array, // 1: it is a body
+    flesh: Float32Array, // the energy left in it, dead
+    hurt: Float32Array, // the energy strikes took from it since its last tick
+    foe: Int32Array, // who struck it last
+    food: Int32Array, // the plant, the body or the prey it chose, -1 for none
     seeds: Uint8Array, // those it carries
     shade: Uint8Array, // how faded its picture is
     // From its genes:
@@ -69,12 +78,18 @@ export class AnimalState extends Component {
     stroll: Float32Array, // its pace when it needs nothing, of its speed
     adult: Float32Array, // the age it breeds from
     gives: Float32Array, // what it gives a young one, of what it can hold
+    leaves: Float32Array, // what it gets out of plants, 0 to 1
+    meat: Float32Array, // and out of flesh
+    hunts: Uint8Array, // 1: it goes for the living
+    bold: Float32Array, // 0 to 1: how strong a prey it dares to attack, and how hard it strikes back
+    fear: Float32Array, // how far off it runs from who hunts, of its sight
   };
 }
 
 /** The columns its body fills, each by the name animalBody gives it. */
 const FROM_BODY = [
   'radius', 'speed', 'sight', 'bites', 'digests', 'resists', 'old', 'living', 'hungry', 'worth', 'stroll', 'adult', 'gives',
+  'leaves', 'meat', 'hunts', 'bold', 'fear',
 ];
 
 /** The genome of the next animal to spawn on this thread, and the body it makes. */
@@ -89,7 +104,7 @@ export class Animal extends GameObject {
 
   /** `kind`: one of the species of the start, else its genome is in `next` (bear). */
   static onSpawned(i, { energy = 0, kind = -1 } = {}) {
-    if (kind >= 0) mutate(founder(kind, SEED + 2, next));
+    if (kind >= 0) mutate(animalFounder(kind, next));
     Genomes.animals.set(next, (i - this.startIndex) * ANIMAL_GENES);
     animalBody(next, 0, body);
     for (const key of FROM_BODY) AnimalState[key][i] = body[key];
@@ -103,10 +118,11 @@ export class Animal extends GameObject {
     AnimalState.wants[i] = 0;
     AnimalState.vx[i] = AnimalState.vy[i] = 0;
     AnimalState.eats[i] = 0;
-    AnimalState.food[i] = -1;
+    AnimalState.food[i] = AnimalState.foe[i] = -1;
+    AnimalState.dead[i] = AnimalState.flesh[i] = AnimalState.hurt[i] = 0;
     AnimalState.seeds[i] = 0;
     AnimalState.shade[i] = SHADES;
-    SpriteRenderer.setSprite(i, '_whiteCircle_64x64');
+    SpriteRenderer.setSprite(i, body.hunts === 1 ? 'hunter' : '_whiteCircle_64x64');
     SpriteRenderer.setDisplaySize(i, radius * 2);
     // It stands on its place, as the plants do on theirs: who is lower on the screen is in front.
     SpriteRenderer.setAnchor(i, 0.5, 0.85);
@@ -119,11 +135,10 @@ export class Animal extends GameObject {
 
   static tickAll(list, count, dtRatio) {
     const {
-      energy, age, rests, heading, vx, vy, eats, wants, food: chosen, seeds, radius, mass, speed, sight, bites, digests, resists, old,
-      living, hungry, worth, stroll, adult,
+      energy, age, rests, heading, vx, vy, eats, wants, food: chosen, seeds, radius, mass, speed, old, living, hungry, stroll, adult, dead,
+      hurt, foe,
     } = AnimalState;
     const { x: X, y: Y, active } = Transform;
-    const { life, defence } = PlantState;
     const rows = Grid.neighborData;
     const plants = Plant.startIndex;
     const plantsEnd = Plant.endIndex;
@@ -132,22 +147,29 @@ export class Animal extends GameObject {
     const s = (Math.max(this.pace, dtRatio) * TICK_EVERY) / 60;
     for (let k = 0; k < count; k++) {
       const i = list[k];
+      if (dead[i] === 1) {
+        rot(i, s);
+        continue;
+      }
       const x = X[i];
       const y = Y[i];
       const m = mass[i];
       const holds = HOLDS * m;
 
-      // What it spent since its last tick.
+      // What it spent since its last tick, and what was taken from it.
       const went = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]);
+      const over = went / speed[i] - 1;
       const years = (age[i] += s) / old[i];
       const lives = living[i] * (R.thrift + ((1 - R.thrift) * energy[i]) / holds) * (1 + years * years * years) * Math.sqrt(m);
-      const left = energy[i] - (lives + R.walking * went) * Math.sqrt(m) * s;
+      const walks = R.walking * went * (over > 0 ? 1 + over * R.effort : 1);
+      const left = energy[i] - (lives + walks) * Math.sqrt(m) * s - hurt[i];
       if (left <= 0) {
-        Census.died.add(1);
-        this.despawn(i);
+        die(i, hurt[i] > 0);
         continue;
       }
       energy[i] = left;
+      const struck = hurt[i] > 0;
+      hurt[i] = 0;
       rests[i] -= s;
       if (left < holds * hungry[i]) eats[i] = 1;
       else if (left > holds * R.full) eats[i] = 0;
@@ -157,31 +179,20 @@ export class Animal extends GameObject {
 
       const row = Grid.getNeighborOffset(i);
       const end = rows[row];
-      const mate = wants[i] === 1 ? mateOf(i, x, y, rows, row, end) : -1;
-
-      // When it is hungry, the plant it chose, or else the nearest one worth it. It sees one from as far as it is big: a
-      // sprout is easy to miss. The one it chose it eats to the end.
-      const sees2 = sight[i] * sight[i];
-      let food = mate < 0 && eats[i] === 1 ? chosen[i] : -1;
-      if (food >= 0 && (active[food] === 0 || life[food] <= 0 || far2(x - X[food], y - Y[food]) > sees2 * 1.3)) food = -1;
-      if (food < 0 && mate < 0 && eats[i] === 1) {
-        let best = sees2 * 1.3;
-        for (let n = 1; n <= end; n++) {
-          const j = rows[row + n];
-          if (j < plants || j >= plantsEnd || active[j] === 0 || life[j] < worth[i]) continue;
-          const d2 = far2(X[j] - x, Y[j] - y);
-          if (d2 < best && d2 < sees2 * 1.3 * life[j] * life[j]) {
-            best = d2;
-            food = j;
-          }
-        }
-      }
+      const runs = threatsTo(i, x, y, rows, row, end, struck);
+      const mate = !runs && wants[i] === 1 ? mateOf(i, x, y, rows, row, end) : -1;
+      const food = !runs && mate < 0 && eats[i] === 1 ? foodFor(i, x, y, rows, row, end) : -1;
       chosen[i] = food;
 
       // Where it wants to go, and how far before its next tick.
       let wish = heading[i];
       let stride = speed[i] * s;
-      if (mate >= 0) {
+      if (runs) {
+        wish = Math.atan2(away[1], away[0]);
+        stride *= R.sprint;
+        // Caught: a bold one strikes back.
+        if (struck && active[foe[i]] === 1 && dead[foe[i]] === 0) hurt[foe[i]] += strength(i) * AnimalState.bold[i] * R.fightsBack * s;
+      } else if (mate >= 0) {
         const dx = X[mate] - x;
         const dy = Y[mate] - y;
         const between = Math.sqrt(dx * dx + dy * dy) - radius[i] - radius[mate];
@@ -193,21 +204,24 @@ export class Animal extends GameObject {
           stride = Math.min(stride, between - GAP);
         }
       } else if (food >= 0) {
-        const dx = X[food] - x;
-        const dy = Y[food] - y;
+        const isPlant = food >= plants && food < plantsEnd;
+        const chases = !isPlant && dead[food] === 0;
+        // One that runs is met where it will be.
+        const dx = X[food] - x + (chases ? vx[food] * s : 0);
+        const dy = Y[food] - y + (chases ? vy[food] * s : 0);
         const d = Math.sqrt(dx * dx + dy * dy);
-        const near = radius[i] + 4;
-        if (d <= near + 3) {
-          const eaten = bitePlant(food, bites[i] * Math.sqrt(m) * s) * R.plantEnergy;
-          energy[i] = Math.min(holds, left + eaten * digests[i] * (1 - defence[food] * (1 - resists[i])));
-          if (life[food] <= 0) swallowSeed(i, food);
-          stride = 0;
-        } else {
-          wish = Math.atan2(dy, dx);
-          stride = Math.min(stride, d - near);
+        const near = radius[i] + (isPlant ? 4 : radius[food] + GAP);
+        if (chases) stride *= R.sprint;
+        if (d <= near + (chases ? 7 : 3)) {
+          if (isPlant) graze(i, food, s);
+          else if (chases) strike(i, food, s);
+          else tear(i, food, s);
+          if (!chases) stride = 0;
         }
+        wish = Math.atan2(dy, dx);
+        stride = Math.min(stride, Math.max(0, d - near));
       } else if (eats[i] === 1) {
-        // Nothing in sight: on, and towards where more grows.
+        // Nothing in sight: on, and towards where more grows. Who eats meat goes there too: it is where the others are.
         wish += (rng() - 0.5) * 0.35;
         const side = rng() < 0.5 ? 0.9 : -0.9;
         if (greenAlong(x, y, wish + side) > greenAlong(x, y, wish)) wish += side;
@@ -250,7 +264,7 @@ export class Animal extends GameObject {
       let py = 0;
       for (let n = 1; n <= end; n++) {
         const j = rows[row + n];
-        if ((j >= plants && j < plantsEnd) || active[j] === 0) continue;
+        if ((j >= plants && j < plantsEnd) || active[j] === 0 || dead[j] === 1) continue;
         const near = mine + radius[j];
         let dx = x - X[j];
         let dy = y - Y[j];
@@ -308,6 +322,126 @@ function greenAlong(x, y, a) {
 }
 
 const genesOf = (i) => (i - Animal.startIndex) * ANIMAL_GENES;
+const sameSpecies = (i, j) => apart(Genomes.animals, genesOf(i), Genomes.animals, genesOf(j), ANIMAL_GENES) < GENE_RULES.species;
+/** What its strikes take a second. */
+const strength = (i) => R.strikes * (AnimalState.bites[i] / R.bites) * AnimalState.mass[i];
+
+/** The way out threatsTo found: x, y. */
+const away = new Float64Array(2);
+
+/** Whether i has to run, and where (`away`): from those that hunt, are not of its species and could with it, and from who struck it. */
+function threatsTo(i, x, y, rows, row, end, struck) {
+  const { hunts, dead, fear, sight, foe, mass } = AnimalState;
+  const { x: X, y: Y, active } = Transform;
+  const reach = fear[i] * sight[i];
+  let ax = 0;
+  let ay = 0;
+  for (let n = 1; n <= end; n++) {
+    const j = rows[row + n];
+    if (j < Animal.startIndex || j >= Animal.endIndex || hunts[j] === 0 || active[j] === 0 || dead[j] === 1) continue;
+    const dx = x - X[j];
+    const dy = y - Y[j];
+    const d2 = dx * dx + dy * dy;
+    if (d2 > reach * reach || mass[j] < mass[i] * 0.6 || sameSpecies(i, j)) continue;
+    ax += dx / (d2 + 1);
+    ay += dy / (d2 + 1);
+  }
+  if (struck && foe[i] >= 0 && active[foe[i]] === 1) {
+    ax += (x - X[foe[i]]) * 0.01;
+    ay += (y - Y[foe[i]]) * 0.01;
+  }
+  away[0] = ax;
+  away[1] = ay;
+  return ax !== 0 || ay !== 0;
+}
+
+/**
+ * What a hungry one goes for: what it chose before, while it is there and in sight, or the nearest of what it can eat, the
+ * better it feeds on it the farther it goes for it. Plants worth it (it sees one from as far as it is big: a sprout is easy to miss),
+ * bodies, and the living of other species that it dares to attack.
+ */
+function foodFor(i, x, y, rows, row, end) {
+  const { food, sight, worth, leaves, meat, hunts, bold, dead, flesh, mass } = AnimalState;
+  const { x: X, y: Y, active } = Transform;
+  const { life } = PlantState;
+  const plants = Plant.startIndex;
+  const plantsEnd = Plant.endIndex;
+  const sees2 = sight[i] * sight[i] * 1.3;
+  const had = food[i];
+  if (had >= 0 && active[had] === 1 && far2(X[had] - x, Y[had] - y) <= sees2) {
+    if (had >= plants && had < plantsEnd ? life[had] > 0 : dead[had] === 0 || flesh[had] > 0) return had;
+  }
+  const forLeaves = leaves[i] > LEAST ? 1 / (leaves[i] * leaves[i]) : 0;
+  const forMeat = meat[i] > LEAST ? 1 / (meat[i] * meat[i]) : 0;
+  const dares = strength(i) * (0.5 + 1.3 * bold[i]);
+  let best = Infinity;
+  let found = -1;
+  for (let n = 1; n <= end; n++) {
+    const j = rows[row + n];
+    if (active[j] === 0) continue;
+    const d2 = far2(X[j] - x, Y[j] - y);
+    if (j >= plants && j < plantsEnd) {
+      if (forLeaves === 0 || life[j] < worth[i] || d2 > sees2 * life[j] * life[j] || d2 * forLeaves >= best) continue;
+      best = d2 * forLeaves;
+      found = j;
+    } else if (forMeat !== 0) {
+      if (d2 > sees2 || d2 * forMeat >= best) continue;
+      if (dead[j] === 1 ? flesh[j] <= 2 : hunts[i] === 0 || mass[j] * R.strikes > dares || sameSpecies(i, j)) continue;
+      best = d2 * forMeat;
+      found = j;
+    }
+  }
+  return found;
+}
+
+/** It eats of plant j. */
+function graze(i, j, s) {
+  const { energy, mass, bites, leaves, resists } = AnimalState;
+  const eaten = bitePlant(j, bites[i] * Math.sqrt(mass[i]) * s) * R.plantEnergy;
+  energy[i] = Math.min(HOLDS * mass[i], energy[i] + eaten * leaves[i] * (1 - PlantState.defence[j] * (1 - resists[i])));
+  if (PlantState.life[j] <= 0) swallowSeed(i, j);
+}
+
+/** It strikes j, which counts it at its next tick (two strikes of one instant on two workers may count as one). */
+function strike(i, j, s) {
+  AnimalState.hurt[j] += strength(i) * s;
+  AnimalState.foe[j] = i;
+}
+
+/** It eats of j's body. */
+function tear(i, j, s) {
+  const { energy, mass, bites, meat, flesh } = AnimalState;
+  const got = Math.min(flesh[j], R.tears * (bites[i] / R.bites) * Math.sqrt(mass[i]) * s);
+  flesh[j] -= got;
+  energy[i] = Math.min(HOLDS * mass[i], energy[i] + got * meat[i]);
+}
+
+/** It falls: from here on it is a body. */
+function die(i, killed) {
+  const { dead, flesh, energy, wants, eats, vx, vy, mass, radius } = AnimalState;
+  if (killed) Census.killed.add(1);
+  else Census.starved.add(1);
+  Census.bodies.add(1);
+  dead[i] = 1;
+  // One that starved is thin.
+  flesh[i] = R.flesh * mass[i] * (killed ? 1 : 0.6);
+  energy[i] = wants[i] = eats[i] = vx[i] = vy[i] = 0;
+  Collider.visualRange[i] = 0;
+  SpriteRenderer.setDisplaySize(i, radius[i] * 2.2, radius[i] * 1.1);
+  SpriteRenderer.setTint(i, killed ? 0x7a2a22 : 0x5b4a3c);
+  SpriteRenderer.setAlpha(i, 0.9);
+}
+
+/** A body's tick: it goes little by little, and when nothing is left it feeds the soil. */
+function rot(i, s) {
+  const { flesh, mass } = AnimalState;
+  flesh[i] -= R.rots * mass[i] * s;
+  if (flesh[i] > 0) return;
+  const plot = plotAt(Transform.x[i], Transform.y[i]);
+  if (plot >= 0) feed(plot, R.carcass, (Time.simNowMs / 1000) | 0);
+  Census.bodies.add(-1);
+  Animal.despawn(i);
+}
 
 /** The nearest on its list that looks for a mate too and is of its species, or -1. */
 function mateOf(i, x, y, rows, row, end) {
@@ -318,7 +452,7 @@ function mateOf(i, x, y, rows, row, end) {
     const j = rows[row + n];
     if (j < Animal.startIndex || j >= Animal.endIndex || wants[j] === 0 || Transform.active[j] === 0) continue;
     const d2 = far2(Transform.x[j] - x, Transform.y[j] - y);
-    if (d2 < best && apart(Genomes.animals, genesOf(i), Genomes.animals, genesOf(j), ANIMAL_GENES) < GENE_RULES.species) {
+    if (d2 < best && sameSpecies(i, j)) {
       best = d2;
       mate = j;
     }
