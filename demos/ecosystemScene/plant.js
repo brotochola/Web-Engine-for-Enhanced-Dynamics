@@ -8,15 +8,13 @@
 import { Census } from './census.js';
 import { WORLD } from './land.js';
 import { MAX_PLANTS } from './params.js';
+import { kindAt } from './plantKinds.js';
 import { ANIMAL_RULES, PLANT_RULES } from './rules.js';
 import { PLOT_SIDE, feed, leavePlot, plotAt, richness, setSpent, spentAt, takePlot } from './soil.js';
 
 const { GameObject, Component, SpriteRenderer, Time, Transform, rng } = WEED;
 
 const TICK_EVERY = 200;
-/** px across, full grown. */
-const LEAST_SIZE = 9;
-const MORE_SIZE = 7;
 /** Life a second: what the best fresh soil gives, and what living costs; and the share of its plot a full-grown one spends. */
 const GROWS = 1 / PLANT_RULES.growsIn;
 const LIVING = 1 / PLANT_RULES.starvesIn;
@@ -46,16 +44,17 @@ export class Plant extends GameObject {
   /** Whoever spawns one has taken its plot already (sow). */
   static onSpawned(i, { life = SEED_LIFE } = {}) {
     const plot = plotAt(Transform.x[i], Transform.y[i]);
-    const soil = richness(plot);
     PlantState.plot[i] = plot;
     PlantState.life[i] = life;
     PlantState.needs[i] = 0.55 + rng() * 0.9;
-    SpriteRenderer.setSprite(i, '_whiteCircle_64x64');
-    SpriteRenderer.setDisplaySize(i, LEAST_SIZE + soil * MORE_SIZE);
-    PlantState.full[i] = SpriteRenderer.scaleX[i];
-    // From straw to a deep green.
-    const green = Math.round(150 - soil * 45 + rng() * 25);
-    SpriteRenderer.setTint(i, (Math.round(130 - soil * 100) << 16) | (green << 8) | 40);
+    const { pictures, scale, foot, tint } = kindAt(Transform.x[i], Transform.y[i], rng());
+    const full = scale * (0.85 + rng() * 0.3);
+    PlantState.full[i] = full;
+    SpriteRenderer.setSprite(i, pictures[(rng() * pictures.length) | 0]);
+    SpriteRenderer.setAnchor(i, 0.5, foot);
+    SpriteRenderer.setScale(i, full);
+    SpriteRenderer.setFlip(i, rng() < 0.5);
+    SpriteRenderer.setTint(i, tint);
     draw(i, life);
   }
 
@@ -151,7 +150,7 @@ export function bitePlant(i, bite) {
   return got;
 }
 
-/** Shows its life: the circle's area goes with it. */
+/** Shows its life by its size. */
 function draw(i, life) {
   const scale = life > 0 ? PlantState.full[i] * (0.2 + 0.8 * Math.sqrt(life)) : 0;
   SpriteRenderer.scaleX[i] = scale;

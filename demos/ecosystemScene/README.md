@@ -45,3 +45,9 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 - **Keeping apart**: an animal looks at where it and each neighbour will be at its next tick. If they would stand too close it
   gives half of the way, and the neighbour the other half. It is not solid as bodies are: some still touch in passing.
 - **The counts** (`census.js`) are mailboxes any worker adds to; the averages on the panel (`hud.js`) come from a sample.
+
+## Art
+
+The corn is Cops & Crops' (`demos/survivorsScene/img`). `img/` holds single pictures cut from sheets in `demos/img/objetos`: the
+wheat and the tuft from `gandalfhardcore_platformer`, the sunflowers from `cainos_village_props` (their credits are in
+`demos/img/objetos/credits`). Which one a plant wears goes by the rain and the warmth where it sprouts (`plantKinds.js`).
