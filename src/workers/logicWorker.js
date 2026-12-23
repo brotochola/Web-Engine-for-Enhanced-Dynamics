@@ -2358,8 +2358,11 @@ class LogicWorker extends AbstractWorker {
     let buckets = typeInfo._buckets;
     let counts = typeInfo._bucketCounts;
     if (!buckets || typeInfo._bucketInterval !== interval || cap > typeInfo._bucketCap) {
+      // A type's ids are contiguous, so a phase has at most one in `interval` of the pool's: that is a bucket's length
+      // (each was the pool's: 200 buckets of a pool of 200 000 reserved 153 MB in every logic worker).
+      const length = Math.ceil(cap / interval);
       buckets = new Array(interval);
-      for (let b = 0; b < interval; b++) buckets[b] = new (EntityIdArray())(cap);
+      for (let b = 0; b < interval; b++) buckets[b] = new (EntityIdArray())(length);
       counts = new Int32Array(interval);
       typeInfo._buckets = buckets;
       typeInfo._bucketCounts = counts;
@@ -2375,6 +2378,10 @@ class LogicWorker extends AbstractWorker {
       buckets[phase][n] = id;
       counts[phase] = n + 1;
     }
+    // A worker other than logic0 may walk the list while logic0 moves its rows, and meet an id twice: no count past a
+    // bucket's end (the list's version moves after the edit, and the buckets are built again).
+    const room = buckets[0].length;
+    for (let b = 0; b < interval; b++) counts[b] = Math.min(counts[b], room);
   }
 
   /**
