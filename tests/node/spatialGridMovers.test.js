@@ -76,8 +76,9 @@ test('the grid rewritten for what changed is the full rebuild, byte for byte (fi
   assert.ok(forced.overfull > 0, 'some cell held more entities than its cap');
 });
 
-// E-266: without a physics worker the rewrite finds what changed by comparing each collider's bounds with the ones
-// its cells were written from; the same world, its poses changed by the script, no list bound or published.
+// E-266: without a physics worker the rewrite finds what changed itself: the entities that no longer cover the cells they
+// were binned in, and the pose of the ones that do. The same world, its poses changed by the script, no list bound or
+// published.
 test('without a physics list the rewrite finds what changed itself, byte for byte (fixed, timed and forced)', async () => {
   const [base, auto, forced, timed] = await Promise.all([
     run({ mode: OFF, noPhysics: true }),
@@ -98,19 +99,47 @@ test('without a physics list the rewrite finds what changed itself, byte for byt
   }
 });
 
+// Nearly everything moves every frame, a few px, so most entities stay in their cells and only their pose is due. The
+// world's events (spawns, reshapes, collider switches, NaN poses, full cells) run as before.
+test('a crowd that moves inside its cells is rewritten byte for byte (one to four workers, random worlds)', async () => {
+  const runs = [];
+  for (const [workers, speed, seed] of [[1, 4, 1], [2, 4, 2], [3, 1, 3], [4, 12, 4], [2, 400, 5]]) {
+    const world = { workers, speed, seed, share: 0.95, noPhysics: true };
+    runs.push(Promise.all([run({ ...world, mode: OFF }), run({ ...world, mode: AUTO }), run({ ...world, mode: FORCE })]).then((r) => [world, r]));
+  }
+  for (const [world, [base, auto, forced]] of await Promise.all(runs)) {
+    const name = `${world.workers} workers, ${world.speed} px`;
+    assert.equal(firstDiff(base, auto), -1, `${name}: auto differs from the full rebuild from frame ${firstDiff(base, auto)}`);
+    assert.equal(firstDiff(base, forced), -1, `${name}: forced differs from the full rebuild from frame ${firstDiff(base, forced)}`);
+    assert.deepEqual(forced.overflow, base.overflow, `${name}: the entries past the caps`);
+    const rewrites = forced.paths[0].reduce((sum, v) => sum + v, 0);
+    assert.ok(rewrites >= 50, `${name}: rewrote ${rewrites} of 90 frames`);
+    if (world.speed > 100) continue;
+    const due = forced.changed.flatMap((n, f) => (n < 0 ? [] : [n / forced.active[f]]));
+    assert.ok(due.reduce((sum, v) => sum + v, 0) / due.length < 0.15, `${name}: few entities had cell work`);
+  }
+});
+
+test('the same crowd listed by physics is rewritten byte for byte', async () => {
+  const world = { workers: 3, speed: 4, seed: 6, share: 0.95 };
+  const [base, forced] = await Promise.all([run({ ...world, mode: OFF }), run({ ...world, mode: FORCE })]);
+  assert.equal(firstDiff(base, forced), -1, `forced differs from the full rebuild from frame ${firstDiff(base, forced)}`);
+});
+
 const SCAN_MUTANTS = {
   identity: [],
   // Miss an entity that lost its collider.
-  lostCollider: [['let changed = colliderActive[i] === 0;', 'let changed = false;']],
-  // Compare the position only, so a turned box that keeps its centre is missed.
-  extent: [
-    [
-      '          (halfW !== bw ? halfW === halfW || bw === bw : halfW === 0 && 1 / halfW !== 1 / bw) ||\n          (halfH !== bh ? halfH === halfH || bh === bh : halfH === 0 && 1 / halfH !== 1 / bh);',
-      '          false;',
-    ],
-  ],
-  // Compare with ===, so 0 and -0 look alike.
-  signOfZero: [['(posX !== bx ? posX === posX || bx === bx : posX === 0 && 1 / posX !== 1 / bx)', '(posX !== bx && (posX === posX || bx === bx))']],
+  lostCollider: [['if (colliderActive[i] !== 0) {', 'if (true) {']],
+  // Compare the first cell only, so one that grew over more cells is missed.
+  extent: [['            (c1 < 0 ? 0 : c1 > maxCol ? maxCol : c1) === range[r4 + 1] &&\n', '']],
+  // Do not write the pose of an entity that kept its cells.
+  pose: [['              entityPosData[r4 + 1] = posY;\n', '']],
+  // Nor its new half extent.
+  halfExtent: [['              entityPosData[r4 + 2] = maxHalfExtent;\n', '']],
+  // Take one that comes to this worker's rows for another's still.
+  arrival: [['if (row > maxRowBB) {', 'if (true) {']],
+  // Miss a home row that changed owner while the cells stayed (a box over the edge of two workers' rows).
+  homeRow: [['ownsHome === ((s & MV_OWNED) !== 0)', 'true']],
 };
 
 test('a mutant of the scan is caught, the unedited variant is not', async () => {
@@ -149,19 +178,34 @@ const MUTANTS = {
   ownedList: [['if (ownedChanged) {', 'if (false) {']],
   // The home row from the double Y, not the float32 one findNeighbors reads back.
   homeRow: [['let homeRow = (Math.fround(posY) * invCellSize) | 0;', 'let homeRow = (posY * invCellSize) | 0;']],
+};
+// The entities without a collider, by _scanLoose.
+const LOOSE_MUTANTS = {
+  identity: [],
   // Compare a sprite's bin position with ===, so 0 and -0 look alike.
   signOfZero: [
     ['(px !== lx ? px === px || lx === lx : px === 0 && 1 / px !== 1 / lx)', '(px !== lx && (px === px || lx === lx))'],
   ],
   // Miss a sprite that gets a collider before physics lists its body.
-  looseCollider: [['        colliderActive[e] !== 0 ||\n', '']],
+  looseCollider: [['colliderActive[e] === 0 && ', '']],
+  // Miss one shown or hidden.
+  sprite: [['(spriteRendererActive[e] !== 0) === ((s & MV_SPRITE) !== 0)', 'true']],
+  // Take a NaN position's cell for cell 0.
+  nan: [['(s & MV_IN_GRID) !== 0 && px === px && py === py', '(s & MV_IN_GRID) !== 0']],
+  // Do not write the pose of one that kept its cell.
+  pose: [['                entityPosData[r4] = px;\n', '']],
+  // Take one that comes to this worker's rows for another's still.
+  arrival: [['if ((s & (MV_HERE | MV_OWNED)) === 0 && colliderActive[e] === 0) {', 'if ((s & (MV_HERE | MV_OWNED)) === 0) { continue;']],
+  // Miss one that changed column, or row.
+  column: [['(c < 0 ? 0 : c > maxCol ? maxCol : c) === range[r4]', 'true']],
+  row: [['row === range[r4 + 2] && ', '']],
 };
 
-test('a mutant of the rewrite is caught, the unedited variant is not', async () => {
-  const names = Object.keys(MUTANTS);
+for (const [method, mutants] of [['_rebuildMovedRows', MUTANTS], ['_scanLoose', LOOSE_MUTANTS]]) test(`a mutant of ${method} is caught, the unedited variant is not`, async () => {
+  const names = Object.keys(mutants);
   const [base, ...runs] = await Promise.all([
     run({ mode: OFF }),
-    ...names.map((name) => run({ mode: FORCE, patches: [{ method: '_rebuildMovedRows', edits: MUTANTS[name] }] })),
+    ...names.map((name) => run({ mode: FORCE, patches: [{ method, edits: mutants[name] }] })),
   ]);
   for (let m = 0; m < names.length; m++) {
     const diff = firstDiff(base, runs[m]);

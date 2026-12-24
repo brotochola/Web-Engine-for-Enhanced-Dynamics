@@ -121,7 +121,7 @@ const GRID_STEP_LATCH = 4; // a latch from the rebuild (the limit, a probe): an 
 const GRID_MOVERS_AUTO = 0; // by the moved count against the limit where the two paths' timed costs tie
 const GRID_MOVERS_OFF = 1; // the full rebuild every frame
 const GRID_MOVERS_FIXED = 3; // by the moved fraction alone (MOVERS_MAX_FRACTION): tests, whose path must not hang on a clock
-// E-266: _rebuildMovedRows' movedCount with no physics list: it compares every collider's bounds with the latch.
+// E-266: _rebuildMovedRows' movedCount with no physics list: it finds the colliders that moved itself.
 const MOVED_SCAN = -2;
 const GRID_MOVERS_FORCE = 2; // the movers path whenever its state allows (kernels, tests)
 // SpatialWorker._mvState bits: each entity as the grid holds it.
@@ -130,6 +130,7 @@ const MV_IN_GRID = 2; // binned, with the cell range in _mvRange
 const MV_OWNED = 4; // home row owned here: in _ownedEntityList
 const MV_LOOSE = 8; // no collider, so no physics list reports it: compared every frame
 const MV_SPRITE = 16; // a loose entity's SpriteRenderer.active when it was binned
+const MV_HERE = 32; // covers a row owned here, so its pose is this worker's to write
 // E-200: a typed list comes this many logic frames before its tick. Logic publishes the frame it ticks as it
 // starts, before or after this worker reads it on the same vsync; two frames ahead is before the tick either way.
 const TYPED_NEIGHBOR_LEAD = 2;
@@ -395,6 +396,8 @@ class SpatialWorker extends AbstractWorker {
     this._mvLoosePos = new Float64Array(0);
     this._mvLoose = new Int32Array(0);
     this._mvLooseCount = 0;
+    /** Entities the frame's scans gave a new pose inside their cells (_scanLoose, _scanColliderBounds). */
+    this._mvPosed = 0;
     /** The active list the state was built from, [count, ids…], and the next one. */
     this._mvActive = new Int32Array(0);
     this._mvActiveNext = new Int32Array(0);
@@ -407,7 +410,6 @@ class SpatialWorker extends AbstractWorker {
     // Per cell:
     /** Entities that cover the cell, uncapped (the cell holds the first maxEntitiesPerCell). */
     this._mvTrue = new Int32Array(0);
-    this._mvBounds = new Float64Array(0);
     this._mvLeaves = new Int32Array(0);
     this._mvCellMark = new Uint8Array(0);
     this._mvTouched = new Int32Array(0);
@@ -1231,7 +1233,8 @@ class SpatialWorker extends AbstractWorker {
       this.rebuildOwnedRows();
       return;
     }
-    if (mode !== GRID_MOVERS_AUTO) {
+    // Without a physics worker (_colliderScan) no count comes before the scan: nothing to time per moved body.
+    if (mode !== GRID_MOVERS_AUTO || this._colliderScan !== null) {
       this._stepGrid(mode, activeData);
       return;
     }
@@ -1257,17 +1260,21 @@ class SpatialWorker extends AbstractWorker {
    */
   _stepGrid(mode, activeData) {
     const head = this._mvHead;
-    // E-266: no physics worker, so no moved list: the rewrite finds the colliders whose bounds are not the ones its
-    // cells were written from (_scanColliderBounds) instead of reading which bodies moved. With no list and no scan
-    // nothing says what moved: the full rebuild.
+    // E-266: no physics worker, so no moved list: the rewrite finds the colliders that no longer cover the cells they
+    // were binned in (_scanColliderBounds) instead of reading which bodies moved. With no list and no scan nothing says
+    // what moved: the full rebuild.
     const listed = readMovedBodiesHeader(head);
     const gen = listed ? head[0] : 0;
     const count = listed ? head[1] : 0;
     const seq = listed ? head[2] : 0;
-    const timed = mode === GRID_MOVERS_AUTO;
-    const auto = timed || mode === GRID_MOVERS_FIXED;
+    const scanned = this._colliderScan !== null;
+    const timed = mode === GRID_MOVERS_AUTO && !scanned;
+    const auto = mode === GRID_MOVERS_AUTO || mode === GRID_MOVERS_FIXED;
     const active = activeData[0];
-    const limit = timed ? this._moversLimit(active) : auto ? active * MOVERS_MAX_FRACTION : this.globalEntityCount;
+    // Without a physics worker each spatial worker counts the ones it owns: its share of the active ones is the measure.
+    const limit = timed
+      ? this._moversLimit(active)
+      : auto ? (active * MOVERS_MAX_FRACTION) / (scanned ? this.totalSpatialWorkers : 1) : this.globalEntityCount;
     let gaveUp = false;
     this._mvCount = count;
     if (timed) {
@@ -1408,7 +1415,6 @@ class SpatialWorker extends AbstractWorker {
     if (this._mvState.length === n && this._mvTrue.length === cells) return;
     this._mvState = new Uint8Array(n);
     this._mvRange = new Int32Array(n * 4);
-    this._mvBounds = new Float64Array(n * 4);
     this._mvLoosePos = new Float64Array(n * 2);
     this._mvLoose = new Int32Array(n);
     const scan = this._colliderScan;
@@ -1480,7 +1486,6 @@ class SpatialWorker extends AbstractWorker {
     const n = this.globalEntityCount;
     const state = this._mvState;
     const range = this._mvRange;
-    const bounds = this._mvBounds;
     const loosePos = this._mvLoosePos;
     const loose = this._mvLoose;
     let looseCount = 0;
@@ -1574,13 +1579,6 @@ class SpatialWorker extends AbstractWorker {
         if (countNoBody && !(rigidActive && rigidActive[i])) noBody++;
       }
       state[i] = s;
-      // E-266: what _scanColliderBounds compares with.
-      const b4 = i * 4;
-      bounds[b4] = posX;
-      bounds[b4 + 1] = posY;
-      bounds[b4 + 2] = halfW;
-      bounds[b4 + 3] = halfH;
-
       if (posX !== posX || posY !== posY) continue;
 
       const maxHalfExtent = halfW > halfH ? halfW : halfH;
@@ -1628,6 +1626,7 @@ class SpatialWorker extends AbstractWorker {
           entityPosData[baseIdx + 1] = posY;
           entityPosData[baseIdx + 2] = maxHalfExtent;
           wroteEntityPos = true;
+          state[i] = s | MV_IN_GRID | MV_HERE;
         }
 
         const rowBase = row * gridWidth;
@@ -1677,13 +1676,113 @@ class SpatialWorker extends AbstractWorker {
   }
 
   /**
-   * E-266. Without a physics worker nothing lists the bodies that moved: each present entity with a collider whose
-   * bounds differ from the ones its cells were written from (the latch, or its last rebin in step 4), bit for bit as
-   * step 3 compares a loose entity's position, or that lost its collider, joins the changed ones. Entities without a
-   * collider are step 3's. A copy of the bounds math, not a call (hot loops: R8).
+   * E-126. The entities without a collider, which no physics list reports, against where they were binned. One whose
+   * position changed inside its cell gets its pose here and no more: the cells list the ones that cover them, and that
+   * is as it was. One that left its cell or its row's owner, or whose sprite or collider changed, joins the changed ones.
+   * @param {number} nd the changed count so far
+   * @returns {number} the changed count
+   */
+  _scanLoose(nd) {
+    const state = this._mvState;
+    const dirty = this._mvDirty;
+    const dirtyIds = this._mvDirtyIds;
+    const loose = this._mvLoose;
+    const loosePos = this._mvLoosePos;
+    const range = this._mvRange;
+    const x = Transform.x;
+    const y = Transform.y;
+    const offsetX = Collider.offsetX;
+    const offsetY = Collider.offsetY;
+    const colliderActive = Collider.active;
+    const spriteRendererActive = SpriteRenderer.active;
+    const entityPosData = this.entityPosData;
+    const rowOwnership = this.rowOwnership;
+    const workerId = this.workerId;
+    const invCellSize = this.invCellSize;
+    const maxCol = this.gridWidth - 1;
+    const maxRow = this.gridHeight - 1;
+    const before = this._mvLooseCount;
+    let count = 0;
+    let posed = 0;
+    let poseChanged = this._poseChanged;
+    for (let k = 0; k < before; k++) {
+      const e = loose[k];
+      const s = state[e];
+      if ((s & MV_LOOSE) === 0) continue;
+      if (count !== k) loose[count] = e;
+      count++;
+      const py = y[e] + offsetY[e];
+      if ((s & (MV_HERE | MV_OWNED)) === 0 && colliderActive[e] === 0) {
+        // Another worker's when it was binned, and its rows' still (its cell's and the float32 Y's): nothing here says
+        // where it is, so nothing is due. Its state waits as it was: no row of it is this worker's, so the day it comes
+        // to one it has left its cell.
+        const r = (py * invCellSize) | 0;
+        const h = (Math.fround(py) * invCellSize) | 0;
+        if (
+          rowOwnership[r < 0 ? 0 : r > maxRow ? maxRow : r] !== workerId &&
+          rowOwnership[h < 0 ? 0 : h > maxRow ? maxRow : h] !== workerId
+        ) {
+          continue;
+        }
+      }
+      const px = x[e] + offsetX[e];
+      const lx = loosePos[e * 2];
+      const ly = loosePos[e * 2 + 1];
+      if (colliderActive[e] === 0 && (spriteRendererActive[e] !== 0) === ((s & MV_SPRITE) !== 0)) {
+        // Changed bits: two NaNs bin alike, 0 and -0 do not (the pose keeps the sign).
+        if (
+          !(px !== lx ? px === px || lx === lx : px === 0 && 1 / px !== 1 / lx) &&
+          !(py !== ly ? py === py || ly === ly : py === 0 && 1 / py !== 1 / ly)
+        ) {
+          continue;
+        }
+        if (dirty[e] !== 0) continue;
+        // A point in the grid (not NaN: that one's cell is no cell), in the cell it was in, its home row still this
+        // worker's or still not (the row of the float32 Y findNeighbors reads back).
+        if ((s & MV_IN_GRID) !== 0 && px === px && py === py) {
+          const r4 = e * 4;
+          const c = (px * invCellSize) | 0;
+          const r = (py * invCellSize) | 0;
+          const row = r < 0 ? 0 : r > maxRow ? maxRow : r;
+          if (row === range[r4 + 2] && (c < 0 ? 0 : c > maxCol ? maxCol : c) === range[r4]) {
+            const h = (Math.fround(py) * invCellSize) | 0;
+            const home = h < 0 ? 0 : h > maxRow ? maxRow : h;
+            if ((rowOwnership[home] === workerId) === ((s & MV_OWNED) !== 0)) {
+              posed++;
+              loosePos[e * 2] = px;
+              loosePos[e * 2 + 1] = py;
+              if ((s & MV_HERE) !== 0) {
+                // E-136, as in rebuildOwnedRows.
+                if (!poseChanged && (entityPosData[r4] !== Math.fround(px) || entityPosData[r4 + 1] !== Math.fround(py))) {
+                  poseChanged = true;
+                }
+                entityPosData[r4] = px;
+                entityPosData[r4 + 1] = py;
+              }
+              continue;
+            }
+          }
+        }
+      }
+      if (dirty[e] !== 0) continue;
+      dirty[e] = 1;
+      dirtyIds[nd++] = e;
+    }
+    this._mvLooseCount = count;
+    this._mvPosed = posed;
+    this._poseChanged = poseChanged;
+    return nd;
+  }
+
+  /**
+   * E-266. Without a physics worker nothing lists the bodies that moved: each present entity with a collider that covers
+   * other cells than the ones it was binned in, or that lost its collider, joins the changed ones; one that covers the
+   * same cells gets its pose here and no more, as in _scanLoose. Entities without a collider are _scanLoose's. A copy of
+   * the bounds math, not a call (hot loops: R8).
    * E-615: only the entities the kernel lists are worked out, the ones whose columns differ from its copy. The bounds come
-   * from that copy, so an entity found unchanged is unchanged until its columns differ from it again; one that changed
-   * stays listed until then (the rewrite reads the columns themselves, which another worker may have written since).
+   * from that copy, so an entity binned from it is right until its columns differ from it again; one that joins the
+   * changed ones stays listed until then (the rewrite reads the columns themselves, which another worker may have
+   * written since).
    * @param {number} nd the changed count so far
    * @param {number} limit past it the rewrite gives up, so the scan stops there
    * @returns {number} the changed count
@@ -1692,27 +1791,35 @@ class SpatialWorker extends AbstractWorker {
     const state = this._mvState;
     const dirty = this._mvDirty;
     const dirtyIds = this._mvDirtyIds;
-    const bounds = this._mvBounds;
+    const range = this._mvRange;
     const active = this._mvActive;
     const scan = this._colliderScan;
     const { x, y, offsetX, offsetY, radius, width: boxWidth, height: boxHeight, rotC, rotS } = scan.copies;
     const shapeType = scan.copies.shapeType;
     const colliderActive = scan.copies.active;
+    const entityPosData = this.entityPosData;
+    const rowOwnership = this.rowOwnership;
+    const workerId = this.workerId;
+    const invCellSize = this.invCellSize;
+    const maxCol = this.gridWidth - 1;
+    const maxRow = this.gridHeight - 1;
+    let posed = 0;
+    let poseChanged = this._poseChanged;
     // Binned this frame from the columns as step 4 reads them: they stay listed too.
     for (let d = 0; d < nd; d++) shapeType[dirtyIds[d]] |= COLLIDER_SCAN_MARK;
     const found = scan.scan(scan.tableByte, active.byteOffset + 4, active[0], scan.all ? 1 : 0);
     scan.all = false;
     const ids = scan.out;
-    for (let j = 0; j < found; j++) {
+    for (let j = 0; j < found && nd <= limit; j++) {
       const i = ids[j];
       if (dirty[i] !== 0) continue;
       const shape = shapeType[i] & ~COLLIDER_SCAN_MARK;
-      if ((state[i] & MV_LOOSE) !== 0) {
+      const s = state[i];
+      if ((s & MV_LOOSE) !== 0) {
         shapeType[i] = shape;
         continue;
       }
-      let changed = colliderActive[i] === 0;
-      if (!changed) {
+      if (colliderActive[i] !== 0) {
         let posX;
         let posY;
         let halfW = 0;
@@ -1750,26 +1857,64 @@ class SpatialWorker extends AbstractWorker {
           halfW = _boundsResult.halfW;
           halfH = _boundsResult.halfH;
         }
-        const b4 = i * 4;
-        const bx = bounds[b4];
-        const by = bounds[b4 + 1];
-        const bw = bounds[b4 + 2];
-        const bh = bounds[b4 + 3];
-        // Changed bits: two NaNs bin alike, 0 and -0 do not (the pose keeps the sign).
-        changed =
-          (posX !== bx ? posX === posX || bx === bx : posX === 0 && 1 / posX !== 1 / bx) ||
-          (posY !== by ? posY === posY || by === by : posY === 0 && 1 / posY !== 1 / by) ||
-          (halfW !== bw ? halfW === halfW || bw === bw : halfW === 0 && 1 / halfW !== 1 / bw) ||
-          (halfH !== bh ? halfH === halfH || bh === bh : halfH === 0 && 1 / halfH !== 1 / bh);
+        if (posX !== posX || posY !== posY) {
+          // In no cell, as it was: nothing holds its pose.
+          if ((s & MV_IN_GRID) === 0) {
+            shapeType[i] = shape;
+            continue;
+          }
+        } else if ((s & MV_IN_GRID) !== 0) {
+          const r4 = i * 4;
+          const c0 = ((posX - halfW) * invCellSize) | 0;
+          const c1 = ((posX + halfW) * invCellSize) | 0;
+          const r0 = ((posY - halfH) * invCellSize) | 0;
+          const r1 = ((posY + halfH) * invCellSize) | 0;
+          const minRow = r0 < 0 ? 0 : r0 > maxRow ? maxRow : r0;
+          const maxRowBB = r1 < 0 ? 0 : r1 > maxRow ? maxRow : r1;
+          const h = (Math.fround(posY) * invCellSize) | 0;
+          const ownsHome = rowOwnership[h < 0 ? 0 : h > maxRow ? maxRow : h] === workerId;
+          if ((s & (MV_HERE | MV_OWNED)) === 0 && !ownsHome) {
+            // Other workers' alone, as in _scanLoose.
+            let row = minRow;
+            while (row <= maxRowBB && rowOwnership[row] !== workerId) row++;
+            if (row > maxRowBB) {
+              shapeType[i] = shape;
+              continue;
+            }
+          }
+          if (
+            (c0 < 0 ? 0 : c0 > maxCol ? maxCol : c0) === range[r4] &&
+            (c1 < 0 ? 0 : c1 > maxCol ? maxCol : c1) === range[r4 + 1] &&
+            minRow === range[r4 + 2] &&
+            maxRowBB === range[r4 + 3] &&
+            ownsHome === ((s & MV_OWNED) !== 0)
+          ) {
+            if ((s & MV_HERE) !== 0) {
+              const maxHalfExtent = halfW > halfH ? halfW : halfH;
+              // E-136, as in rebuildOwnedRows. Compared for each one: after a latch the kernel lists the still ones too,
+              // and those did not move.
+              if (
+                entityPosData[r4] !== Math.fround(posX) ||
+                entityPosData[r4 + 1] !== Math.fround(posY) ||
+                entityPosData[r4 + 2] !== Math.fround(maxHalfExtent)
+              ) {
+                posed++;
+                poseChanged = true;
+              }
+              entityPosData[r4] = posX;
+              entityPosData[r4 + 1] = posY;
+              entityPosData[r4 + 2] = maxHalfExtent;
+            }
+            shapeType[i] = shape;
+            continue;
+          }
+        }
       }
-      if (changed) {
-        dirty[i] = 1;
-        dirtyIds[nd++] = i;
-        if (nd > limit) return nd;
-      } else {
-        shapeType[i] = shape;
-      }
+      dirty[i] = 1;
+      dirtyIds[nd++] = i;
     }
+    this._mvPosed += posed;
+    this._poseChanged = poseChanged;
     return nd;
   }
 
@@ -1780,10 +1925,12 @@ class SpatialWorker extends AbstractWorker {
    * count; the pose of an entity that covers an owned row; the owned list in active-list order.
    * The entities that changed: physics' list (bodies moved, teleported, created, destroyed or
    * reshaped), the active list's spawns and despawns (read when the query version or the count
-   * moved), and the entities without a collider whose bin position, sprite or collider changed.
+   * moved), the entities without a collider whose cell, sprite or collider changed (_scanLoose) and,
+   * without a physics list, the ones with a collider whose cells changed (_scanColliderBounds): the
+   * two scans write the pose of an entity that moved inside its cells, and leave it out.
    * @param {number} movedCount entries of physics' list to read (0: it has not published since)
    * @param {number} seq the sequence readMovedBodiesHeader returned with that count
-   * @param {number} limit more changed entities than this and the full rebuild is cheaper
+   * @param {number} limit more entities than this that changed or moved inside their cells, and the full rebuild is cheaper
    * @returns {boolean} false when the state is spent: the list copy was torn, the active list is not
    *   ascending, more changed than `limit`, a full cell loses an entity it holds (the one that takes
    *   its place is not known here), or the join list is full. The caller then rebuilds the grid,
@@ -1869,35 +2016,17 @@ class SpatialWorker extends AbstractWorker {
     const colliderActive = Collider.active;
     const spriteRendererActive = SpriteRenderer.active;
 
-    // 3. Entities without a collider, which no physics list reports: where they would bin now.
+    // 3. Entities without a collider, which no physics list reports: the ones whose cell work is due.
+    nd = this._scanLoose(nd);
+    // E-266: no physics list: the colliders whose cells changed (or that lost their collider).
+    if (movedCount === MOVED_SCAN) nd = this._scanColliderBounds(nd, limit);
+    // The ones that only got a pose count too. Left out of the limit (E-718), 100 000 walkers of 300 000 entities took 30 %
+    // off the grid's step, but the search after it cost more (a rebuild leaves the cells in the cache): no clear win with one
+    // spatial worker, a loss with two.
+    if (nd + this._mvPosed > limit) return false;
     const loose = this._mvLoose;
     const loosePos = this._mvLoosePos;
-    let looseCount = 0;
-    const looseBefore = this._mvLooseCount;
-    for (let k = 0; k < looseBefore; k++) {
-      const e = loose[k];
-      const s = state[e];
-      if ((s & MV_LOOSE) === 0) continue;
-      loose[looseCount++] = e;
-      if (dirty[e] !== 0) continue;
-      const px = x[e] + offsetX[e];
-      const py = y[e] + offsetY[e];
-      const lx = loosePos[e * 2];
-      const ly = loosePos[e * 2 + 1];
-      if (
-        colliderActive[e] !== 0 ||
-        (spriteRendererActive[e] !== 0) !== ((s & MV_SPRITE) !== 0) ||
-        // Changed bits: two NaNs bin alike, 0 and -0 do not (the pose keeps the sign).
-        (px !== lx ? px === px || lx === lx : px === 0 && 1 / px !== 1 / lx) ||
-        (py !== ly ? py === py || ly === ly : py === 0 && 1 / py !== 1 / ly)
-      ) {
-        dirty[e] = 1;
-        dirtyIds[nd++] = e;
-      }
-    }
-    // E-266: no physics list: the colliders whose bounds changed (or that lost their collider).
-    if (movedCount === MOVED_SCAN) nd = this._scanColliderBounds(nd, limit);
-    if (nd > limit) return false;
+    let looseCount = this._mvLooseCount;
 
     // 4. Each changed entity binned again: its pose, its state, and the owned cells it leaves and joins.
     const gridWidth = this.gridWidth;
@@ -1908,7 +2037,6 @@ class SpatialWorker extends AbstractWorker {
     const rowOwnership = this.rowOwnership;
     const entityPosData = this.entityPosData;
     const range = this._mvRange;
-    const bounds = this._mvBounds;
     const leaves = this._mvLeaves;
     const mark = this._mvCellMark;
     const touched = this._mvTouched;
@@ -1988,11 +2116,6 @@ class SpatialWorker extends AbstractWorker {
           if (spriteRendererActive[i]) ns |= MV_SPRITE;
           else binned = false;
         }
-        // E-266: what _scanColliderBounds compares with.
-        bounds[r4] = posX;
-        bounds[r4 + 1] = posY;
-        bounds[r4 + 2] = halfW;
-        bounds[r4 + 3] = halfH;
         if (binned) {
           if (posX === posX && posY === posY) {
             isIn = true;
@@ -2024,6 +2147,7 @@ class SpatialWorker extends AbstractWorker {
               entityPosData[r4] = posX;
               entityPosData[r4 + 1] = posY;
               entityPosData[r4 + 2] = maxHalfExtent;
+              ns |= MV_HERE;
               break;
             }
           }

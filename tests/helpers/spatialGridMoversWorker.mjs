@@ -30,7 +30,12 @@ import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
 import { COLLIDER_SCAN_MARK } from '../../src/workers/colliderScanClient.js';
 
 // noPhysics (E-266): no physics worker, so no moved list is bound or published; the poses change as before.
-const { mode, detailed = false, patches = null, frames = 90, noPhysics = false, retimeEvery = 0, probeEvery = 0 } = workerData;
+// speed: the px a frame between the fastest movers' two directions on each axis. share: above 0, the share of the bodies
+// awake on every frame (a crowd that all moves, most of it inside its cells at a low speed). workers, seed: the run's own.
+const {
+  mode, detailed = false, patches = null, frames = 90, noPhysics = false, retimeEvery = 0, probeEvery = 0,
+  speed = 60, share = 0, workers: workerCount = 3, seed = 0xe126,
+} = workerData;
 
 const N = 3000;
 const MAX_PER_CELL = 32;
@@ -66,13 +71,14 @@ const SCOPE = {
   MV_OWNED: 4,
   MV_LOOSE: 8,
   MV_SPRITE: 16,
+  MV_HERE: 32,
   MOVED_SCAN: -2,
   COLLIDER_SCAN_MARK,
 };
 
 const k = await setupSpatialKernel({
   n: N,
-  workers: 3,
+  workers: workerCount,
   spatial: CFG,
   publishMemory: 'product',
   wasm: {},
@@ -105,7 +111,7 @@ for (const w of workers) {
 // lowest ids, these. Ids 128-159 (32, the cap) sit in cell (12, 5), which entities passing through
 // push over the cap and back. Ids under 160 sleep and stay put unless an event below moves them;
 // the others have higher ids, so a full cell does not hold them.
-const rng = mulberry32(0xe126);
+const rng = mulberry32(seed);
 const W = CFG.worldWidth;
 const H = CFG.worldHeight;
 const vx = new Float32Array(N);
@@ -173,8 +179,8 @@ function setKind(i) {
     }
   } else if (kind === 8) Collider.shapeType[i] = ShapeType.Chain;
   else Collider.shapeType[i] = ShapeType.Circle;
-  vx[i] = (rng() - 0.5) * 60;
-  vy[i] = (rng() - 0.5) * 60;
+  vx[i] = (rng() - 0.5) * speed;
+  vy[i] = (rng() - 0.5) * speed;
 }
 
 for (let i = 0; i < N; i++) {
@@ -196,6 +202,7 @@ writeActiveList();
 
 /** Share of the bodies awake, by frame: low, high (the full rebuild in auto), low, half, low. */
 function awakeShare(f) {
+  if (share > 0) return share;
   if (f < 15) return 0.05;
   if (f < 25) return 0.7;
   if (f < 45) return 0.04;
@@ -416,6 +423,8 @@ function frameWorld(f) {
       SpriteRenderer.active[i] = SpriteRenderer.active[i] ? 0 : 1;
     }
   }
+  // In the first column before it: NaN * invCellSize | 0 is 0, a cell that is not its own.
+  if (f === 29) Transform.x[21] = 60;
   if (f === 31) Transform.x[21] = NaN;
   if (f === 36) Transform.x[21] = 700;
   // A sprite whose position becomes -0 + -0: the same bin, a different pose.
@@ -480,10 +489,26 @@ let overfull = 0;
 // N-325: each frame's entries past the cap, as the workers count them, and from the movers state where it is seeded.
 const overflow = [];
 const overflowFromTrue = [];
+// Each frame's entities that joined worker 0's changed ones (their cells' work was due), and the active ones.
+const changed = [];
+const active = [];
+if (typeof workers[0]._rebuildMovedRows === 'function') {
+  const rewrite = workers[0]._rebuildMovedRows;
+  let ids = null;
+  workers[0]._rebuildMovedRows = function (...args) {
+    // Every changed id is written into the list once, from its start.
+    ids = this._mvDirtyIds.fill(-1);
+    const held = rewrite.apply(this, args);
+    if (held) changed[changed.length - 1] = ids.indexOf(-1);
+    return held;
+  };
+}
 for (let f = 0; f < frames; f++) {
   frameWorld(f);
   // A publish in progress while the spatial workers read the header.
   if (f === 50) Atomics.add(movedHeader, HDR_SEQ, 1);
+  changed.push(-1);
+  active.push(activeList[0]);
   for (const w of workers) w.update(16.67, 1, false);
   if (f === 50) Atomics.sub(movedHeader, HDR_SEQ, 1);
   sums.push(checksum());
@@ -520,5 +545,5 @@ const overflowLast = statWorker._cellOverflow;
 let noBody = 0;
 for (const w of workers) noBody += w._noBodyCount;
 parentPort.postMessage({
-  sums, paths, overfull, noBody, maxPerCell: Grid.maxEntitiesPerCell, overflow, overflowFromTrue, overflowStat, overflowLast,
+  sums, paths, changed, active, overfull, noBody, maxPerCell: Grid.maxEntitiesPerCell, overflow, overflowFromTrue, overflowStat, overflowLast,
 });
