@@ -11,7 +11,6 @@ import { Transform } from '../../src/components/transform.js';
 import {
   bindStaticSceneryGen,
   bindStaticTypes,
-  staticSceneryChanged,
   staticSceneryChangedAt,
   staticSceneryGen,
 } from '../../src/core/staticScenery.js';
@@ -145,7 +144,7 @@ test('static scenery through the grid leaves the collectors as the linear cull d
     };
     bindStaticSceneryGen(genSab);
     bindStaticTypes(CLASSES);
-    staticSceneryChanged();
+    Atomics.add(new Int32Array(genSab), 0, 1);
 
     // The length of the walk the grid gave the collect, -1 when the collect walked the published list.
     let walked = -1;

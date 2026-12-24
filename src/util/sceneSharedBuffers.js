@@ -105,7 +105,7 @@ import {
   BODY_DIRTY,
   bindBodySyncBuffers,
 } from '../box2d/box2dBodySync.js';
-import { bindStaticSceneryGen, bindStaticTypes } from '../core/staticScenery.js';
+import { bindStaticSceneryGen, bindStaticTypes, staticSceneryBytes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
 import { createListUpdateRings } from './listUpdateRing.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
@@ -1208,8 +1208,9 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   buffers.bodyDirtyWords = new SharedArrayBuffer(dirtyWordCount * 4);
   buffers.bodyGeneration = new SharedArrayBuffer(totalEntityCount * 4);
   buffers.bodyGenEpoch = new SharedArrayBuffer(4);
-  // E-127: moved when static scenery spawns, despawns or changes; pre-render bins it again then.
-  buffers.staticSceneryGen = new SharedArrayBuffer(4);
+  // E-127: moved when static scenery spawns, despawns or changes; pre-render bins it again then. E-720: and, by blocks of
+  // ids, for the spatial workers.
+  buffers.staticSceneryGen = new SharedArrayBuffer(staticSceneryBytes(registeredClasses, totalEntityCount));
   bindStaticSceneryGen(buffers.staticSceneryGen);
   bindStaticTypes(registeredClasses);
   const bodySync = bindBodySyncBuffers(buffers);
