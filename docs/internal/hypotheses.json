@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-24",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -33627,6 +33627,64 @@
       ],
       "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
       "next": "A test variant wasm/test/spatialGatherReject4.c timed against the shipped kernel (Node and Chrome, dense and Boids-like cases); no change in src/."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3081"
+      ],
+      "result": "100 000 walkers + 200 000 still, one spatial worker: REBUILD_MS 9.21 -> 6.12 (-30.3 %, 0/8 worse), spatial 20.64 -> 18.65 ms (-6.9 %, 3/8 worse); past 0.8 % changing cell +23 %, with two spatial workers +31 %.",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "dropped",
+      "id": "E-718",
+      "title": "A frame where many entities move inside their cells rebuilds the whole spatial grid: the limit counts any changed pose, not the entities whose cells changed (100 000 walkers of 300 000 entities: 0.97 % change cell)",
+      "aliases": [
+        "cell changes",
+        "slow movers",
+        "pose-only movers"
+      ],
+      "statusText": "Filed 2026-12-23 from the ecosystem demo (the owner asked for it).",
+      "next": "Nothing pending: the search after a rewrite finds the cells cold. E-720 takes the same scenes from the other side."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3082"
+      ],
+      "result": "Kernel -15.4 to -33.9 % on slow movers, a tie on fast ones; slowMoversStressScene ?movers=20000&still=200000 spatial 8.80 -> 7.99 ms (-4.8 %, 0/4 worse; an earlier build -8.1 %, 0/6).",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "kept",
+      "id": "E-719",
+      "title": "The spatial grid rewrite does the cell work of every entity that moved, also of the ones that still cover the same cells",
+      "aliases": [
+        "pose alone",
+        "same cells"
+      ],
+      "statusText": "What was left of E-718.",
+      "next": "Boids on the PC: physics read +14 % (4/4) in one sitting on 2 shared cores, with no change that reaches it."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3083"
+      ],
+      "result": "Ceiling (stubs): grid + search -28.9 to -32.3 % with 100 000 walkers + 200 000 still, -47.3 to -63.0 % with 20 000 + 200 000, against the full rebuild, one spatial worker.",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "open",
+      "id": "E-720",
+      "title": "The spatial worker looks at every still entity on every frame: types that declare static isStatic binned once, in a part of the grid of their own",
+      "aliases": [
+        "isStatic spatial",
+        "static scenery grid"
+      ],
+      "statusText": "Filed 2026-12-24 from E-718. E-127 did it for the cull of pre-render.",
+      "next": "Read the ceiling with two spatial workers first (the demo's count on 8 cores or more). Then: the static ones' bins kept apart and merged by id when a cell is read or written, made again when staticScenery's counter moves."
     }
   ],
   "records": [
@@ -62289,6 +62347,41 @@
       "commits": [
         "72021b2e"
       ]
+    },
+    {
+      "id": "R-3081",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-718 dropped: counting only the entities that change cell takes 30 % off the grid step, but the search gives part back: spatial -6.9 %, worse in 3 pairs of 8, and +31 % with two workers",
+      "verdict": "dropped",
+      "text": "**dropped: an entity that stays in its cells left out of the rewrite's limit.** 2026-12-23 and 24, a Linux box with 2 shared vCPUs (Xeon 2.3 GHz) and no GPU, Chrome headless, `--no-draw`, `--src`, detailed stats on, 8 s of warm-up and 8 s measured, worktrees, ABAB. Another task used the machine now and then: runs it disturbed were repeated.\n\n**The idea.** The grid is rewritten for what changed (E-126, E-266) or rebuilt whole past a share of moved entities, and \"moved\" is any bit of the pose. A walker at 35 px/s crosses a 128 px cell's edge on about 0.6 % of its frames. So: write the pose alone of the ones that stay in their cells, and count only the others.\n\n**Tried before?** No. Its neighbours are E-126 (the rewrite, kept), E-266 (the rewrite without a physics list, kept), E-503 (its limit by timed costs, kept) and \"Neighbors dirty cells only\" (R-0138, dropped: the neighbour lists, not the grid).\n\n**Premise: held.** slowMoversStressScene (58ecee12), 100 000 walkers and 200 000 still sprites, physics off, one spatial worker: 100 000 poses change a frame and 930 to 970 cell ranges (0.93 to 0.97 %, two logic frames a spatial frame), limit 60 000, 0 rewrites in 120 frames. With 20 000 walkers: about 19 700 and 116, and the rewrite already runs on every frame.\n\n**What it gave** (the last build, 71bd0c53, never merged: a crowd of any size while at most 0.5 % of the grid's entities changed cell, one spatial worker only), against main (64b53e85):\n\n| 100 000 walkers + 200 000 still, 8 pairs | main | rewrite | paired |\n| --- | --- | --- | --- |\n| REBUILD_MS | 9.21 | 6.12 | -30.3 %, worse 0/8 |\n| NEIGHBOR_MS | 11.90 | 12.76 | +5.8 %, worse 6/8 |\n| spatial STEP_MS | 20.64 | 18.65 | -6.9 %, **worse 3/8**, cv 9/8 % |\n\nAn A/A of the scene read spatial +4.5 % (3/4). Earlier builds with the same rewrite read -22.1 % and -12.7 % (4 pairs each, worse 0/4); the last one, on 8 pairs, misses the 75 % of pairs a keep needs.\n\n**Why.** A full rebuild leaves the cells in the cache for the search that follows; after a rewrite that search costs more. Both paths alternated in one page (50 frames each), grid + search: -6.2 % at 0.3 % of the entities changing cell (12 of 37 turns worse), **+23.2 % at 0.8 %** (150 px/s, 17/17 worse), +40.6 % and +45.8 % at 300 and 450 px/s. **With two spatial workers, +31.4 % at the slow speed** (21/22 worse; three workers +19.3 %): each rebuilds a part of the cells while its scan still reads every entity.\n\n**A rule by the frames' own times** (leave the rewrite when it costs over 75 % of a rebuild) was built and dropped too: it left the rewrite in the 20 000-walker scene where main keeps it, spatial +17.4 % (6/6 worse).\n\nWhat stays of the work is E-719 (the rewrite itself, cheaper).",
+      "commits": [
+        "58ecee12",
+        "0bd3d955"
+      ]
+    },
+    {
+      "id": "R-3082",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-719 kept: the grid rewrite gives an entity that stays in its cells its pose alone: kernel -15 to -34 %, spatial -4.8 % with 20 000 walkers among 200 000 still sprites",
+      "verdict": "kept",
+      "text": "**kept: in the rewrite, an entity that stays in its cells gets its pose and nothing else.** 2026-12-24, 75dd8e71 (no physics worker: the scans write the pose) and 6bfe25d5 (physics' moved list: a way out once the pose is written). Same machine and protocol as R-3081. When the grid is rewritten or rebuilt is main's rule: the ones that only got a pose count against the limit too.\n\n**Kernel** (the real worker's grid step, main's rewrite against this one, 40 alternated turns in one process, same bytes; a second copy of main read -0.7 to +8.8 %):\n\n| world | main | now | |\n| --- | --- | --- | --- |\n| 20 000 slow of 220 000 points, no physics | 3.04 ms | 2.48 | -15.4 %, 39/40 |\n| the same, the movers with circle colliders | 3.06 | 2.29 | -23.9 %, 40/40 |\n| the same points at 3 000 to 7 680 px/s | 9.07 | 8.85 | -1.7 %, 25/40: a tie |\n| 6 000 slow of 30 000, physics' list | 0.21 | 0.14 | -33.9 %, 40/40 |\n| the same at 3 000 to 7 680 px/s | 0.78 | 0.77 | -1.0 %: a tie |\n\n**Scene**, slowMoversStressScene `?movers=20000&still=200000` (both sides rewrite on every frame): spatial **8.80 -> 7.99 ms, -4.8 %, worse 0/4**, REBUILD_MS 4.39 -> 3.68 (-13.5 %, 0/4), NEIGHBOR_MS +1.6 %. An earlier build with the same rewrite: 8.11 -> 7.46 ms, -8.1 %, worse 0/6. A small win: the scene's A/A read 4.5 %.\n\n**Guards.** stationarySpatialWide (two workers): -4.8 %, 2/4, neutral. The slow scene with two workers: -4.1 %, 1/4, both sides rebuild, neutral. Predator (6 pairs, the same physics path): spatial -0.6 %, 3/6. movedBodiesStill at 25 % moving says nothing: E-503's timed choice landed on either path on both sides. Boids at 20 000, which always rebuilds in full, read spatial +4.0 % and +6.0 % in two sittings, and its A/A -8.1 %; at 55 000 +2.5 % (2/4). **Open:** in that last sitting physics read 5.96 -> 6.53 ms, +14.0 %, 4/4. No change here reaches the physics worker and four of this machine's workers share two cores, but it was not explained: run Boids on the PC.\n\n**Exact.** spatialGridMovers.test.js: a crowd inside its cells, one to four workers, five random worlds without physics and one with its list, byte for byte against the full rebuild; 11 new mutants caught between the two scans and the rewrite. colliderScan.test.js: the pose, the generation, a write that lands between the kernel's read and the pose. That test caught a defect before it shipped: after a latch the kernel lists every collider, and counting the still ones as moved kept two workers off the rewrite. Node 5 398 pass, 7 skipped; demos 272.\n\n32 bytes an entity and spatial worker less (the latched bounds are gone).",
+      "commits": [
+        "75dd8e71",
+        "6bfe25d5"
+      ]
+    },
+    {
+      "id": "R-3083",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-720, the ceiling: still entities out of the spatial passes would take 29 to 63 % off grid and search in slowMoversStressScene",
+      "verdict": "note",
+      "text": "**note: the ceiling of leaving still entities out of the spatial worker's per-frame passes.** 2026-12-23, throwaway stubs (never committed), one spatial worker, slowMoversStressScene, the full rebuild and the stub alternated in one page every 50 frames; same machine as R-3081. The stub does not check the entities with no visualRange for a move, which is not correct for sprites that do move: it reads a ceiling only.\n\n| grid + search | 100 000 walkers + 200 000 still | 20 000 + 200 000 |\n| --- | --- | --- |\n| the still ones out of the scan for movers | 27.16 -> 19.23 ms, -28.9 % (0/27 worse) | 12.23 -> 6.50 ms, -47.3 % (0/42) |\n| and out of the search's owned list | 27.59 -> 18.34 ms, -32.3 % (0/27) | 15.77 -> 5.76 ms, -63.0 % (0/37) |\n\nBoth against the full rebuild, not against the rewrite main already takes with 20 000 walkers (that one, in the same kind of run, read -35.8 %). E-718 without this read -6.2 % on the first mix. So for a world of many still things the cost is looking at them, and the type's `static isStatic`, which pre-render reads already (E-127), says which not to look at. Not measured: two spatial workers, where E-718 lost."
     }
   ],
   "leads": [
