@@ -12,11 +12,13 @@
  * `?order=curve` (default): ids go up along a Z-order curve, so entities near each other are near in memory;
  * `?order=random`: ids strewn over the world.
  * `?spatial=<n>` (default 1): spatial workers.
+ * `?static=1`: the still ones' type declares `static isStatic = true` (static scenery); default 0.
+ * `?churn=<n>` (default 0): so many still ones die each second, and as many are born at random places.
  *
  * Primary: spatial STEP_MS (REBUILD_MS is the grid's step, with detailed stats). GRID_MOVERS: the share of frames whose
  * grid was rewritten for what changed.
  */
-import { SlowMover, StillThing } from './slowMovers/slowMovers.js';
+import { Churn, SlowMover, StillThing } from './slowMovers/slowMovers.js';
 
 const { Scene, Camera } = WEED;
 
@@ -35,12 +37,13 @@ const CELL = param('cell', 128, 8, 4096);
 const WORLD = Math.round(param('world', 32_768, 1024, 131_072));
 const SIGHT = param('sight', 100, 0, 1000);
 const SPATIAL = Math.round(param('spatial', 1, 1, 8));
+const CHURN = param('churn', 0, 0, 100_000);
 const RANDOM_ORDER = (WEED.params?.get('order') ?? 'curve') === 'random';
 
 export const stressSceneConfig = {
   requested: {
     movers: MOVERS, still: STILL, slow: SLOW, fast: FAST, radius: RADIUS, cell: CELL, world: WORLD, sight: SIGHT,
-    spatial: SPATIAL, order: RANDOM_ORDER ? 'random' : 'curve',
+    spatial: SPATIAL, static: StillThing.isStatic ? 1 : 0, churn: CHURN, order: RANDOM_ORDER ? 'random' : 'curve',
   },
 };
 
@@ -77,8 +80,9 @@ export class SlowMoversStressScene extends Scene {
   static assets = { textures: { ball: '/demos/img/bola.png' } };
 
   static entities = [
-    [StillThing, STILL],
+    [StillThing, STILL + (CHURN > 0 ? 1024 : 0)],
     [SlowMover, MOVERS],
+    [Churn, 1],
   ];
 
   create() {
@@ -88,6 +92,7 @@ export class SlowMoversStressScene extends Scene {
       const speed = SLOW + this.rng() * (FAST - SLOW);
       return { vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, sight: SIGHT, radius: RADIUS };
     });
+    if (CHURN > 0) Churn.spawn({ rate: CHURN });
     Camera.centerOn(WORLD / 2, WORLD / 2);
     Camera.setZoom(1);
   }
