@@ -172,6 +172,8 @@ const MUTANTS = {
   overflow: [[OVERFLOW_ANCHOR, 'if (total <= maxPerCell && heldLeaves !== leaves[cell]) return false;']],
   // Do not count the entities that join a cell, so a cell over its cap looks complete.
   trueCount: [['const nextTotal = total - leaves[cell] + joins;', 'const nextTotal = total - leaves[cell];']],
+  // Leave out one whose home row changed owner while its cells stayed.
+  sameCells: [['        s === (ns | MV_IN_GRID)\n', '        true\n']],
   // Append a cell's joins in the order they came, not by id.
   joinOrder: [['while (at >= 0 && joinId[at] < i) {', 'while (false) {']],
   // Keep the owned list when an entity enters or leaves it.

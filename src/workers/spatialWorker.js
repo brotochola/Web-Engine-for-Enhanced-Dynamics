@@ -2154,6 +2154,19 @@ class SpatialWorker extends AbstractWorker {
         }
       }
 
+      // The cells it was in, and still or still not this worker's: only its pose was due.
+      if (
+        wasIn &&
+        isIn &&
+        minCol === oMinCol &&
+        maxColBB === oMaxCol &&
+        minRow === oMinRow &&
+        maxRowBB === oMaxRow &&
+        s === (ns | MV_IN_GRID)
+      ) {
+        continue;
+      }
+
       // Owned cells it covered and no longer covers.
       if (wasIn) {
         for (let row = oMinRow; row <= oMaxRow; row++) {
