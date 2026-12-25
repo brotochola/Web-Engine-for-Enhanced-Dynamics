@@ -33632,7 +33632,8 @@
       "date": "2026-12-23",
       "refs": [],
       "records": [
-        "R-3079"
+        "R-3079",
+        "R-3086"
       ],
       "result": "a bucket holds ceil(pool / tickInterval) ids: 153 -> 0.8 MB reserved a logic worker (200 000 on 200); resident memory unchanged",
       "kind": "bug",
@@ -33650,7 +33651,8 @@
       "date": "2026-12-23",
       "refs": [],
       "records": [
-        "R-3080"
+        "R-3080",
+        "R-3086"
       ],
       "result": "tickBucketChurnScene ?logic=2: logic1 1.512 -> 0.341 ms (-79 %), logic0 -37 %; at 700 000 7.873 -> 0.530 (-93 %), logic0 -33 %; short intervals and sparse pools as before",
       "kind": "speed",
@@ -33709,7 +33711,8 @@
       "refs": [],
       "records": [
         "R-3083",
-        "R-3084"
+        "R-3084",
+        "R-3087"
       ],
       "result": "slowMoversStressScene ?static=1, 20 000 walkers + 200 000 still: spatial 7.84 -> 3.65 ms (-53.5 %), with 300 births and deaths a second 9.15 -> 4.94 (-45.0 %), two spatial workers 8.83 -> 2.64 (-70.3 %), 0/4 worse each; the ecosystem demo 20.68 -> 4.31 (-80.0 %), its pre-render 8.50 -> 16.67.",
       "kind": "speed",
@@ -62483,6 +62486,33 @@
       "title": "E-721, the premise: a birth or a death of a static entity makes pre-render bin them all: 0.4 -> 14 ms with 200 000 and 300 of each a second",
       "verdict": "note",
       "text": "**note: with static entities born and dying, pre-render bins all of them again on every frame.** 2026-12-24, main 64b53e85's src, same machine as R-3084.\n\n`StaticSceneryGrid.build` runs whenever the one counter of staticScenery.js moved (preRenderWorker.js), and it walks the whole pools of the static types three times. slowMoversStressScene (1dab1b24), 20 000 walkers + 200 000 still sprites, pre-render STEP_MS, two runs each:\n\n| births and deaths a second | `static=0` | `static=1` |\n| --- | --- | --- |\n| none | 0.94, 0.91 | 0.40, 0.41 |\n| 30 and 30 | not run | 6.09, 7.55 |\n| 300 and 300 | 1.54, 1.50 | **14.55, 13.97** |\n\nIn the ecosystem demo with 200 000 plants declared `isStatic`: 8.50 -> 16.67 ms (4/4 pairs), a whole frame at 60 Hz. The flag that takes 80 % off spatial there doubles pre-render."
+    },
+    {
+      "id": "R-3086",
+      "date": "2026-12-24",
+      "time": "20:34",
+      "timeFrom": "recorded",
+      "title": "E-717 and N-725 on the owner's PC: tickBucketChurnScene logic0 -37 %, logic1 -92 %; the ecosystem demo's logic -21 %; private committed memory -43 % at 200 000 on Windows",
+      "verdict": "kept",
+      "text": "**kept, confirmed on the owner's PC (PR 69, 98919097).** 2026-12-24, the PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees.\n\ntickBucketChurnScene `?logic=2` (pool 200 000, interval 200, 40 births and 40 deaths a frame), side A d0d04e53 (the scene without the change), step - wait, `--early` stopped at 2 pairs (every pair past twice the bar): logic0 **6.19 -> 3.88 ms, -37 %** (0/2 worse), logic1 **3.23 -> 0.27 ms, -92 %** (0/2). The browser's CPU a frame 20.2 -> 14.9 ms. ENTITIES_PROCESSED the same (476).\n\nThe ecosystem demo (`?animals=20000&plants=200000`, branch `ecosystem` b427e22e) with this change and E-720's together, 2 pairs: logic **12.16 -> 9.63 ms, -21 %** (0/2), spatial -5 % (0/2), pre-render -0.3 %. Its plants do not declare isStatic, so E-720 has nothing to do there: the gain is this change's.\n\n**N-725 on Windows (4688c3a's shorter buckets, not measured in R-3079).** The renderer process of tickBucketChurnScene `?logic=2`, 17 s after its start, 2 runs a side in the order A B B A: private committed memory 827 and 829 -> 481 and 468 MB at a pool of 200 000, 2 218 and 2 209 -> 1 160 and 1 154 MB at 700 000. The working set is the same (375 and 377 -> 376 and 368 MB; 747 and 743 -> 752 and 748). Windows counts a reservation of this kind against its commit limit, so here it is about 350 MB and 1 050 MB a page gets back, though no RAM.\n\n**Guards, with E-720 merged in (the tree of the merge 32bffe24, against main 64b53e85).** Boids 55 000, 4 pairs: spatial -0.4 %, physics -0.8 % (the runner printed FAIL on the drawn count, VISIBLE_ENTITIES -7.7 %, cv 6 and 10 %: where the flock was, not the code). Predator, 8 pairs: every worker under the 6 ms floor, so not judged; medians within 2 % (logic 0.733 -> 0.744, spatial 4.245 -> 4.215, pre-render 2.370 -> 2.416). Predator crowd=2.5, 4 pairs, still under the floor: logic 1.055 -> 1.067, spatial 5.111 -> 4.988, physics 3.763 -> 3.587, pre-render 3.962 -> 3.833. Suites on the merge: 5 427 node tests, 0 failed, 6 skipped; 272 of 272 demo tests.",
+      "commits": [
+        "4688c3a4",
+        "0dd97e05",
+        "86a92546"
+      ]
+    },
+    {
+      "id": "R-3087",
+      "date": "2026-12-24",
+      "time": "20:42",
+      "timeFrom": "recorded",
+      "title": "E-720 on the owner's PC: slowMoversStressScene spatial -31 % with one worker, -56 % with two; pictures the same on the GTX 1650; the demo's plants wait for E-721",
+      "verdict": "kept",
+      "text": "**kept, confirmed on the owner's PC (PR 71, c5bae69c); its gain in the ecosystem demo waits for E-721.** 2026-12-24, the PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees, side A 1dab1b24 (the scene without the change). `--early` stopped each at 2 pairs (every pair past twice the bar).\n\nslowMoversStressScene `?movers=20000&still=200000&static=1&churn=300`, spatial STEP_MS (the busiest worker):\n\n| spatial workers | before | after | |\n| --- | --- | --- | --- |\n| 1 | 10.01 ms | 6.94 | -31 %, worse 0/2 |\n| 2 | 9.81 | 4.29 | -56 %, worse 0/2 |\n\nLess than the container's -45 and -70 %, the same way in every pair. The browser's CPU a frame -11 and -29 %. The runner prints FAIL (load) for ENTITIES_PROCESSED (220 000 -> 20 001): it no longer counts the still ones, as R-3084 says; what is drawn is the same (622).\n\n**The ecosystem demo, its plants given `isStatic`** (`?animals=20000&plants=200000`; both sides with PR 69 and 71, the flag the only difference, 2 pairs): spatial 19.33 -> 4.39 ms (-77 %), logic 9.48 -> 7.90, the browser's CPU a frame 74.0 -> 51.6 ms, but **pre-render 9.39 -> 17.59 ms (+87 %, worse 2/2)**, past a 60 Hz frame. The flag is not worth it there until pre-render bins only what changed (E-721).\n\n**Pictures** (GTX 1650, WebGL and WebGPU scenes of test:visual), the merge of both PRs against main: every scene compared pixel by pixel is identical; Predator, not deterministic, is only checked for not being black. bigWorldCullStressScene `?static=1&sprites=100000`, the static scenery's cull: 0 of 921 600 pixels differ.\n\n**Guards** with E-717 merged in: see E-717's record of the same day (Boids 55 000 -0.4 % on spatial; Predator, and Predator crowd=2.5, under the floor with every worker within 5 % and none worse by more than 2 %). In the demos of today only Buenos Aires' traffic lamps (SemaforoLuz) are still points. buenosAiresScene `?dayMinutes=0&hour=17.5&people=5000`, 40 s of warm-up, 4 pairs: spatial 2.497 -> 2.526 ms, logic 2.046 -> 1.992, pre-render 1.070 -> 1.064, the browser's CPU a frame -0.3 %: under the floor, no difference seen.",
+      "commits": [
+        "271cb1ec",
+        "32bffe24"
+      ]
     }
   ],
   "leads": [
