@@ -21,6 +21,8 @@ HANG = {
     'bean': [(-12, -26), (11, -29), (1, -21), (-19, -19), (18, -20), (-3, -36)],
     'apple': [(-22, -58), (18, -66), (2, -48), (-6, -76), (30, -52), (-32, -46)],
     'berry': [(-11, -16), (10, -19), (0, -9), (-3, -25), (17, -10), (-18, -8)],
+    'lavender': [(-3, -28), (6, -26), (-11, -23), (13, -20), (-18, -17), (19, -14)],
+    'mushroom': [(1, -22), (-9, -17), (10, -16), (-16, -11), (17, -10), (4, -11)],
 }
 
 BEAN = [
@@ -65,10 +67,67 @@ def caps(img, places, big, foot):
         paste(img, c, foot[0] + x - c.shape[1] // 2, foot[1] + y - (3 if big else 2))
 
 
+def gourd(size):
+    """A pumpkin: wide, and ribbed."""
+    img = np.zeros((32, 24, 4), np.uint8)
+    yy, xx = np.mgrid[0:32, 0:24]
+    rx, ry = 11 * size, 8 * size
+    x, y = (xx - 11.5) / rx, (yy - 1 - ry) / ry
+    mask = x * x + y * y + 0.12 * np.cos(x * 3) * (y < -0.8) < 1
+    one.outlined(img, mask, one.GREYS[0])
+    one.put(img, mask, one.GREYS[2])
+    one.put(img, mask & (y - x * 0.3 < -0.1), one.GREYS[3])
+    one.put(img, mask & (y > 0.55), one.GREYS[1])
+    one.put(img, mask & (np.abs(np.sin(np.arcsin(np.clip(x / np.sqrt(np.clip(1 - y * y, 0.05, 1)), -1, 1)) * 3)) < 0.22 / size ** 0.5), one.GREYS[1])
+    one.put(img, mask & ((x + 0.35) ** 2 * 6 + (y + 0.5) ** 2 * 14 < 1), one.GREYS[4])
+    one.put(img, (np.abs(xx - 11.5) < 1) & (yy < 1 + ry * 0.3), one.STEM)
+    return img
+
+
+def cob(size):
+    """Of maize, half in its leaves."""
+    img = np.zeros((32, 24, 4), np.uint8)
+    yy, xx = np.mgrid[0:32, 0:24]
+    tall, wide = 17 * size, 3.7 * size
+    v = (yy - 1) / tall
+    half = wide * np.sqrt(np.clip(1 - np.abs(v * 1.9 - 0.95) ** 2.6, 0, 1))
+    mask = (v >= 0) & (v <= 1) & (np.abs(xx - 11.5) < half)
+    one.outlined(img, mask, one.GREYS[0])
+    one.put(img, mask, one.GREYS[3])
+    one.put(img, mask & ((xx + yy) % 2 == 0), one.GREYS[2])
+    one.put(img, mask & (xx > 11.5 + half * 0.4), one.GREYS[1])
+    husk = mask & (v > 0.5 + np.abs(xx - 11.5) / wide * -0.25 + 0.12)
+    one.put(img, husk, one.LIGHT)
+    one.put(img, husk & (xx > 12), one.MID)
+    return img
+
+
+def toadstool(size):
+    """The cap of a mushroom, with its spots."""
+    img = np.zeros((20, 24, 4), np.uint8)
+    yy, xx = np.mgrid[0:20, 0:24]
+    rx, ry = 7 * size, 7.6 * size
+    x, y = (xx - 11.5) / rx, (yy - 1 - ry) / ry
+    mask = (x * x + y * y < 1) & (y < 0.12)
+    one.outlined(img, mask, one.GREYS[0])
+    one.put(img, mask, one.GREYS[3])
+    one.put(img, mask & (x > 0.45), one.GREYS[2])
+    one.put(img, mask & (y > -0.12), one.GREYS[1])
+    if size > 0.6:
+        for sx, sy, sr in [(-0.4, -0.45, 0.17), (0.12, -0.72, 0.15), (0.45, -0.3, 0.15), (-0.75, -0.18, 0.1), (0.0, -0.28, 0.1)]:
+            one.put(img, mask & ((x - sx) ** 2 + (y - sy) ** 2 < sr * sr * 1.3), one.GREYS[4])
+    return img
+
+
 def fruit(shape, size):
-    """Hangs from (12, 1), with the cap's place empty."""
-    tall, wide, belly = SHAPES[shape]
+    """Hangs from (12, 1). The first three have the place of their cap empty, and the last three are those with none."""
+    if 3 <= shape < 6:
+        return [gourd, cob, toadstool][shape - 3](size)
+    tall, wide, belly = SHAPES[shape % 6]
     f = one.fruit(tall * size, wide * size, belly)
+    if shape >= 6:
+        one.put(f, (np.mgrid[0:f.shape[0], 0:f.shape[1]][0] < 2) & (np.abs(np.arange(f.shape[1]) - 11.5) < 1), one.STEM)
+        return f
     c = CAPS[size > 0.6]
     x0, y0 = 12 - c.shape[1] // 2, 1 - (3 if size > 0.6 else 2)
     for y in range(c.shape[0]):
@@ -240,8 +299,9 @@ def pine(g):
     return img
 
 
-def berry(g, seed=5):
+def berry(g, seed=5, tones=None):
     """A bush: balls of leaves down to the ground."""
+    dark, mid, light_, shine = tones or (one.DARK, one.MID, one.LIGHT, one.SHINE)
     W, H = 60, 46
     img = np.zeros((H, W, 4), np.uint8)
     foot = (30, 40)
@@ -257,25 +317,25 @@ def berry(g, seed=5):
         mask = (np.sqrt((xx - x0) ** 2 + ((yy - y0) * 1.1) ** 2) + (grain - 0.5) * 2 * min(1, g + 0.2) < rr) & (yy <= foot[1] + 1)
         one.outlined(img, mask)
         light = -((xx - x0) * 0.35 + (yy - y0)) / rr + (grain - 0.5) * 0.9 + (fine - 0.5) * 0.4
-        one.put(img, mask, one.MID)
-        one.put(img, mask & (light > 0.2), one.LIGHT)
-        one.put(img, mask & (light > 0.8), one.SHINE)
-        one.put(img, mask & (light < -0.35), one.DARK)
+        one.put(img, mask, mid)
+        one.put(img, mask & (light > 0.2), light_)
+        one.put(img, mask & (light > 0.8), shine)
+        one.put(img, mask & (light < -0.35), dark)
     return img
 
 
 BARK, BARK_DARK, BARK_LIGHT = (122, 84, 58), (78, 52, 44), (156, 112, 74)
 
 
-def apple(g, seed=2):
-    """A tree: a stick with some leaves, and at last a round head on a trunk."""
-    W, H = 112, 112
+def tree(g, seed=2, W=112, H=112, stands=34, stout=5.4, spread=32, wide=0.62, high=0.5, balls_=9, tones=None):
+    """A stick with some leaves, and at last a round head on a trunk. An apple tree, but for what is said."""
+    dark, mid, light_, shine = tones or (one.DARK, one.MID, one.LIGHT, one.SHINE)
     img = np.zeros((H, W, 4), np.uint8)
-    foot = (56, 106)
+    foot = (W // 2, H - 6)
     yy, xx = np.mgrid[0:H, 0:W]
-    img[((xx - 58) / (5 + 30 * g)) ** 2 + ((yy - foot[1]) / (1.6 + 5 * g)) ** 2 < 1] = (30, 24, 34, 90)
-    trunk = 8 + 34 * g ** 0.8
-    thick = 1.4 + 5.4 * g
+    img[((xx - foot[0] - 2) / (5 + (spread - 2) * g * (0.6 + wide * 0.65))) ** 2 + ((yy - foot[1]) / (1.6 + 5 * g)) ** 2 < 1] = (30, 24, 34, 90)
+    trunk = 8 + stands * g ** 0.8
+    thick = 1.4 + stout * g
     up = np.clip((foot[1] - yy) / trunk, 0, 1)
     bend = 2.4 * np.sin(up * 3) * g
     half = thick * (1.35 - 0.6 * up) + (up < 0.12) * g * 2
@@ -286,12 +346,12 @@ def apple(g, seed=2):
     one.put(img, mask & (xx - foot[0] - bend > half * 0.4), BARK_DARK)
     # The head: balls of leaves, the far ones first, each lit from above.
     rng = np.random.default_rng(seed)
-    reach = 6 + 32 * g ** 0.85
+    reach = 6 + spread * g ** 0.85
     cx, cy = foot[0], foot[1] - trunk - reach * 0.55
     balls = [(0, 0, 0.72)]
-    for k in range(9):
-        a = k / 9 * 2 * np.pi + rng.uniform(-0.2, 0.2)
-        balls.append((np.cos(a) * 0.62, np.sin(a) * 0.5, rng.uniform(0.36, 0.5)))
+    for k in range(balls_):
+        a = k / balls_ * 2 * np.pi + rng.uniform(-0.2, 0.2)
+        balls.append((np.cos(a) * wide, np.sin(a) * high, rng.uniform(0.36, 0.5)))
     grain = rng.random((H, W))
     grain = cv2.resize(grain[:H // 3 + 1, :W // 3 + 1].astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST)
     fine = rng.random((H, W))
@@ -301,10 +361,175 @@ def apple(g, seed=2):
         mask = d < rr
         one.outlined(img, mask)
         light = -((xx - x0) * 0.35 + (yy - y0)) / rr + (grain - 0.5) * 0.9 + (fine - 0.5) * 0.35
-        one.put(img, mask, one.MID)
-        one.put(img, mask & (light > 0.1), one.LIGHT)
-        one.put(img, mask & (light > 0.68), one.SHINE)
-        one.put(img, mask & (light < -0.42), one.DARK)
+        one.put(img, mask, mid)
+        one.put(img, mask & (light > 0.1), light_)
+        one.put(img, mask & (light > 0.68), shine)
+        one.put(img, mask & (light < -0.42), dark)
+    return img
+
+
+OAK = ((38, 74, 46), (66, 104, 48), (100, 136, 48), (134, 164, 58))
+ORANGE = ((24, 72, 48), (36, 104, 52), (62, 138, 52), (110, 172, 62))
+HEATHER = ((52, 72, 60), (78, 102, 66), (108, 130, 74), (140, 158, 88))
+
+
+def oak(g):
+    return tree(g, 8, 150, 128, 32, 9, 42, 0.78, 0.46, 12, OAK)
+
+
+def orange(g):
+    return tree(g, 4, 100, 98, 24, 4.6, 29, 0.56, 0.52, 9, ORANGE)
+
+
+def palm(g):
+    """A bent trunk with rings, and fronds that fall from its top."""
+    W, H = 110, 124
+    img = np.zeros((H, W, 4), np.uint8)
+    foot = (50, 117)
+    shadow(img, foot, 4 + 20 * g, 1.6 + 4 * g)
+    yy, xx = np.mgrid[0:H, 0:W]
+    tall = 5 + 72 * g ** 0.9
+    up = np.clip((foot[1] - yy) / tall, 0, 1)
+    lean = 11 * g * up ** 1.7
+    half = 1.2 + 2.6 * g * (1.25 - 0.5 * up) + (up < 0.06) * g * 2
+    mask = (yy <= foot[1]) & (yy > foot[1] - tall) & (np.abs(xx - foot[0] - lean) < half)
+    one.outlined(img, mask, (40, 28, 34))
+    one.put(img, mask, (150, 116, 80))
+    one.put(img, mask & (xx - foot[0] - lean < -half * 0.3), (180, 144, 100))
+    one.put(img, mask & ((foot[1] - yy) % 6 == 0), (104, 76, 58))
+    top = (foot[0] + 11 * g, foot[1] - tall)
+    n = 5 + round(6 * g)
+    angles = np.linspace(-28, 208, n)
+    for k in sorted(range(n), key=lambda k: -abs(np.sin(np.radians(angles[k])))):
+        a = np.radians(angles[k])
+        long = (9 + 29 * g) * (0.86 + 0.14 * (k % 2))
+        pts = [(top[0] + np.cos(a) * long * t, top[1] - np.sin(a) * long * 0.62 * t + long * 0.62 * t * t) for t in np.linspace(0, 1, 16)]
+        leaflets = polyline(img.shape[:2], pts)
+        for m, (x, y) in enumerate(pts[2:]):
+            w = (2 + 6.5 * g) * np.sin(np.pi * (0.24 + 0.7 * m / 14))
+            leaflets |= polyline(img.shape[:2], [(x, y), (x + np.cos(a) * 1.5, y + w)]) | polyline(img.shape[:2], [(x, y), (x + np.cos(a) * 2, y - w * 0.3)])
+        one.outlined(img, leaflets)
+        one.put(img, leaflets, [one.MID, one.LIGHT][k % 2])
+        one.put(img, leaflets & (np.roll(leaflets, 1, 0) == 0), one.SHINE if k % 2 else one.LIGHT)
+        one.put(img, polyline(img.shape[:2], pts), one.STEM)
+    return img
+
+
+def cactus(g):
+    """A column, and arms when it is old."""
+    W, H = 56, 72
+    img = np.zeros((H, W, 4), np.uint8)
+    foot = (28, 66)
+    shadow(img, foot, 4 + 12 * g, 1.6 + 2.4 * g)
+    yy, xx = np.mgrid[0:H, 0:W]
+
+    def limb(pts, r):
+        d = np.full((H, W), 1e9)
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            t = np.clip(((xx - ax) * (bx - ax) + (yy - ay) * (by - ay)) / max(1e-6, (bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+            d = np.minimum(d, np.hypot(xx - ax - t * (bx - ax), yy - ay - t * (by - ay)))
+        mask = (d < r) & (yy <= foot[1])
+        one.outlined(img, mask, (20, 52, 46))
+        one.put(img, mask, (70, 142, 84))
+        x = xx - pts[-1][0]
+        one.put(img, mask & (x < -r * 0.25), (106, 176, 96))
+        one.put(img, mask & (x > r * 0.45), (44, 104, 74))
+        one.put(img, mask & (np.abs(xx - pts[-1][0]) < 0.6), (52, 116, 76))
+        one.put(img, mask & ((xx * 2 + yy * 3) % 11 == 0), (226, 226, 190))
+
+    tall, r = 6 + 44 * g ** 0.9, 2.2 + 4.6 * g
+    if g > 0.45:
+        s = min(1, (g - 0.45) / 0.45)
+        limb([(foot[0], foot[1] - tall * 0.42), (foot[0] - 14, foot[1] - tall * 0.42), (foot[0] - 14, foot[1] - tall * (0.42 + 0.3 * s))], r * 0.62)
+    if g > 0.62:
+        s = min(1, (g - 0.62) / 0.38)
+        limb([(foot[0], foot[1] - tall * 0.3), (foot[0] + 14, foot[1] - tall * 0.3), (foot[0] + 14, foot[1] - tall * (0.3 + 0.3 * s))], r * 0.58)
+    limb([(foot[0], foot[1]), (foot[0], foot[1] - tall + r)], r)
+    return img
+
+
+SUNFLOWER = [
+    (0.00, 0.08, -6, 13, 9, 0.2), (0.00, 0.08, 186, 13, 9, 0.2), (0.14, 0.24, 12, 17, 12, 0.24), (0.20, 0.32, 170, 17, 12, 0.24),
+    (0.34, 0.46, 24, 15, 11, 0.24), (0.40, 0.54, 158, 15, 11, 0.24), (0.56, 0.68, 34, 12, 9, 0.2), (0.62, 0.76, 148, 12, 9, 0.2),
+]
+MAIZE = [
+    (0.00, 0.06, 16, 17, 5, 0.3), (0.00, 0.06, 164, 17, 5, 0.3), (0.10, 0.20, 40, 24, 6, 0.55), (0.18, 0.28, 142, 24, 6, 0.55),
+    (0.30, 0.42, 34, 25, 6, 0.55), (0.36, 0.50, 148, 25, 6, 0.55), (0.50, 0.64, 46, 21, 5, 0.5), (0.56, 0.72, 136, 21, 5, 0.5),
+    (0.72, 0.92, 64, 13, 4, 0.2), (0.76, 0.94, 118, 13, 4, 0.2),
+]
+PUMPKIN = [
+    (0.52, 0.7, 62, 13, 14, 0.1), (0.46, 0.7, 120, 13, 14, 0.1), (0.30, 0.55, 26, 18, 16, 0.2), (0.24, 0.5, 156, 18, 16, 0.2),
+    (0.62, 0.9, 88, 11, 12, 0.0), (0.12, 0.25, 4, 22, 15, 0.12), (0.06, 0.2, 177, 22, 15, 0.12),
+    (0.00, 0.12, -20, 15, 12, 0.05), (0.00, 0.10, 200, 15, 12, 0.05),
+]
+STRAWBERRY = [
+    (0.40, 0.9, 76, 9, 9, 0.0), (0.34, 0.9, 118, 9, 9, 0.0), (0.24, 0.7, 40, 11, 9, 0.1), (0.18, 0.7, 144, 11, 9, 0.1),
+    (0.08, 0.4, 12, 13, 9, 0.1), (0.04, 0.4, 170, 13, 9, 0.1), (0.00, 0.2, -14, 10, 8, 0.0), (0.00, 0.2, 194, 10, 8, 0.0),
+]
+
+
+def lavender(g):
+    """Thin stems from one foot. The spikes are its flowers."""
+    img = np.zeros((44, 52, 4), np.uint8)
+    foot = (26, 38)
+    shadow(img, foot, 4 + 13 * g, 1.6 + 2.2 * g)
+    tops = [HANG['lavender'][k] for k in range(6)] + [(-6, -14), (6, -15), (-15, -10), (15, -10), (0, -17)]
+    for k in sorted(range(len(tops)), key=lambda k: tops[k][1]):
+        if k / len(tops) > 0.25 + g:
+            continue
+        x, y = tops[k][0] * (0.3 + 0.7 * g), tops[k][1] * (0.22 + 0.78 * g) - 2
+        mask = polyline(img.shape[:2], [(foot[0] + x * 0.25, foot[1]), (foot[0] + x * 0.6, foot[1] + y * 0.5), (foot[0] + x, foot[1] + y)])
+        low = polyline(img.shape[:2], [(foot[0] + x * 0.3 + 1, foot[1] - 1), (foot[0] + x * 0.62 + 1, foot[1] + y * 0.5)])
+        one.outlined(img, mask | low)
+        one.put(img, mask, (138, 164, 112))
+        one.put(img, low, (92, 128, 92))
+    return img
+
+
+def spike():
+    img = np.zeros((14, 9, 4), np.uint8)
+    yy, xx = np.mgrid[0:14, 0:9]
+    mask = (np.abs(xx - 4) < 1.1 + 1.3 * np.sin(np.clip((yy - 1) / 11, 0, 1) * np.pi) * (0.7 + 0.5 * (yy % 3 != 0))) & (yy > 0) & (yy < 12)
+    one.outlined(img, mask, one.GREYS[0])
+    one.put(img, mask, one.GREYS[3])
+    one.put(img, mask & ((yy + xx) % 3 == 0), one.GREYS[4])
+    one.put(img, mask & (xx > 4) & (yy % 3 == 1), one.GREYS[2])
+    return img
+
+
+def sun():
+    """A sunflower's head: petals round a dark middle."""
+    n = 21
+    img = np.zeros((n, n, 4), np.uint8)
+    yy, xx = np.mgrid[0:n, 0:n] - (n - 1) / 2
+    rr, a = np.hypot(xx, yy), np.arctan2(yy, xx)
+    mask = rr < 7 + 1.9 * np.cos(12 * a)
+    one.outlined(img, mask, one.GREYS[0])
+    one.put(img, mask, one.GREYS[4])
+    one.put(img, mask & (np.cos(12 * a) < 0), one.GREYS[2])
+    one.put(img, rr < 4.3, (58, 38, 34))
+    one.put(img, (rr < 3.2) & ((xx + yy) % 2 == 0), (112, 74, 46))
+    return img
+
+
+def mushroom(g, n=0):
+    """Buttons that come up; grown, `n` stems, and their caps are its fruits."""
+    img = np.zeros((34, 48, 4), np.uint8)
+    foot = (24, 28)
+    shadow(img, foot, 4 + 11 * g, 1.6 + 2 * g)
+    yy, xx = np.mgrid[0:34, 0:48]
+    places = HANG['mushroom'][:n] if n else HANG['mushroom'][:2 + round(4 * g)]
+    for x, y in sorted(places, key=lambda p: p[1] + abs(p[0]) * 0.4):
+        # Each on its own foot: a tall one stands nearer the middle.
+        root = foot[1] - 2 + (3 - abs(x) * 0.2) * (1 if x % 2 else -0.4)
+        high = foot[1] + y + 5 if n else root - 2.5 - 4.5 * g * (0.6 + 0.4 * (x % 3 == 0))
+        half = 1.7 if n else 1 + 1.2 * g
+        mask = (np.abs(xx - foot[0] - x) < half) & (yy <= root) & (yy >= high)
+        if not n:
+            mask |= ((xx - foot[0] - x) / (1.6 + 1.7 * g)) ** 2 + ((yy - high) / (1.4 + 1.5 * g)) ** 2 < 1
+        one.outlined(img, mask, (70, 56, 60))
+        one.put(img, mask, (236, 224, 204))
+        one.put(img, mask & (xx > foot[0] + x + 0.4), (200, 184, 168))
     return img
 
 
@@ -321,7 +546,21 @@ for k in range(STAGES):
     frames[f'grass{k}'] = (grass(k / (STAGES - 1)), (22, 37))
 frames['grassSeeds'] = (grass(1, True), (22, 37))
 for k in range(STAGES):
-    frames[f'apple{k}'] = (apple(k / (STAGES - 1)), (56, 106))
+    g = k / (STAGES - 1)
+    frames[f'apple{k}'] = (tree(g), (56, 106))
+    frames[f'oak{k}'] = (oak(g), (75, 122))
+    frames[f'orange{k}'] = (orange(g), (50, 92))
+    frames[f'palm{k}'] = (palm(g), (50, 117))
+    frames[f'cactus{k}'] = (cactus(g), (28, 66))
+    frames[f'sunflower{k}'] = (one.plant(g, SUNFLOWER, 46, 11), (32, FOOT))
+    frames[f'maize{k}'] = (one.plant(g, MAIZE, 44, 13), (32, FOOT))
+    frames[f'pumpkin{k}'] = (one.plant(g, PUMPKIN, 8, 21), (32, FOOT))
+    frames[f'strawberry{k}'] = (one.plant(g, STRAWBERRY, 6, 12), (32, FOOT))
+    frames[f'lavender{k}'] = (lavender(g), (26, 38))
+    frames[f'heather{k}'] = (berry(g, 11, HEATHER)[:, :], (30, 40))
+    frames[f'mushroom{k}'] = (mushroom(g), (24, 28))
+for n in range(1, 7):
+    frames[f'mushroomWith{n}'] = (mushroom(1, n), (24, 28))
 for k in range(STAGES):
     g = k / (STAGES - 1)
     frames[f'clover{k}'] = (clover(g), (22, 24))
@@ -334,10 +573,12 @@ for k in range(STAGES):
 frames['fernSeeds'] = (fern(1), (32, 41))
 frames['reedSeeds'] = (reed(1, True), (22, 65))
 frames['pineSeeds'] = (pine(1), (42, 117))
-for shape in range(3):
+for shape in range(9):
     for s, size in enumerate(SIZES):
         f = fruit(shape, size)
         frames[f'fruit{shape}{s}'] = (f, (12, 1), 0.1)
 f = one.flower()[1:12, 1:12]
 frames['flower'] = (f, (5, 3), 0.1)
+frames['spike'] = (spike(), (4, 3), 0.1)
+frames['sun'] = (sun(), (10, 3), 0.1)
 print(sheet.save(frames, os.path.join(HERE, '../img'), 'flora', 1024))

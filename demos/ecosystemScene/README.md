@@ -8,7 +8,7 @@ animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from
 
 ## The rules
 
-- **A species is a card** (`species.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
+- **A species is a card** (`herbarium.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
   and the most that its genes can make of it. Nothing in the code asks what species one is.
 - **Genes** (`genes.js`): a genome is a sequence of numbers, and no gene means anything by itself. A fixed table mixes them: every
   trait is a sum of some genes and of some pairs multiplied. With every gene in the middle it is the typical one of its species;
@@ -31,8 +31,16 @@ animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from
   bitter, if they are of those who mind. Poison feeds them less either way. They leave part of the plant, so that it grows again;
   starving, they leave less, and may kill it. They keep with their own and near where they were born, and run from foxes for as
   long as their wind lasts.
-- **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. With none in sight they follow their trail: whoever is
-  hunted leaves a scent on each plot it crosses, and it fades.
+- **Sheep** have a gut for grass and stay in a flock. **Deer** get to the lowest leaves of the trees. **Boars** eat anything, dig
+  up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate, and with nothing else in
+  sight they look for worms, as boars do, where something is rotting in the ground.
+- **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
+  together they bring down what none could alone. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
+  With nobody in sight, foxes and wolves follow a trail: whoever is hunted leaves a scent on each plot it crosses, and it fades.
+- **What is tough** (grass, needles, thorns, wax) feeds only the guts that are made for it: that is what keeps so many who eat
+  leaves from living off the same plants.
+- **Mushrooms** make their sugar out of what is dead on their plot and the eight round it, not out of light. It rots sooner for
+  them, and whoever grows there finds it. Their caps are their fruit, with all of their poison.
 - **Young** are born small and live off their mother's milk, by her side, until they are weaned.
 - **Dung** gives back to the soil, wherever the animal is by then, what the plants took from it, and some of the seeds it ate. A
   dead one lies until it is eaten or rots, and what was in it goes to the soil too.
@@ -41,6 +49,8 @@ animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from
   they get as much done in it.
 - **The ground** is painted from the soil (`groundView.js`, `shaders/land.frag`): turf where it is good, earth where it is spent, red
   where it is sour and pale where it is limy. The panel paints any one thing over all of it.
+
+**To add a species**, write its card at the end of `FLORA` or `FAUNA` and draw its pictures (below).
 
 **To tune it**, the numbers of these rules are in `rules.js`, and each can go in the page's URL by its name: `?plant.spreads=5`. What is
 each species' own is in its card. How many there are at the start, the land's size and the seed are in `params.js`.

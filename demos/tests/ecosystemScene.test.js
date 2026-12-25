@@ -12,7 +12,8 @@ const { GENE_RULES } = await import('../ecosystemScene/rules.js');
 const S = await import('../ecosystemScene/soil.js');
 const { FIXING_SOURS, K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK: ROCK_PH, age, freeP, take } = await import('../ecosystemScene/nutrients.js');
 const G = await import('../ecosystemScene/genes.js');
-const { FLORA, GENES, bodyOf, mutate, typical } = await import('../ecosystemScene/species.js');
+const { FLORA } = await import('../ecosystemScene/herbarium.js');
+const { GENES, bodyOf, mutate, typical } = await import('../ecosystemScene/species.js');
 const { MOST_FRUITS, PICTURES, STAGES } = await import('../ecosystemScene/flora.js');
 const { FAUNA, animalBody } = await import('../ecosystemScene/fauna.js');
 const { DOES } = await import('../ecosystemScene/animal.js');
@@ -187,6 +188,7 @@ test('there is a picture for each stage of each species, and for each number of 
   }
   for (const { w, h } of Object.values(frames).map(({ frame }) => frame)) assert.ok(w > 0 && h > 0);
   for (const { hang, bears, name } of FLORA) assert.equal(bears === null ? 0 : hang.length, bears === null ? 0 : MOST_FRUITS, name);
+  for (const { blossom = 'flower' } of FLORA) assert.ok(frames[blossom], blossom);
 });
 
 test('a big animal burns more than a small one, but less a kilo; and one that is better at all costs more to keep', () => {
@@ -217,10 +219,43 @@ test('a bite takes leaves and what of the soil is in them, and leaves what the a
   assert.ok(PL.biteLeaves(0, all, 0.2) < 1e-3);
 });
 
+test('who gets to what: a grown tree is for those that reach it, and for them only its lowest leaves; heads of seeds, for those that peck', () => {
+  const { PlantState } = PL;
+  const index = (name) => FLORA.findIndex((card) => card.name === name);
+  const by = (name) => FAUNA.find((card) => card.name === name).eats;
+  const put = (columns) => { for (const [key, value] of Object.entries(columns)) PlantState[key] = Float32Array.of(value); };
+  put({ species: index('Oak'), life: 1, hangs: 0, taken: 0, ripe: 0, dies: 0, poison: 0.8 });
+  assert.equal(PL.outOfReach(0, by('Rabbit')), 1);
+  assert.ok(PL.outOfReach(0, by('Deer')) < 1);
+  put({ species: index('Grass'), hangs: 2, ripe: 1 });
+  assert.equal(PL.outOfReach(0, by('Rabbit')), 0);
+  assert.equal(PL.offers(0, by('Rabbit')), false);
+  assert.equal(PL.offers(0, by('Thrush')), true);
+  assert.ok(PL.digestible(0, by('Sheep')) > PL.digestible(0, by('Rabbit')));
+  // The poison of a mushroom is in what is eaten of it.
+  const inGrass = PL.fruitPoison(0);
+  put({ species: index('Mushroom') });
+  assert.ok(PL.fruitPoison(0) > inGrass * 3);
+});
+
+test('a mushroom makes what is dead round it rot sooner, and nothing is lost', () => {
+  bind(S.Soil);
+  const plot = 30 * S.PLOT_SIDE + 30;
+  S.feed(plot, 0.2, 0.1, 0.1);
+  S.feed(plot + 1, 0.2, 0, 0);
+  S.feed(plot + 2, 0.2, 0, 0);
+  const { ground } = S.Soil;
+  assert.ok(Math.abs(S.recycle(plot, 0.5) - 0.6) < 1e-5);
+  assert.ok(Math.abs(ground[plot * NUMBERS + N] - 0.1) < 1e-6 && Math.abs(ground[plot * NUMBERS + OLD_N] - 0.1) < 1e-6);
+  assert.ok(Math.abs(ground[(plot + 1) * NUMBERS + N] - 0.1) < 1e-6);
+  assert.equal(ground[(plot + 2) * NUMBERS + N], 0, 'two plots off is too far');
+});
+
 test('there is a picture for all that an animal does, every way it faces', () => {
   const { animations } = JSON.parse(readFileSync(new URL('../ecosystemScene/img/fauna.json', import.meta.url)));
-  for (const { picture } of FAUNA) {
+  for (const { picture, sleeps } of FAUNA) {
     for (const act of ['Still', 'Eat', 'Go']) for (const view of ['Side', 'Down', 'Up']) assert.ok(animations[`${picture}${act}${view}`], `${picture}${act}${view}`);
+    if (sleeps) assert.ok(animations[`${picture}Sleep`], picture);
     assert.ok(animations[`${picture}Dead`]);
   }
   assert.equal(DOES.at(-1), 'dead');

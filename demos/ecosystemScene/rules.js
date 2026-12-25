@@ -31,6 +31,9 @@ export const PLANT_RULES = tuned('plant', {
   chill: 9, // of its life a year, for each 0.1 of warmth it is short of what it stands
   takesN: 0.32, // of the soil's nitrogen, for each sugar it makes
   fixing: 0.22, // of its sugar, for one that takes all its nitrogen from the air
+  litter: 0.3, // that there has to be, on its plot and the eight round it, for one that lives off it to do its best
+  recycles: 1.2, // how much sooner it rots round one, a year
+  tastes: 0.15, // of the poison of its leaves, what is in its fruit
   spreads: 3, // the plots its seeds go
   carried: 0.05, // the share of them that the wind takes much farther
   far: 45, // up to so many plots
@@ -39,7 +42,7 @@ export const PLANT_RULES = tuned('plant', {
 
 /** Energy: a thousand is the sugar that a full-grown plant makes in a year. */
 export const ANIMAL_RULES = tuned('animal', {
-  living: 170, // a year, for one of a kilo; it goes with the 3/4 power of the weight
+  living: 145, // a year, for one of a kilo; it goes with the 3/4 power of the weight
   walking: 1.2, // a year, for each px a second it goes at; it goes with the weight as well
   running: 1.5, // how much dearer running is, for the same px
   holds: 160, // that a kilo can hold
@@ -50,6 +53,8 @@ export const ANIMAL_RULES = tuned('animal', {
   // By the second, with a year of a minute (in a shorter one all of it goes faster, Clock.haste):
   chews: 90, // of leaves or fruit, for one of a kilo
   tears: 190, // of flesh
+  grubs: 13, // of worms, where there is a lot dead in the ground, and
+  turns: 0.45, // how much of that is gone for it
   strikes: 420, // off who it bites
   spare: 0.56, // it looks for a mate from this share of the energy it can hold
   rest: 0.2, // years between two litters

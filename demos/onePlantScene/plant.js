@@ -7,7 +7,8 @@
 
 import { blend, fruitColour, fruitShape, leafColour } from '../ecosystemScene/flora.js';
 import { BLOOM, Now, SLOTS, Spot } from './shared.js';
-import { GENES, bodyOf, eggplant, mutate, typical } from '../ecosystemScene/species.js';
+import { eggplant } from '../ecosystemScene/herbarium.js';
+import { GENES, bodyOf, mutate, typical } from '../ecosystemScene/species.js';
 
 const { GameObject, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 

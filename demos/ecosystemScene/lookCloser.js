@@ -7,7 +7,7 @@ import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
 import { PlantState } from './plant.js';
 import { ANIMAL_RULES } from './rules.js';
 import { Soil, plantOn, plotAt, warmOf, wetOf } from './soil.js';
-import { FLORA } from './species.js';
+import { FLORA } from './herbarium.js';
 
 const { Transform } = WEED;
 
@@ -25,17 +25,20 @@ const BEARS = {
 
 function tellPlant(i) {
   const S = PlantState;
+  const { rots } = FLORA[S.species[i]];
   const least = Object.keys(LACKS).reduce((a, b) => (S[b][i] < S[a][i] ? b : a));
   const rows = [
     ['Age', S.dies[i] > 0 ? 'dead' : `${S.age[i].toFixed(1)} of ${S.old[i].toFixed(1)} years`],
-    ['Held back by', S[least][i] > 0.9 ? 'nothing here' : `${LACKS[least]} (has ${percent(S[least][i])})`],
+    ['Held back by', S[least][i] > 0.9 ? 'nothing here' : `${rots && least === 'hasLight' ? 'how little is dead there' : LACKS[least]} (has ${percent(S[least][i])})`],
     BEARS[FLORA[S.species[i]].bears](S, i),
-    ['Poison in its leaves', percent(S.poison[i])],
+    [rots ? 'Poison in its caps' : 'Poison in its leaves', percent(S.poison[i])],
     ['Likes a pH of', `${S.ph[i].toFixed(1)}, give or take ${S.phStands[i].toFixed(1)}`],
   ];
   if (S.fixes[i] > 0) rows.push(['Nitrogen from the air', percent(S.fixes[i])]);
   return { title: `${FLORA[S.species[i]].name}, generation ${S.line[i]}`, rows };
 }
+
+const weight = (kg) => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg.toFixed(kg < 10 ? 1 : 0)} kg`);
 
 /** Its traits that are the farthest from the typical one of its species, in words. */
 const OWN = {
@@ -47,7 +50,7 @@ const OWN = {
 
 function tellAnimal(i) {
   const S = AnimalState;
-  const { name, traits } = FAUNA[S.species[i]];
+  const { name, traits, kilos, diet } = FAUNA[S.species[i]];
   const title = `${name}, generation ${S.line[i]}`;
   if (S.dead[i] === 1) return { title, rows: [['Now', 'dead']] };
   const far = Object.keys(OWN).map((trait) => {
@@ -62,7 +65,8 @@ function tellAnimal(i) {
       ['Now', DOES[S.does[i]]],
       ['Energy', percent(S.energy[i] / (ANIMAL_RULES.holds * S.kg[i]))],
       ['Age', `${S.age[i].toFixed(1)} of ${S.old[i].toFixed(1)} years`],
-      ['Weighs', `${S.kg[i].toFixed(1)} kg`],
+      ['Weighs', weight(S.kg[i] * kilos)],
+      ['Eats', diet],
       ['Seeds in its gut', S.seeds[i] > 0 ? `${S.seeds[i]}, ${FLORA[S.seedKind[i]].name.toLowerCase()}` : 'none'],
       ['Stands out', own[0]],
       ['Also', own[1]],

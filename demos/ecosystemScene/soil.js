@@ -6,9 +6,9 @@
 
 import { CELL, FERTILE, HEIGHT, Land, SEA, WARM, WET, WORLD } from './land.js';
 import { PLANT_GENES } from './genes.js';
-import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK } from './nutrients.js';
+import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK, litter, rot } from './nutrients.js';
 import { LAND_SIDE, SEED } from './params.js';
-import { FLORA } from './species.js';
+import { FLORA } from './herbarium.js';
 
 const { SharedResource, Noise2D } = WEED;
 
@@ -90,6 +90,20 @@ export function castShade(plot, much) {
       if (at !== plot && at >= 0 && at < PLOTS && Soil.shade[at] < much) Soil.shade[at] = much;
     }
   }
+}
+
+/** What is dead on a plot and on the eight round it rots sooner: a mushroom's threads go that far. Returns how much there was. */
+export function recycle(plot, part) {
+  let found = 0;
+  for (let row = -1; row <= 1; row++) {
+    for (let col = -1; col <= 1; col++) {
+      const at = plot + row * PLOT_SIDE + col;
+      if (at < 0 || at >= PLOTS) continue;
+      found += litter(Soil.ground, at * NUMBERS);
+      rot(Soil.ground, at * NUMBERS, part);
+    }
+  }
+  return found;
 }
 
 /** What a tick takes off the shade and the scent on a plot. */
