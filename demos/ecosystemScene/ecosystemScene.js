@@ -1,7 +1,8 @@
 // Ecosystem: a land made with Perlin noise, and the plants and animals that live on it. Only to look at: drag, WASD or the
-// arrows move the view, the wheel or a pinch zooms, and a click tells how a plant or a plot is. README.md has the rules;
-// params.js and rules.js, what the URL can change.
+// arrows move the view, the wheel or a pinch zooms, and a click tells how an animal, a plant or a plot is. README.md has
+// the rules; params.js and rules.js, what the URL can change.
 
+import { Animal } from './animal.js';
 import { Census } from './census.js';
 import { Clock, Sky } from './clock.js';
 import { dragView } from './dragView.js';
@@ -10,10 +11,11 @@ import { Genomes } from './genes.js';
 import { GroundView } from './groundView.js';
 import { Hud } from './hud.js';
 import { Land, WORLD, makeLand } from './land.js';
-import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
+import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
 import { Fruits, Plant, Rain } from './plant.js';
 import { Settler, greenest } from './settle.js';
 import { PLOT_SIDE, Soil, makeSoil } from './soil.js';
+import { Walk } from './walk.js';
 
 const { Scene, Camera, Layer } = WEED;
 
@@ -57,12 +59,16 @@ export class EcosystemScene extends Scene {
     },
   };
 
-  static assets = { spritesheets: { flora: { json: `${HERE}img/flora.json`, png: `${HERE}img/flora.png` } } };
+  static assets = {
+    spritesheets: Object.fromEntries(['flora', 'fauna'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
+  };
 
   static sharedResources = [Land, Soil, Clock, Census, Genomes, Fruits].map((Class) => [Class, Class.schema]);
 
   static entities = [
     [Plant, MAX_PLANTS],
+    [Animal, MAX_ANIMALS],
+    [Walk, LOGIC_WORKERS],
     [Rain, LOGIC_WORKERS],
     [Sky, 1],
     [Settler, 1],
@@ -87,7 +93,10 @@ export class EcosystemScene extends Scene {
     const [x, y] = greenest(this.rng);
     Sky.spawn();
     Settler.spawn({ x, y });
-    for (let k = 0; k < LOGIC_WORKERS; k++) Rain.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
+    for (let k = 0; k < LOGIC_WORKERS; k++) {
+      Rain.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
+      Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
+    }
     Camera.setZoom(1);
     Camera.centerOn(x, y);
   }

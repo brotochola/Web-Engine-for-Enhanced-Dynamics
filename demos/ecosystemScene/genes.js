@@ -17,7 +17,7 @@ export class Genomes extends SharedResource {
   static schema = {
     plants: { type: Uint8Array, length: MAX_PLANTS * PLANT_GENES },
     animals: { type: Uint8Array, length: MAX_ANIMALS * ANIMAL_GENES },
-    seeds: { type: Uint8Array, length: MAX_ANIMALS * PLANT_GENES },
+    seeds: { type: Uint8Array, length: MAX_ANIMALS * PLANT_GENES }, // that each animal carries
   };
 }
 

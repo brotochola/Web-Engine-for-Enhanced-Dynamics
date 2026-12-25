@@ -1,9 +1,11 @@
 // hud.js: the panel: how many there are of each species and how it went, what comes and goes in a year, the soil by what is in
-// it, how one plant or plot is (a click on it), and the controls. It looks once a second. The comings and goings are counted
+// it, how one animal, plant or plot is (a click on it), and the controls. It looks once a second. The comings and goings are counted
 // by the workers (census.js).
 
+import { Animal, AnimalState } from './animal.js';
 import { Census } from './census.js';
 import { Clock, SEASONS, seasonNow } from './clock.js';
+import { FAUNA } from './fauna.js';
 import { VIEWS, scaleOf } from './groundView.js';
 import { look } from './lookCloser.js';
 import { Plant, PlantState } from './plant.js';
@@ -20,7 +22,7 @@ const LINE_W = 76;
 const LINE_H = 20;
 
 const CSS = `
-.eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:274px;box-sizing:border-box;padding:11px 14px;border-radius:8px;color:#efefef;
+.eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:286px;box-sizing:border-box;padding:11px 14px;border-radius:8px;color:#efefef;
   background:rgba(25,25,25,.9);box-shadow:0 0 0 1px rgba(255,255,255,.1);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
   user-select:none;white-space:nowrap;max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin}
 .eco-hud header{display:flex;justify-content:space-between;align-items:baseline}
@@ -39,6 +41,7 @@ const CSS = `
 .eco-hud .kind i{width:9px;height:9px;border-radius:50%}
 .eco-hud .kind canvas{width:${LINE_W}px;height:${LINE_H}px}
 .eco-hud .kind b{font-weight:500;color:#efefef;text-align:right;font-variant-numeric:tabular-nums}
+.eco-hud .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:12px}
 .eco-hud .views{display:flex;gap:4px}
 .eco-hud .scale{height:8px;border-radius:4px;margin-top:7px}
 .eco-hud small{display:flex;justify-content:space-between;font-size:12px;color:#b4b4b4}
@@ -51,10 +54,13 @@ const CSS = `
 
 const COLOURS = ['#a06ad8', '#dcb63c', '#86b545', '#d9573f', '#5fc79a', '#c45aa8', '#4f9a63', '#f0a3c0', '#b98a56', '#2f8f7c', '#6f86e8'];
 /** Whoever is counted: its colour, and how. */
-const KINDS = FLORA.map(({ many }, species) => ({ name: many, color: COLOURS[species], group: 'plants', species }));
+const KINDS = [...FAUNA.map(({ many, color }) => ({ name: many, color })), ...FLORA.map(({ many }, species) => ({ name: many, color: COLOURS[species] }))];
 
 /** What the census counts, as so many a year. */
-const RATES = { sprouted: 'Plants that sprout', old: 'Die of age', withered: 'Die of hunger', frozen: 'Die of cold' };
+const RATES = {
+  Animals: { born: 'Born', killed: 'Hunted', starved: 'Starve', aged: 'Die of age', dropped: 'Seeds in their dung' },
+  Plants: { sprouted: 'Sprout', eaten: 'Eaten whole', withered: 'Wither', frozen: 'Freeze', old: 'Die of age' },
+};
 
 const CONTROLS = [
   { key: 'yearSeconds', name: 'A year lasts', least: 10, most: 300, step: 5, at: 60, say: (v) => (v < 60 ? `${v} s` : `${+(v / 60).toFixed(1)} min`) },
@@ -77,7 +83,7 @@ export class Hud {
     this.waited = 0;
     this.chosen = null; // what the click was on
     this.root = make('div', 'eco-hud');
-    this.root.append(make('style', '', CSS), this.header(), this.kinds(), this.rates(), this.soil(), this.closer(), this.controls());
+    this.root.append(make('style', '', CSS), this.header(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
     document.body.append(this.root);
     // A click, not a drag.
     this.down = ({ clientX, clientY }) => {
@@ -118,7 +124,7 @@ export class Hud {
       canvas.getContext('2d').scale(ratio, ratio);
       row.append(dot, make('span', '', name), canvas, count);
       section.append(row);
-      return { canvas, count, row };
+      return { canvas, count };
     });
     return section;
   }
@@ -133,8 +139,15 @@ export class Hud {
 
   rates() {
     const section = make('section');
-    section.append(make('h3', '', 'In a year'));
-    this.rateCells = Object.entries(RATES).map(([key, name]) => [key, this.row(section, name)]);
+    const pair = make('div', 'pair');
+    this.rateCells = [];
+    for (const [who, rates] of Object.entries(RATES)) {
+      const half = make('div');
+      half.append(make('h3', '', `${who}, a year`));
+      for (const [key, name] of Object.entries(rates)) this.rateCells.push([key, this.row(half, name)]);
+      pair.append(half);
+    }
+    section.append(pair);
     return section;
   }
 
@@ -174,7 +187,7 @@ export class Hud {
   closer() {
     const section = make('section');
     this.title = make('h3', '', 'Look closer');
-    this.about = make('div', 'hint', 'Click a plant, or bare ground.');
+    this.about = make('div', 'hint', 'Click an animal, a plant, or bare ground.');
     section.append(this.title, this.about);
     return section;
   }
@@ -254,10 +267,12 @@ export class Hud {
 
 /** How many there are of each of KINDS. */
 function count() {
+  const animals = FAUNA.map(() => 0);
   const plants = FLORA.map(() => 0);
-  const { species } = PlantState;
-  for (const i of Plant.getAllActive()) plants[species[i]]++;
-  return KINDS.map(({ species: k }) => plants[k]);
+  const { species, dead } = AnimalState;
+  for (const i of Animal.getAllActive()) if (dead[i] === 0) animals[species[i]]++;
+  for (const i of Plant.getAllActive()) plants[PlantState.species[i]]++;
+  return [...animals, ...plants];
 }
 
 /** One count since the start, from 0 to the most there were. */

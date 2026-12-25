@@ -3,13 +3,13 @@
 A land made with Perlin noise, and the plants and animals that live on it. It is to look at: some of each are let loose, and the
 panel shows what becomes of them. It starts from the idea of `ecosystem_simulator` (2022), on WeedJS.
 
-`npm run dev`, then `/demos/?scene=ecosystem`. Drag, WASD or the arrows move the view; the wheel or a pinch zooms; a click tells how a
-plant or a plot is. `demos/onePlantScene` shows one of its plants from close.
+`npm run dev`, then `/demos/?scene=ecosystem`. Drag, WASD or the arrows move the view; the wheel or a pinch zooms; a click tells how an
+animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from close.
 
 ## The rules
 
-- **A species is a card** (`species.js`): for each trait, the typical value and the least and the most that its genes can make of it.
-  Nothing in the code asks what species one is.
+- **A species is a card** (`species.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
+  and the most that its genes can make of it. Nothing in the code asks what species one is.
 - **Genes** (`genes.js`): a genome is a sequence of numbers, and no gene means anything by itself. A fixed table mixes them: every
   trait is a sum of some genes and of some pairs multiplied. With every gene in the middle it is the typical one of its species;
   mutations move it from there and never past its card. Two lines whose genomes are too far apart no longer breed.
@@ -24,8 +24,21 @@ plant or a plot is. `demos/onePlantScene` shows one of its plants from close.
 - **Fruits** have a colour, a shape, a size and a sweetness of their own. Ripe, they fall and rot, and their seeds lie on the plots
   nearby, or far if the wind takes them. A seed sleeps until nothing stands there and the weather is right for it, for some
   years.
+- **Animals** (`animal.js`) spend energy on being alive, by their weight to the 3/4 power, as real ones do; on the cold; on walking, and
+  far more on running; on growing and on having young. Eating is the only way to get it back. What makes one better than the
+  typical one of its species (legs, eyes, gut, fur) costs it more to keep.
+- **Rabbits** eat leaves and ripe fruit, and pick by taste: what feeds most for the way there, sweet rather than bland, and not
+  bitter, if they are of those who mind. Poison feeds them less either way. They leave part of the plant, so that it grows again;
+  starving, they leave less, and may kill it. They keep with their own and near where they were born, and run from foxes for as
+  long as their wind lasts.
+- **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. With none in sight they follow their trail: whoever is
+  hunted leaves a scent on each plot it crosses, and it fades.
+- **Young** are born small and live off their mother's milk, by her side, until they are weaned.
+- **Dung** gives back to the soil, wherever the animal is by then, what the plants took from it, and some of the seeds it ate. A
+  dead one lies until it is eaten or rots, and what was in it goes to the soil too.
 - **The year** (`clock.js`) lasts what its control says. Warmth goes round with it: in the cold plants sleep, and in more cold than
-  they stand they die. Everything that lives counts its time in years.
+  they stand they die. Everything that lives counts its time in years. In a short year the animals walk and bite faster, so that
+  they get as much done in it.
 - **The ground** is painted from the soil (`groundView.js`, `shaders/land.frag`): turf where it is good, earth where it is spent, red
   where it is sour and pale where it is limy. The panel paints any one thing over all of it.
 
@@ -37,6 +50,8 @@ each species' own is in its card. How many there are at the start, the land's si
 - **The land and the soil** are `SharedResource`s: every worker reads and writes the same memory, and the ground's shader draws it.
 - **A plant is a sprite** of a `static isStatic` type: it never moves, and births and deaths are looked at one by one. It thinks once
   a second (`tickInterval` 60, `static tickAll`), and nothing is animated.
+- **An animal** decides ten frames apart (`tickInterval` 10), from the list of neighbours the engine keeps for it, and one `Walk` a
+  logic worker moves them all every frame. There is no physics engine: those that stand too close push each other apart.
 - **A fruit is a decoration**, with the tint of its genes. Its green cap is on the plant's picture, one for each number of fruits.
   From far they are not drawn.
 - **`Rain`** goes over every plot as often as a plant would: on the bare ones it lets what lies there rot, and a seed that can
@@ -45,5 +60,5 @@ each species' own is in its card. How many there are at the start, the land's si
 
 ## Art
 
-`art/flora.py` draws the plants and `art/sheet.py` packs them. The palette and the dark outline are those of the LPC bushes in
-`demos/img/objetos`.
+`art/flora.py` draws the plants, `art/fauna.py` the animals, in greys that their coat tints, and `art/sheet.py`
+packs them. The palette and the dark outline are those of the LPC bushes in `demos/img/objetos`.

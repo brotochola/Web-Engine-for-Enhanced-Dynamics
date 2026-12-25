@@ -1,9 +1,12 @@
 // settle.js: who is there at the start, and where: patches of plants all over the land, each of one species and one line that has
 // been there for a time, more of them round the best place; and the animals near it.
 
+import { Animal, nextAnimal } from './animal.js';
 import { Clock } from './clock.js';
-import { WORLD, fertility } from './land.js';
-import { PLANTS } from './params.js';
+import { FAUNA, fox, rabbit } from './fauna.js';
+import { ANIMAL_GENES } from './genes.js';
+import { WORLD, fertility, walkable } from './land.js';
+import { FOXES, PLANTS, RABBITS } from './params.js';
 import { next, plantAt, suits } from './plant.js';
 import { GENE_RULES } from './rules.js';
 import { PLOT, has, plotAt, warmOf } from './soil.js';
@@ -19,6 +22,11 @@ const SHARES = [0.1, 0.08, 0.26, 0.08, 0.08, 0.07, 0.07, 0.08, 0.06, 0.09, 0.07]
 const HOME = 1100;
 const HOMELY = FLORA.length * 2;
 const PLANTS_A_FRAME = 1500;
+/** The first animals: how many of each; how many live together; and how far from the best place, px. */
+const GROUPS = [
+  { species: FAUNA.indexOf(rabbit), many: RABBITS, together: 8, from: 0, to: 2200 },
+  { species: FAUNA.indexOf(fox), many: FOXES, together: 2, from: 500, to: 2400 },
+];
 
 /** Settles the land over some frames, on a worker. `x`, `y`: the best place. */
 export class Settler extends GameObject {
@@ -45,7 +53,39 @@ export class Settler extends GameObject {
       if (plantAt(plot, species, rng() * 0.9)) this.left--;
     }
     if (this.left > 0 && this.tries > 0) return;
+    // With the table laid, the guests.
+    for (const group of GROUPS) release(group, this.home);
     this.despawn();
+  }
+}
+
+/** Lets a species loose, in groups of a family each round (hx, hy). */
+function release({ species, many, together, from, to }, [hx, hy]) {
+  const genes = new Uint8Array(ANIMAL_GENES);
+  let x = hx;
+  let y = hy;
+  for (let made = 0, tries = many * 20; made < many && tries > 0; tries--) {
+    if (made % together === 0) {
+      const a = rng() * Math.PI * 2;
+      const d = from + rng() * (to - from);
+      x = hx + Math.cos(a) * d;
+      y = hy + Math.sin(a) * d;
+      typical(genes);
+      for (let g = 0; g < GENE_RULES.drift / 3; g++) mutate(genes, 0.3, rng);
+    }
+    const px = x + (rng() - 0.5) * together * 14;
+    const py = y + (rng() - 0.5) * together * 14;
+    if (!walkable(px, py)) {
+      // A whole group may have fallen in the water.
+      if (made % together === 0) continue;
+      x += (hx - x) * 0.2;
+      y += (hy - y) * 0.2;
+      continue;
+    }
+    nextAnimal.set(genes);
+    mutate(nextAnimal, Clock.mutation[0] * 0.5, rng);
+    if (Animal.spawnIndex({ x: px, y: py, species, age: 0.12 + rng() * 0.4 }) < 0) return;
+    made++;
   }
 }
 

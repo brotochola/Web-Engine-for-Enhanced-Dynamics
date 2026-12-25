@@ -14,7 +14,8 @@ export class Census extends SharedResource {
     eaten: counter(), // by an animal, whole
     // Animals:
     born: counter(),
-    starved: counter(), // or died of age, which starves them too
+    starved: counter(),
+    aged: counter(), // died old
     killed: counter(), // by who eats meat
     bodies: counter(), // of those dead that still lie there (they hold their places in the pool)
     dropped: counter(), // seeds the animals left in their dung

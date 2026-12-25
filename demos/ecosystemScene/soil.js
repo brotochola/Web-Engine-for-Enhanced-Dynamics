@@ -23,6 +23,7 @@ export class Soil extends SharedResource {
     who: { type: Int32Array, length: PLOTS, mailbox: true }, // the plant that stands there + 2; 1: one is about to; 0: none
     ground: { type: Float32Array, length: PLOTS * NUMBERS }, // nutrients.js
     shade: { type: Uint8Array, length: PLOTS }, // that the trees round it cast on it, 0 to 255
+    scent: { type: Uint8Array, length: PLOTS }, // of those who are hunted, 255 when one has just been there
     // The seed that lies in it:
     seed: { type: Uint8Array, length: PLOTS }, // its species in FLORA, plus 1; 0: none
     seedYears: { type: Float32Array, length: PLOTS }, // it can still wait
@@ -91,10 +92,11 @@ export function castShade(plot, much) {
   }
 }
 
-/** A tick's worth of light comes back to a plot. */
+/** What a tick takes off the shade and the scent on a plot. */
 export function dim(plot) {
-  const had = Soil.shade[plot];
-  if (had > 0) Soil.shade[plot] = had > 9 ? had - 9 : 0;
+  const { shade, scent } = Soil;
+  if (shade[plot] > 0) shade[plot] = Math.max(0, shade[plot] - 9);
+  if (scent[plot] > 0) scent[plot] = Math.max(0, scent[plot] - 6);
 }
 
 /** Something falls to rot on a plot, with that much of each. */

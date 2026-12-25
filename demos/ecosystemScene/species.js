@@ -18,7 +18,6 @@ export const eggplant = {
   bears: 'fruit',
   hang: [[-13, -23], [12, -27], [3, -18], [-21, -17], [20, -19], [-5, -33]], // its fruits, from its foot (art/flora.py)
   seeds: 6, // of a fruit, that may come to something
-  bulk: 1, // of its leaves, to who eats them
   traits: {
     //            typical, least, most
     warm:        [0.78, 0.55, 1.0], // the climate it likes
@@ -58,7 +57,6 @@ export const bean = {
   bears: 'fruit',
   hang: [[-12, -26], [11, -29], [1, -21], [-19, -19], [18, -20], [-3, -36]],
   seeds: 5,
-  bulk: 0.8,
   traits: {
     warm:        [0.66, 0.45, 0.9],
     wet:         [0.55, 0.3, 0.8],
@@ -95,7 +93,6 @@ export const grass = {
   picture: 'grass',
   bears: null,
   seeds: 5,
-  bulk: 0.55,
   traits: {
     warm:        [0.52, 0.3, 0.8],
     wet:         [0.5, 0.25, 0.8],
@@ -134,7 +131,6 @@ export const apple = {
   tall: true, // it shades the plots round it, and grown, its leaves are out of reach
   hang: [[-22, -58], [18, -66], [2, -48], [-6, -76], [30, -52], [-32, -46]],
   seeds: 3,
-  bulk: 4,
   traits: {
     warm:        [0.5, 0.3, 0.75],
     wet:         [0.6, 0.35, 0.85],
@@ -173,7 +169,6 @@ export const clover = {
   hang: [[-9, -8], [8, -9], [0, -11], [14, -6], [-15, -6], [3, -5]],
   flower: 0.55, // the size of its flowers
   seeds: 4,
-  bulk: 0.45,
   traits: {
     warm:        [0.5, 0.3, 0.76],
     wet:         [0.58, 0.35, 0.82],
@@ -212,7 +207,6 @@ export const thistle = {
   hang: [[0, -42], [-8, -34], [9, -36], [-13, -26], [14, -27], [3, -31]],
   flower: 0.95,
   seeds: 5,
-  bulk: 0.7,
   traits: {
     warm:        [0.6, 0.35, 0.88],
     wet:         [0.4, 0.18, 0.7],
@@ -249,7 +243,6 @@ export const fern = {
   picture: 'fern',
   bears: null,
   seeds: 7,
-  bulk: 0.6,
   traits: {
     warm:        [0.46, 0.26, 0.72],
     wet:         [0.74, 0.52, 0.95],
@@ -288,7 +281,6 @@ export const wildflower = {
   hang: [[0, -31], [-7, -26], [8, -25], [-10, -18], [11, -17], [2, -22]],
   flower: 0.85,
   seeds: 7,
-  bulk: 0.35,
   traits: {
     warm:        [0.58, 0.34, 0.86],
     wet:         [0.5, 0.26, 0.78],
@@ -326,7 +318,6 @@ export const reed = {
   bears: null,
   shore: true,
   seeds: 9,
-  bulk: 0.7,
   traits: {
     warm:        [0.56, 0.34, 0.84],
     wet:         [0.6, 0.3, 0.92],
@@ -365,7 +356,6 @@ export const pine = {
   tall: true,
   sours: 0.3, // pH a year, grown
   seeds: 5,
-  bulk: 4,
   traits: {
     warm:        [0.3, 0.12, 0.52],
     wet:         [0.52, 0.28, 0.8],
@@ -403,7 +393,6 @@ export const berry = {
   bears: 'fruit',
   hang: [[-11, -16], [10, -19], [0, -9], [-3, -25], [17, -10], [-18, -8]],
   seeds: 4,
-  bulk: 1.1,
   traits: {
     warm:        [0.44, 0.24, 0.7],
     wet:         [0.62, 0.4, 0.88],
