@@ -62,14 +62,15 @@ LEAVES = [
 ]
 
 
-def plant(g):
+def plant(g, leaves=LEAVES, high=33, wide=19):
+    """One at `g` of its growth, 0 to 1. Others are drawn with it too, with their own leaves."""
     img = np.zeros((SIDE, SIDE, 4), np.uint8)
     yy, xx = np.mgrid[0:SIDE, 0:SIDE]
-    img[((xx - 33) / (4 + 19 * g)) ** 2 + ((yy - FOOT) / (1.5 + 2.6 * g)) ** 2 < 1] = (30, 24, 34, 90)
-    tall = 5 + 33 * g ** 0.8
+    img[((xx - 33) / (4 + wide * g)) ** 2 + ((yy - FOOT) / (1.5 + 2.6 * g)) ** 2 < 1] = (30, 24, 34, 90)
+    tall = 5 + high * g ** 0.8
     at = lambda h: (32 + 1.6 * np.sin(h * 4) * g, FOOT - tall * h)
     stem(img, np.array([at(h) for h in np.linspace(0, 0.95, 8)]), 1 if g < 0.35 else 2)
-    for born, high, angle, length, width, droop in LEAVES:
+    for born, high, angle, length, width, droop in leaves:
         grown = min(1, (g - born) / 0.42 + (0.32 if born == 0 else 0.12))
         if g < born or grown <= 0:
             continue

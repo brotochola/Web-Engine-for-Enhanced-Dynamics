@@ -5,12 +5,12 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 // The One Plant demo: a species' card says what its genes can make of it, and no more.
 
-const { GENES, bean, bodyOf, eggplant, mutate, typical } = await import('../onePlantScene/species.js');
+const { GENES, bean, bodyOf, eggplant, mutate, typical } = await import('../ecosystemScene/species.js');
 
 const names = Object.keys(eggplant.traits);
 
 test('with every gene in the middle it is the typical one', () => {
-  const body = bodyOf(eggplant, typical(new Uint8Array(GENES)), {});
+  const body = bodyOf(eggplant, typical(new Uint8Array(GENES)), 0, {});
   for (const name of names) {
     const [middle, least, most] = eggplant.traits[name];
     assert.ok(Math.abs(body[name] - middle) <= 0.02 * (most - least), `${name}: ${body[name]}, not ${middle}`);
@@ -24,7 +24,7 @@ test('mutations change every trait, and none takes it off its card', () => {
   for (let line = 0; line < 40; line++) {
     const genes = typical(new Uint8Array(GENES));
     for (let k = 0; k < 60; k++) {
-      const body = bodyOf(eggplant, mutate(genes, 0.5, rng), {});
+      const body = bodyOf(eggplant, mutate(genes, 0.5, rng), 0, {});
       for (const name of names) {
         const [, least, most] = eggplant.traits[name];
         assert.ok(body[name] >= least - 1e-6 && body[name] <= most + 1e-6, `${name}: ${body[name]}`);
@@ -43,8 +43,8 @@ test('a bean is on its own card, with the same traits: it lives off the air, and
   assert.deepEqual(Object.keys(bean.traits).sort(), [...names].sort());
   for (const [middle, least, most] of Object.values(bean.traits)) assert.ok(least <= middle && middle <= most);
   const genes = new Uint8Array(GENES).fill(255);
-  assert.ok(bodyOf(bean, genes, {}).fixes > 0.1);
-  assert.equal(bodyOf(eggplant, genes, {}).fixes, 0);
+  assert.ok(bodyOf(bean, genes, 0, {}).fixes > 0.1);
+  assert.equal(bodyOf(eggplant, genes, 0, {}).fixes, 0);
 });
 
 test('no mutation, no change', () => {

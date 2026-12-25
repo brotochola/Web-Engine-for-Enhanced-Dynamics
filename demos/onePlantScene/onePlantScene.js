@@ -1,5 +1,5 @@
-// One plant: an eggplant with the genes and the sugar of a real one, near enough, to look at from close. It is a trial of how the
-// Ecosystem demo's species will be: a card of typical values, genes that move it from there, and fruits with a colour, a shape
+// One plant: an eggplant with the genes and the sugar of a real one, near enough, to look at from close. It shows how the
+// Ecosystem demo's species are: a card of typical values, genes that move it from there, and fruits with a colour, a shape
 // and a taste of their own.
 
 import { Panel } from './panel.js';

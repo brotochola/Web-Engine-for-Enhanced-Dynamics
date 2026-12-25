@@ -1,8 +1,8 @@
 // panel.js: how the plant is, what its genes made of it, where its sugar goes, and the controls. A click on a fruit eats it.
 
-import { fruitColour, fruitShape } from './colours.js';
+import { fruitColour, fruitShape } from '../ecosystemScene/flora.js';
 import { BLOOM, Now, PHASES, SLOTS, Spot } from './shared.js';
-import { GENES, bodyOf, eggplant, typical } from './species.js';
+import { GENES, bodyOf, eggplant, typical } from '../ecosystemScene/species.js';
 
 const { Camera } = WEED;
 
@@ -78,7 +78,7 @@ export class Panel {
     this.quiet = 0; // when what it said goes
     this.seen = 0; // the generation on the panel
     this.body = {};
-    this.middle = bodyOf(eggplant, typical(new Uint8Array(GENES)), {});
+    this.middle = bodyOf(eggplant, typical(new Uint8Array(GENES)), 0, {});
     this.root.append(make('style', '', CSS), this.title, this.state, this.buttons(), this.said, this.sugar(), this.traits(), this.family(), this.controls());
     document.body.append(this.root);
     this.click = (event) => this.eatAt(event);
@@ -239,7 +239,7 @@ export class Panel {
   /** Another plant. */
   meet(generation) {
     this.key = `${generation} ${Now.genes}`;
-    bodyOf(eggplant, Now.genes, this.body);
+    bodyOf(eggplant, Now.genes, 0, this.body);
     this.title.textContent = `${eggplant.name}, generation ${generation}`;
     this.rows.forEach(({ dot, value }, k) => {
       const { key, say } = ROWS[k];
