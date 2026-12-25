@@ -6,10 +6,12 @@ import { Animal, AnimalState } from './animal.js';
 import { Census } from './census.js';
 import { Clock, SEASONS, seasonNow } from './clock.js';
 import { FAUNA } from './fauna.js';
+import { STAGES } from './flora.js';
+import { colour } from './genes.js';
 import { VIEWS, scaleOf } from './groundView.js';
 import { look } from './lookCloser.js';
 import { Plant, PlantState } from './plant.js';
-import { FLORA } from './species.js';
+import { FLORA } from './herbarium.js';
 
 const { Camera } = WEED;
 
@@ -18,8 +20,10 @@ const EVERY_MS = 1000;
 const WINDOW = 12;
 /** The most points a line keeps: past it, every other one goes and they come half as often. */
 const MOST_POINTS = 240;
-const LINE_W = 76;
-const LINE_H = 20;
+const LINE_W = 66;
+const LINE_H = 14;
+/** px a side of the picture by each name. */
+const ICON = 17;
 
 const CSS = `
 .eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:286px;box-sizing:border-box;padding:11px 14px;border-radius:8px;color:#efefef;
@@ -36,10 +40,14 @@ const CSS = `
 .eco-hud h3{margin:0 0 4px;font-size:13px;font-weight:500;color:#efefef}
 .eco-hud p{display:flex;justify-content:space-between;gap:10px;margin:0;color:#b4b4b4}
 .eco-hud p b{font-weight:400;color:#efefef;font-variant-numeric:tabular-nums}
-.eco-hud .kind{display:grid;grid-template-columns:9px 1fr ${LINE_W}px 46px;align-items:center;gap:8px;color:#b4b4b4;height:${LINE_H + 2}px}
+.eco-hud .kind{display:grid;grid-template-columns:${ICON}px 1fr ${LINE_W}px 42px;align-items:center;gap:7px;color:#b4b4b4;height:${ICON + 1}px;font-size:12px}
+.eco-hud summary{cursor:pointer;font-weight:500;list-style-position:outside;margin-left:13px}
+.eco-hud summary:focus-visible{outline:2px solid #8fc63f;outline-offset:1px}
+.eco-hud details+details{margin-top:6px}
+.eco-hud .kind.gone{opacity:.45}
 .eco-hud .kind span{overflow:hidden;text-overflow:ellipsis}
-.eco-hud .kind i{width:9px;height:9px;border-radius:50%}
 .eco-hud .kind canvas{width:${LINE_W}px;height:${LINE_H}px}
+.eco-hud .kind canvas.icon{width:${ICON}px;height:${ICON}px;image-rendering:pixelated}
 .eco-hud .kind b{font-weight:500;color:#efefef;text-align:right;font-variant-numeric:tabular-nums}
 .eco-hud .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:12px}
 .eco-hud .views{display:flex;gap:4px}
@@ -52,9 +60,15 @@ const CSS = `
 @media (max-width:699px){.eco-hud{left:0;right:0;top:auto;bottom:0;width:auto;max-height:42vh;border-radius:12px 12px 0 0}}
 `;
 
-const COLOURS = ['#a06ad8', '#dcb63c', '#86b545', '#d9573f', '#5fc79a', '#c45aa8', '#4f9a63', '#f0a3c0', '#b98a56', '#2f8f7c', '#6f86e8'];
-/** Whoever is counted: its colour, and how. */
-const KINDS = [...FAUNA.map(({ many, color }) => ({ name: many, color })), ...FLORA.map(({ many }, species) => ({ name: many, color: COLOURS[species] }))];
+/** Whoever is counted, and its picture: the sheet, the frame, and what is typical of its colour. */
+const KINDS = [
+  ...FAUNA.map(({ many, picture, traits }) => ({ name: many, sheet: 'fauna', frame: `${picture}StillSide`, tint: typicalColour(traits) })),
+  ...FLORA.map(({ many, picture }) => ({ name: many, sheet: 'flora', frame: `${picture}${picture === 'mushroom' ? 'With3' : STAGES - 1}`, tint: 0xffffff })),
+];
+function typicalColour({ coatHue, coatStrong, coatLight }) {
+  return colour(coatHue[0], coatStrong[0], coatLight[0]);
+}
+const LINE = '#9fc46a';
 
 /** What the census counts, as so many a year. */
 const RATES = {
@@ -112,21 +126,47 @@ export class Hud {
 
   kinds() {
     const section = make('section');
-    this.lines = KINDS.map(({ name, color }) => {
-      const row = make('div', 'kind');
-      const dot = make('i');
-      const canvas = make('canvas');
-      const count = make('b');
-      dot.style.background = color;
-      const ratio = Math.min(3, devicePixelRatio || 1);
-      canvas.width = LINE_W * ratio;
-      canvas.height = LINE_H * ratio;
+    const ratio = Math.min(3, devicePixelRatio || 1);
+    const canvasOf = (className, w, h) => {
+      const canvas = make('canvas', className);
+      canvas.width = w * ratio;
+      canvas.height = h * ratio;
       canvas.getContext('2d').scale(ratio, ratio);
-      row.append(dot, make('span', '', name), canvas, count);
-      section.append(row);
-      return { canvas, count };
+      return canvas;
+    };
+    const groups = [['Animals', FAUNA.length], ['Plants', FLORA.length]].map(([title, many]) => {
+      const group = make('details');
+      const sum = make('summary', '', title);
+      group.open = true;
+      group.append(sum);
+      section.append(group);
+      return { group, sum, title, many };
     });
+    this.groups = groups;
+    this.lines = KINDS.map(({ name }, k) => {
+      const row = make('div', 'kind');
+      const icon = canvasOf('icon', ICON, ICON);
+      const canvas = canvasOf('', LINE_W, LINE_H);
+      const count = make('b');
+      row.append(icon, make('span', '', name), canvas, count);
+      groups[k < FAUNA.length ? 0 : 1].group.append(row);
+      return { canvas, count, row, icon };
+    });
+    this.draw();
     return section;
+  }
+
+  /** The pictures by the names, off the scene's own sheets. */
+  async draw() {
+    for (const sheet of ['fauna', 'flora']) {
+      const at = new URL(`./img/${sheet}`, import.meta.url).href;
+      const image = new Image();
+      image.src = `${at}.png`;
+      const [{ frames }] = await Promise.all([fetch(`${at}.json`).then((r) => r.json()), image.decode()]);
+      KINDS.forEach((kind, k) => {
+        if (kind.sheet === sheet) icon(this.lines[k].icon.getContext('2d'), image, frames[kind.frame] ?? frames[`${kind.frame}-0`], kind.tint);
+      });
+    }
   }
 
   row(into, name) {
@@ -216,6 +256,7 @@ export class Hud {
       Camera.centerY + ((clientY - innerHeight / 2) * scale) / Camera.zoom,
     );
     this.tell();
+    this.about.parentElement.scrollIntoView({ block: 'nearest' });
   }
 
   /** How what was clicked is now. */
@@ -240,10 +281,15 @@ export class Hud {
     const [before] = this.looks;
     const years = seen.year - before.year;
     for (const [key, cell] of this.rateCells) cell.textContent = years > 0 ? whole((seen[key] - before[key]) / years) : '–';
-    this.lines.forEach(({ canvas, count: cell }, k) => {
+    this.lines.forEach(({ canvas, count: cell, row }, k) => {
       cell.textContent = whole(seen.counts[k]);
-      line(canvas.getContext('2d'), this.points, k, KINDS[k].color);
+      row.classList.toggle('gone', seen.counts[k] === 0);
+      line(canvas.getContext('2d'), this.points, k);
     });
+    let from = 0;
+    for (const { sum, title, many } of this.groups) {
+      sum.textContent = `${title}: ${whole(seen.counts.slice(from, (from += many)).reduce((a, b) => a + b, 0))}`;
+    }
     this.tell();
   }
 
@@ -276,14 +322,29 @@ function count() {
 }
 
 /** One count since the start, from 0 to the most there were. */
-function line(g, points, k, color) {
+function line(g, points, k) {
   g.clearRect(0, 0, LINE_W, LINE_H);
   if (points.length < 2) return;
   const most = Math.max(1, ...points.map((p) => p[k]));
-  g.strokeStyle = color;
-  g.lineWidth = 1.5;
+  g.strokeStyle = LINE;
+  g.lineWidth = 1.25;
   g.lineJoin = 'round';
   g.beginPath();
   points.forEach((p, n) => g.lineTo((n / (points.length - 1)) * (LINE_W - 2) + 1, LINE_H - 2 - (p[k] / most) * (LINE_H - 4)));
   g.stroke();
+}
+
+/** A frame of a sheet, as big as it goes in the icon, tinted. */
+function icon(g, image, { frame: { x, y, w, h } }, tint) {
+  const fits = Math.min(1, ICON / Math.max(w, h));
+  const [dw, dh] = [w * fits, h * fits];
+  const at = [(ICON - dw) / 2, ICON - dh, dw, dh];
+  g.imageSmoothingEnabled = fits < 1;
+  g.drawImage(image, x, y, w, h, ...at);
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = `#${tint.toString(16).padStart(6, '0')}`;
+  g.fillRect(...at);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(image, x, y, w, h, ...at);
+  g.globalCompositeOperation = 'source-over';
 }

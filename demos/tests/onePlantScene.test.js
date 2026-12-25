@@ -5,7 +5,8 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 // The One Plant demo: a species' card says what its genes can make of it, and no more.
 
-const { GENES, bean, bodyOf, eggplant, mutate, typical } = await import('../ecosystemScene/species.js');
+const { bean, eggplant } = await import('../ecosystemScene/herbarium.js');
+const { GENES, bodyOf, mutate, typical } = await import('../ecosystemScene/species.js');
 
 const names = Object.keys(eggplant.traits);
 

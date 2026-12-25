@@ -9,7 +9,7 @@
 // tell it: that sweet is good, that bitter is bad. A leaf's poison does its harm whether it minds it or not. The seeds of
 // what it ate go in its dung, with what the plant took from the soil, and fall wherever it is by then.
 //
-// Who hunts goes for the living and for the dead. The hunted run from as far as their fear says, for as long as their wind
+// Who hunts goes for the living and for the dead, and those who hunt together, for what one of them is after. The hunted run from as far as their fear says, for as long as their wind
 // lasts, and back to their own and to where they were born when all is well. A body lies until it is eaten or rots.
 // There is no physics engine: two that stand too close each go half of the way apart until they next decide.
 
@@ -18,12 +18,16 @@ import { Clock, haste, yearsIn } from './clock.js';
 import { FAUNA, animalBody } from './fauna.js';
 import { SCALE, blend } from './flora.js';
 import { ANIMAL_GENES, Genomes, PLANT_GENES, apart, cross } from './genes.js';
-import { walkable } from './land.js';
+import { FLORA } from './herbarium.js';
+import { WORLD, walkable } from './land.js';
+import { NUMBERS, litter, rot } from './nutrients.js';
 import { MAX_ANIMALS } from './params.js';
-import { Plant, PlantState, biteFruit, biteLeaves, bitten, fruitOf, inReach, leavesOf, offers, seedOf } from './plant.js';
+import {
+  Plant, PlantState, biteFruit, biteLeaves, bitten, digestible, fruitOf, fruitPoison, leavesOf, offers, outOfReach, seedOf,
+} from './plant.js';
 import { ANIMAL_RULES as R, GENE_RULES } from './rules.js';
 import { Soil, dropSeed, feed, plantOn, plotAt, warmOf } from './soil.js';
-import { FLORA, mutate } from './species.js';
+import { mutate } from './species.js';
 
 const { GameObject, Component, Collider, Grid, SpriteRenderer, Transform, rng } = WEED;
 
@@ -51,6 +55,12 @@ const MILK_REACH = 220;
 /** px/s from which it is on the move, to the eye. */
 const MOVES = 7;
 const DEAD = 0x6b4a40;
+/** Those who sleep the winter do from when it is this much colder than the place's mean, and burn this much of what they do. */
+const WINTER = -0.08;
+const ASLEEP = 0.2;
+/** Each of its own that it hunts with counts for this much more prey, up to so many. */
+const HELPS = 0.32;
+const PACK = 4;
 
 export class AnimalState extends Component {
   static ARRAY_SCHEMA = {
@@ -77,6 +87,7 @@ export class AnimalState extends Component {
     flesh: Float32Array, // the energy left in it, dead
     hurt: Float32Array, // the energy strikes took from it since its last tick
     foe: Int32Array, // who struck it last
+    pack: Uint8Array, // how many of its own it had round it
     food: Int32Array, // the plant, the body or the prey it chose, -1 for none
     does: Uint8Array, // what it does, for the panel: DOES
     pose: Uint8Array, // the picture it wears, plus 1
@@ -125,8 +136,8 @@ const FROM_BODY = [
   'gives', 'hungry', 'spares', 'sweetTooth', 'minds', 'bold', 'fear', 'social', 'home', 'tint',
 ];
 
-export const DOES = ['resting', 'looking for food', 'going to eat', 'eating', 'chasing', 'running away', 'looking for a mate', 'keeping by its mother', 'dead'];
-const [RESTS, LOOKS, GOES, EATS, CHASES, FLEES, COURTS, FOLLOWS, IS_DEAD] = DOES.keys();
+export const DOES = ['resting', 'looking for food', 'going to eat', 'eating', 'chasing', 'running away', 'looking for a mate', 'keeping by its mother', 'sleeping', 'dead'];
+const [RESTS, LOOKS, GOES, EATS, CHASES, FLEES, COURTS, FOLLOWS, SLEEPS, IS_DEAD] = DOES.keys();
 
 /** The pictures of each species, by what it does and where it faces (art/fauna.py). */
 const POSES = FAUNA.map(({ picture }) => ['Still', 'Eat', 'Go'].flatMap((act) => ['Side', 'Down', 'Up'].map((view) => `${picture}${act}${view}`)));
@@ -138,6 +149,8 @@ const body = {};
 
 /** What it found when it looked round: the way out, x and y; how many of its own there are, and their middle. */
 const seen = { awayX: 0, awayY: 0, own: 0, ownX: 0, ownY: 0, mate: -1, food: -1 };
+/** Where those who fly may be: anywhere but off the world. */
+const inTheAir = (x, y) => x > 30 && y > 30 && x < WORLD - 30 && y < WORLD - 30;
 
 const far2 = (dx, dy) => dx * dx + dy * dy;
 
@@ -165,7 +178,7 @@ export class Animal extends GameObject {
     S.heading[i] = rng() * Math.PI * 2;
     S.homeX[i] = Transform.x[i];
     S.homeY[i] = Transform.y[i];
-    S.vx[i] = S.vy[i] = S.eats[i] = S.wants[i] = S.runs[i] = S.dead[i] = S.flesh[i] = S.hurt[i] = S.seeds[i] = S.pose[i] = S.big[i] = 0;
+    S.vx[i] = S.vy[i] = S.eats[i] = S.wants[i] = S.runs[i] = S.pack[i] = S.dead[i] = S.flesh[i] = S.hurt[i] = S.seeds[i] = S.pose[i] = S.big[i] = 0;
     S.holdsN[i] = S.holdsP[i] = S.holdsK[i] = 0;
     S.does[i] = RESTS;
     S.food[i] = S.foe[i] = S.mother[i] = -1;
@@ -200,11 +213,11 @@ export class Animal extends GameObject {
       const plot = plotAt(x, y);
       const warmth = plot < 0 ? 0.5 : warmOf(plot) + warmer;
       if (dead[i] === 1) {
-        rot(i, plot, years, warmth);
+        decay(i, plot, years, warmth);
         continue;
       }
       const card = FAUNA[S.species[i]];
-      if (plot >= 0 && card.eats.meat === 0) Soil.scent[plot] = 255;
+      if (plot >= 0 && !card.hunts && !card.flies) Soil.scent[plot] = 255;
 
       // What it spent since its last tick, and what was taken from it.
       const holds = R.holds * kg[i];
@@ -214,7 +227,8 @@ export class Animal extends GameObject {
       const old = (age[i] += years) / S.old[i];
       const chill = Math.max(0, R.mild - warmth) * (1 - S.coat[i]) * R.cold;
       const went = (Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]) / quick) * (S.runs[i] === 1 ? R.running : 1);
-      let left = energy[i] - R.living * burns * S.expense[i] * (R.thrift + (1 - R.thrift) * share) * (1 + old * old * old) * (1 + chill) * years;
+      const asleep = card.sleeps === true && warmer < WINTER && hurt[i] === 0;
+      let left = energy[i] - (asleep ? ASLEEP : 1) * R.living * burns * S.expense[i] * (R.thrift + (1 - R.thrift) * share) * (1 + old * old * old) * (1 + chill) * years;
       left -= R.walking * burns * went * years;
       const mother = S.mother[i] < 0 ? -1 : nurse(i, burns, share, years);
       if (mother >= 0) left += milk;
@@ -238,6 +252,10 @@ export class Animal extends GameObject {
       else if (left > holds * R.full) eats[i] = 0;
       if (left > holds * R.spare && grown[i] >= 1 && rests[i] <= 0) wants[i] = 1;
       else if (left < holds * TIRED) wants[i] = 0;
+      if (asleep) {
+        lieDown(i, card);
+        continue;
+      }
       if (rng() < R.dungs * years) dung(i, plot);
 
       const row = Grid.getNeighborOffset(i);
@@ -304,6 +322,14 @@ export class Animal extends GameObject {
         wish = Math.atan2(dy, dx);
         stride = Math.min(stride * 1.3, Math.max(0, d - radius[mother] - 22));
         does[i] = FOLLOWS;
+      } else if (eats[i] === 1 && card.eats.grubs > 0 && plot >= 0 && walkable(x, y) && rng() < 0.94) {
+        // Nothing in sight, but there may be something in the ground.
+        const rich = Math.min(1, litter(Soil.ground, plot * NUMBERS) * 12);
+        rot(Soil.ground, plot * NUMBERS, Math.min(0.5, R.turns * h));
+        energy[i] = Math.min(holds, left + R.grubs * card.eats.grubs * rich * S.burns[i] * h);
+        stride = 0;
+        bites = true;
+        does[i] = EATS;
       } else if (eats[i] === 1) {
         // Nothing in sight: on, and towards where it smells of more, green or prey.
         wish += (rng() - 0.5) * 0.35;
@@ -311,9 +337,13 @@ export class Animal extends GameObject {
         if (smells(x, y, wish + side, card) > smells(x, y, wish, card)) wish += side;
         does[i] = LOOKS;
       } else {
-        // All is well: it strolls and stops, with its own, and not far from home.
-        wish = strolls(i, x, y, wish);
-        stride *= rng() < 0.45 ? 0 : 0.5;
+        // All is well: it stands for a while, and strolls for a while, with its own, and not far from home.
+        const stood = vx[i] * vx[i] + vy[i] * vy[i] < 9;
+        if (rng() < (stood ? 0.94 : 0.12) && walkable(x, y)) stride = 0;
+        else {
+          wish = strolls(i, x, y, wish);
+          stride *= card.flies ? 0.8 : 0.5;
+        }
         does[i] = RESTS;
       }
       // It runs while its wind lasts, and gets it back at three times the time.
@@ -331,7 +361,8 @@ export class Animal extends GameObject {
       S.runs[i] = runs ? 1 : 0;
 
       // One that a slow frame carried off the land looks farther, and walks back.
-      const dry = walkable(x, y);
+      const can = card.flies ? inTheAir : walkable;
+      const dry = can(x, y);
       let wx = 0;
       let wy = 0;
       if (stride > 0) {
@@ -340,7 +371,7 @@ export class Animal extends GameObject {
           const a = wish + TURNS[t];
           const ux = Math.cos(a);
           const uy = Math.sin(a);
-          if (!walkable(x + ux * far, y + uy * far)) continue;
+          if (!can(x + ux * far, y + uy * far)) continue;
           wx = ux * stride;
           wy = uy * stride;
           heading[i] = a;
@@ -348,7 +379,7 @@ export class Animal extends GameObject {
         }
       } else heading[i] = wish;
 
-      keepApart(i, x, y, wx, wy, s, rows, row, end, dry);
+      keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can);
       pose(i, vx[i], vy[i], bites);
     }
   }
@@ -380,7 +411,7 @@ const genesOf = (i) => (i - Animal.startIndex) * ANIMAL_GENES;
  */
 function lookRound(i, x, y, rows, row, end, card) {
   const S = AnimalState;
-  const { species, dead, kg, sight, wants, eats, flesh } = S;
+  const { species, dead, kg, sight, wants, eats, flesh, does, food, vx, vy } = S;
   const { x: X, y: Y, active } = Transform;
   const plants = Plant.startIndex;
   const plantsEnd = Plant.endIndex;
@@ -389,10 +420,14 @@ function lookRound(i, x, y, rows, row, end, card) {
   const courts = wants[i] === 1;
   const fears = (S.fear[i] * sight[i]) ** 2;
   const sees = sight[i] * sight[i] * 1.2;
-  const hunts = card.eats.meat > 0;
-  const had = S.food[i];
+  const meat = card.eats.meat > 0;
+  const hunts = card.hunts === true;
+  // One that it can bring down: a bold one dares with a bigger one, and so does one that is not alone.
+  const dares = kg[i] * (0.5 + S.bold[i]) * (1 + HELPS * Math.min(PACK, S.pack[i]) * S.social[i]);
+  const had = food[i];
   let near = Infinity;
   let best = 0;
+  let helps = -1;
   seen.awayX = seen.awayY = seen.own = seen.ownX = seen.ownY = 0;
   seen.mate = seen.food = -1;
   for (let n = 1; n <= end; n++) {
@@ -410,20 +445,22 @@ function lookRound(i, x, y, rows, row, end, card) {
       seen.own++;
       seen.ownX += dx;
       seen.ownY += dy;
+      if (does[j] === CHASES && S.social[i] > 0.5) helps = food[j];
       if (courts && wants[j] === 1 && d2 < near && apart(Genomes.animals, genesOf(i), Genomes.animals, genesOf(j), ANIMAL_GENES) < GENE_RULES.apart) {
         near = d2;
         seen.mate = j;
       }
       continue;
     } else if (dead[j] === 1) {
-      if (hungry && hunts && flesh[j] > 3) feeds = flesh[j] * 1.3;
+      if (hungry && meat && flesh[j] > 3) feeds = flesh[j] * 1.3;
     } else {
-      if (d2 < fears && FAUNA[species[j]].eats.meat > 0 && kg[j] > kg[i] * 0.6) {
+      const other = FAUNA[species[j]];
+      if (other.hunts === true && d2 < fears && kg[j] > kg[i] * 0.6 && does[j] !== SLEEPS) {
         seen.awayX -= dx / (d2 + 1);
         seen.awayY -= dy / (d2 + 1);
       }
-      // One that it can bring down: a bold one dares with a bigger one.
-      if (hungry && hunts && d2 < sees && kg[j] < kg[i] * (0.5 + S.bold[i])) feeds = R.flesh * kg[j];
+      const aloft = other.flies === true && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
+      if (hungry && hunts && d2 < sees && kg[j] < dares && !aloft) feeds = R.flesh * kg[j];
     }
     if (feeds <= 0) continue;
     // What it chose before is worth a little more: it does not waver. And each has its own whims, so a group that sees the same
@@ -434,6 +471,9 @@ function lookRound(i, x, y, rows, row, end, card) {
       seen.food = j;
     }
   }
+  S.pack[i] = Math.min(255, seen.own);
+  // All after the same one.
+  if (helps >= 0 && hungry && hunts && active[helps] === 1 && helps >= Animal.startIndex && dead[helps] === 0) seen.food = helps;
 }
 
 /** 0.4 to 1.4, always the same for these two. */
@@ -443,31 +483,40 @@ const whim = (i, j) => 0.4 + (Math.imul(i ^ Math.imul(j, 0x9e3779b1), 0x85ebca6b
 function tastes(i, j, { eats }) {
   const { digests, sweetTooth, minds } = AnimalState;
   let worth = 0;
-  let spares;
-  if (eats.fruit > 0 && offers(j)) worth = fruitOf(j) * eats.fruit * 0.85 * (0.7 + sweetTooth[i] * PlantState.sweet[j]);
-  if (eats.leaves > 0 && PlantState.life[j] > (spares = sparesOf(i)) + 0.06 && inReach(j)) {
-    const leaves = Math.min(70, leavesOf(j) * (PlantState.life[j] - spares)) * eats.leaves * digests[i] * (1 - minds[i] * PlantState.poison[j] * 1.4);
-    if (leaves > worth) worth = leaves;
+  if (eats.fruit > 0 && offers(j, eats)) {
+    worth = fruitOf(j) * eats.fruit * 0.85 * (0.7 + sweetTooth[i] * PlantState.sweet[j]) * (1 - minds[i] * fruitPoison(j));
+  }
+  if (eats.leaves > 0) {
+    const more = PlantState.life[j] - keepsOff(i, j, eats);
+    if (more > 0.06) {
+      const leaves = Math.min(70, leavesOf(j) * more) * eats.leaves * digests[i] * digestible(j, eats) * (1 - minds[i] * PlantState.poison[j]);
+      if (leaves > worth) worth = leaves;
+    }
   }
   return worth;
 }
 
-/** What it leaves of a plant: with little energy left, less. */
-const sparesOf = (i) => AnimalState.spares[i] * Math.min(1, (AnimalState.energy[i] / (R.holds * AnimalState.kg[i])) * 3.5);
+/** The share of plant j that it leaves: what it spares, with little energy left less, and what it cannot get to. */
+function keepsOff(i, j, eats) {
+  const { spares, energy, kg } = AnimalState;
+  return Math.max(outOfReach(j, eats), spares[i] * Math.min(1, (energy[i] / (R.holds * kg[i])) * 3.5));
+}
 
 /** It eats of plant j: a ripe fruit if there is one, else its leaves. */
 function graze(i, j, s, { eats }) {
   const { energy, kg, burns, bite, digests, resists } = AnimalState;
   const most = R.holds * kg[i];
-  if (eats.fruit > 0 && offers(j)) {
+  const harm = (1 - resists[i]) * R.poison;
+  if (eats.fruit > 0 && offers(j, eats)) {
     pocket(i, j);
-    energy[i] = Math.min(most, energy[i] + biteFruit(j) * eats.fruit * 0.85);
-  } else if (eats.leaves > 0 && inReach(j)) {
+    energy[i] = Math.min(most, energy[i] + biteFruit(j) * eats.fruit * 0.85 * (1 - fruitPoison(j) * harm));
+  } else if (eats.leaves > 0) {
+    const spared = keepsOff(i, j, eats);
+    if (PlantState.life[j] <= spared) return;
     // Of what goes to seed it takes seeds too.
     if (PlantState.hangs[j] > 0 && PlantState.ripe[j] >= 1 && rng() < 0.4) pocket(i, j);
-    const poison = PlantState.poison[j] * (1 - resists[i]) * R.poison;
-    const got = biteLeaves(j, R.chews * burns[i] * bite[i] * s, sparesOf(i));
-    energy[i] = Math.min(most, energy[i] + got * eats.leaves * digests[i] * (1 - poison));
+    const good = eats.leaves * digests[i] * digestible(j, eats) * (1 - PlantState.poison[j] * harm);
+    energy[i] = Math.min(most, energy[i] + biteLeaves(j, R.chews * burns[i] * bite[i] * s, spared) * good);
   } else return;
   AnimalState.holdsN[i] += bitten[0];
   AnimalState.holdsP[i] += bitten[1];
@@ -543,7 +592,7 @@ function die(i, killed, left) {
 }
 
 /** A body's tick: it goes little by little, and when nothing is left what was in it goes to the soil. */
-function rot(i, plot, years, warmth) {
+function decay(i, plot, years, warmth) {
   const { flesh, kg, holdsN, holdsP, holdsK } = AnimalState;
   flesh[i] -= R.rots * R.flesh * kg[i] * Math.max(0.15, warmth * 2) * years;
   if (flesh[i] > 2) return;
@@ -612,14 +661,14 @@ function strolls(i, x, y, wish) {
 }
 
 /** How much it smells of what it eats that way: of plants, or of the fresh trail of those it hunts. */
-function smells(x, y, a, { eats }) {
+function smells(x, y, a, { hunts, eats }) {
   const ux = Math.cos(a);
   const uy = Math.sin(a);
   let sum = 0;
   for (let n = 0; n < SMELLS.length; n++) {
     const plot = plotAt(x + ux * SMELLS[n], y + uy * SMELLS[n]);
     if (plot < 0) continue;
-    if (eats.meat > 0) sum += Soil.scent[plot];
+    if (hunts && eats.leaves === 0) sum += Soil.scent[plot];
     else if (plantOn(plot) >= 0) sum++;
   }
   return sum;
@@ -629,11 +678,12 @@ function smells(x, y, a, { eats }) {
  * Its velocity until its next tick: where it goes, (wx, wy), and off whoever would stand too close there. Where it and each
  * neighbour will be: if they would, it gives half of the way, and the neighbour the other half when it decides.
  */
-function keepApart(i, x, y, wx, wy, s, rows, row, end, dry) {
-  const { radius, vx, vy, dead } = AnimalState;
+function keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can) {
+  const { radius, vx, vy, dead, species } = AnimalState;
   const { x: X, y: Y, active } = Transform;
   const plants = Plant.startIndex;
   const plantsEnd = Plant.endIndex;
+  const { flies } = FAUNA[species[i]];
   const mine = radius[i] + GAP;
   const toX = x + wx;
   const toY = y + wy;
@@ -642,6 +692,8 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry) {
   for (let n = 1; n <= end; n++) {
     const j = rows[row + n];
     if ((j >= plants && j < plantsEnd) || active[j] === 0 || dead[j] === 1) continue;
+    // Who flies is over the rest.
+    if (FAUNA[species[j]].flies !== flies) continue;
     const near = mine + radius[j];
     let dx = x - X[j];
     let dy = y - Y[j];
@@ -671,16 +723,27 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry) {
     py *= mine / push;
   }
   // Its next place has to be dry: else without the push, else it stays.
-  if (!dry || walkable(toX + px, toY + py)) {
+  if (!dry || can(toX + px, toY + py)) {
     vx[i] = (wx + px) / s;
     vy[i] = (wy + py) / s;
-  } else if (walkable(toX, toY)) {
+  } else if (can(toX, toY)) {
     vx[i] = wx / s;
     vy[i] = wy / s;
   } else {
     vx[i] = 0;
     vy[i] = 0;
   }
+}
+
+/** It sleeps where it is. */
+function lieDown(i, { picture }) {
+  const { vx, vy, does, food } = AnimalState;
+  vx[i] = vy[i] = 0;
+  food[i] = -1;
+  if (does[i] === SLEEPS) return;
+  does[i] = SLEEPS;
+  AnimalState.pose[i] = 0;
+  SpriteRenderer.setAnimation(i, `${picture}Sleep`);
 }
 
 /** Its picture, by where it goes and what it does. */

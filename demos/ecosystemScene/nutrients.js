@@ -20,15 +20,23 @@ const MOST = 1.5;
 /** 0 to 1: how much of its phosphorus a soil lets go. Sour or limy, it holds it. */
 export const freeP = (ph) => Math.exp(-((ph - 6.5) ** 2) / (2 * 0.95 * 0.95));
 
-/** `years` go by on the soil at `at`, at that warmth. `sours`: the pH a year that its plant takes off it. */
-export function age(soil, at, years, warmth, sours) {
-  // The cold stops what rots.
-  const part = Math.min(1, RELEASES * years * Math.max(0.05, Math.min(1.8, warmth * 2)));
+/** That part of what is dead there rots, and is there for the plants. */
+export function rot(soil, at, part) {
   for (let e = 0; e < 3; e++) {
     const gives = soil[at + OLD_N + e] * part;
     soil[at + OLD_N + e] -= gives;
-    soil[at + e] = Math.min(MOST, soil[at + e] + gives + (COMES[e] - LEAVES[e] * soil[at + e]) * years);
+    soil[at + e] = Math.min(MOST, soil[at + e] + gives);
   }
+}
+
+/** All that is dead there. */
+export const litter = (soil, at) => soil[at + OLD_N] + soil[at + OLD_P] + soil[at + OLD_K];
+
+/** `years` go by on the soil at `at`, at that warmth. `sours`: the pH a year that its plant takes off it. */
+export function age(soil, at, years, warmth, sours) {
+  // The cold stops what rots.
+  rot(soil, at, Math.min(1, RELEASES * years * Math.max(0.05, Math.min(1.8, warmth * 2))));
+  for (let e = 0; e < 3; e++) soil[at + e] = Math.min(MOST, soil[at + e] + (COMES[e] - LEAVES[e] * soil[at + e]) * years);
   soil[at + PH] += ((soil[at + ROCK] - soil[at + PH]) * BUFFERS - sours) * years;
 }
 

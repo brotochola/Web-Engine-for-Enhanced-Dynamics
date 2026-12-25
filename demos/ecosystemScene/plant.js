@@ -12,15 +12,16 @@
 
 import { Census } from './census.js';
 import { Clock, yearsIn } from './clock.js';
-import { MOST_FRUITS, PICTURES, SCALE, SIZES, STAGES, blend, fruitColour, fruitShape, leafColour } from './flora.js';
+import { MOST_FRUITS, PICTURES, SCALE, SHAPES, SIZES, STAGES, blend, fruitColour, fruitPicture, leafColour } from './flora.js';
 import { Genomes, apart, cross } from './genes.js';
+import { FLORA } from './herbarium.js';
 import { FIXING_SOURS, K, N, NUMBERS, P, PH, age as ageSoil, freeP, take } from './nutrients.js';
 import { MAX_PLANTS } from './params.js';
 import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
-  PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, shore, standOn, takePlot, warmOf, wetOf,
+  PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, recycle, shore, standOn, takePlot, warmOf, wetOf,
 } from './soil.js';
-import { FLORA, GENES, bodyOf, mutate } from './species.js';
+import { GENES, bodyOf, mutate } from './species.js';
 
 const { GameObject, Component, SharedResource, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 
@@ -107,7 +108,7 @@ const body = {};
 let pictures = null;
 function lookUp() {
   const id = (name) => SpriteSheetRegistry.getTextureId(`flora_${name}`);
-  pictures = [0, 1, 2].map((shape) => Array.from({ length: SIZES }, (_, s) => id(`fruit${shape}${s}`)));
+  pictures = Array.from({ length: SHAPES }, (_, shape) => Array.from({ length: SIZES }, (_, s) => id(`fruit${shape}${s}`)));
 }
 
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -134,7 +135,7 @@ export class Plant extends GameObject {
     S.holdsN[i] = S.holdsP[i] = S.holdsK[i] = 0;
     S.hasN[i] = S.hasP[i] = S.hasK[i] = S.hasPh[i] = S.hasWarm[i] = S.hasWet[i] = S.hasLight[i] = 1;
     S.fruits[i] = Math.min(MOST_FRUITS, Math.max(1, Math.round(body.fruits)));
-    S.shape[i] = fruitShape(body);
+    S.shape[i] = fruitPicture(body, FLORA[species]);
     S.leafTint[i] = leafColour(body);
     S.fruitTint[i] = fruitColour(body);
     SpriteRenderer.setAnchor(i, 0.5, 0.9);
@@ -166,7 +167,10 @@ export class Plant extends GameObject {
       const card = FLORA[S.species[i]];
       ageSoil(ground, at, years, warmth, dies[i] > 0 ? 0 : (fixes[i] * FIXING_SOURS + (card.sours ?? 0)) * life[i]);
       if (card.tall === true && dies[i] === 0 && life[i] > 0.35) castShade(plot[i], life[i] * 235);
-      hasLight[i] = 1 - (Soil.shade[plot[i]] / 255) * (1 - S.shade[i]);
+      if (card.rots === true) {
+        // What the light is to the rest.
+        hasLight[i] = Math.min(1, recycle(plot[i], Math.min(0.5, R.recycles * life[i] * years)) / R.litter);
+      } else hasLight[i] = 1 - (Soil.shade[plot[i]] / 255) * (1 - S.shade[i]);
       dim(plot[i]);
       if (taken[i] > 0) {
         shed(i, Math.min(taken[i], hangs[i]));
@@ -216,8 +220,9 @@ export class Plant extends GameObject {
         continue;
       }
       fade(i, awake);
-      if (life[i] < HOLDS_UP && hangs[i] > 0) fall(i, hangs[i]);
-      if (life[i] < 0.92 || left <= 0) {
+      const { blooms = 0.92 } = card;
+      if (life[i] < Math.min(HOLDS_UP, blooms) && hangs[i] > 0) fall(i, hangs[i]);
+      if (life[i] < blooms || left <= 0) {
         wear(i);
         continue;
       }
@@ -244,7 +249,8 @@ export class Plant extends GameObject {
 function wear(i) {
   const { species, life, grown, hangs, stage, full } = PlantState;
   let now = Math.max(0, Math.min(STAGES - 1, Math.floor(life[i] * STAGES)));
-  if (hangs[i] > 0 && grown[i] >= BLOOM && now > STAGES - 3) now = STAGES + (hangs[i] - 1) * 2 + (sizeOf(grown[i], full[i]) > 1 ? 1 : 0);
+  // A mushroom is its stems from the first.
+  if (hangs[i] > 0 && (grown[i] >= BLOOM || FLORA[species[i]].rots) && now > STAGES - 3) now = STAGES + (hangs[i] - 1) * 2 + (sizeOf(grown[i], full[i]) > 1 ? 1 : 0);
   if (stage[i] === now + 1) return;
   stage[i] = now + 1;
   SpriteRenderer.setSprite(i, PICTURES[species[i]][now]);
@@ -272,18 +278,19 @@ const rowOf = (i) => (i - Plant.startIndex) * MOST_FRUITS;
 /** n flowers open, and it takes from its plot, at `at`, what their fruits will need. */
 function flower(i, n, at) {
   const { species, hangs, grown, ripe, look, size, holdsN, holdsP, holdsK, hasK, fruitSize, full, fruitTint } = PlantState;
-  const { hang, bears, flower: big = 1 } = FLORA[species[i]];
+  const { hang, bears, flower: big = 1, blossom = 'flower' } = FLORA[species[i]];
   let got = n;
   if (bears !== null) {
     const row = rowOf(i);
     const x = Transform.x[i];
     const y = Transform.y[i];
     const s = size[i] * SCALE;
+    // In front of the leaves of its plant, whose picture sorts by its lower edge: the taller, the farther under its foot.
+    const front = (4 - 0.17 * Math.min(...hang.map(([, up]) => up))) * s;
     for (got = 0; got < n; got++) {
       const [dx, dy] = hang[got];
-      // In front of the leaves of its plant, whose picture sorts by its lower edge.
       const id = Decoration.spawn({
-        x: x + dx * s, y: y + dy * s, texture: 'flora_flower', scaleX: s * big, scaleY: s * big, anchorX: 0.5, anchorY: 0.1, sortOffsetY: 7 * s - dy * s,
+        x: x + dx * s, y: y + dy * s, texture: `flora_${blossom}`, scaleX: s * big, scaleY: s * big, anchorX: 0.5, anchorY: 0.1, sortOffsetY: front - dy * s,
         tint: bears === 'flower' ? fruitTint[i] : blend(0xffffff, fruitTint[i], 0.35),
       });
       // The pool is full: it has those it got.
@@ -313,7 +320,7 @@ function dress(i) {
   look[i] = now;
   if (FLORA[species[i]].bears === 'fruit') {
     const row = rowOf(i);
-    const tint = blend(UNRIPE, fruitTint[i], Math.min(1, Math.floor(ripe[i] * 4) / 4));
+    const tint = blend(FLORA[species[i]].unripe ?? UNRIPE, fruitTint[i], Math.min(1, Math.floor(ripe[i] * 4) / 4));
     for (let k = 0; k < hangs[i]; k++) {
       const id = Fruits.ids[row + k];
       Decoration.setTextureId(id, pictures[shape[i]][s]);
@@ -371,13 +378,20 @@ export const leavesOf = (j) => (Math.min(PlantState.adult[j], 0.45) / 2.33) * Pl
 /** And in one of its fruits, ripe. */
 export const fruitOf = (j) => R.fruit * PlantState.fruitSize[j] * (0.5 + R.sweetness * PlantState.sweet[j]) * 1000;
 
-/** Whether who grazes reaches its leaves: a grown tree's, no. */
-export const inReach = (j) => PlantState.life[j] > 0 && (PlantState.life[j] < 0.3 || FLORA[PlantState.species[j]].tall !== true);
-/** Whether it has a ripe fruit for the taking. */
-export function offers(j) {
-  const { species, hangs, taken, ripe, dies } = PlantState;
-  return hangs[j] > taken[j] && ripe[j] >= 1 && dies[j] === 0 && FLORA[species[j]].bears === 'fruit';
+/** The share of plant j's full size that no one who eats like that can take: of a grown tree, all; or all but its lowest leaves. */
+export function outOfReach(j, { reaches = false }) {
+  if (PlantState.life[j] < 0.3 || FLORA[PlantState.species[j]].tall !== true) return 0;
+  return reaches ? 0.7 : 1;
 }
+/** How much of the good of its leaves gets to one with a gut like that: some are for few. */
+export const digestible = (j, { fibre = 0 }) => 1 - FLORA[PlantState.species[j]].tough * (1 - fibre);
+/** Whether it has a ripe fruit for the taking, or for who eats `seeds`, a head of them. */
+export function offers(j, { seeds = false }) {
+  const { species, hangs, taken, ripe, dies } = PlantState;
+  return hangs[j] > taken[j] && ripe[j] >= 1 && dies[j] === 0 && (seeds || FLORA[species[j]].bears === 'fruit');
+}
+/** 0 to 1: the poison in its fruit. */
+export const fruitPoison = (j) => PlantState.poison[j] * (FLORA[PlantState.species[j]].toxic ?? R.tastes);
 
 /** What the last bite took of nitrogen, phosphorus and potassium: they go on in who bit. */
 export const bitten = new Float32Array(3);

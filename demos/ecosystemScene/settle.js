@@ -3,31 +3,25 @@
 
 import { Animal, nextAnimal } from './animal.js';
 import { Clock } from './clock.js';
-import { FAUNA, fox, rabbit } from './fauna.js';
+import { FAUNA } from './fauna.js';
 import { ANIMAL_GENES } from './genes.js';
+import { FLORA } from './herbarium.js';
 import { WORLD, fertility, walkable } from './land.js';
-import { FOXES, PLANTS, RABBITS } from './params.js';
+import { PLANTS, startsWith } from './params.js';
 import { next, plantAt, suits } from './plant.js';
 import { GENE_RULES } from './rules.js';
 import { PLOT, has, plotAt, warmOf } from './soil.js';
-import { FLORA, GENES, bodyOf, mutate, typical } from './species.js';
+import { GENES, bodyOf, mutate, typical } from './species.js';
 
 const { GameObject, rng } = WEED;
 
-/** Plants a patch has, about; how far out it goes, px; and how likely it is of each species of FLORA. */
+/** Plants a patch has, about, and how far out it goes, px. */
 const PATCH = 80;
 const REACH = 11 * PLOT;
-const SHARES = [0.1, 0.08, 0.26, 0.08, 0.08, 0.07, 0.07, 0.08, 0.06, 0.09, 0.07];
 /** The first patches are this near the best place, px. */
 const HOME = 1100;
 const HOMELY = FLORA.length * 2;
 const PLANTS_A_FRAME = 1500;
-/** The first animals: how many of each; how many live together; and how far from the best place, px. */
-const GROUPS = [
-  { species: FAUNA.indexOf(rabbit), many: RABBITS, together: 8, from: 0, to: 2200 },
-  { species: FAUNA.indexOf(fox), many: FOXES, together: 2, from: 500, to: 2400 },
-];
-
 /** Settles the land over some frames, on a worker. `x`, `y`: the best place. */
 export class Settler extends GameObject {
   static components = [];
@@ -54,7 +48,7 @@ export class Settler extends GameObject {
     }
     if (this.left > 0 && this.tries > 0) return;
     // With the table laid, the guests.
-    for (const group of GROUPS) release(group, this.home);
+    FAUNA.forEach(({ many, starts }, species) => release({ ...starts, species, many: startsWith(many, starts.many) }, this.home));
     this.despawn();
   }
 }
@@ -94,13 +88,14 @@ function patch(k, [hx, hy]) {
   const body = {};
   let best = null;
   let most = -1;
-  // Round the best place there is some of each species.
+  // Round the best place there is some of each species that can live there; those that cannot go farther.
   const species = k < HOMELY ? k % FLORA.length : pick();
   for (let tries = 0, found = 0; tries < 900 && found < 16; tries++) {
+    const homely = k < HOMELY && (tries < 60 || most > 0.25);
     const a = rng() * Math.PI * 2;
     const d = Math.sqrt(rng()) * HOME;
-    const x = k < HOMELY ? hx + Math.cos(a) * d : rng() * WORLD;
-    const y = k < HOMELY ? hy + Math.sin(a) * d : rng() * WORLD;
+    const x = homely ? hx + Math.cos(a) * d : rng() * WORLD;
+    const y = homely ? hy + Math.sin(a) * d : rng() * WORLD;
     const plot = plotAt(x, y);
     if (plot < 0 || !has(FLORA[species], plot)) continue;
     found++;
@@ -115,8 +110,8 @@ function patch(k, [hx, hy]) {
 }
 
 function pick() {
-  let roll = rng() * SHARES.reduce((a, b) => a + b);
-  return SHARES.findIndex((share) => (roll -= share) < 0);
+  let roll = rng() * FLORA.reduce((sum, { share }) => sum + share, 0);
+  return Math.max(0, FLORA.findIndex(({ share }) => (roll -= share) < 0));
 }
 
 /** The best of some places, by the land round them. */
