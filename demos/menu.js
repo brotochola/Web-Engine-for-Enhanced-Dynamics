@@ -55,6 +55,7 @@ const scenes = [
   { name: '🔷 Mesh Gallery', url: '/demos/meshGalleryScene/meshGalleryScene.js' },
   { name: '🌫️ Misty Field', url: '/demos/mistyFieldScene/mistyFieldScene.js', export: 'MistyFieldScene' },
   { name: 'Oriented Boxes', url: '/demos/orientedBoxScene/orientedBoxScene.js' },
+  { name: '🍆 One Plant', url: '/demos/onePlantScene/onePlantScene.js', export: 'OnePlantScene' },
   { name: '🏗️ Parent Trees', url: '/demos/parentTreeScene/parentTreeScene.js', export: 'ParentTreeScene' },
   { name: '✨ Particle Lab', url: '/demos/particleLabScene/particleLabScene.js' },
   { name: '🪐 Planet', url: '/demos/planetScene/planetScene.js' },
