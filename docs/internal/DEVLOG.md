@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 25 December 2026 (evening) — One Plant Dies, and Only Its Neighbours in the List Get Looked At
+
+**What was left from the morning.** The meadow's 200 000 plants could not say they stand still. The spatial grid was
+glad of it, but pre-render put all of them in their cells again each time one was born or eaten, 8 to 16 ms a frame. That
+was E-721 (pre-render's grid of static scenery), and it is done.
+
+**The grid remembers now.** It keeps which cell each plant is in, and the marks the spatial workers already used, a
+count for every 64 entities, tell it where something changed. A death looks at 64 plants and not at 200 000. A cell that
+runs out of room keeps a short list, and the whole grid is built again only when the population has doubled, fallen to a
+quarter, or mostly ended up on lists.
+
+**The trap was in time, not in space.** Pre-render draws the logic frame before the newest one. Had it read today's
+marks while it drew yesterday's plants, it would have ticked off a birth that its frame did not have yet, and that plant
+would have stayed invisible until something else changed next to it. So each captured frame carries its own copy of the
+marks.
+
+**The numbers, on the owner's PC.** In the scene made for it, 200 000 still sprites with 300 born and 300 dying a second,
+pre-render goes from 8.8 to 0.6 ms. In the ecosystem demo with its plants marked as static, from 15.9 to 5.3. And the
+flag pays there at last: against the demo as it was, spatial goes from 21.6 to 3.6 ms, pre-render from 7.9 to 5.1, and
+the browser spends 36 ms of CPU a frame where it spent 69. A world where nothing changes costs what it did, and its
+picture is the same to the pixel.
+
 ## Friday 25 December 2026 — A Meadow of 200 000 Plants, and Nobody Looking at the Ones That Do Nothing
 
 **The want.** An ecosystem: 20 000 animals walking among 200 000 plants that are born, eaten and born again. Almost
