@@ -27,6 +27,42 @@ export const eggplant = {
     fruitHue:    [0.79, 0.29, 1.29], // purple, and with enough mutations any other
     fruitStrong: [0.62, 0.25, 0.95], // how much of a colour it is
     fruitLight:  [0.36, 0.26, 0.74],
+    // The soil (demos/plantFieldScene). What it needs of each to do its best, of a very rich soil:
+    needsN:      [0.34, 0.2, 0.5], // nitrogen, for its leaves
+    needsP:      [0.3, 0.16, 0.45], // phosphorus, for its flowers and seeds
+    needsK:      [0.32, 0.18, 0.5], // potassium, to take the sugar to its fruits
+    ph:          [6.2, 5.3, 7.3],
+    phStands:    [0.9, 0.5, 1.5],
+    fixes:       [0, 0, 0], // how much of its nitrogen it gets from the air
+  },
+};
+
+/** A bean: smaller and quicker, with long pods. The bacteria in its roots take nitrogen from the air, and it pays them in sugar. */
+export const bean = {
+  name: 'Bean',
+  traits: {
+    warm:        [0.68, 0.45, 0.9],
+    wet:         [0.55, 0.3, 0.8],
+    stands:      [0.24, 0.14, 0.4],
+    vigour:      [1, 0.7, 1.35],
+    adult:       [0.26, 0.18, 0.42],
+    old:         [0.85, 0.6, 1.4],
+    size:        [0.82, 0.6, 1.1],
+    leafHue:     [0.21, 0.13, 0.32],
+    poison:      [0.2, 0, 0.7],
+    fruits:      [5, 2.5, 7.4],
+    fruitSize:   [0.72, 0.5, 1.1],
+    fruitLong:   [0.95, 0.8, 1],
+    sweet:       [0.12, 0, 0.4],
+    fruitHue:    [0.14, -0.1, 0.3],
+    fruitStrong: [0.55, 0.2, 0.9],
+    fruitLight:  [0.6, 0.4, 0.8],
+    needsN:      [0.34, 0.2, 0.5],
+    needsP:      [0.34, 0.2, 0.5],
+    needsK:      [0.28, 0.16, 0.45],
+    ph:          [6.5, 5.7, 7.5],
+    phStands:    [0.8, 0.45, 1.4],
+    fixes:       [0.7, 0.2, 1],
   },
 };
 
