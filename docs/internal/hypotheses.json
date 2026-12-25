@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -33732,12 +33732,13 @@
       "date": "2026-12-24",
       "refs": [],
       "records": [
-        "R-3085"
+        "R-3085",
+        "R-3088"
       ],
-      "result": "",
+      "result": "slowMoversStressScene ?static=1&churn=300 pre-render 8.81 -> 0.62 ms (-93 %), the ecosystem demo with isStatic plants 15.94 -> 5.25 (-67 %); a still world as before; the flag now pays in that demo: spatial 21.6 -> 3.6, pre-render 7.9 -> 5.1 ms",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "kept",
       "id": "E-721",
       "title": "Pre-render bins every static entity again when one is spawned, despawned, moved or resized: 200 000 still sprites with 300 births and 300 deaths a second take it from 0.4 to 14 ms a frame",
       "aliases": [
@@ -62512,6 +62513,18 @@
       "commits": [
         "271cb1ec",
         "32bffe24"
+      ]
+    },
+    {
+      "id": "R-3088",
+      "date": "2026-12-25",
+      "time": "17:20",
+      "timeFrom": "recorded",
+      "title": "E-721 kept: pre-render looks again only at the blocks of static entities that changed: slowMoversStressScene 8.81 -> 0.62 ms (-93 %), the ecosystem demo with isStatic plants 15.94 -> 5.25 (-67 %)",
+      "verdict": "kept",
+      "text": "**kept: pre-render's grid of static scenery looks again only at the blocks of 64 ids that changed.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees (`--pool --full-rev --early`), against main 43c120b3.\n\n**The form.** src/render/staticSceneryGrid.js keeps each static entity's cell and slot. staticScenery.js' counts per 64 ids (E-720's) are now there for any static type, and a changed extent, anchor or height marks its block too. `update` compares the counts, looks at the blocks that moved (their largest half extent and |z|, and the entities that were born, died or changed cell) and leaves the rest. A cell keeps the slots it was built with; one more goes on the cell's list. The cells are built whole again when the count is over twice or under a quarter of the one they were built for, or over half of the entities are on lists. The largest extent is the maximum of the blocks', so it is exact when a large one leaves.\n\n**The frame drawn is a captured one** (N-701), older than the live counts, so each capture copies the counts first, into its slot, when the counter moved; a change the slot's counts hold is in the slot's columns. The live counts would have marked as seen a change the drawn frame does not have yet: that entity would have stayed out of the grid.\n\nPre-render, step - wait:\n\n| scene | before | after | |\n| --- | --- | --- | --- |\n| slowMoversStressScene `?movers=20000&still=200000&static=1&churn=300` (300 births, 300 deaths a second) | 8.81 ms | 0.62 | -92.9 %, worse 0/2 |\n| the ecosystem demo (`?animals=20000&plants=200000`, branch `ecosystem` b427e22e), Plant given `isStatic` on both sides | 15.94 | 5.25 | -66.9 %, 0/2 |\n| bigWorldCullStressScene `?sprites=500000&view=0.025&static=1`, nothing changes, 4 pairs | 1.503 | 1.525 | under the 6 ms floor, no difference seen |\n\n**The flag in the ecosystem demo, now** (without the flag and without this change, against with both, 2 pairs, 0/2 worse each): spatial 21.56 -> 3.57 ms (-82.7 %, cv 29 % on the side without), pre-render 7.88 -> 5.10 (-34.8 %), logic 8.64 -> 6.66 (-21.8 %), the browser's CPU a frame 69.2 -> 36.0 ms. The runner prints FAIL (load) for ENTITIES_PROCESSED (128 927 -> 8 143): it does not count still points (R-3084); what is drawn is the same (17 242 and 17 213). The flag was not worth it there in R-3087; it is now.\n\n**Kernel** (Node, 200 000 sprites in a world of 32 768 px, scratch script): 8.1 ms whatever changed before; now 0.03 ms with 1 change a frame, 0.05 with 10, 0.16 with 100, 1.2 with 1 000, 3.9 with 10 000. Building all of it 8.2 -> 3.9 ms. The walk of the view 0.015 ms on both; a view of 48 700 sprites after 10 000 changes a frame 0.20 -> 0.36 (a fifth of them on lists). WASM: not tried, what is left is under 0.1 ms.\n\n**Exact.** staticSceneryCull.test.js: 360 random steps (births, deaths, moves, a crowd in one cell, extents, heights) against every entity one by one: the walk of four boxes, the count, the largest extent and height. logicCapture.test.js: six captured frames and a pause, with a change in the frame after the one drawn. 14 mutants of the grid, the capture and pre-render's choice of counts, all caught. bigWorldCullStressScene `?static=1&sprites=100000` against main on the GTX 1650: 0 of 921 600 pixels differ. Suites: 272 demo tests; 5 429 node tests, one failed once with three parts of the suite side by side (physicsQueryServices.test.js, a heap reading, no code of this change) and passed 8 of 8 alone.\n\n**Costs.** 16 bytes an entity slot in pre-render and 12 bytes per 64 ids for the captures, only in a scene with static types. A resized static sprite makes the spatial workers look at its block too.",
+      "commits": [
+        "f2fab292"
       ]
     }
   ],
