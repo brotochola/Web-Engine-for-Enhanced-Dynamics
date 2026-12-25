@@ -48,6 +48,8 @@ export class Plant extends GameObject {
   // No Collider: it has no neighbour list, for it looks at nobody. Its sprite puts it on the animals'.
   static components = [SpriteRenderer, PlantState];
   static tickInterval = TICK_EVERY;
+  // It never moves once it stands: the engine looks at the ones that sprout and die on a frame, not at all of them.
+  static isStatic = true;
   /** The frames' dtRatio, smoothed (each logic worker its own). */
   static pace = 1.01;
 

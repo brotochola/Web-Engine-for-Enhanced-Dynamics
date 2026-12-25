@@ -51,6 +51,8 @@ the panel shows what becomes of them. It starts from the idea of `ecosystem_simu
 - **An animal decides once in 10 frames, a plant once in 200** (`static tickInterval` and `static tickAll`), a share of them each
   frame. Without a physics engine nothing would move an animal between its ticks, so `Walk` (`walk.js`), one pinned to each logic
   worker, adds every animal's velocity to its place every frame.
+- **A plant never moves**, and says so (`static isStatic`): the spatial grid and the culling look at the few that sprout or die on
+  a frame, not at all 200 000.
 - **A bite does not wait for the plant's tick**: the animal takes the life off the plant's column there and then. The plant only
   removes itself, in its own tick.
 - **A strike does wait for the struck one's tick**: it adds to its `hurt`, and that animal alone takes it off its energy and falls. So
