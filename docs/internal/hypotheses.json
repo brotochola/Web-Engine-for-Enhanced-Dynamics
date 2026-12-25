@@ -33652,7 +33652,8 @@
       "refs": [],
       "records": [
         "R-3080",
-        "R-3086"
+        "R-3086",
+        "R-3089"
       ],
       "result": "tickBucketChurnScene ?logic=2: logic1 1.512 -> 0.341 ms (-79 %), logic0 -37 %; at 700 000 7.873 -> 0.530 (-93 %), logic0 -33 %; short intervals and sparse pools as before",
       "kind": "speed",
@@ -33712,7 +33713,8 @@
       "records": [
         "R-3083",
         "R-3084",
-        "R-3087"
+        "R-3087",
+        "R-3089"
       ],
       "result": "slowMoversStressScene ?static=1, 20 000 walkers + 200 000 still: spatial 7.84 -> 3.65 ms (-53.5 %), with 300 births and deaths a second 9.15 -> 4.94 (-45.0 %), two spatial workers 8.83 -> 2.64 (-70.3 %), 0/4 worse each; the ecosystem demo 20.68 -> 4.31 (-80.0 %), its pre-render 8.50 -> 16.67.",
       "kind": "speed",
@@ -33733,7 +33735,8 @@
       "refs": [],
       "records": [
         "R-3085",
-        "R-3088"
+        "R-3088",
+        "R-3089"
       ],
       "result": "slowMoversStressScene ?static=1&churn=300 pre-render 8.81 -> 0.62 ms (-93 %), the ecosystem demo with isStatic plants 15.94 -> 5.25 (-67 %); a still world as before; the flag now pays in that demo: spatial 21.6 -> 3.6, pre-render 7.9 -> 5.1 ms",
       "kind": "speed",
@@ -62525,6 +62528,18 @@
       "text": "**kept: pre-render's grid of static scenery looks again only at the blocks of 64 ids that changed.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees (`--pool --full-rev --early`), against main 43c120b3.\n\n**The form.** src/render/staticSceneryGrid.js keeps each static entity's cell and slot. staticScenery.js' counts per 64 ids (E-720's) are now there for any static type, and a changed extent, anchor or height marks its block too. `update` compares the counts, looks at the blocks that moved (their largest half extent and |z|, and the entities that were born, died or changed cell) and leaves the rest. A cell keeps the slots it was built with; one more goes on the cell's list. The cells are built whole again when the count is over twice or under a quarter of the one they were built for, or over half of the entities are on lists. The largest extent is the maximum of the blocks', so it is exact when a large one leaves.\n\n**The frame drawn is a captured one** (N-701), older than the live counts, so each capture copies the counts first, into its slot, when the counter moved; a change the slot's counts hold is in the slot's columns. The live counts would have marked as seen a change the drawn frame does not have yet: that entity would have stayed out of the grid.\n\nPre-render, step - wait:\n\n| scene | before | after | |\n| --- | --- | --- | --- |\n| slowMoversStressScene `?movers=20000&still=200000&static=1&churn=300` (300 births, 300 deaths a second) | 8.81 ms | 0.62 | -92.9 %, worse 0/2 |\n| the ecosystem demo (`?animals=20000&plants=200000`, branch `ecosystem` b427e22e), Plant given `isStatic` on both sides | 15.94 | 5.25 | -66.9 %, 0/2 |\n| bigWorldCullStressScene `?sprites=500000&view=0.025&static=1`, nothing changes, 4 pairs | 1.503 | 1.525 | under the 6 ms floor, no difference seen |\n\n**The flag in the ecosystem demo, now** (without the flag and without this change, against with both, 2 pairs, 0/2 worse each): spatial 21.56 -> 3.57 ms (-82.7 %, cv 29 % on the side without), pre-render 7.88 -> 5.10 (-34.8 %), logic 8.64 -> 6.66 (-21.8 %), the browser's CPU a frame 69.2 -> 36.0 ms. The runner prints FAIL (load) for ENTITIES_PROCESSED (128 927 -> 8 143): it does not count still points (R-3084); what is drawn is the same (17 242 and 17 213). The flag was not worth it there in R-3087; it is now.\n\n**Kernel** (Node, 200 000 sprites in a world of 32 768 px, scratch script): 8.1 ms whatever changed before; now 0.03 ms with 1 change a frame, 0.05 with 10, 0.16 with 100, 1.2 with 1 000, 3.9 with 10 000. Building all of it 8.2 -> 3.9 ms. The walk of the view 0.015 ms on both; a view of 48 700 sprites after 10 000 changes a frame 0.20 -> 0.36 (a fifth of them on lists). WASM: not tried, what is left is under 0.1 ms.\n\n**Exact.** staticSceneryCull.test.js: 360 random steps (births, deaths, moves, a crowd in one cell, extents, heights) against every entity one by one: the walk of four boxes, the count, the largest extent and height. logicCapture.test.js: six captured frames and a pause, with a change in the frame after the one drawn. 14 mutants of the grid, the capture and pre-render's choice of counts, all caught. bigWorldCullStressScene `?static=1&sprites=100000` against main on the GTX 1650: 0 of 921 600 pixels differ. Suites: 272 demo tests; 5 429 node tests, one failed once with three parts of the suite side by side (physicsQueryServices.test.js, a heap reading, no code of this change) and passed 8 of 8 alone.\n\n**Costs.** 16 bytes an entity slot in pre-render and 12 bytes per 64 ids for the captures, only in a scene with static types. A resized static sprite makes the spatial workers look at its block too.",
       "commits": [
         "f2fab292"
+      ]
+    },
+    {
+      "id": "R-3089",
+      "date": "2026-12-25",
+      "time": "17:40",
+      "timeFrom": "recorded",
+      "title": "Guards on the owner's PC: BunnyMark 400 000, Predator and Predator crowd=5 with E-717, N-725, E-720 and E-721 in: no difference seen; the awake bodies that differed are N-674's drift",
+      "verdict": "answered",
+      "text": "**answered: BunnyMark and Predator cost what they did, with E-717, N-725, E-720 and E-721 in.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src --full-rev --pool`, 10 s + 10 s, 4 pairs, main 64b53e85 (before the four) against 718e190a (all in). Neither scene has a static type; Predator's Boid, Civilian and MySoldier have a tickInterval.\n\n| ms, step - wait | BunnyMark `?bunnies=400000` | Predator | Predator `?crowd=5` |\n| --- | --- | --- | --- |\n| logic | 4.935 -> 4.986 | 0.787 -> 0.710 | 4.317 -> 4.366 |\n| spatial | none | 4.203 -> 3.773 | the battles differ |\n| physics | none | 2.490 -> 2.001 | the battles differ |\n| pre-render | 3.956 -> 3.990 | 2.506 -> 2.188 | 9.180 -> 9.199 (paired -2.4 %, 1/4 worse) |\n| renderer | 2.223 -> 2.244 | 2.321 -> 2.002 | 6.681 -> 6.865 (paired +4.0 %, 3/4 worse, cv 9 %) |\n\nUnder the 6 ms floor all but crowd=5's pre-render and renderer: not judged, no difference seen. Plain Predator read 7 to 17 % better in 3 of 4 pairs on every worker but the lighting's, the untouched ones too: the machine, not a gain.\n\n**Awake bodies at crowd=5, looked into.** The first sitting read about 41 000 in 4 of 4 runs of the old code and 24 188, 40 947, 17 527 and 17 855 in the new one's, from one save. Six more pairs, the pools swapped, 8 s + 2 s: old 40 741, 40 691, 40 812, 40 637, 40 701, **17 438**; new 41 014, 40 883, 40 891, 40 561, 41 034, 40 612. In all, low in 1 of 10 old runs and 3 of 10 new ones: the old code does it too, and that is N-674's drift from the save (here it has two outcomes, 41 000 or 17 500), not the change; who ticks on which frame is held by tickBucketParity.test.js. The renderer in those six pairs: +2.7, +7.0, -5.6, -4.6, -5.4, -0.1 %: its +4.0 % was noise, and no file it runs was changed.",
+      "commits": [
+        "718e190a"
       ]
     }
   ],
