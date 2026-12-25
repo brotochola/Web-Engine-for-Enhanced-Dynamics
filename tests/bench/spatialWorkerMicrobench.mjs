@@ -42,6 +42,7 @@ import { packSpatialPairStamp, spatialJsClass } from '../reference/spatialGather
 import { getColliderBounds, getCellRange, _boundsResult, _cellRangeResult, SHAPE_CIRCLE } from '../../src/util/colliderUtils.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from '../../src/util/spatialPublishMemory.js';
 import { createSpatialOwnership } from '../../src/util/spatialOwnership.js';
+import { staticSceneryBytes } from '../../src/core/staticScenery.js';
 import { resolveNeighborAggregates } from '../../src/util/neighborAggregatesSpec.js';
 import { checksumInts, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import {
@@ -207,7 +208,9 @@ export async function setupSpatialKernel(opts = {}) {
   if (opts.ownership) buffers.spatialOwnership = createSpatialOwnership(gridMetadata.gridRows, workersCount, cfg.rowsPerBlock ?? 1);
   // E-199: `opts.aggregates` (with `opts.types`) gives the preset's classes neighbour aggregates: a function of the
   // classes by name (stand-ins, for ofType) that returns { [className]: its static neighborAggregates }.
-  const classes = opts.types ? kernelClasses(opts.types, n) : [];
+  // E-720: `opts.classes` is the scene's own list of types (sceneWorkerBootstrap's shape), with the static scenery's buffer.
+  const classes = opts.classes ?? (opts.types ? kernelClasses(opts.types, n) : []);
+  if (opts.classes) buffers.staticSceneryGen = new SharedArrayBuffer(staticSceneryBytes(classes, n));
   const aggregates = opts.aggregates && opts.types ? kernelAggregates(classes, opts.aggregates) : null;
   // Poses, rows, candidates and (E-78) the grid in the publish memory, as sceneSharedBuffers builds it; a
   // function in `opts.publishMemory` is a factory, so a kernel can lay out more regions. `opts.wasm` is the
@@ -260,6 +263,7 @@ export async function setupSpatialKernel(opts = {}) {
         frameRateIndex: w,
         frameRateStride: FRAME_RATE_STRIDE,
         spatialPublishMemory: mem.memory,
+        ...(opts.classes ? { registeredClasses: classes } : {}),
         ...(opts.types ? { registeredClasses: classes, logicFrameRateIndex: logicRow } : {}),
       },
     });

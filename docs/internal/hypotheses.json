@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-25",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -33627,6 +33627,129 @@
       ],
       "statusText": "Filed 2026-12-21 from JS_TO_WASM_SIMD_PLAN.md.",
       "next": "A test variant wasm/test/spatialGatherReject4.c timed against the shipped kernel (Node and Chrome, dense and Boids-like cases); no change in src/."
+    },
+    {
+      "date": "2026-12-23",
+      "refs": [],
+      "records": [
+        "R-3079",
+        "R-3086"
+      ],
+      "result": "a bucket holds ceil(pool / tickInterval) ids: 153 -> 0.8 MB reserved a logic worker (200 000 on 200); resident memory unchanged",
+      "kind": "bug",
+      "area": "logic memory",
+      "status": "kept-hygiene",
+      "id": "N-725",
+      "title": "Each tickInterval bucket was as long as the whole pool: 200 buckets of a pool of 200 000 reserved 153 MB in every logic worker",
+      "aliases": [
+        "tick bucket memory"
+      ],
+      "statusText": "Filed 2026-12-23 from a read of _rebuildTickBuckets (the ecosystem demo: 200 000 plants on a tickInterval of 200).",
+      "next": "A bucket as long as its share of the pool: ceil(pool / tickInterval)."
+    },
+    {
+      "date": "2026-12-23",
+      "refs": [],
+      "records": [
+        "R-3080",
+        "R-3086",
+        "R-3089"
+      ],
+      "result": "tickBucketChurnScene ?logic=2: logic1 1.512 -> 0.341 ms (-79 %), logic0 -37 %; at 700 000 7.873 -> 0.530 (-93 %), logic0 -33 %; short intervals and sparse pools as before",
+      "kind": "speed",
+      "area": "logic",
+      "status": "kept",
+      "id": "E-717",
+      "title": "Every logic worker builds all the tickInterval buckets of a type on each frame its list changes, to read one: a type born and dying all the time on a long interval",
+      "aliases": [
+        "stale tick buckets",
+        "fillTickBucket"
+      ],
+      "statusText": "Filed 2026-12-23 from a read of _rebuildTickBuckets (the ecosystem demo). E-180 had taken away the rebuilds other types caused.",
+      "next": "Build only the bucket the frame ticks, looked for in the sorted list. Owner: logic in tickBucketChurnScene."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3081"
+      ],
+      "result": "100 000 walkers + 200 000 still, one spatial worker: REBUILD_MS 9.21 -> 6.12 (-30.3 %, 0/8 worse), spatial 20.64 -> 18.65 ms (-6.9 %, 3/8 worse); past 0.8 % changing cell +23 %, with two spatial workers +31 %.",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "dropped",
+      "id": "E-718",
+      "title": "A frame where many entities move inside their cells rebuilds the whole spatial grid: the limit counts any changed pose, not the entities whose cells changed (100 000 walkers of 300 000 entities: 0.97 % change cell)",
+      "aliases": [
+        "cell changes",
+        "slow movers",
+        "pose-only movers"
+      ],
+      "statusText": "Filed 2026-12-23 from the ecosystem demo (the owner asked for it).",
+      "next": "Nothing pending: the search after a rewrite finds the cells cold. E-720 takes the same scenes from the other side."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3082"
+      ],
+      "result": "Not taken. Kernel -15.4 to -33.9 % on slow movers, a tie on fast ones; slowMoversStressScene ?movers=20000&still=200000 spatial 8.80 -> 7.99 ms (-4.8 %, 0/4 worse; an earlier build -8.1 %, 0/6).",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "dropped",
+      "id": "E-719",
+      "title": "The spatial grid rewrite does the cell work of every entity that moved, also of the ones that still cover the same cells",
+      "aliases": [
+        "pose alone",
+        "same cells"
+      ],
+      "statusText": "What was left of E-718. Dropped by the owner 2026-12-24: a small gain for about 180 lines.",
+      "next": "Nothing pending."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3083",
+        "R-3084",
+        "R-3087",
+        "R-3089"
+      ],
+      "result": "slowMoversStressScene ?static=1, 20 000 walkers + 200 000 still: spatial 7.84 -> 3.65 ms (-53.5 %), with 300 births and deaths a second 9.15 -> 4.94 (-45.0 %), two spatial workers 8.83 -> 2.64 (-70.3 %), 0/4 worse each; the ecosystem demo 20.68 -> 4.31 (-80.0 %), its pre-render 8.50 -> 16.67.",
+      "kind": "speed",
+      "area": "spatial",
+      "status": "kept",
+      "id": "E-720",
+      "title": "The spatial worker looks at every still entity on every frame: types that declare static isStatic binned once, in a part of the grid of their own",
+      "aliases": [
+        "isStatic spatial",
+        "static scenery grid",
+        "still points"
+      ],
+      "statusText": "Filed 2026-12-24 from E-718, the owner's idea. E-127 did it for the cull of pre-render.",
+      "next": "The PC: the slow scene and the demo with two spatial workers, Predator, Boids. The demo gains only with E-721. Types with a Collider are looked at on every frame still: their setters would have to mark every change of shape."
+    },
+    {
+      "date": "2026-12-24",
+      "refs": [],
+      "records": [
+        "R-3085",
+        "R-3088",
+        "R-3089"
+      ],
+      "result": "slowMoversStressScene ?static=1&churn=300 pre-render 8.81 -> 0.62 ms (-93 %), the ecosystem demo with isStatic plants 15.94 -> 5.25 (-67 %); a still world as before; the flag now pays in that demo: spatial 21.6 -> 3.6, pre-render 7.9 -> 5.1 ms",
+      "kind": "speed",
+      "area": "pre-render",
+      "status": "kept",
+      "id": "E-721",
+      "title": "Pre-render bins every static entity again when one is spawned, despawned, moved or resized: 200 000 still sprites with 300 births and 300 deaths a second take it from 0.4 to 14 ms a frame",
+      "aliases": [
+        "static scenery rebin",
+        "StaticSceneryGrid build"
+      ],
+      "statusText": "Filed 2026-12-24 from E-720: the ecosystem demo's plants cannot declare isStatic until it is done.",
+      "next": "Bin the changed ones alone: E-720's counts per 64 ids (staticScenery.js stillBlocks) say where to look. The largest half extent and z of the grid need care when one leaves. Owner: pre-render in slowMoversStressScene ?static=1&churn=300, then the demo."
     }
   ],
   "records": [
@@ -62288,6 +62411,135 @@
       "text": "**note.** The home page (landingScene) stopped with \"Box2D ran out of memory\" at the default 128 MB after fast clicks on the title. Not a leak: at 1 GB and 20 clicks a second for 60 s, the live heap (mallinfo, with the 27 MB engine block) held at 128 MB and the peak (sbrk) stopped rising after the first 4 s. What it needs is a surge: fast clicks loose all 11,000 bricks in a second or two, and contacts go from ~90 to 108,000 (141,000 on a 900x1300 window, where the bricks are 3.4 px and Box2D's 2 px speculative distance takes in ~13 neighbours each). Box2D then costs ~850 bytes a contact live, and the peak runs 1.25 to 1.5 times the live heap: 1920x1000 live 128 / peak 188 MB, 900x1300 live 197 / peak 245 MB. Most of that gap is the step's arena (arena_allocator.c): a step that outgrows it mallocs each extra item while the old arena is still held, and the end of the step frees it and mallocs 1.5x the step's most, so a surge leaves the old arena as a hole under the new top. The demo now sets `physics.wasmMemoryMB: 256` (commit 72021b2e; 60 s at 17 clicks a second, peaks 175 and 245 of 283 MB, no abort).\n\nOpen for the engine, not done: (1) the arena's surge cost (grow before the step from the contact count, or grow to the step's most without the extra half) would bring the peak near the live heap; a change in the Box2D fork, both builds, the LiquidFun gate. (2) The 128 MB default fits the 2026-10-24 survey (89.7 MB at 12,004 bodies, 43k contacts) but not 11,000 small boxes piled up; a default sized from the scene's body pool is a candidate. (3) Running out is still fatal for the scene: the memory never grows by design (BOX2D_MEMORY_PLAN.md, section 2).",
       "commits": [
         "72021b2e"
+      ]
+    },
+    {
+      "id": "R-3079",
+      "date": "2026-12-23",
+      "time": "17:23",
+      "timeFrom": "recorded",
+      "title": "N-725 fixed: an interval bucket holds its share of the pool (200 000 on 200: 153 -> 0.8 MB reserved a logic worker; resident memory the same)",
+      "verdict": "kept-hygiene",
+      "text": "**Kept as hygiene (4688c3a): each interval bucket holds its share of the pool, `ceil(pool / tickInterval)` ids, not the whole pool.** 2026-12-23, a shared Linux container with 2 vCPUs and no GPU, Chrome for Testing 159 headless, `--src --no-draw`.\n\nA type's ids are contiguous and the phase is the id's, so a phase has at most one id in `tickInterval` of the pool's. The bytes a logic worker asks for: pool 200 000 on interval 200, 152.6 -> 0.76 MB; 700 000, 534 -> 2.67 MB; 100 000 on 10, 3.8 -> 0.38 MB; 16 000 on 4, 0.12 -> 0.03 MB.\n\nWhat it cost was address space, not memory in use. In tickBucketChurnScene `?logic=2` the renderer process's private writable memory (VmData) falls 1 510 -> 1 167 MB (`&pool=700000`: 2 920 -> 1 840 MB) and its resident memory stays (RssAnon 281 -> 281 MB; 550 -> 555): the pages were never written. A worker that only allocates 200 arrays of 200 000 ids and writes 1 000 in each: +153 MB in `measureUserAgentSpecificMemory`, a few MB resident. The engine's memory panel never counted it (it adds up the scene's SharedArrayBuffers). Not measured: Windows, where private memory may count against the commit limit when it is reserved.\n\nA worker other than logic0 may walk the list while logic0 moves its rows and meet an id twice, so a count is held to the bucket's length. Kernel (tickBucketChurnMicrobench, 5 alternating processes a side, checksums equal): plants200k 0.819 -> 0.788 ms, animals100k 0.464 -> 0.411, crowd16k 0.065 -> 0.062: nothing slower. Tests: tickBucketParity.test.js (the ids each frame ticks, their order and the workers' split against the definition; it passes on the code before the change too, but for the length).",
+      "commits": [
+        "4688c3a"
+      ]
+    },
+    {
+      "id": "R-3080",
+      "date": "2026-12-23",
+      "time": "17:23",
+      "timeFrom": "recorded",
+      "title": "E-717 kept: an interval bucket built on the frame that ticks it (tickBucketChurnScene: logic1 -79 % at 200 000, -93 % at 700 000; logic0 -37 and -33 %)",
+      "verdict": "kept",
+      "text": "**Kept (0dd97e0): a change of a type's active list leaves its interval buckets stale, and each is built on the frame that ticks it.** 2026-12-23, a shared Linux container with 2 vCPUs and no GPU, Chrome for Testing 159 headless, `--src --no-draw`, each revision in a worktree of its own, 8 s of warm-up and 8 s measured (the protocol's are 10 and 10).\n\nE-180 rebuilt a type's buckets only when its own list changed; a type born and dying every frame still built all `tickInterval` of them every frame, on every logic worker, to read one. Now the frame's bucket alone is looked for in the sorted list (`fillTickBucket`: each id near where the last stride says), where that reads less than the walk that builds them all: `span x 6 < count x interval`, a long interval in a pool that is not nearly empty. Elsewhere (intervals up to 6, sparse pools) the walk is the one it was. The same ids tick, in the same order, split the same.\n\nPremise: one rebuild took 0.8 to 0.9 ms at 200 000 and 2.8 to 3.2 ms at 700 000 in Node, more in the scene, where logic0 has just rewritten the list: logic1, which does little else, 1.5 and 7.9 ms.\n\ntickBucketChurnScene (interval 200, 95 % alive, 40 births and 40 deaths a frame, `?logic=2`), step - wait, medians of 4 pairs:\n\n| | before | after | |\n| --- | --- | --- | --- |\n| logic0, pool 200 000 | 5.391 ms | 3.700 | -36.6 %, worse 0/4 |\n| logic1, pool 200 000 | 1.512 | 0.341 | -79.0 %, 0/4 |\n| logic0, pool 700 000 | 15.023 | 10.195 | -33.4 %, 0/4 |\n| logic1, pool 700 000 | 7.873 | 0.530 | -92.9 %, 0/4 |\n| logic1, tick(), 100 000 on 10, 3 pairs | 0.869 | 0.465 | -33.7 %, 0/3 (logic0 -6.7 %, 1/3) |\n\nA/A of the first row's scene, 3 pairs: logic0 -0.5 % (from -15 to +10), logic1 +3.5 % (from -22 to +19).\n\nKernel (tickBucketChurnMicrobench, 5 alternating processes a side, checksums equal): plants200k 0.897 -> 0.034 ms a frame, plants700k 3.174 -> 0.162, half empty 0.548 -> 0.040, animals100k (interval 10) 0.490 -> 0.157, a change every 20 frames 0.062 -> 0.027, no change 0.011 -> 0.009, crowd16k (interval 4) 0.067 -> 0.064, sparse crowd 0.0153 -> 0.0167, a pool of 200 000 with 400 alive 0.004 -> 0.006.\n\nGuards, too noisy here to see less than about 10 %: Predator 4 pairs, logic 1 ms, every worker between -50 and +39 % together (A/A of 3 pairs -27 to +48 %). Boids read spatial +16 and +11 % in 4/4, which this change cannot reach (no births: its buckets are built once); a second sitting with an A/A inside, 6 rounds, read spatial0 +7.8 % and physics +6.2 % for the same code and +9.3 and +9.9 % for the change: no difference seen. A Predator gate on a quiet PC is missing.\n\nWhat is left on logic0 in that scene is mostly the lists' own upkeep: 40 births merged into a list of 190 000 walk it whole, 0.85 ms a list and there are two (665 000: 3.0 ms); 40 deaths, compacted by runs since E-344, 0.08 ms.",
+      "commits": [
+        "0dd97e0",
+        "d0d04e5"
+      ]
+    },
+    {
+      "id": "R-3081",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-718 dropped: counting only the entities that change cell takes 30 % off the grid step, but the search gives part back: spatial -6.9 %, worse in 3 pairs of 8, and +31 % with two workers",
+      "verdict": "dropped",
+      "text": "**dropped: an entity that stays in its cells left out of the rewrite's limit.** 2026-12-23 and 24, a Linux box with 2 shared vCPUs (Xeon 2.3 GHz) and no GPU, Chrome headless, `--no-draw`, `--src`, detailed stats on, 8 s of warm-up and 8 s measured, worktrees, ABAB. Another task used the machine now and then: runs it disturbed were repeated.\n\n**The idea.** The grid is rewritten for what changed (E-126, E-266) or rebuilt whole past a share of moved entities, and \"moved\" is any bit of the pose. A walker at 35 px/s crosses a 128 px cell's edge on about 0.6 % of its frames. So: write the pose alone of the ones that stay in their cells, and count only the others.\n\n**Tried before?** No. Its neighbours are E-126 (the rewrite, kept), E-266 (the rewrite without a physics list, kept), E-503 (its limit by timed costs, kept) and \"Neighbors dirty cells only\" (R-0138, dropped: the neighbour lists, not the grid).\n\n**Premise: held.** slowMoversStressScene (58ecee12), 100 000 walkers and 200 000 still sprites, physics off, one spatial worker: 100 000 poses change a frame and 930 to 970 cell ranges (0.93 to 0.97 %, two logic frames a spatial frame), limit 60 000, 0 rewrites in 120 frames. With 20 000 walkers: about 19 700 and 116, and the rewrite already runs on every frame.\n\n**What it gave** (the last build, never merged: a crowd of any size while at most 0.5 % of the grid's entities changed cell, one spatial worker only), against main (64b53e85):\n\n| 100 000 walkers + 200 000 still, 8 pairs | main | rewrite | paired |\n| --- | --- | --- | --- |\n| REBUILD_MS | 9.21 | 6.12 | -30.3 %, worse 0/8 |\n| NEIGHBOR_MS | 11.90 | 12.76 | +5.8 %, worse 6/8 |\n| spatial STEP_MS | 20.64 | 18.65 | -6.9 %, **worse 3/8**, cv 9/8 % |\n\nAn A/A of the scene read spatial +4.5 % (3/4). Earlier builds with the same rewrite read -22.1 % and -12.7 % (4 pairs each, worse 0/4); the last one, on 8 pairs, misses the 75 % of pairs a keep needs.\n\n**Why.** A full rebuild leaves the cells in the cache for the search that follows; after a rewrite that search costs more. Both paths alternated in one page (50 frames each), grid + search: -6.2 % at 0.3 % of the entities changing cell (12 of 37 turns worse), **+23.2 % at 0.8 %** (150 px/s, 17/17 worse), +40.6 % and +45.8 % at 300 and 450 px/s. **With two spatial workers, +31.4 % at the slow speed** (21/22 worse; three workers +19.3 %): each rebuilds a part of the cells while its scan still reads every entity.\n\n**A rule by the frames' own times** (leave the rewrite when it costs over 75 % of a rebuild) was built and dropped too: it left the rewrite in the 20 000-walker scene where main keeps it, spatial +17.4 % (6/6 worse).\n\nE-719 (the rewrite itself, cheaper) was what was left of it, dropped too.",
+      "commits": [
+        "58ecee12",
+        "0bd3d955"
+      ]
+    },
+    {
+      "id": "R-3082",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-719 dropped by the owner: the grid rewrite gives an entity that stays in its cells its pose alone; kernel -15 to -34 %, spatial -4.8 %, for about 180 lines",
+      "verdict": "dropped",
+      "text": "**dropped by the owner (2026-12-24): a small gain for about 180 lines of the spatial worker; its pull request (#70) closed without merging.** In the rewrite, an entity that stays in its cells got its pose and nothing else: the scans wrote it without a physics worker, and with physics' moved list a way out came once it was written. Same machine and protocol as R-3081. When the grid is rewritten or rebuilt is main's rule: the ones that only got a pose count against the limit too.\n\n**Kernel** (the real worker's grid step, main's rewrite against this one, 40 alternated turns in one process, same bytes; a second copy of main read -0.7 to +8.8 %):\n\n| world | main | now | |\n| --- | --- | --- | --- |\n| 20 000 slow of 220 000 points, no physics | 3.04 ms | 2.48 | -15.4 %, 39/40 |\n| the same, the movers with circle colliders | 3.06 | 2.29 | -23.9 %, 40/40 |\n| the same points at 3 000 to 7 680 px/s | 9.07 | 8.85 | -1.7 %, 25/40: a tie |\n| 6 000 slow of 30 000, physics' list | 0.21 | 0.14 | -33.9 %, 40/40 |\n| the same at 3 000 to 7 680 px/s | 0.78 | 0.77 | -1.0 %: a tie |\n\n**Scene**, slowMoversStressScene `?movers=20000&still=200000` (both sides rewrite on every frame): spatial **8.80 -> 7.99 ms, -4.8 %, worse 0/4**, REBUILD_MS 4.39 -> 3.68 (-13.5 %, 0/4), NEIGHBOR_MS +1.6 %. An earlier build with the same rewrite: 8.11 -> 7.46 ms, -8.1 %, worse 0/6. A small win: the scene's A/A read 4.5 %.\n\n**Guards.** stationarySpatialWide (two workers): -4.8 %, 2/4, neutral. The slow scene with two workers: -4.1 %, 1/4, both sides rebuild, neutral. Predator (6 pairs, the same physics path): spatial -0.6 %, 3/6. movedBodiesStill at 25 % moving says nothing: E-503's timed choice landed on either path on both sides. Boids at 20 000, which always rebuilds in full, read spatial +4.0 % and +6.0 % in two sittings, and its A/A -8.1 %; at 55 000 +2.5 % (2/4). **Open:** in that last sitting physics read 5.96 -> 6.53 ms, +14.0 %, 4/4. No change here reaches the physics worker and four of this machine's workers share two cores, but it was not explained: run Boids on the PC.\n\n**It was exact.** spatialGridMovers.test.js: a crowd inside its cells, one to four workers, five random worlds without physics and one with its list, byte for byte against the full rebuild; 11 new mutants caught between the two scans and the rewrite. colliderScan.test.js: the pose, the generation, a write that lands between the kernel's read and the pose. That test caught a defect before it shipped: after a latch the kernel lists every collider, and counting the still ones as moved kept two workers off the rewrite. Node 5 398 pass, 7 skipped; demos 272.\n\n32 bytes an entity and spatial worker less (the latched bounds are gone)."
+    },
+    {
+      "id": "R-3083",
+      "date": "2026-12-24",
+      "time": "16:37",
+      "timeFrom": "recorded",
+      "title": "E-720, the ceiling: still entities out of the spatial passes would take 29 to 63 % off grid and search in slowMoversStressScene",
+      "verdict": "note",
+      "text": "**note: the ceiling of leaving still entities out of the spatial worker's per-frame passes.** 2026-12-23, throwaway stubs (never committed), one spatial worker, slowMoversStressScene, the full rebuild and the stub alternated in one page every 50 frames; same machine as R-3081. The stub does not check the entities with no visualRange for a move, which is not correct for sprites that do move: it reads a ceiling only.\n\n| grid + search | 100 000 walkers + 200 000 still | 20 000 + 200 000 |\n| --- | --- | --- |\n| the still ones out of the scan for movers | 27.16 -> 19.23 ms, -28.9 % (0/27 worse) | 12.23 -> 6.50 ms, -47.3 % (0/42) |\n| and out of the search's owned list | 27.59 -> 18.34 ms, -32.3 % (0/27) | 15.77 -> 5.76 ms, -63.0 % (0/37) |\n\nBoth against the full rebuild, not against the rewrite main already takes with 20 000 walkers (that one, in the same kind of run, read -35.8 %). E-718 without this read -6.2 % on the first mix. So for a world of many still things the cost is looking at them, and the type's `static isStatic`, which pre-render reads already (E-127), says which not to look at. Not measured: two spatial workers, where E-718 lost."
+    },
+    {
+      "id": "R-3084",
+      "date": "2026-12-24",
+      "time": "18:54",
+      "timeFrom": "recorded",
+      "title": "E-720 kept: still sprites stay in their grid cells: spatial -32 to -70 % in slowMoversStressScene, also with births and deaths, and -80 % in the ecosystem demo, where pre-render doubles (E-721)",
+      "verdict": "kept",
+      "text": "**kept: the entities of a `static isStatic` type that only a sprite puts in the spatial grid stay in their cells, and a spatial worker looks at one again when it changed.** 2026-12-24, 271cb1ec, against main 64b53e85 (same src as 1dab1b24's side A). A Linux box with 2 shared vCPUs and no GPU, Chrome headless, `--no-draw`, `--src`, detailed stats on, ABAB from worktrees, 8 s of warm-up and 8 s measured (15 to 20 s of warm-up in the games).\n\n**The form.** src/workers/stillPoints.js: each worker keeps the list of still ids of every cell, ascending. A spawn, a despawn, a move by a setter, a sprite shown or hidden adds one to a count per 64 ids (staticScenery.js, after the counter pre-render reads); the worker compares the counts, looks at the 64 of each that moved and writes that cell. The passes walk the active list without them. No collider, body or light: those change with no mark, so such a type is looked at on every frame, as before. One linked to a parent sends its workers back to that too.\n\n**The gate** (throwaway stubs; main's rebuild, main's rewrite and the stub in turns of 0.7 s in one page; grid + search, against the better of main's two):\n\n| walkers + still | one spatial worker | two |\n| --- | --- | --- |\n| 20 000 + 200 000 | 7.40 -> 3.41 ms, -54 % (0/32 worse) | 4.74 -> 1.72 ms, -63 % (0/31) |\n| 100 000 + 200 000 | 15.65 -> 11.63 ms, -26 % (0/31) | 10.47 -> 8.02 ms, -26 % (0/31) |\n\n**slowMoversStressScene `?static=1`**, spatial STEP_MS (the busiest worker), 4 pairs each, none worse:\n\n| scene | main | now | |\n| --- | --- | --- | --- |\n| 20 000 + 200 000, still world | 7.84 | 3.65 | -53.5 % |\n| the same, 300 births and 300 deaths a second | 9.15 | 4.94 | -45.0 % |\n| the same, two spatial workers | 8.83 | 2.64 | -70.3 % |\n| 100 000 + 200 000, 300 and 300 | 22.54 | 14.82 | -32.1 % |\n| 100 000 + 200 000, still world, two workers | 12.98 | 8.89 | -31.8 % |\n\nSame lists on both sides: 2 027 a frame, 12 830 neighbours. In the kernel a birth or a death costs 2 to 3 us.\n\n**The ecosystem demo** (branch `ecosystem` as of 2026-12-23, `?animals=20000&plants=200000`; 230 000 to 245 000 plants by then; Plant given `isStatic` in a throwaway worktree), against the demo as it is, one spatial worker, 4 pairs: spatial **20.68 -> 4.31 ms, -80.0 %** (0/4 worse), logic 11.69 -> 9.93, **pre-render 8.50 -> 16.67 ms, +101 % (4/4 worse)**: it bins every static entity again on each birth or death (E-721). Two spatial workers, 3 pairs: spatial 36.20 -> 3.46 (-90 %), pre-render 12.94 -> 20.75 (+86 %). Counted over every frame, both sides build the same lists: 321 494 and 321 919 in 400 frames, 33.1 and 32.5 neighbours each (the sampled NEIGHBORS_REBUILT and NEIGHBOR_MS alias with the 20-frame refresh: not used).\n\n**Scenes that do not ask for it.** The slow scene with `static=0`: +5.6 % (3/4), then +0.6 % (2/4), A/A -1.0 %; in the kernel -1.3 to +1.3 %, a second copy of main -0.7 to +8.1 %. Predator: +6.1 % (4/4; logic, pre-render and physics up too), then -4.4 % on 6 pairs (1/6), A/A -0.8 %. Boids 55 000: +1.9 %, A/A -11.0 %. Buenos Aires (1 088 lamps are still points): +7.8 % on 3 pairs, +1.6 % on 4, A/A -4.1 %. Neutral, within what this box resolves (about 5 to 10 %).\n\n**Exact.** stillPoints.test.js: ten layouts of types, one to four workers, 16- and 32-bit ids, with and without physics, every grid mode, rows changing owner: cells, poses, neighbour rows in their order and the entries past the caps equal to a run that looks at every entity, on every frame; seven mutants caught. In Chrome, an audit in a throwaway worktree of the demo and of the stress scene (2 000 births and 2 000 deaths a second, two logic workers in the demo), 11.4 million checks a worker: no entity in a wrong cell, also after loading a save.\n\n**Costs.** 16 bytes an entity slot and about 32 a cell, a spatial worker, only in a scene that has such a type. ENTITIES_PROCESSED no longer counts them. An entity born is in the grid when it goes live, up to a frame before the active list has it. Two vCPUs say how much work each of two workers does, not what they cost each other with a core each: the PC says that.",
+      "commits": [
+        "1dab1b24",
+        "271cb1ec"
+      ]
+    },
+    {
+      "id": "R-3085",
+      "date": "2026-12-24",
+      "time": "18:54",
+      "timeFrom": "recorded",
+      "title": "E-721, the premise: a birth or a death of a static entity makes pre-render bin them all: 0.4 -> 14 ms with 200 000 and 300 of each a second",
+      "verdict": "note",
+      "text": "**note: with static entities born and dying, pre-render bins all of them again on every frame.** 2026-12-24, main 64b53e85's src, same machine as R-3084.\n\n`StaticSceneryGrid.build` runs whenever the one counter of staticScenery.js moved (preRenderWorker.js), and it walks the whole pools of the static types three times. slowMoversStressScene (1dab1b24), 20 000 walkers + 200 000 still sprites, pre-render STEP_MS, two runs each:\n\n| births and deaths a second | `static=0` | `static=1` |\n| --- | --- | --- |\n| none | 0.94, 0.91 | 0.40, 0.41 |\n| 30 and 30 | not run | 6.09, 7.55 |\n| 300 and 300 | 1.54, 1.50 | **14.55, 13.97** |\n\nIn the ecosystem demo with 200 000 plants declared `isStatic`: 8.50 -> 16.67 ms (4/4 pairs), a whole frame at 60 Hz. The flag that takes 80 % off spatial there doubles pre-render."
+    },
+    {
+      "id": "R-3086",
+      "date": "2026-12-24",
+      "time": "20:34",
+      "timeFrom": "recorded",
+      "title": "E-717 and N-725 on the owner's PC: tickBucketChurnScene logic0 -37 %, logic1 -92 %; the ecosystem demo's logic -21 %; private committed memory -43 % at 200 000 on Windows",
+      "verdict": "kept",
+      "text": "**kept, confirmed on the owner's PC (PR 69, 98919097).** 2026-12-24, the PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees.\n\ntickBucketChurnScene `?logic=2` (pool 200 000, interval 200, 40 births and 40 deaths a frame), side A d0d04e53 (the scene without the change), step - wait, `--early` stopped at 2 pairs (every pair past twice the bar): logic0 **6.19 -> 3.88 ms, -37 %** (0/2 worse), logic1 **3.23 -> 0.27 ms, -92 %** (0/2). The browser's CPU a frame 20.2 -> 14.9 ms. ENTITIES_PROCESSED the same (476).\n\nThe ecosystem demo (`?animals=20000&plants=200000`, branch `ecosystem` b427e22e) with this change and E-720's together, 2 pairs: logic **12.16 -> 9.63 ms, -21 %** (0/2), spatial -5 % (0/2), pre-render -0.3 %. Its plants do not declare isStatic, so E-720 has nothing to do there: the gain is this change's.\n\n**N-725 on Windows (4688c3a's shorter buckets, not measured in R-3079).** The renderer process of tickBucketChurnScene `?logic=2`, 17 s after its start, 2 runs a side in the order A B B A: private committed memory 827 and 829 -> 481 and 468 MB at a pool of 200 000, 2 218 and 2 209 -> 1 160 and 1 154 MB at 700 000. The working set is the same (375 and 377 -> 376 and 368 MB; 747 and 743 -> 752 and 748). Windows counts a reservation of this kind against its commit limit, so here it is about 350 MB and 1 050 MB a page gets back, though no RAM.\n\n**Guards, with E-720 merged in (the tree of the merge 32bffe24, against main 64b53e85).** Boids 55 000, 4 pairs: spatial -0.4 %, physics -0.8 % (the runner printed FAIL on the drawn count, VISIBLE_ENTITIES -7.7 %, cv 6 and 10 %: where the flock was, not the code). Predator, 8 pairs: every worker under the 6 ms floor, so not judged; medians within 2 % (logic 0.733 -> 0.744, spatial 4.245 -> 4.215, pre-render 2.370 -> 2.416). Predator crowd=2.5, 4 pairs, still under the floor: logic 1.055 -> 1.067, spatial 5.111 -> 4.988, physics 3.763 -> 3.587, pre-render 3.962 -> 3.833. Suites on the merge: 5 427 node tests, 0 failed, 6 skipped; 272 of 272 demo tests.",
+      "commits": [
+        "4688c3a4",
+        "0dd97e05",
+        "86a92546"
+      ]
+    },
+    {
+      "id": "R-3087",
+      "date": "2026-12-24",
+      "time": "20:42",
+      "timeFrom": "recorded",
+      "title": "E-720 on the owner's PC: slowMoversStressScene spatial -31 % with one worker, -56 % with two; pictures the same on the GTX 1650; the demo's plants wait for E-721",
+      "verdict": "kept",
+      "text": "**kept, confirmed on the owner's PC (PR 71, c5bae69c); its gain in the ecosystem demo waits for E-721.** 2026-12-24, the PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees, side A 1dab1b24 (the scene without the change). `--early` stopped each at 2 pairs (every pair past twice the bar).\n\nslowMoversStressScene `?movers=20000&still=200000&static=1&churn=300`, spatial STEP_MS (the busiest worker):\n\n| spatial workers | before | after | |\n| --- | --- | --- | --- |\n| 1 | 10.01 ms | 6.94 | -31 %, worse 0/2 |\n| 2 | 9.81 | 4.29 | -56 %, worse 0/2 |\n\nLess than the container's -45 and -70 %, the same way in every pair. The browser's CPU a frame -11 and -29 %. The runner prints FAIL (load) for ENTITIES_PROCESSED (220 000 -> 20 001): it no longer counts the still ones, as R-3084 says; what is drawn is the same (622).\n\n**The ecosystem demo, its plants given `isStatic`** (`?animals=20000&plants=200000`; both sides with PR 69 and 71, the flag the only difference, 2 pairs): spatial 19.33 -> 4.39 ms (-77 %), logic 9.48 -> 7.90, the browser's CPU a frame 74.0 -> 51.6 ms, but **pre-render 9.39 -> 17.59 ms (+87 %, worse 2/2)**, past a 60 Hz frame. The flag is not worth it there until pre-render bins only what changed (E-721).\n\n**Pictures** (GTX 1650, WebGL and WebGPU scenes of test:visual), the merge of both PRs against main: every scene compared pixel by pixel is identical; Predator, not deterministic, is only checked for not being black. bigWorldCullStressScene `?static=1&sprites=100000`, the static scenery's cull: 0 of 921 600 pixels differ.\n\n**Guards** with E-717 merged in: see E-717's record of the same day (Boids 55 000 -0.4 % on spatial; Predator, and Predator crowd=2.5, under the floor with every worker within 5 % and none worse by more than 2 %). In the demos of today only Buenos Aires' traffic lamps (SemaforoLuz) are still points. buenosAiresScene `?dayMinutes=0&hour=17.5&people=5000`, 40 s of warm-up, 4 pairs: spatial 2.497 -> 2.526 ms, logic 2.046 -> 1.992, pre-render 1.070 -> 1.064, the browser's CPU a frame -0.3 %: under the floor, no difference seen.",
+      "commits": [
+        "271cb1ec",
+        "32bffe24"
+      ]
+    },
+    {
+      "id": "R-3088",
+      "date": "2026-12-25",
+      "time": "17:20",
+      "timeFrom": "recorded",
+      "title": "E-721 kept: pre-render looks again only at the blocks of static entities that changed: slowMoversStressScene 8.81 -> 0.62 ms (-93 %), the ecosystem demo with isStatic plants 15.94 -> 5.25 (-67 %)",
+      "verdict": "kept",
+      "text": "**kept: pre-render's grid of static scenery looks again only at the blocks of 64 ids that changed.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src`, 10 s + 10 s, detailed stats off, ABAB from worktrees (`--pool --full-rev --early`), against main 43c120b3.\n\n**The form.** src/render/staticSceneryGrid.js keeps each static entity's cell and slot. staticScenery.js' counts per 64 ids (E-720's) are now there for any static type, and a changed extent, anchor or height marks its block too. `update` compares the counts, looks at the blocks that moved (their largest half extent and |z|, and the entities that were born, died or changed cell) and leaves the rest. A cell keeps the slots it was built with; one more goes on the cell's list. The cells are built whole again when the count is over twice or under a quarter of the one they were built for, or over half of the entities are on lists. The largest extent is the maximum of the blocks', so it is exact when a large one leaves.\n\n**The frame drawn is a captured one** (N-701), older than the live counts, so each capture copies the counts first, into its slot, when the counter moved; a change the slot's counts hold is in the slot's columns. The live counts would have marked as seen a change the drawn frame does not have yet: that entity would have stayed out of the grid.\n\nPre-render, step - wait:\n\n| scene | before | after | |\n| --- | --- | --- | --- |\n| slowMoversStressScene `?movers=20000&still=200000&static=1&churn=300` (300 births, 300 deaths a second) | 8.81 ms | 0.62 | -92.9 %, worse 0/2 |\n| the ecosystem demo (`?animals=20000&plants=200000`, branch `ecosystem` b427e22e), Plant given `isStatic` on both sides | 15.94 | 5.25 | -66.9 %, 0/2 |\n| bigWorldCullStressScene `?sprites=500000&view=0.025&static=1`, nothing changes, 4 pairs | 1.503 | 1.525 | under the 6 ms floor, no difference seen |\n\n**The flag in the ecosystem demo, now** (without the flag and without this change, against with both, 2 pairs, 0/2 worse each): spatial 21.56 -> 3.57 ms (-82.7 %, cv 29 % on the side without), pre-render 7.88 -> 5.10 (-34.8 %), logic 8.64 -> 6.66 (-21.8 %), the browser's CPU a frame 69.2 -> 36.0 ms. The runner prints FAIL (load) for ENTITIES_PROCESSED (128 927 -> 8 143): it does not count still points (R-3084); what is drawn is the same (17 242 and 17 213). The flag was not worth it there in R-3087; it is now.\n\n**Kernel** (Node, 200 000 sprites in a world of 32 768 px, scratch script): 8.1 ms whatever changed before; now 0.03 ms with 1 change a frame, 0.05 with 10, 0.16 with 100, 1.2 with 1 000, 3.9 with 10 000. Building all of it 8.2 -> 3.9 ms. The walk of the view 0.015 ms on both; a view of 48 700 sprites after 10 000 changes a frame 0.20 -> 0.36 (a fifth of them on lists). WASM: not tried, what is left is under 0.1 ms.\n\n**Exact.** staticSceneryCull.test.js: 360 random steps (births, deaths, moves, a crowd in one cell, extents, heights) against every entity one by one: the walk of four boxes, the count, the largest extent and height. logicCapture.test.js: six captured frames and a pause, with a change in the frame after the one drawn. 14 mutants of the grid, the capture and pre-render's choice of counts, all caught. bigWorldCullStressScene `?static=1&sprites=100000` against main on the GTX 1650: 0 of 921 600 pixels differ. Suites: 272 demo tests; 5 429 node tests, one failed once with three parts of the suite side by side (physicsQueryServices.test.js, a heap reading, no code of this change) and passed 8 of 8 alone.\n\n**Costs.** 16 bytes an entity slot in pre-render and 12 bytes per 64 ids for the captures, only in a scene with static types. A resized static sprite makes the spatial workers look at its block too.",
+      "commits": [
+        "f2fab292"
+      ]
+    },
+    {
+      "id": "R-3089",
+      "date": "2026-12-25",
+      "time": "17:40",
+      "timeFrom": "recorded",
+      "title": "Guards on the owner's PC: BunnyMark 400 000, Predator and Predator crowd=5 with E-717, N-725, E-720 and E-721 in: no difference seen; the awake bodies that differed are N-674's drift",
+      "verdict": "answered",
+      "text": "**answered: BunnyMark and Predator cost what they did, with E-717, N-725, E-720 and E-721 in.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src --full-rev --pool`, 10 s + 10 s, 4 pairs, main 64b53e85 (before the four) against 718e190a (all in). Neither scene has a static type; Predator's Boid, Civilian and MySoldier have a tickInterval.\n\n| ms, step - wait | BunnyMark `?bunnies=400000` | Predator | Predator `?crowd=5` |\n| --- | --- | --- | --- |\n| logic | 4.935 -> 4.986 | 0.787 -> 0.710 | 4.317 -> 4.366 |\n| spatial | none | 4.203 -> 3.773 | the battles differ |\n| physics | none | 2.490 -> 2.001 | the battles differ |\n| pre-render | 3.956 -> 3.990 | 2.506 -> 2.188 | 9.180 -> 9.199 (paired -2.4 %, 1/4 worse) |\n| renderer | 2.223 -> 2.244 | 2.321 -> 2.002 | 6.681 -> 6.865 (paired +4.0 %, 3/4 worse, cv 9 %) |\n\nUnder the 6 ms floor all but crowd=5's pre-render and renderer: not judged, no difference seen. Plain Predator read 7 to 17 % better in 3 of 4 pairs on every worker but the lighting's, the untouched ones too: the machine, not a gain.\n\n**Awake bodies at crowd=5, looked into.** The first sitting read about 41 000 in 4 of 4 runs of the old code and 24 188, 40 947, 17 527 and 17 855 in the new one's, from one save. Six more pairs, the pools swapped, 8 s + 2 s: old 40 741, 40 691, 40 812, 40 637, 40 701, **17 438**; new 41 014, 40 883, 40 891, 40 561, 41 034, 40 612. In all, low in 1 of 10 old runs and 3 of 10 new ones: the old code does it too, and that is N-674's drift from the save (here it has two outcomes, 41 000 or 17 500), not the change; who ticks on which frame is held by tickBucketParity.test.js. The renderer in those six pairs: +2.7, +7.0, -5.6, -4.6, -5.4, -0.1 %: its +4.0 % was noise, and no file it runs was changed.",
+      "commits": [
+        "718e190a"
       ]
     }
   ],

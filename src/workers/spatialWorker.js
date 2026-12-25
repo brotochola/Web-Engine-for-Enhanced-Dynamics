@@ -12,6 +12,7 @@
 // 1. Clear LOCAL cell counts (not shared buffer - avoids mid-clear race)
 // 2. Insert ALL active entities into grid (only to owned rows)
 // 3. Copy local counts to shared gridCounts (single write per cell)
+//    (E-720: the entities of a static type that only a sprite puts there stay in their cells: stillPoints.js)
 //    (1-3 when physics moved few bodies, E-126: rewrite only the cells of the entities that
 //    changed, to the same bytes: _rebuildGrid chooses, _rebuildMovedRows rewrites)
 // 4. For each entity in owned rows: find visual-range neighbors
@@ -58,6 +59,8 @@ import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.js';
 import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
+import { bindStillPoints } from './stillPoints.js';
+import { staticBlocks } from '../core/staticScenery.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
 import { getColliderBounds as getColliderBoundsImport, _boundsResult as _boundsResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
 import { readMovedBodiesHeader, copyMovedBodies } from '../box2d/box2dMovedBodies.js';
@@ -398,6 +401,8 @@ class SpatialWorker extends AbstractWorker {
     /** The active list the state was built from, [count, ids…], and the next one. */
     this._mvActive = new Int32Array(0);
     this._mvActiveNext = new Int32Array(0);
+    /** E-720: the entities that stay in their cells (stillPoints.js), or null: every entity is looked at. */
+    this._stills = null;
     /** E-615: the collider scan (bindColliderScan), or null: with a physics worker, or no columns the kernel can read. */
     this._colliderScan = null;
     this._mvDirty = new Uint8Array(0);
@@ -572,6 +577,10 @@ class SpatialWorker extends AbstractWorker {
       bindColliderScan(data.spatialPublishMemory, data.gridMetadata, this.workerId | 0, this.globalEntityCount),
     ]);
     this._colliderScan = colliderScan;
+    // Their lives are the generations: a payload without them (a hand-made one) keeps none.
+    this._stills = this._slotLife !== Messages.spawnGen ? null : bindStillPoints(
+      data.registeredClasses, staticBlocks(), this.globalEntityCount, this.gridWidth, this.gridHeight, Grid.maxEntitiesPerCell,
+    );
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
@@ -899,7 +908,9 @@ class SpatialWorker extends AbstractWorker {
       owner[r] = mine ? me : p === me ? OWN_NONE : p;
       if (mine === had) continue;
       changed = true;
-      if (mine) written.fill(COUNT_UNWRITTEN, r * width, (r + 1) * width);
+      if (!mine) continue;
+      written.fill(COUNT_UNWRITTEN, r * width, (r + 1) * width);
+      if (this._stills !== null) this._stills.takeRow(r);
     }
     if (changed) {
       this._setOwnedRows();
@@ -1039,16 +1050,21 @@ class SpatialWorker extends AbstractWorker {
     let poseChanged = false;
     let overflow = 0;
 
-    for (let r = 0; r < ownedRowCount; r++) {
-      const row = ownedRows[r];
-      const rowBase = row * gridWidth;
+    // E-720: the still points are in their cells already, and the pass bins the rest.
+    const stills = this._stills;
+    if (stills !== null) overflow = stills.seed(this);
+    else {
+      for (let r = 0; r < ownedRowCount; r++) {
+        const row = ownedRows[r];
+        const rowBase = row * gridWidth;
 
-      for (let col = 0; col < gridWidth; col++) {
-        localCounts[rowBase + col] = 0;
+        for (let col = 0; col < gridWidth; col++) {
+          localCounts[rowBase + col] = 0;
+        }
       }
     }
 
-    const activeEntitiesData = this.activeEntitiesData;
+    const activeEntitiesData = stills !== null ? stills.moving : this.activeEntitiesData;
     // E-471: every array the entity loop indexes is looked at here, before it. Their fields start null (typed any
     // value) or are another module's statics, and the loop is too big for TurboFan to peel, so it checked each one's
     // map (and decoded its data pointer) where the loop first indexed it: at every entity. Looked at here, their maps
@@ -1185,6 +1201,8 @@ class SpatialWorker extends AbstractWorker {
       }
     }
 
+    if (stills !== null) overflow += stills.finish(this);
+
     // E-274: a count is written only when it changed. Each cell's count is a cache line of the shared grid (an empty
     // world's cells too); this worker's copy of what it wrote is a dense array, and only the owner writes a count.
     const writtenCounts = this._writtenCounts;
@@ -1224,7 +1242,8 @@ class SpatialWorker extends AbstractWorker {
    */
   _rebuildGrid() {
     const mode = this._gridMoversMode;
-    const activeData = this.activeEntitiesData;
+    if (this._stills !== null) this._stepStills(this._stills);
+    const activeData = this._stills !== null ? this._stills.moving : this.activeEntitiesData;
     this._gridMoversThisFrame = 0;
     if (mode === GRID_MOVERS_OFF || !activeData) {
       this._mvSeeded = false;
@@ -1248,6 +1267,24 @@ class SpatialWorker extends AbstractWorker {
       this._mvProbeLeft--;
     }
     this._mvAfterGiveUp = step === GRID_STEP_GAVE_UP;
+  }
+
+  /**
+   * E-720. The still points before the grid's step: the ones that changed since the last, and the active list without
+   * them. One that follows a parent moves with no mark, so from then on this worker looks at every entity.
+   */
+  _stepStills(stills) {
+    if (this.activeEntitiesData !== null) stills.takeList(this.activeEntitiesData, this.queryVersionData);
+    stills.look(this);
+    if (!stills.linked) return;
+    this._stills = null;
+    this._mvSeeded = false;
+  }
+
+  /** The active list's version as the grid's passes read it: E-720, the one the list without the still points is of. */
+  _listVersion() {
+    if (this._stills !== null) return this._stills.version;
+    return this.queryVersionData ? Atomics.load(this.queryVersionData, 0) : 0;
   }
 
   /**
@@ -1285,7 +1322,9 @@ class SpatialWorker extends AbstractWorker {
             ? count
             : -1;
       if (moved !== -1 && moved <= limit) {
-        if (this._rebuildMovedRows(moved, seq, limit)) {
+        const stills = this._stills;
+        if (stills !== null) stills.beforeRewrite();
+        if (this._rebuildMovedRows(moved, seq, limit) && (stills === null || stills.rewrite(this))) {
           this._mvGen = gen;
           this._gridMoversThisFrame = 1;
           this._mvFailures = 0;
@@ -1493,7 +1532,8 @@ class SpatialWorker extends AbstractWorker {
     this._mvLeaves.fill(0);
     this._mvJoinHead.fill(-1);
     // Before the list is read: a population change after this read moves the version again.
-    this._mvVersion = this.queryVersionData ? Atomics.load(this.queryVersionData, 0) : 0;
+    const stills = this._stills;
+    this._mvVersion = this._listVersion();
     if (this._colliderScan !== null) this._colliderScan.all = true;
 
     for (let r = 0; r < ownedRowCount; r++) {
@@ -1505,8 +1545,9 @@ class SpatialWorker extends AbstractWorker {
         trueCount[rowBase + col] = 0;
       }
     }
+    if (stills !== null) overflow = stills.seed(this);
 
-    const activeEntitiesData = this.activeEntitiesData;
+    const activeEntitiesData = stills !== null ? stills.moving : this.activeEntitiesData;
     const totalActiveEntities = activeEntitiesData ? activeEntitiesData[0] : 0;
     snapshot[0] = totalActiveEntities;
     let previous = -1;
@@ -1645,6 +1686,11 @@ class SpatialWorker extends AbstractWorker {
           }
         }
       }
+    }
+
+    if (stills !== null) {
+      overflow += stills.finish(this);
+      stills.addTo(this);
     }
 
     // E-274: a count is written only when it changed. Each cell's count is a cache line of the shared grid (an empty
@@ -1809,9 +1855,9 @@ class SpatialWorker extends AbstractWorker {
     }
 
     // 2. Spawns and despawns: the active list against the one the state was built from.
-    const activeData = this.activeEntitiesData;
+    const activeData = this._stills !== null ? this._stills.moving : this.activeEntitiesData;
     const versionData = this.queryVersionData;
-    const version = versionData ? Atomics.load(versionData, 0) : 0;
+    const version = this._listVersion();
     const prev = this._mvActive;
     const curCount = activeData[0];
     if (!versionData || version !== this._mvVersion || curCount !== prev[0]) {
@@ -2722,7 +2768,7 @@ class SpatialWorker extends AbstractWorker {
     this.stats[SPATIAL_STATS.NEIGHBOR_MS] = this.neighborSearchTimeThisFrame;
     this.stats[SPATIAL_STATS.MSG_MS] = this.messageTimeThisFrame;
     this.stats[SPATIAL_STATS.SLEEP_NEIGHBOR_SKIPS] = this.sleepNeighborSkipsThisFrame;
-    this.stats[SPATIAL_STATS.NO_BODY_COUNT] = this._noBodyCount || 0;
+    this.stats[SPATIAL_STATS.NO_BODY_COUNT] = (this._noBodyCount || 0) + (this._stills !== null ? this._stills.shown : 0);
   }
 }
 

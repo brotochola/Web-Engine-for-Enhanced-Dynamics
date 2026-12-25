@@ -90,3 +90,39 @@ export function tickBucketPhase(entityIndex, interval) {
   if (n <= 1) return 0;
   return ((entityIndex % n) + 1) % n;
 }
+
+/**
+ * One phase's ids of a type's active list ([count, ids...], ascending) into `bucket`, ascending, without walking the
+ * list: each id of the phase is looked for where the one before it was, plus as far as that one was from its own
+ * (between two of them there are at most `interval` rows, fewer by the free slots). The ids tickBucketPhase would pick
+ * from the whole list. Another worker may be moving the list's rows meanwhile: it ends, and never past the bucket.
+ * @param {Uint16Array|Uint32Array} bucket room for every id of the phase in the type's pool
+ * @param {Uint16Array|Uint32Array} list
+ * @param {number} count the list's ids
+ * @param {number} interval above 1
+ * @param {number} phase
+ * @returns {number} how many ids the bucket got
+ */
+export function fillTickBucket(bucket, list, count, interval, phase) {
+  if (count <= 0) return 0;
+  const room = bucket.length;
+  const first = list[1];
+  const last = list[count];
+  let id = first + ((phase + interval - tickBucketPhase(first, interval)) % interval);
+  let at = 1; // the row of the last id looked for, or of the next one alive after it
+  let stride = 0;
+  let n = 0;
+  while (id <= last && n < room) {
+    let row = at + stride;
+    if (row > count) row = count;
+    while (row > at && list[row] > id) row--;
+    while (row < count && list[row] < id) row++;
+    const found = list[row];
+    stride = row - at;
+    at = row;
+    if (found === id) bucket[n++] = id;
+    // The next id of the phase, past the ones a stretch of free slots holds.
+    id += found > id ? (((found - id + interval - 1) / interval) | 0) * interval : interval;
+  }
+  return n;
+}

@@ -246,6 +246,8 @@ export class Transform extends Component {
     Transform.parentLife[i] = life;
     Transform.parent[i] = p;
     Atomics.add(links, LINK_VERSION, 1);
+    // E-720: a still point that follows a parent is one no more.
+    staticSceneryChangedAt(i);
   }
 
   /**

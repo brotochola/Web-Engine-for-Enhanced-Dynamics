@@ -39,6 +39,10 @@
  * whose local poses stay still copies none. A frame without a child's copy leaves pre-render the live local pose: the
  * frame's own, unless a write began after a still spell (one or two frames a tick ahead) or went into the column
  * without the setters.
+ *
+ * E-721: and, in a scene with static scenery, the counts of its blocks of ids (staticScenery.js staticBlocks), copied before
+ * the poses into a buffer of their own (bindCaptureStatics): pre-render's grid of it (staticSceneryGrid.js) looks again
+ * at the blocks whose count in the held frame moved, in that frame's columns.
  */
 import { pickFrameByTime } from './poseSlots.js';
 import { LINK_LIST_COUNT, LINK_LOCAL_WRITES, PENDING_CHUNK_SHIFT, pendingChunkCount } from '../components/transformLayout.js';
@@ -123,6 +127,16 @@ export function captureLocalBytes(entities) {
   return CAPTURE_SLOTS * LOCAL_COLUMNS * localStride(entities);
 }
 
+/** E-721: the Int32s from one slot's copy of `blocks` counts to the next: on a cache line, a line apart (E-691). */
+function staticsStride(blocks) {
+  return ((blocks + 15) & ~15) + 16;
+}
+
+/** E-721: the bytes of the buffer bindCaptureStatics binds for `blocks` counts (staticScenery.js staticBlocks). */
+export function captureStaticsBytes(blocks) {
+  return blocks > 0 ? CAPTURE_SLOTS * staticsStride(blocks) * 4 : 0;
+}
+
 /** The slot frame `frame` (1, 2, …) is captured into. */
 export function captureSlotOf(frame) {
   return (frame - 1) % CAPTURE_SLOTS;
@@ -141,7 +155,7 @@ export function captureSlotOf(frame) {
  *   rotC: Float32Array, rotS: Float32Array, z: Float32Array, life: Int32Array, active: Uint8Array,
  *   localX: Float32Array, localY: Float32Array, localRotation: Float32Array, localZ: Float32Array,
  *   localFrame: Int32Array, camera: Float32Array, stamp: Int32Array, sim: Float64Array,
- *   staticGen: Int32Array }> }|null}
+ *   staticGen: Int32Array, staticBlocks: Int32Array }> }|null}
  */
 export function bindCapture(buffer, headerByte, bytes, entities) {
   const n = entities | 0;
@@ -173,6 +187,8 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
       stamp: new Int32Array(buffer, h + STAMP_BYTE, 1),
       sim: new Float64Array(buffer, h + CAMERA_BYTES, 1),
       staticGen: new Int32Array(buffer, h + STATIC_GEN_BYTE, 1),
+      // E-721: none until bindCaptureStatics.
+      staticBlocks: new Int32Array(0),
     });
   }
   return {
@@ -197,6 +213,8 @@ export function bindCapture(buffer, headerByte, bytes, entities) {
     childLocalY: new Float32Array(0),
     childLocalRotation: new Float32Array(0),
     childLocalZ: new Float32Array(0),
+    /** E-721 (bindCaptureStatics): the live counts of the static scenery's blocks; empty: none copied. */
+    staticBlocks: new Int32Array(0),
     slotBytes,
     slots,
   };
@@ -226,6 +244,21 @@ export function bindCaptureLocals(capture, buffer) {
     slot.localZ = fits ? new Float32Array(store, at + stride * 3, n) : new Float32Array(0);
     slot.localFrame = fits ? new Int32Array(store, at + stride * 4, n) : new Int32Array(0);
   }
+}
+
+/**
+ * E-721, both sides: the live counts of the static scenery's blocks (staticScenery.js staticBlocks) and each slot's copy of
+ * them on `buffer` (captureStaticsBytes; none in a scene without static types).
+ * @param {NonNullable<ReturnType<typeof bindCapture>>} capture
+ * @param {Int32Array} blocks
+ * @param {SharedArrayBuffer | null} buffer
+ */
+export function bindCaptureStatics(capture, blocks, buffer) {
+  const n = buffer ? blocks.length : 0;
+  capture.staticBlocks = blocks.subarray(0, n);
+  capture.slots.forEach((slot, s) => {
+    slot.staticBlocks = n > 0 ? new Int32Array(buffer, s * staticsStride(n) * 4, n) : new Int32Array(0);
+  });
 }
 
 /**
@@ -395,7 +428,8 @@ export function wholeCaptures(capture) {
  * @param {number} claimed what it held when this worker's frame end claimed the frame
  * @param {number} inputStamp E-197: the input logic acted on in the frame (latencyStamp.js STAMP_LOGIC; 0: none)
  * @param {number} staticGen the static scenery counter (staticScenery.js staticSceneryGen), read before the copy: what
- *   pre-render bins its static grid against while it draws this frame
+ *   pre-render brings its static grid up to while it draws this frame. E-721: when it is not the slot's, the blocks' counts
+ *   are copied too, after it was read and before the columns: a change they count is in the slot
  * @param {boolean} [late] E-692: another logic worker's frame may still be writing (no marks taken)
  */
 export function writeCapture(capture, sources, time, sim, camera, cameraSeq, livesEnded, claim, claimed, inputStamp, staticGen,
@@ -411,7 +445,10 @@ export function writeCapture(capture, sources, time, sim, camera, cameraSeq, liv
   const base = capture.slotBytes[s];
   const slot = capture.slots[s];
   const f = (slot.x.length * 4 + 7) & ~7;
-  // Active (the seventh column, at sources[12]) first: the spans are read from the slot's copy of it.
+  if (capture.staticBlocks.length !== 0 && (frame <= CAPTURE_SLOTS || slot.staticGen[0] !== (staticGen | 0))) {
+    copyStaticBlocks(capture.staticBlocks, slot.staticBlocks);
+  }
+  // Active (the seventh column, at sources[12]) then: the spans are read from the slot's copy of it.
   const activeTo = base + f * 6;
   mem.copyWithin(activeTo, sources[12], sources[12] + sources[13]);
   // Life (the sixth, at sources[10]).
@@ -494,6 +531,11 @@ function copyChildLocals(capture, slot, frame) {
       at[c] = frame;
     }
   }
+}
+
+/** E-721: each count by an atomic load, so no column copied after it is read before it. */
+function copyStaticBlocks(from, to) {
+  for (let b = 0; b < from.length; b++) to[b] = Atomics.load(from, b);
 }
 
 /** x, y, rotC, rotS and z whole (four bytes an entity each, the first five columns). */
