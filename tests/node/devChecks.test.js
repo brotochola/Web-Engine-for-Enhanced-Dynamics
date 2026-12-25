@@ -176,7 +176,7 @@ function onePool(C) {
   Transform.rotation = new Float32Array(1);
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(1);
-  resetFreeList(top, links, 1, 1);
+  resetFreeList(top, links, 1);
   C.startIndex = 0;
   C.endIndex = 1;
   C.poolSize = 1;

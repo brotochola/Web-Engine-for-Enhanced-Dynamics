@@ -11,9 +11,9 @@ function makeList(count) {
   return { top, links };
 }
 
-test('sequential reset pops highest index first (historical order)', () => {
+test('a fresh list hands out its slots one after another, the highest first', () => {
   const { top, links } = makeList(4);
-  resetFreeList(top, links, 4, 1);
+  resetFreeList(top, links, 4);
 
   assert.equal(getFreeListCount(top), 4);
   assert.deepEqual(
@@ -24,20 +24,19 @@ test('sequential reset pops highest index first (historical order)', () => {
   assert.equal(getFreeListCount(top), 0);
 });
 
-test('interleaved reset matches historical pop order', () => {
-  const { top, links } = makeList(16);
-  resetFreeList(top, links, 16, 4);
-
-  // Old array fill wrote [0,4,8,12, 1,5,9,13, 2,6,10,14, 3,7,11,15];
-  // LIFO pops are the reverse of that.
-  const pops = [];
-  for (let i = 0; i < 16; i++) pops.push(popFreeIndex(top, links));
-  assert.deepEqual(pops, [15, 11, 7, 3, 14, 10, 6, 2, 13, 9, 5, 1, 12, 8, 4, 0]);
+test('what a large pool has handed out fills whole cache lines, both list widths (E-722)', () => {
+  const n = 1024;
+  for (const [top, links] of [[new Int32Array(2), new Uint16Array(n)], [new Int32Array(4), new Uint32Array(n)]]) {
+    resetFreeList(top, links, n);
+    const lines = new Set();
+    for (let k = 0; k < 160; k++) lines.add(popFreeIndex(top, links) >> 4); // 16 4-byte values a line
+    assert.equal(lines.size, 10, '160 entities in 10 lines of each column');
+  }
 });
 
 test('push/pop are LIFO and maintain the free count', () => {
   const { top, links } = makeList(8);
-  resetFreeList(top, links, 8, 1);
+  resetFreeList(top, links, 8);
 
   const a = popFreeIndex(top, links);
   const b = popFreeIndex(top, links);
@@ -53,12 +52,12 @@ test('push/pop are LIFO and maintain the free count', () => {
 
 test('popFreeIndices batch matches sequential pops and one CAS', () => {
   const { top, links } = makeList(8);
-  resetFreeList(top, links, 8, 1);
+  resetFreeList(top, links, 8);
 
   const sequential = [];
   for (let i = 0; i < 3; i++) sequential.push(popFreeIndex(top, links));
 
-  resetFreeList(top, links, 8, 1);
+  resetFreeList(top, links, 8);
   const batched = new Int32Array(3);
   const n = popFreeIndices(top, links, 3, batched, 0, 0);
   assert.equal(n, 3);
@@ -82,12 +81,12 @@ function makeListU32(count) {
 test('u16 Treiber wraps local+1 at pool 70000; u32 does not', () => {
   const n = 70000;
   const u16 = makeList(n);
-  resetFreeList(u16.top, u16.links, n, 1);
+  resetFreeList(u16.top, u16.links, n);
   const first16 = popFreeIndex(u16.top, u16.links);
   assert.notEqual(first16, n - 1, 'FL0 must not pop 69999 from a u16 link/head');
 
   const u32 = makeListU32(n);
-  resetFreeList(u32.top, u32.links, n, 1);
+  resetFreeList(u32.top, u32.links, n);
   const first32 = popFreeIndex(u32.top, u32.links);
   assert.equal(first32, n - 1);
   pushFreeIndex(u32.top, u32.links, first32);
@@ -98,7 +97,7 @@ test('u16 Treiber wraps local+1 at pool 70000; u32 does not', () => {
 test('u32 Treiber pop/push/batch at 500000 (the 32-bit entity ceiling)', () => {
   const n = 500000;
   const { top, links } = makeListU32(n);
-  resetFreeList(top, links, n, 1);
+  resetFreeList(top, links, n);
   const batch = new Int32Array(5);
   assert.equal(popFreeIndices(top, links, 5, batch), 5);
   assert.deepEqual(Array.from(batch), [499999, 499998, 499997, 499996, 499995]);
@@ -108,7 +107,7 @@ test('u32 Treiber pop/push/batch at 500000 (the 32-bit entity ceiling)', () => {
 
 test('startIndex offsets pops and pushes (entity pools)', () => {
   const { top, links } = makeList(4);
-  resetFreeList(top, links, 4, 1);
+  resetFreeList(top, links, 4);
 
   const startIndex = 100;
   const got = popFreeIndex(top, links, startIndex);
@@ -172,7 +171,7 @@ async function runStress({ capacity, workers, iterations }) {
   const linksBuf = new SharedArrayBuffer(capacity * 2);
   const ownedBuf = new SharedArrayBuffer(capacity);
 
-  resetFreeList(new Int32Array(topBuf), new Uint16Array(linksBuf), capacity, 1);
+  resetFreeList(new Int32Array(topBuf), new Uint16Array(linksBuf), capacity);
 
   const moduleUrl = new URL('../helpers/freeList.mjs', import.meta.url).href;
 
@@ -251,7 +250,7 @@ test('the u16 head stays a Smi through full tag wraps (E-87)', () => {
   // Chrome runs Atomics as builtins: a head outside [-2^30, 2^30) came back as a heap number from
   // every load and exchange. 140 000 pops and pushes wrap the 15-bit tag four times.
   const { top, links } = makeList(4);
-  resetFreeList(top, links, 4, 1);
+  resetFreeList(top, links, 4);
   const tags = new Set();
   const check = () => {
     const head = top[0];

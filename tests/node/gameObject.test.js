@@ -362,7 +362,7 @@ test('spawn initializes LightEmitter and FlashComponent defaults for reused pool
   const freeListTopSAB = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
   const freeListTop = new Int32Array(freeListTopSAB);
   const freeListLinks = new Uint16Array(1);
-  resetFreeList(freeListTop, freeListLinks, 1, 1);
+  resetFreeList(freeListTop, freeListLinks, 1);
 
   const pooledInstance = {
     _hasComponents: {
@@ -798,7 +798,7 @@ test('onSpawned despawn aborts before Transform.active=1', { concurrency: false 
   const freeListTopSAB = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
   const freeListTop = new Int32Array(freeListTopSAB);
   const freeListLinks = new Uint16Array(1);
-  resetFreeList(freeListTop, freeListLinks, 1, 1);
+  resetFreeList(freeListTop, freeListLinks, 1);
 
   const pooledInstance = {
     index: 0,
@@ -857,7 +857,7 @@ function withForwardSetup(workerIndex, fn) {
   const freeListTopSAB = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
   const freeListTop = new Int32Array(freeListTopSAB);
   const freeListLinks = new Uint16Array(1);
-  resetFreeList(freeListTop, freeListLinks, 1, 1);
+  resetFreeList(freeListTop, freeListLinks, 1);
 
   const pooled = { index: 0, _hasComponents: {} };
   ForcedForwardEntity.startIndex = 0;

@@ -3,7 +3,15 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.24.0): nothing yet.
+In the next release (since v0.24.0):
+
+- **A pool hands out its ids one after another** (E-722). An entity type's ids used to come 8 apart (and a decoration's
+  after a `despawnAll`), so a pool with room to spare kept 2 entities on each cache line that holds 16, and a type with an
+  even `tickInterval` had frames with twice the ticks and frames with almost none. Now what lives is together in memory,
+  and the ticks are spread over the interval as `tickInterval` says. The emptier the pool, the more it gives: the
+  ecosystem demo (20 000 animals and 200 000 plants) pre-render -29 %, spatial -35 %, logic -24 %; balls pre-render -32 %;
+  a full pool as before. A long `tickInterval` in a small scene can cost logic about 10 % more on average, for lower
+  peaks. A game that counted on the order of the ids sees another one. No API change.
 
 In v0.24.0 (since v0.23.0):
 

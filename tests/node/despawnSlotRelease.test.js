@@ -32,7 +32,7 @@ function setup() {
   ColliderFixture.initializeArrays(new SharedArrayBuffer(ColliderFixture.getBufferSize(FIX, N)), FIX, N);
   const freeList = new Uint16Array(new SharedArrayBuffer(FIX * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, FIX, 1);
+  resetFreeList(freeListTop, freeList, FIX);
   ColliderFixture.initialize(FIX);
   ColliderFixture.initializeFreeList(freeList.buffer, freeListTop.buffer);
   ChainPoints.initializeArrays(new SharedArrayBuffer(ChainPoints.getBufferSize(64, N)), 64, N);

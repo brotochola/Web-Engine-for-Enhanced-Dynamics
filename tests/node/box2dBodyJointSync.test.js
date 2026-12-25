@@ -175,7 +175,7 @@ test('joint revision: bumps on add, update, remove; slot reuse gets new rev', ()
   const freeListTopSab = new SharedArrayBuffer(8);
   const freeList = new Uint16Array(freeListSab);
   const freeListTop = new Int32Array(freeListTopSab);
-  resetFreeList(freeListTop, freeList, maxJoints, 1);
+  resetFreeList(freeListTop, freeList, maxJoints);
   Joint.initialize(maxJoints);
   Joint.initializeFreeList(freeListSab, freeListTopSab);
 
@@ -220,7 +220,7 @@ test('joint walks: a missing or fractional entity index returns at once (N-100)'
   Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(maxJoints, 8)), maxJoints, 8);
   const freeListSab = new SharedArrayBuffer(maxJoints * 2);
   const freeListTopSab = new SharedArrayBuffer(8);
-  resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), maxJoints, 1);
+  resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), maxJoints);
   Joint.initialize(maxJoints);
   Joint.initializeFreeList(freeListSab, freeListTopSab);
   const idx = Joint.addDistance({ entityA: 1, entityB: 2, length: 10 });

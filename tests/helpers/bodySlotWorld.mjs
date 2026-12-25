@@ -24,7 +24,7 @@ export function bootBodySlotWorld(n, { physics = {}, fixtures = 0, chainPoints =
     ColliderFixture.initializeArrays(data, fixtures, n);
     const freeList = new Uint16Array(new SharedArrayBuffer(fixtures * 2));
     const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-    resetFreeList(freeListTop, freeList, fixtures, 1);
+    resetFreeList(freeListTop, freeList, fixtures);
     ColliderFixture.initialize(fixtures);
     ColliderFixture.initializeFreeList(freeList.buffer, freeListTop.buffer);
     options.fixtures = {

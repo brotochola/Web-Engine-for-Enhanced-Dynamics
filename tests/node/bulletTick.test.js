@@ -40,7 +40,7 @@ function setupPool(count) {
   const freeListBuffer = new SharedArrayBuffer(count * Uint16Array.BYTES_PER_ELEMENT);
   const freeList = new Uint16Array(freeListBuffer);
   const freeListTopBuffer = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
-  resetFreeList(new Int32Array(freeListTopBuffer), freeList, count, 1);
+  resetFreeList(new Int32Array(freeListTopBuffer), freeList, count);
 
   BulletPool.reset();
   BulletPool.initialize(count);

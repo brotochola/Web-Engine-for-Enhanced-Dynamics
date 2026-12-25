@@ -29,7 +29,7 @@ function initSoA(maxFixtures = 16) {
   ColliderFixture.initializeArrays(new SharedArrayBuffer(fSize), maxFixtures, N);
   const freeList = new Uint16Array(new SharedArrayBuffer(maxFixtures * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, maxFixtures, 1);
+  resetFreeList(freeListTop, freeList, maxFixtures);
   ColliderFixture.initialize(maxFixtures);
   ColliderFixture.initializeFreeList(freeList.buffer, freeListTop.buffer);
 }

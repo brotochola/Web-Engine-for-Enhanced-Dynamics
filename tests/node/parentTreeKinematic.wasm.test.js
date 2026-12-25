@@ -43,7 +43,7 @@ function pool(C, start, size, type) {
   C.entityType = type;
   C.freeListTop = new Int32Array(new SharedArrayBuffer(8));
   C.freeList = new Uint16Array(new SharedArrayBuffer(size * 2));
-  resetFreeList(C.freeListTop, C.freeList, size, 1);
+  resetFreeList(C.freeListTop, C.freeList, size);
   C.instances = [];
   GameObject.classByType[type] = C;
   for (let i = start; i < start + size; i++) new C(i);

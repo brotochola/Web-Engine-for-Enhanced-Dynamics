@@ -19,7 +19,7 @@ function makeList(n) {
 
 test('FL4 at 1 048 575 slots: the head stays a Smi through full tag wraps, every 11-bit tag used', () => {
   const { top, links } = makeList(N);
-  resetFl4(top, links, N, 8);
+  resetFl4(top, links, N);
   const tags = new Set();
   const check = () => {
     const head = top[0];
@@ -51,7 +51,7 @@ test('FL4 at 1 048 575 slots: the head stays a Smi through full tag wraps, every
 
 test('FL4 hands out each of 1 048 575 slots once, then none; pushed slots come back last in, first out', () => {
   const { top, links } = makeList(N);
-  resetFl4(top, links, N, 8);
+  resetFl4(top, links, N);
   const seen = new Uint8Array(N);
   const start = 3;
   for (let k = 0; k < N; k++) {
@@ -117,7 +117,7 @@ test('FL4 under four threads: no double handouts, no lost slots, every head a Sm
   const topBuf = new SharedArrayBuffer(16);
   const linksBuf = new SharedArrayBuffer(capacity * 4);
   const ownedBuf = new SharedArrayBuffer(capacity);
-  resetFl4(new Int32Array(topBuf), new Uint32Array(linksBuf), capacity, 1);
+  resetFl4(new Int32Array(topBuf), new Uint32Array(linksBuf), capacity);
   const moduleUrl = new URL('../../src/util/atomicFreeList.js', import.meta.url).href;
   const results = await Promise.all(Array.from({ length: 4 }, () => new Promise((resolve, reject) => {
     const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { moduleUrl, topBuf, linksBuf, ownedBuf, iterations: 50000 } });

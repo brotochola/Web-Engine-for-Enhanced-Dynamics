@@ -32,7 +32,7 @@ function setupDecorationPool(count, spatial = { cellSize: 100, gridWidth: 10, gr
   const freeList = new Uint16Array(freeListBuffer);
 
   const freeListTopBuffer = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
-  resetFreeList(new Int32Array(freeListTopBuffer), freeList, count, 1);
+  resetFreeList(new Int32Array(freeListTopBuffer), freeList, count);
 
   const activeListBuffer = new SharedArrayBuffer((1 + count) * Uint16Array.BYTES_PER_ELEMENT);
   const activeListLockBuffer = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);

@@ -16,7 +16,7 @@ function boot() {
   Joint.initializeArrays(sab, MAX, 8);
   const freeListSab = new SharedArrayBuffer(MAX * 2);
   const freeListTopSab = new SharedArrayBuffer(8);
-  resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), MAX, 1);
+  resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), MAX);
   Joint.initialize(MAX);
   Joint.initializeFreeList(freeListSab, freeListTopSab);
 }

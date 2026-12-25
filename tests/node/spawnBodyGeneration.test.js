@@ -62,7 +62,7 @@ test('physics that sees a spawned slot active already sees its new body life', {
 
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
   const freeListLinks = new Uint16Array(1);
-  resetFreeList(freeListTop, freeListLinks, 1, 1);
+  resetFreeList(freeListTop, freeListLinks, 1);
   const pooled = {
     index: 0,
     _hasComponents: { RigidBody: true, Collider: true },
