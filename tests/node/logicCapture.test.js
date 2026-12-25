@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, bindCaptureChildren, bindCaptureLocals, captureLocalBytes,
-  captureSlotBytes, captureSlotOf, captureSources,
+  CAPTURE_HEADER_BYTES, CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, bindCaptureChildren, bindCaptureLocals, bindCaptureStatics,
+  captureLocalBytes, captureSlotBytes, captureSlotOf, captureSources, captureStaticsBytes,
   dropGoneEntities, holdCapture, livesEndedSince, releaseCapture, setCapturePaused, setCaptureRanges, writeCapture,
 } from '../../src/util/logicCapture.js';
 import { mulberry32 } from '../bench/benchMath.js';
@@ -439,45 +439,93 @@ test('two logic workers whose frames overlap for good: one captures every frame 
   }
 });
 
-test('with a logic frame held, the static grid is binned against that frame\'s static counter, not the live one', async () => {
+test('with a logic frame held, the static grid holds what that frame has, not what logic marked since', async () => {
   const { loadWorker, cloneWorker } = await import('../bench/workerHarness.mjs');
-  const { bindStaticSceneryGen } = await import('../../src/core/staticScenery.js');
+  const { bindStaticSceneryGen, staticBlocks, staticSceneryGen } = await import('../../src/core/staticScenery.js');
+  const { StaticSceneryGrid } = await import('../../src/render/staticSceneryGrid.js');
   const { T, capture, sources } = makeMemory();
   Object.assign(Transform, { x: T.x, y: T.y, rotC: T.rotC, rotS: T.rotS, z: T.z, life: T.life, active: T.active });
   Transform.links = new Int32Array(new SharedArrayBuffer(LINK_WORDS * 4));
-  const live = new SharedArrayBuffer(4);
-  bindStaticSceneryGen(live);
+  const blocks = (N + 63) >> 6;
+  const live = new Int32Array(new SharedArrayBuffer((1 + blocks) * 4));
+  bindStaticSceneryGen(live.buffer);
+  bindCaptureStatics(capture, staticBlocks(), new SharedArrayBuffer(captureStaticsBytes(blocks)));
+  // A static prop moved, spawned or despawned (staticScenery.js changedAt: its type is not registered here).
+  const mark = (i) => {
+    live[1 + (i >> 6)]++;
+    live[0]++;
+  };
+  const logicEnds = () => writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0, 0, staticSceneryGen());
   try {
-    // Logic's frame 1: entity 3 not spawned yet (counter 1). Its frame 2 spawns it, a static prop (counter 2), and is
-    // out before pre-render draws frame 1.
-    logicFrame(T, 1);
-    T.active[3] = 0;
-    writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0, 0, 1);
-    logicFrame(T, 2);
-    writeCapture(capture, sources, 0, clock(0), camera, null, 0, null, 0, 0, 2);
-    Atomics.store(new Int32Array(live), 0, 2);
     const pre = cloneWorker(await loadWorker('preRenderWorker.js', 'preRenderWorker'));
-    const builds = [];
-    pre._staticGrid = {
-      enabled: true, builtGen: -1, maxHalf: 0, maxZ: 0,
-      build(gen, w, h, active) { this.builtGen = gen; builds.push([gen, active[3]]); },
-      walk() { return 0; },
-    };
+    pre._staticGrid = new StaticSceneryGrid();
+    pre._staticGrid.bindTypes([{ startIndex: 0, endIndex: N, isStatic: true }], N);
     Object.assign(pre, { _capture: capture, _latency: null, poseSync: null, _poseReadyFrame: 0, skipCull: false });
     pre._shadowShift = () => 0;
+    pre._staticBlocks = staticBlocks();
+    let builds = 0;
+    const build = pre._staticGrid._build;
+    pre._staticGrid._build = function spy(...size) {
+      builds++;
+      build.apply(this, size);
+    };
+    pre.config = { worldWidth: 40_000, worldHeight: 40_000 };
     const cb = { zoom: 1, minX: 0, maxX: 100, minY: 0, maxY: 100, cameraOffsetX: 0, cameraOffsetY: 0 };
-    // Lockstep frames are drawn as they come: hold frame 1 by hand, as a vsync that saw only it would.
-    capture.sync[CAPTURE_SYNC.READY] = 1;
+    // Whether pre-render's walk of logic's frame `f` has prop 3. Lockstep frames are drawn as they come: held by hand, as a
+    // vsync that saw no later one would.
+    const drawn = (f) => {
+      const newest = capture.sync[CAPTURE_SYNC.READY];
+      capture.sync[CAPTURE_SYNC.READY] = f;
+      pre._latchCapture();
+      assert.equal(pre._heldFrame, f);
+      const n = pre._staticSceneryWalk(Int32Array.of(0), cb);
+      pre._releaseCapture();
+      capture.sync[CAPTURE_SYNC.READY] = newest;
+      return pre._staticGrid.list.subarray(0, n).includes(3);
+    };
+    // Every prop far from the view but prop 3, which logic's frame 1 does not have yet.
+    T.active.fill(1);
+    T.x.fill(39_000);
+    T.y.fill(39_000);
+    T.x[3] = T.y[3] = 50;
+    T.active[3] = 0;
+    mark(3);
+    logicEnds();
+    // Frame 2 spawns it, and is out before pre-render draws frame 1.
+    T.active[3] = 1;
+    mark(3);
+    logicEnds();
+    assert.equal(drawn(1), false);
+    assert.equal(drawn(2), true, 'looked at again in the frame that has it');
+    // Another of its block changes in frame 3 (looked at with prop 3 as frame 3 has it), and prop 3 leaves in frame 4.
+    mark(5);
+    logicEnds();
+    T.x[3] = 39_000;
+    mark(3);
+    logicEnds();
+    assert.equal(drawn(3), true, 'its later move is not this frame\'s');
+    assert.equal(drawn(4), false);
+    // Frame 5 changes nothing. Prop 3 is back in frame 6 and gone in frame 9, which take the slot of frame 3 and each
+    // other's: a slot has the counts of its own frame.
+    logicEnds();
+    assert.equal(drawn(5), false);
+    for (const [f, x] of [[6, 50], [9, 39_000]]) {
+      T.x[3] = x;
+      mark(3);
+      logicEnds();
+      assert.equal(drawn(f), x === 50, `frame ${f}`);
+      logicEnds();
+      logicEnds();
+    }
+    // Paused: the live columns and counts.
+    T.x[3] = 50;
+    mark(3);
+    setCapturePaused(capture, true);
     pre._latchCapture();
-    assert.equal(pre._heldFrame, 1);
-    pre._staticSceneryWalk(Int32Array.of(0), cb);
-    pre._releaseCapture();
-    capture.sync[CAPTURE_SYNC.READY] = 2;
-    pre._latchCapture();
-    assert.equal(pre._heldFrame, 2);
-    pre._staticSceneryWalk(Int32Array.of(0), cb);
-    pre._releaseCapture();
-    assert.deepEqual(builds, [[1, 0], [2, 1]], 'frame 1 binned at its counter, then frame 2, the prop in it, at its own');
+    assert.equal(pre._captureBound, false);
+    const n = pre._staticSceneryWalk(Int32Array.of(0), cb);
+    assert.ok(pre._staticGrid.list.subarray(0, n).includes(3), 'moved by the editor');
+    assert.equal(builds, 1, 'built once, then its block looked at');
   } finally {
     bindStaticSceneryGen(null);
     Transform.clearArrays();

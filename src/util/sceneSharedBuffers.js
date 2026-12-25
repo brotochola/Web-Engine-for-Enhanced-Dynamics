@@ -3,7 +3,7 @@ import { resetEngineModules } from './engineModuleReset.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
 import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
-import { captureLocalBytes } from './logicCapture.js';
+import { captureLocalBytes, captureStaticsBytes } from './logicCapture.js';
 import { createNavigationMemory } from './navigationMemory.js';
 import { createMeshPoseLists, meshPoseCapacity } from './meshPoseList.js';
 import { createParentPoseLists, parentPoseCapacity } from './parentPoseList.js';
@@ -105,7 +105,7 @@ import {
   BODY_DIRTY,
   bindBodySyncBuffers,
 } from '../box2d/box2dBodySync.js';
-import { bindStaticSceneryGen, bindStaticTypes } from '../core/staticScenery.js';
+import { bindStaticSceneryGen, bindStaticTypes, staticBlocks, staticSceneryBytes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
 import { createListUpdateRings } from './listUpdateRing.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
@@ -1208,9 +1208,11 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   buffers.bodyDirtyWords = new SharedArrayBuffer(dirtyWordCount * 4);
   buffers.bodyGeneration = new SharedArrayBuffer(totalEntityCount * 4);
   buffers.bodyGenEpoch = new SharedArrayBuffer(4);
-  // E-127: moved when static scenery spawns, despawns or changes; pre-render bins it again then.
-  buffers.staticSceneryGen = new SharedArrayBuffer(4);
+  // E-127: moved when static scenery spawns, despawns or changes. E-720, E-721: and a count per block of ids, for the
+  // spatial workers and pre-render to look there again; pre-render reads each captured logic frame's copy of them.
+  buffers.staticSceneryGen = new SharedArrayBuffer(staticSceneryBytes(registeredClasses, totalEntityCount));
   bindStaticSceneryGen(buffers.staticSceneryGen);
+  buffers.captureStatics = new SharedArrayBuffer(captureStaticsBytes(staticBlocks().length));
   bindStaticTypes(registeredClasses);
   const bodySync = bindBodySyncBuffers(buffers);
   if (bodySync) {

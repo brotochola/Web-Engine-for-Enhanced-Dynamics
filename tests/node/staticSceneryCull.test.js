@@ -8,13 +8,17 @@ import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
 import { Transform } from '../../src/components/transform.js';
+import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import {
   bindStaticSceneryGen,
   bindStaticTypes,
-  staticSceneryChanged,
+  staticBlocks,
+  staticSceneryBytes,
   staticSceneryChangedAt,
   staticSceneryGen,
 } from '../../src/core/staticScenery.js';
+import { StaticSceneryGrid } from '../../src/render/staticSceneryGrid.js';
+import { spriteCullReach } from '../../src/util/spriteCullReach.js';
 
 // E-127. Static scenery culled through pre-render's grid (staticSceneryGrid.js) must leave the collectors exactly as
 // the linear cull leaves them: the same sprites, in the same order, with the same rows, through the JS collect and
@@ -129,7 +133,7 @@ test('static scenery through the grid leaves the collectors as the linear cull d
   const realQuery = Query.queryActiveEntities;
   const warn = console.warn;
   console.warn = () => {};
-  const genSab = new SharedArrayBuffer(4);
+  const genSab = new SharedArrayBuffer(staticSceneryBytes(CLASSES, N));
   try {
     const m = collectMemory(pre, N, N);
     fill(m, 2026);
@@ -145,7 +149,8 @@ test('static scenery through the grid leaves the collectors as the linear cull d
     };
     bindStaticSceneryGen(genSab);
     bindStaticTypes(CLASSES);
-    staticSceneryChanged();
+    pre._staticBlocks = staticBlocks();
+    Atomics.add(new Int32Array(genSab), 0, 1);
 
     // The length of the walk the grid gave the collect, -1 when the collect walked the published list.
     let walked = -1;
@@ -237,6 +242,181 @@ test('static scenery through the grid leaves the collectors as the linear cull d
     bindStaticSceneryGen(null);
     bindStaticTypes(null);
     Layer.reset();
+  }
+});
+
+// E-721. The grid brought up to date from the blocks that were marked holds what a grid made from every entity holds.
+function gridWorld(count, classes, seed) {
+  const rng = mulberry32(seed);
+  const names = ['x', 'y', 'z', 'active', 'entityType'];
+  const sprite = ['boundsHalfW', 'boundsHalfH', 'anchorX', 'anchorY'];
+  const saved = [names.map((k) => Transform[k]), sprite.map((k) => SpriteRenderer[k])];
+  for (const k of ['x', 'y', 'z']) Transform[k] = new Float32Array(count);
+  Transform.active = new Uint8Array(count);
+  Transform.entityType = new Uint8Array(count);
+  for (const c of classes) Transform.entityType.fill(c.entityType, c.startIndex, c.endIndex);
+  for (const k of sprite) SpriteRenderer[k] = new Float32Array(count).fill(0.5);
+  bindStaticSceneryGen(new SharedArrayBuffer(staticSceneryBytes(classes, count)));
+  bindStaticTypes(classes);
+  const grid = new StaticSceneryGrid();
+  grid.bindTypes(classes, count);
+  const looked = { blocks: 0, builds: 0 };
+  const { _moveBlock: move, _build: build } = grid;
+  grid._moveBlock = function spy(b) {
+    looked.blocks++;
+    move.call(this, b);
+  };
+  grid._build = function spy(w, h) {
+    looked.builds++;
+    build.call(this, w, h);
+  };
+  const heightScaleY = 0.5;
+  const update = () => {
+    looked.blocks = 0;
+    looked.builds = 0;
+    grid.update(staticSceneryGen(), staticBlocks(), WORLD.worldWidth, WORLD.worldHeight, heightScaleY);
+  };
+  const place = (i, x = (rng() - 0.1) * WORLD.worldWidth * 1.2, y = (rng() - 0.1) * WORLD.worldHeight * 1.2) => {
+    Transform.x[i] = x;
+    Transform.y[i] = y;
+    Transform.active[i] = 1;
+    staticSceneryChangedAt(i);
+  };
+  const statics = [];
+  for (const c of classes) if (c.isStatic) for (let i = c.startIndex; i < c.endIndex; i++) statics.push(i);
+  const at = (v, max) => Math.min(max - 1, Math.max(0, Math.floor(v * grid.invCell)));
+  /** The grid against every static entity, one by one. */
+  const check = (what) => {
+    const { x, y, z, active } = Transform;
+    const live = statics.filter((i) => active[i] !== 0);
+    assert.equal(grid.binned, live.length, `${what}: binned`);
+    const reach = (i) => spriteCullReach(SpriteRenderer.boundsHalfW[i], SpriteRenderer.boundsHalfH[i], SpriteRenderer.anchorX[i],
+      SpriteRenderer.anchorY[i], 0) + Math.abs(z[i]) * heightScaleY;
+    assert.equal(grid.maxHalf, live.reduce((m, i) => Math.max(m, reach(i)), 0), `${what}: the largest half extent`);
+    assert.equal(grid.maxZ, live.reduce((m, i) => Math.max(m, Math.abs(z[i])), 0), `${what}: the highest`);
+    const moving = [];
+    for (let i = 0; i < count; i++) if (active[i] !== 0 && !statics.includes(i)) moving.push(i);
+    const published = Uint16Array.from([...moving, ...live].sort((a, b) => a - b));
+    for (let k = 0; k < 4; k++) {
+      const x0 = k === 0 ? -1e6 : (rng() - 0.2) * WORLD.worldWidth * 1.4;
+      const y0 = k === 0 ? -1e6 : (rng() - 0.2) * WORLD.worldHeight * 1.4;
+      const x1 = k === 0 ? 1e6 : x0 + rng() * 900;
+      const y1 = k === 0 ? 1e6 : y0 + rng() * 900;
+      const inBox = (i) => {
+        const c = at(x[i], grid.cols);
+        const r = at(y[i], grid.rows);
+        return c >= at(x0, grid.cols) && c <= at(x1, grid.cols) && r >= at(y0, grid.rows) && r <= at(y1, grid.rows);
+      };
+      const want = [...moving, ...live.filter(inBox)].sort((a, b) => a - b);
+      const n = grid.walk(published, published.length, x0, y0, x1, y1);
+      assert.deepEqual([...grid.list.subarray(0, n)], want, `${what}: box ${k}`);
+    }
+  };
+  const end = () => {
+    names.forEach((k, j) => { Transform[k] = saved[0][j]; });
+    sprite.forEach((k, j) => { SpriteRenderer[k] = saved[1][j]; });
+    bindStaticSceneryGen(null);
+    bindStaticTypes(null);
+  };
+  return { rng, grid, looked, update, place, check, statics, end };
+}
+
+test('the grid looks again only at the blocks that were marked, and holds what every static entity says', () => {
+  for (const seed of [1, 2, 3]) {
+    const w = gridWorld(1100, [
+      { entityType: 0, startIndex: 0, endIndex: 90, isStatic: false },
+      { entityType: 1, startIndex: 90, endIndex: 600, isStatic: true },
+      { entityType: 2, startIndex: 600, endIndex: 613, isStatic: false },
+      { entityType: 3, startIndex: 613, endIndex: 1100, isStatic: true },
+    ], seed);
+    const { rng, grid, looked, update, place, check, statics } = w;
+    const pick = () => statics[(rng() * statics.length) | 0];
+    const die = (i) => {
+      Transform.active[i] = 0;
+      staticSceneryChangedAt(i);
+    };
+    try {
+      for (let i = 0; i < 1100; i++) if (rng() < 0.7) place(i);
+      update();
+      assert.equal(looked.builds, 1, 'the first time, all of them');
+      check('built');
+      update();
+      assert.deepEqual(looked, { blocks: 0, builds: 0 }, 'nothing marked, nothing looked at');
+      const one = pick();
+      place(one);
+      update();
+      assert.deepEqual(looked, { blocks: 1, builds: 0 }, 'one spawned: its block');
+      update();
+      assert.deepEqual(looked, { blocks: 0, builds: 0 }, 'once');
+      check('one');
+      let linked = 0;
+      for (let step = 0; step < 120; step++) {
+        for (let k = (rng() * 12) | 0; k >= 0; k--) {
+          const i = pick();
+          const what = rng();
+          if (what < 0.35) place(i);
+          else if (what < 0.65) die(i);
+          // Many in one place: a cell past its slots, its list, and back.
+          else if (what < 0.8) place(i, 1000 + rng() * 40, 1000 + rng() * 40);
+          else if (what < 0.9) {
+            SpriteRenderer.boundsHalfW[i] = rng() * (rng() < 0.1 ? 700 : 60);
+            staticSceneryChangedAt(i);
+          } else {
+            Transform.z[i] = (rng() - 0.3) * 300;
+            staticSceneryChangedAt(i);
+          }
+        }
+        update();
+        assert.equal(looked.builds, 0);
+        linked = Math.max(linked, grid.linked);
+        check(`seed ${seed}, step ${step}`);
+      }
+      assert.ok(linked > 20, `some went on the cells' lists (${linked})`);
+      statics.forEach(die);
+      update();
+      check('all dead');
+      assert.equal(grid.linked, 0);
+      statics.forEach((i) => place(i));
+      update();
+      check('all born again');
+    } finally {
+      w.end();
+    }
+  }
+});
+
+test('the cells are built again once the static entities are many more, many fewer or mostly on lists', () => {
+  const w = gridWorld(6000, [{ entityType: 0, startIndex: 0, endIndex: 6000, isStatic: true }], 9);
+  const { grid, looked, update, place, check } = w;
+  try {
+    update();
+    assert.equal(grid.cols * grid.rows, 1, 'an empty world: one cell');
+    for (let i = 0; i < 200; i++) place(i);
+    update();
+    assert.equal(looked.builds, 0, 'a few: on its list');
+    for (let i = 200; i < 3000; i++) place(i);
+    update();
+    assert.equal(looked.builds, 1);
+    assert.ok(grid.cols * grid.rows > 200, 'cells for as many as there are');
+    check('many more');
+    // All of them to one corner: the counts are the same, the lists are long.
+    for (let i = 0; i < 3000; i++) place(i, i % 50, i % 60);
+    update();
+    assert.equal(looked.builds, 1);
+    assert.equal(grid.linked, 0);
+    check('in a corner');
+    for (let i = 300; i < 3000; i++) {
+      Transform.active[i] = 0;
+      staticSceneryChangedAt(i);
+    }
+    update();
+    assert.equal(looked.builds, 1);
+    check('many fewer');
+    // Another tilt of the camera: every half extent has its height in it.
+    grid.update(staticSceneryGen(), staticBlocks(), WORLD.worldWidth, WORLD.worldHeight, 0.8);
+    assert.equal(looked.builds, 2);
+  } finally {
+    w.end();
   }
 });
 
