@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 25 December 2026 (night) — Everybody Alive, Sitting Together
+
+**The want.** To know where pre-render's 6 ms went in the ecosystem demo. Most of that loop is already WebAssembly SIMD,
+so the code was not the slow part. The memory was. The engine handed out an entity's id 8 places after the one before
+it, since 2025, so that two workers creating things at once would not step on each other. The processor reads memory 16
+values at a time, so with a half-empty pool it read 16 to use 2.
+
+**Now they come one after another (E-722, consecutive ids).** The interleaving is gone, and with it a parameter nobody
+needed. On the owner's PC the ecosystem demo's pre-render goes 6.3 → 4.4 ms, spatial 4.2 → 2.7 and logic 5.5 → 4.2.
+Balls: pre-render −32 %, logic −21 %. On GitHub's machines boids' logic drops 34 to 42 %. BunnyMark and a crowded
+Predator stay as they were: their pools are full, so there were no gaps to close. A new game gets it without a line of
+code, because almost every game asks for a bigger pool than it fills.
+
+**The surprise was in the ticks.** A type with `tickInterval = 10` should think a tenth at a time, on every frame. With ids
+8 apart it used 5 of the 10 turns: one frame thought double and the next did almost nothing. Now the turns are even, as
+the option always promised, and that costs. In a small ecosystem on GitHub logic goes up 9 to 11 % on average, on 16
+machines of 16. A run with ids 9 apart, even turns with the gaps left in, went up 22 to 32 %, so the turns are what costs,
+and the closed gaps give more than half of it back. It stays: that is 0.2 ms more of logic against 0.8 ms less of
+pre-render, and on the owner's PC the heavy frames got lighter.
+
+**What is left.** If thinking in groups is cheaper, the engine could group on purpose. That is E-723 (ticks bunched on
+fewer frames), an idea and nothing more for now.
+
 ## Friday 25 December 2026 (evening) — One Plant Dies, and Only Its Neighbours in the List Get Looked At
 
 **What was left from the morning.** The meadow's 200 000 plants could not say they stand still. The spatial grid was
