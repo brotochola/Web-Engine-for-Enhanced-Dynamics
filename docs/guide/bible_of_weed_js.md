@@ -3283,13 +3283,13 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - A type that never moves after `onSpawned` (props, buildings, decor on a large map) can declare `static isStatic = true`.
   Pre-render then bins its sprites in a grid and tests only the ones near the view, so 500 000 props with 2.5 % of them
   on screen cost what the view holds instead of every sprite every frame. The drawn set and order are the same as
-  without the flag. Moving one through `x`, `y`, scale or `setSprite` re-bins the scenery (fine now and then, not every
-  frame); writing `Transform.x[i]` directly is not seen, and a body on a static type should be static too.
+  without the flag. Moving one through `x`, `y`, scale or `setSprite` bins it again, a cost for that one and not for the
+  rest of the scenery; writing `Transform.x[i]` directly is not seen, and a body on a static type should be static too.
   The spatial grid keeps them too, if only the sprite puts the type there (no `Collider`, `RigidBody` or `LightEmitter`):
   the entities that move find them as neighbors as before, and the spatial workers no longer look at each one on every
   frame, only at the ones that spawn, despawn, are moved through their setters, or whose sprite is shown or hidden
-  (`spriteRenderer.active`, `setSprite`). Births and deaths are cheap there. Pre-render is not: it bins the whole scenery
-  again on a frame with one, so a type of many thousands that are born and die all the time is better off without the flag.
+  (`spriteRenderer.active`, `setSprite`). Births and deaths are cheap in both, so a field of 200 000 plants of which some
+  are eaten and others sprout on every frame is a good use of the flag.
 
   ```js
   class Tree extends GameObject {

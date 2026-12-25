@@ -6,7 +6,6 @@ import { SpriteSheetRegistry, SPRITE_STATE_NONE, SPRITE_KEY_STATES, SPRITE_SHEET
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import {
   staticSceneryChangedAt as staticSceneryChangedAtImport,
-  staticSceneryResizedAt as staticSceneryResizedAtImport,
 } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
@@ -47,7 +46,6 @@ const typeBitsOf = typeBitsOfImport;
 const Transform = TransformImport;
 const AdobeAnimComponent = AdobeAnimComponentImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
-const staticSceneryResizedAt = staticSceneryResizedAtImport;
 
 /** Each wrong value said once. */
 const _gbufWarned = new Set();
@@ -545,7 +543,7 @@ export class SpriteRenderer extends Component {
     SpriteRenderer.boundsHalfW[entityIndex] = halfW;
     SpriteRenderer.boundsHalfH[entityIndex] = halfH;
     // E-127: a static entity's extent is in pre-render's grid, which a picture of the same size leaves as it is.
-    staticSceneryResizedAt(entityIndex);
+    staticSceneryChangedAt(entityIndex);
   }
 
   /** Whether it is drawn, and in the spatial grid without a collider. */
@@ -1228,7 +1226,7 @@ export function setAnchorAt(i, bits) {
     SpriteRenderer.renderDirty[i] = 1;
     SpriteRenderer.keyedDirty[i] = 1;
     // N-140: the cull's reach is from the anchor, so a static sprite's extent in pre-render's grid moved.
-    if (moved) staticSceneryResizedAt(i);
+    if (moved) staticSceneryChangedAt(i);
   }
   if ((bits & HAS_ADOBE) !== 0) {
     AdobeAnimComponent.anchorX[i] = x;

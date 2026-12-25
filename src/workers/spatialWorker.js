@@ -60,7 +60,7 @@ import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.j
 import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
 import { bindStillPoints } from './stillPoints.js';
-import { stillBlocks } from '../core/staticScenery.js';
+import { staticBlocks } from '../core/staticScenery.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
 import { getColliderBounds as getColliderBoundsImport, _boundsResult as _boundsResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
 import { readMovedBodiesHeader, copyMovedBodies } from '../box2d/box2dMovedBodies.js';
@@ -579,7 +579,7 @@ class SpatialWorker extends AbstractWorker {
     this._colliderScan = colliderScan;
     // Their lives are the generations: a payload without them (a hand-made one) keeps none.
     this._stills = this._slotLife !== Messages.spawnGen ? null : bindStillPoints(
-      data.registeredClasses, stillBlocks(), this.globalEntityCount, this.gridWidth, this.gridHeight, Grid.maxEntitiesPerCell,
+      data.registeredClasses, staticBlocks(), this.globalEntityCount, this.gridWidth, this.gridHeight, Grid.maxEntitiesPerCell,
     );
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;

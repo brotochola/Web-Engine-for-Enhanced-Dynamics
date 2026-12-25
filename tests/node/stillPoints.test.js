@@ -9,7 +9,7 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
-import { isStillPointType, staticSceneryBytes, stillBlocks } from '../../src/core/staticScenery.js';
+import { isStillPointType, staticSceneryBytes, staticBlocks } from '../../src/core/staticScenery.js';
 import { bindStillPoints } from '../../src/workers/stillPoints.js';
 import { runSceneResets } from '../../src/util/sceneReset.js';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
@@ -120,7 +120,7 @@ test('a mutant of the still points is caught, the unedited variant is not', asyn
 
 const of = (startIndex, count, components, isStatic = false) => ({ startIndex, endIndex: startIndex + count, components, isStatic });
 
-test('only a static type that a sprite alone puts in the grid has still points; a scene without one allocates nothing', () => {
+test('only a static type that a sprite alone puts in the grid has still points; a scene without static types has no blocks', () => {
   const sprite = ['Transform', 'SpriteRenderer', 'ShadowCaster'];
   assert.equal(isStillPointType(of(0, 9, sprite, true)), true);
   assert.equal(isStillPointType({ class: { isStatic: true }, components: [Transform, SpriteRenderer] }), true, 'as the scene holds it');
@@ -130,8 +130,9 @@ test('only a static type that a sprite alone puts in the grid has still points; 
   for (const C of [Collider, RigidBody, LightEmitter]) assert.equal(isStillPointType(of(0, 9, [...sprite, C.name], true)), false, C.name);
 
   const without = [of(0, 1000, sprite), of(1000, 64, [...sprite, 'Collider'], true)];
-  assert.equal(staticSceneryBytes(without, 1064), 4, 'the counter alone, as before');
-  assert.equal(bindStillPoints(without, new Int32Array(0), 1064, 8, 8, 32), null);
+  assert.equal(staticSceneryBytes([of(0, 1000, sprite)], 1064), 4, 'the counter alone');
+  assert.equal(staticSceneryBytes(without, 1064), 4 + 17 * 4, 'for pre-render, whatever the static type has (E-721)');
+  assert.equal(bindStillPoints(without, new Int32Array(17), 1064, 8, 8, 32), null);
   const scene = [of(0, 1000, sprite, true), of(1000, 64, sprite)];
   assert.equal(staticSceneryBytes(scene, 1064), 4 + 17 * 4);
   assert.equal(bindStillPoints(scene, new Int32Array(0), 1064, 8, 8, 32), null, 'nobody marks them: a payload without the blocks');
@@ -193,7 +194,7 @@ test('what changes a still point marks its block: spawns, despawns, moves, shows
     static components = [SpriteRenderer];
   }
   const { logic } = await buildSaveWorld([{ class: Bush, pool: 200, live: 150 }, { class: Walker, pool: 80, live: 80 }]);
-  const blocks = stillBlocks();
+  const blocks = staticBlocks();
   assert.equal(blocks.length, 5);
   const marks = (what) => {
     const before = blocks.slice();
@@ -213,13 +214,14 @@ test('what changes a still point marks its block: spawns, despawns, moves, shows
   assert.equal(SpriteRenderer.active[130], 0);
   assert.deepEqual(marks(() => { bush.spriteRenderer.active = 1; }), [2]);
   assert.deepEqual(marks(() => Transform.writeLink(5, 210, Transform.life[210])), [0]);
-  // Its picture's size, its height and its turn are not the grid's; nor is what does not change anything.
+  // E-721: pre-render's grid has its extent and its height too.
+  assert.deepEqual(marks(() => { bush.z += 4; }), [2]);
+  assert.deepEqual(marks(() => SpriteRenderer.setAnchor(130, 0.2, 0.9)), [2]);
+  // Its turn is in neither; nor is what does not change anything.
   assert.deepEqual(marks(() => {
-    bush.z += 4;
     bush.rotation += 1;
     bush.x = bush.x;
     SpriteRenderer.setAnchor(130, 0.2, 0.9);
-    SpriteRenderer.setScale(130, 3);
     SpriteRenderer.setAlpha(130, 0.5);
   }), []);
   assert.deepEqual(marks(() => {
@@ -240,10 +242,10 @@ test('the end of a scene lets the still points go: the blocks with the module st
   globalThis.self.postMessage = () => {};
   const first = await setupSpatialKernel({ n: 300, workers: 1, classes: [still] });
   const [worker] = first.workers;
-  assert.equal(stillBlocks().length, 5);
+  assert.equal(staticBlocks().length, 5);
   assert.notEqual(worker._stills, null);
   runSceneResets();
-  assert.equal(stillBlocks().length, 0);
+  assert.equal(staticBlocks().length, 0);
   // A worker kept for the next scene is a new instance (AbstractWorker._resetForNextScene).
   assert.equal(new worker.constructor(globalThis.self)._stills, null);
   const second = await setupSpatialKernel({ n: 300, workers: 1, classes: [{ ...still, isStatic: false }] });

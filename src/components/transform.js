@@ -32,7 +32,7 @@ import {
   HAS_COLLIDER as HAS_COLLIDERImport,
   typeBitsOf as typeBitsOfImport,
 } from '../core/entityTypes.js';
-import { isStaticScenery, setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport, staticSceneryResizedAt } from '../core/staticScenery.js';
+import { isStaticScenery, setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { POSE_WORK as POSE_WORKImport } from '../core/poseWork.js';
 import { isSpawningBodiless as isSpawningBodilessImport } from '../core/spawningHere.js';
 import {
@@ -423,7 +423,7 @@ export class Transform extends Component {
     col[i] = z;
     // E-699: z is in the rotation's group (the capture's rotC, rotS and z).
     TransformClass._poseTurned[i] = 1;
-    staticSceneryResizedAt(i);
+    staticSceneryChangedAt(i);
   }
 
   /**

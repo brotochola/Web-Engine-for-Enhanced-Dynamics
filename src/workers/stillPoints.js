@@ -10,7 +10,7 @@
 // row writes its cells and its entities' poses.
 
 import { Grid as GridImport } from '../core/grid.js';
-import { STILL_BLOCK_SHIFT, isInGridType, isStillPointType } from '../core/staticScenery.js';
+import { STATIC_BLOCK_SHIFT, isInGridType, isStillPointType } from '../core/staticScenery.js';
 import { Collider as ColliderImport } from '../components/collider.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { Transform as TransformImport } from '../components/transform.js';
@@ -42,7 +42,7 @@ export class StillPoints {
    * @param {Array<[number, number]>} ranges [start, end) of ids of each still type, ascending
    * @param {number} frontEnd the still ids under it come before every other type's in the grid
    * @param {boolean} lateIsLast the others come after every other type's
-   * @param {Int32Array} blocks staticScenery.js stillBlocks()
+   * @param {Int32Array} blocks staticScenery.js staticBlocks()
    */
   constructor(ranges, frontEnd, lateIsLast, blocks, entityCount, gridWidth, gridHeight, maxPerCell) {
     const cells = gridWidth * gridHeight;
@@ -50,8 +50,8 @@ export class StillPoints {
     this.frontEnd = frontEnd;
     this.lateIsLast = lateIsLast;
     this.blocks = blocks;
-    this.firstBlock = ranges[0][0] >> STILL_BLOCK_SHIFT;
-    this.lastBlock = (ranges[ranges.length - 1][1] - 1) >> STILL_BLOCK_SHIFT;
+    this.firstBlock = ranges[0][0] >> STATIC_BLOCK_SHIFT;
+    this.lastBlock = (ranges[ranges.length - 1][1] - 1) >> STATIC_BLOCK_SHIFT;
     /** Each block's count as last looked at; none is -1 at the start, so the first look takes them all. */
     this.seen = new Int32Array(blocks.length).fill(-1);
     this.width = gridWidth;
@@ -126,8 +126,8 @@ export class StillPoints {
       const count = Atomics.load(blocks, b);
       if (count === seen[b]) continue;
       seen[b] = count;
-      const from = b << STILL_BLOCK_SHIFT;
-      const to = from + (1 << STILL_BLOCK_SHIFT);
+      const from = b << STATIC_BLOCK_SHIFT;
+      const to = from + (1 << STATIC_BLOCK_SHIFT);
       for (let r = 0; r < ranges.length; r += 2) {
         const start = ranges[r] > from ? ranges[r] : from;
         const end = ranges[r + 1] < to ? ranges[r + 1] : to;

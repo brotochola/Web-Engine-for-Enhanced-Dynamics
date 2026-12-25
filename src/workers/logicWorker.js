@@ -136,6 +136,7 @@ import {
   bindCapture,
   bindCaptureChildren,
   bindCaptureLocals,
+  bindCaptureStatics,
   captureSources,
   setCapturePaused,
   setCaptureRanges,
@@ -143,7 +144,7 @@ import {
   wholeCaptures,
   writeCapture,
 } from '../util/logicCapture.js';
-import { staticSceneryGen } from '../core/staticScenery.js';
+import { staticBlocks, staticSceneryGen } from '../core/staticScenery.js';
 import { enqueueFrameMark } from '../box2d/box2dCommandRing.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
@@ -768,6 +769,8 @@ class LogicWorker extends AbstractWorker {
     if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
     // N-714: the children's local poses it copies, in the scene's buffer of them.
     if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
+    // E-721: the static scenery's blocks.
+    if (this._capture !== null) bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
   }
 
   shouldReportReadyAfterInit() {
