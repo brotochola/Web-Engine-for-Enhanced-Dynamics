@@ -3,6 +3,7 @@
 
 import { Animal } from './animal.js';
 import { Census } from './census.js';
+import { dragView } from './dragView.js';
 import { Genomes } from './genes.js';
 import { Hud } from './hud.js';
 import { Land, WORLD, makeLand } from './land.js';
@@ -59,7 +60,6 @@ export class EcosystemScene extends Scene {
     [Wind, 1],
   ];
 
-  _touches = new Map();
   _stopListening = null;
   _hud = null;
 
@@ -67,7 +67,7 @@ export class EcosystemScene extends Scene {
     makeLand(Land.cells, LAND_SIDE);
     Layer.get('land').updateTexture('land', Land.cells);
     Camera.setFree(true, { maxZoom: MAX_ZOOM, panSpeed: 14, smoothing: 0.25 });
-    this.listen();
+    this._stopListening = dragView(MAX_ZOOM, 'button, .eco-hud, .debug-ui-header');
   }
 
   /** A few of each: what becomes of them is the thing to watch. */
@@ -82,37 +82,6 @@ export class EcosystemScene extends Scene {
 
   update() {
     this._hud?.update();
-  }
-
-  /** A drag moves the view, two fingers zoom it. */
-  listen() {
-    const touches = this._touches;
-    let spread = 0;
-    const down = (event) => {
-      if (event.target.closest?.('button, .eco-hud, .debug-ui-header')) return;
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      spread = 0;
-    };
-    const move = (event) => {
-      const from = touches.get(event.pointerId);
-      if (!from) return;
-      const zoom = Camera.zoom * (innerWidth / (Camera.canvasWidth || innerWidth));
-      Camera.centerOn(
-        Camera.centerX - (event.clientX - from.x) / zoom / touches.size,
-        Camera.centerY - (event.clientY - from.y) / zoom / touches.size,
-      );
-      from.x = event.clientX;
-      from.y = event.clientY;
-      if (touches.size !== 2) return;
-      const [a, b] = [...touches.values()];
-      const now = Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
-      if (spread > 0) Camera.setZoom(Math.min(MAX_ZOOM, (Camera.zoom * now) / spread));
-      spread = now;
-    };
-    const up = (event) => touches.delete(event.pointerId);
-    const listeners = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up]];
-    for (const [type, listener] of listeners) addEventListener(type, listener);
-    this._stopListening = () => listeners.forEach(([type, listener]) => removeEventListener(type, listener));
   }
 
   async destroy() {

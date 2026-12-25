@@ -5,7 +5,7 @@
 // The fruits are decorations over a plant drawn with none, in greys that take the colour of its genes. Here each is a sprite
 // of its own; a field of thousands would have one for all the fruits of a plant.
 
-import { colour } from '../ecosystemScene/genes.js';
+import { blend, fruitColour, fruitShape, leafColour } from './colours.js';
 import { BLOOM, Now, SLOTS, Spot } from './shared.js';
 import { GENES, bodyOf, eggplant, mutate, typical } from './species.js';
 
@@ -198,7 +198,7 @@ export class Plant extends GameObject {
     shown = look;
     SpriteRenderer.setScale(i, body.size, body.size * (1 - 0.25 * dry));
     SpriteRenderer.setAlpha(i, stage < 0 ? 0 : Math.min(1, (1 - dry) * 3));
-    SpriteRenderer.setTint(i, blend(leaves(), 0xb89058, Math.min(1, dry * 1.6)));
+    SpriteRenderer.setTint(i, blend(leafColour(body), 0xb89058, Math.min(1, dry * 1.6)));
   }
 }
 
@@ -219,16 +219,6 @@ function climate() {
   const wet = Spot.wet[0] - body.wet;
   return Math.exp(-(warm * warm + wet * wet) / (2 * body.stands * body.stands));
 }
-
-/** Light, over the picture's own green: poison makes it bluer and darker. */
-const leaves = () => colour(body.leafHue + 0.12 * body.poison, 0.6, 0.92 - 0.14 * body.poison);
-/** The colour of its ripe fruit. A dark yellow is mud: near it, it is lighter. */
-export function fruitColour({ fruitHue, fruitStrong, fruitLight }) {
-  const yellow = Math.max(0, Math.cos((fruitHue - 0.14) * 2 * Math.PI)) ** 2;
-  return colour(fruitHue % 1, Math.min(1, fruitStrong + 0.25 * yellow), Math.min(0.85, fruitLight + 0.1 + 0.1 * yellow));
-}
-/** The picture of its fruit. */
-export const fruitShape = (of) => (of.fruitLong < 0.3 ? 0 : of.fruitLong < 0.78 ? 1 : 2);
 
 /** A flower opens in place k. */
 function hang(k, grown) {
@@ -325,13 +315,4 @@ function look(k, y) {
   Decoration.setPosition(id, Now.x[k], Now.y[k]);
   Decoration.setSortOffsetY(id, y + floor[k] - Now.y[k]);
   Decoration.setAlpha(id, Math.min(1, (1 - rot) * 5));
-}
-
-/** From colour a to b. */
-function blend(a, b, t) {
-  const part = (shift) => {
-    const from = (a >> shift) & 255;
-    return Math.round(from + (((b >> shift) & 255) - from) * t) << shift;
-  };
-  return part(16) | part(8) | part(0);
 }
