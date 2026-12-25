@@ -6,6 +6,39 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Friday 25 December 2026 — A Meadow of 200 000 Plants, and Nobody Looking at the Ones That Do Nothing
+
+**The want.** An ecosystem: 20 000 animals walking among 200 000 plants that are born, eaten and born again. Almost
+nothing in that field changes from one frame to the next, and the engine still went over all of it: logic on every
+birth and every death, the spatial grid on every frame. Two changes, measured on a Linux container first and then on
+the owner's PC (the GTX 1650, `--src`, paired runs from worktrees).
+
+**A list built only on the frame that reads it (E-717, tick buckets; PR 69).** A type on a `tickInterval` of 200 is
+split in 200 buckets, one a frame. Each time a plant was born or died, every logic worker built all 200 to read one.
+Now the change leaves them stale, and each is built on the frame that ticks it. In the scene made for it, the first
+logic worker goes 6.19 → 3.88 ms (−37 %) and the second 3.23 → 0.27 ms (−92 %). In the ecosystem demo, with both
+changes in, logic goes 12.2 → 9.6 ms.
+
+**Memory asked for and never used (N-725, the buckets' length).** Each of those buckets was as long as the whole pool.
+The pages were never written, so no RAM was lost, and on Linux it looked like nothing. Windows counts memory when it
+is reserved: the page's process goes from 828 to 475 MB committed at 200 000 plants, and from 2 214 to 1 157 MB at
+700 000.
+
+**What stands still stays in its cell (E-720, still sprites in the spatial grid; PR 71).** The owner's idea: something
+that does not move should be put in the grid once. The sprites of a type with `static isStatic` stay in their cells
+now, and a worker looks at one again only when it is born, dies, moves or is hidden. With 20 000 walkers among 200 000
+still sprites, 300 of them born and 300 dying a second, spatial goes 10.0 → 6.9 ms with one worker and 9.8 → 4.3 with
+two.
+
+**What lost on the way.** Two attempts at the walkers instead of the plants. Counting only the ones that change cell
+made the grid step 30 % cheaper, but the neighbour search that follows gave part of it back, and two workers came out
+31 % slower (E-718, only the entities that change cell). Writing just the pose of the ones that stay in their cells
+won 4.8 % for about 180 lines, and the owner said no (E-719, the pose alone).
+
+**What is left.** The demo's plants cannot take the flag yet. With it spatial falls from 19.3 to 4.4 ms, but pre-render
+climbs from 9.4 to 17.6, more than a frame at 60 FPS: it places every still sprite again each time one is born or dies.
+Placing only the ones that changed is E-721 (pre-render's static scenery), and it is open.
+
 ## Monday 21 December 2026 (late night) — A Video Worth Putting at the Top of the README
 
 **One engine frame at a time.** The README opens with the Buenos Aires demo now: an animated AVIF at 60 FPS, filmed by
