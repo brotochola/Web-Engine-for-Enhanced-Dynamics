@@ -1,5 +1,5 @@
-// clock.js: the year. Everything that lives counts its time in years, and how long one lasts is a control. Moving is the only
-// thing in seconds: with short years, an animal walks less in each.
+// clock.js: the year. Everything that lives counts its time in years, and how long one lasts is a control. Moving and biting are
+// in seconds; in a short year the animals make haste, so that they get as much done in each.
 
 const { GameObject, SharedResource } = WEED;
 
@@ -18,6 +18,9 @@ const SWING = 0.34;
 
 /** The years that go by in some seconds. */
 export const yearsIn = (seconds) => seconds / Math.max(1, Clock.yearSeconds[0]);
+
+/** How much faster than with a year of a minute the animals move and bite. In a very short year there is no keeping up. */
+export const haste = () => Math.min(3, Math.max(0.6, 60 / Math.max(1, Clock.yearSeconds[0])));
 
 /** Turns the year. One of them. */
 export class Sky extends GameObject {

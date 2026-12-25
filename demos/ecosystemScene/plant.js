@@ -27,6 +27,8 @@ const { GameObject, Component, SharedResource, Decoration, SpriteRenderer, Sprit
 export const TICK_EVERY = 60;
 /** Its fruits are flowers until they are this much grown. */
 const BLOOM = 0.16;
+/** Bitten, or starved, down to this much of its leaves, it has nothing left to hold its flowers and fruits up. */
+const HOLDS_UP = 0.75;
 const UNRIPE = 0x9ccf4e;
 const DRY = 0xb89058;
 const PALE = 0xe9dc8a;
@@ -214,6 +216,7 @@ export class Plant extends GameObject {
         continue;
       }
       fade(i, awake);
+      if (life[i] < HOLDS_UP && hangs[i] > 0) fall(i, hangs[i]);
       if (life[i] < 0.92 || left <= 0) {
         wear(i);
         continue;
@@ -361,6 +364,54 @@ export function seedOf(i, out) {
   const father = other >= 0 && species[other] === species[i] ? (other - Plant.startIndex) * GENES : mother;
   const kin = father === mother || apart(Genomes.plants, mother, Genomes.plants, father, GENES) < GENE_RULES.apart;
   return mutate(cross(Genomes.plants, mother, Genomes.plants, kin ? father : mother, out), Clock.mutation[0], rng);
+}
+
+/** The energy (rules.js) in the leaves of a plant like j, full grown: what it took to grow them. */
+export const leavesOf = (j) => (Math.min(PlantState.adult[j], 0.45) / 2.33) * PlantState.size[j] * 1000;
+/** And in one of its fruits, ripe. */
+export const fruitOf = (j) => R.fruit * PlantState.fruitSize[j] * (0.5 + R.sweetness * PlantState.sweet[j]) * 1000;
+
+/** Whether who grazes reaches its leaves: a grown tree's, no. */
+export const inReach = (j) => PlantState.life[j] > 0 && (PlantState.life[j] < 0.3 || FLORA[PlantState.species[j]].tall !== true);
+/** Whether it has a ripe fruit for the taking. */
+export function offers(j) {
+  const { species, hangs, taken, ripe, dies } = PlantState;
+  return hangs[j] > taken[j] && ripe[j] >= 1 && dies[j] === 0 && FLORA[species[j]].bears === 'fruit';
+}
+
+/** What the last bite took of nitrogen, phosphorus and potassium: they go on in who bit. */
+export const bitten = new Float32Array(3);
+
+/**
+ * An animal's bite, from any logic worker: takes up to `energy` of the leaves of plant j there and then, but for `spares` of its
+ * full size, and returns how much. The plant sees to the rest at its next tick, and dies if nothing is left. Two bites of the
+ * same instant on two workers may count as one.
+ */
+export function biteLeaves(j, energy, spares) {
+  const { life, holdsN, holdsP, holdsK } = PlantState;
+  const all = leavesOf(j) * life[j];
+  if (all <= 0) return 0;
+  const got = Math.max(0, Math.min(all * (1 - spares / life[j]), energy));
+  const part = got / all;
+  holdsN[j] -= bitten[0] = holdsN[j] * part;
+  holdsP[j] -= bitten[1] = holdsP[j] * part;
+  holdsK[j] -= bitten[2] = holdsK[j] * part;
+  life[j] *= 1 - part;
+  if (life[j] < 0.03) {
+    life[j] = 0;
+    Census.eaten.add(1);
+  }
+  return got;
+}
+
+/** An animal takes a ripe fruit off plant j. Returns its energy. */
+export function biteFruit(j) {
+  const { taken, holdsN, holdsP, holdsK } = PlantState;
+  taken[j]++;
+  holdsN[j] -= bitten[0] = Math.min(holdsN[j], FRUIT_TAKES[0]);
+  holdsP[j] -= bitten[1] = Math.min(holdsP[j], FRUIT_TAKES[1]);
+  holdsK[j] -= bitten[2] = Math.min(holdsK[j], FRUIT_TAKES[2]);
+  return fruitOf(j);
 }
 
 /** The years between two passes of the Rain over a plot. */

@@ -23,7 +23,6 @@ export const PLANT_RULES = tuned('plant', {
   poison: 0.3, // of its sugar, what the most poisonous put in it
   sweetness: 1.4, // how much more sugar a sweet fruit takes than a plain one
   fruit: 0.055, // the sugar of a middling fruit
-  body: 0.15, // the sugar in the leaves of a full-grown one
   ripens: 0.12, // from full size to ripe
   hangs: 0.09, // ripe, until it may fall
   falls: 14, // how many a year of a plant's ripe ones fall
@@ -36,6 +35,33 @@ export const PLANT_RULES = tuned('plant', {
   carried: 0.05, // the share of them that the wind takes much farther
   far: 45, // up to so many plots
   sprouts: 30, // how fast a seed sprouts once it can: times a year
+});
+
+/** Energy: a thousand is the sugar that a full-grown plant makes in a year. */
+export const ANIMAL_RULES = tuned('animal', {
+  living: 170, // a year, for one of a kilo; it goes with the 3/4 power of the weight
+  walking: 1.2, // a year, for each px a second it goes at; it goes with the weight as well
+  running: 1.5, // how much dearer running is, for the same px
+  holds: 160, // that a kilo can hold
+  flesh: 125, // in a kilo of body
+  thrift: 0.5, // of what living costs, what it costs one with next to no energy left
+  cold: 2.4, // how much dearer living is in the cold, for each 1 of warmth under `mild`, with no coat
+  mild: 0.36,
+  // By the second, with a year of a minute (in a shorter one all of it goes faster, Clock.haste):
+  chews: 90, // of leaves or fruit, for one of a kilo
+  tears: 190, // of flesh
+  strikes: 420, // off who it bites
+  spare: 0.56, // it looks for a mate from this share of the energy it can hold
+  rest: 0.2, // years between two litters
+  young: 0.14, // what one weighs when it is born, of what it will
+  milk: 900, // a year that its mother gives a young one of a kilo, and
+  weaned: 0.45, // how grown it is when she stops
+  full: 0.97, // it eats until this share of what it can hold
+  dungs: 9, // times a year
+  dung: 0.4, // of what the soil had that is in it, what goes in each
+  rots: 1.4, // of its flesh, a year at a middling warmth, that nobody gets
+  poison: 1.3, // what the most poisonous leaf does to one that does not resist it, of what it feeds
+  roams: 260, // px from where it was born that it keeps within, if it is one to stay home
 });
 
 /** What a fruit takes of the soil: nitrogen, phosphorus and potassium. */

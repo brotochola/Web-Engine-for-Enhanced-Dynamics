@@ -14,6 +14,9 @@ const { FIXING_SOURS, K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK: ROCK_PH, 
 const G = await import('../ecosystemScene/genes.js');
 const { FLORA, GENES, bodyOf, mutate, typical } = await import('../ecosystemScene/species.js');
 const { MOST_FRUITS, PICTURES, STAGES } = await import('../ecosystemScene/flora.js');
+const { FAUNA, animalBody } = await import('../ecosystemScene/fauna.js');
+const { DOES } = await import('../ecosystemScene/animal.js');
+const PL = await import('../ecosystemScene/plant.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
 const SIDE = 512;
@@ -144,17 +147,19 @@ test('a tree shades the plots round it, and the shade goes when the tree does', 
 });
 
 test('every species has the same traits, in the order that mixes them, with the typical value between the least and the most', () => {
-  const names = Object.keys(FLORA[0].traits);
-  for (const { name, traits } of FLORA) {
-    assert.deepEqual(Object.keys(traits), names, name);
-    for (const [trait, [middle, least, most]] of Object.entries(traits)) assert.ok(least <= middle && middle <= most, `${name}: ${trait}`);
+  for (const all of [FLORA, FAUNA]) {
+    const names = Object.keys(all[0].traits);
+    for (const { name, traits } of all) {
+      assert.deepEqual(Object.keys(traits), names, name);
+      for (const [trait, [middle, least, most]] of Object.entries(traits)) assert.ok(least <= middle && middle <= most, `${name}: ${trait}`);
+    }
   }
 });
 
-test('mutations never take a plant off the card of its species', () => {
-  const genes = typical(new Uint8Array(GENES));
+test('mutations never take a plant or an animal off the card of its species', () => {
   const rng = Math.random;
-  for (const species of FLORA) {
+  for (const species of [...FLORA, ...FAUNA]) {
+    const genes = typical(new Uint8Array(species.genes ?? GENES));
     for (let k = 0; k < 200; k++) {
       const body = bodyOf(species, mutate(genes, 0.6, rng), 0, {});
       for (const [trait, [, least, most]] of Object.entries(species.traits)) {
@@ -184,10 +189,48 @@ test('there is a picture for each stage of each species, and for each number of 
   for (const { hang, bears, name } of FLORA) assert.equal(bears === null ? 0 : hang.length, bears === null ? 0 : MOST_FRUITS, name);
 });
 
+test('a big animal burns more than a small one, but less a kilo; and one that is better at all costs more to keep', () => {
+  const [rabbit, fox] = FAUNA.map((card, kind) => animalBody(kind, typical(new Uint8Array(card.genes)), 0, {}));
+  assert.ok(fox.burns > rabbit.burns);
+  assert.ok(fox.burns / fox.weight < rabbit.burns / rabbit.weight);
+  // With every gene in the middle it is the typical one.
+  assert.ok(Math.abs(rabbit.weight - FAUNA[0].traits.weight[0]) < 0.05, `${rabbit.weight}`);
+  assert.ok(Math.abs(rabbit.expense - 1) < 0.05, `${rabbit.expense}`);
+  const bodies = Array.from({ length: 300 }, () => animalBody(0, mutate(typical(new Uint8Array(FAUNA[0].genes)), 0.6, Math.random), 0, {}));
+  const cost = ({ speed, sight, digests }) => speed / 44 + sight / 104 + digests / 0.5;
+  bodies.sort((a, b) => cost(a) - cost(b));
+  const mean = (part) => part.reduce((sum, { expense }) => sum + expense, 0) / part.length;
+  assert.ok(mean(bodies.slice(-100)) > mean(bodies.slice(0, 100)));
+});
+
+test('a bite takes leaves and what of the soil is in them, and leaves what the animal spares', () => {
+  const { PlantState } = PL;
+  const columns = { species: 0, adult: 0.35, size: 1, life: 1, holdsN: 0.4, holdsP: 0.2, holdsK: 0.1 };
+  for (const [key, value] of Object.entries(columns)) PlantState[key] = Float32Array.of(value);
+  const all = PL.leavesOf(0);
+  assert.ok(Math.abs(PL.biteLeaves(0, all / 4, 0.2) - all / 4) < 1e-3);
+  assert.ok(Math.abs(PlantState.life[0] - 0.75) < 1e-5);
+  assert.ok(Math.abs(PlantState.holdsN[0] - 0.3) < 1e-5 && Math.abs(PL.bitten[0] - 0.1) < 1e-5);
+  // As hungry as it is, it stops where it stops.
+  PL.biteLeaves(0, all * 5, 0.2);
+  assert.ok(Math.abs(PlantState.life[0] - 0.2) < 1e-5);
+  assert.ok(PL.biteLeaves(0, all, 0.2) < 1e-3);
+});
+
+test('there is a picture for all that an animal does, every way it faces', () => {
+  const { animations } = JSON.parse(readFileSync(new URL('../ecosystemScene/img/fauna.json', import.meta.url)));
+  for (const { picture } of FAUNA) {
+    for (const act of ['Still', 'Eat', 'Go']) for (const view of ['Side', 'Down', 'Up']) assert.ok(animations[`${picture}${act}${view}`], `${picture}${act}${view}`);
+    assert.ok(animations[`${picture}Dead`]);
+  }
+  assert.equal(DOES.at(-1), 'dead');
+});
+
 test('the plants never move and think once a second, and the scene lets them', () => {
   const classes = Object.fromEntries(EcosystemScene.entities.map(([Class]) => [Class.name, Class]));
   assert.equal(classes.Plant.isStatic, true);
   assert.equal(classes.Plant.tickInterval, 60);
+  assert.equal(classes.Animal.tickInterval, 10);
   assert.equal(EcosystemScene.config.logic.staggeredUpdates, true);
   assert.equal(EcosystemScene.config.worldWidth % CELL, 0);
 });

@@ -1,10 +1,15 @@
-// lookCloser.js: what the panel says of the plant or the plot that was clicked.
+// lookCloser.js: what the panel says of the animal, the plant or the plot that was clicked.
 
+import { Animal, AnimalState, DOES } from './animal.js';
+import { Clock } from './clock.js';
+import { FAUNA } from './fauna.js';
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
 import { PlantState } from './plant.js';
+import { ANIMAL_RULES } from './rules.js';
 import { Soil, plantOn, plotAt, warmOf, wetOf } from './soil.js';
-import { Clock } from './clock.js';
 import { FLORA } from './species.js';
+
+const { Transform } = WEED;
 
 const percent = (v) => `${Math.round(v * 100)} %`;
 
@@ -32,6 +37,51 @@ function tellPlant(i) {
   return { title: `${FLORA[S.species[i]].name}, generation ${S.line[i]}`, rows };
 }
 
+/** Its traits that are the farthest from the typical one of its species, in words. */
+const OWN = {
+  weight: ['small', 'big'], speed: ['slow', 'quick'], sprint: ['a poor runner', 'a good runner'], wind: ['short of breath', 'tireless'],
+  sight: ['short-sighted', 'sharp-eyed'], digests: ['a poor gut', 'a good gut'], resists: ['weak to poison', 'hard to poison'], coat: ['thin fur', 'thick fur'],
+  spares: ['strips its plants', 'spares its plants'], litter: ['few young', 'many young'], minds: ['eats bitter leaves', 'hates bitter leaves'], bold: ['meek', 'bold'], fear: ['careless', 'wary'],
+  social: ['a loner', 'sociable'], home: ['a wanderer', 'keeps to its home'],
+};
+
+function tellAnimal(i) {
+  const S = AnimalState;
+  const { name, traits } = FAUNA[S.species[i]];
+  const title = `${name}, generation ${S.line[i]}`;
+  if (S.dead[i] === 1) return { title, rows: [['Now', 'dead']] };
+  const far = Object.keys(OWN).map((trait) => {
+    const [middle, least, most] = traits[trait];
+    const d = S[trait][i] - middle;
+    return [trait, d < 0 ? d / (middle - least || 1) : d / (most - middle || 1)];
+  });
+  const own = far.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2).map(([trait, d]) => OWN[trait][d < 0 ? 0 : 1]);
+  return {
+    title,
+    rows: [
+      ['Now', DOES[S.does[i]]],
+      ['Energy', percent(S.energy[i] / (ANIMAL_RULES.holds * S.kg[i]))],
+      ['Age', `${S.age[i].toFixed(1)} of ${S.old[i].toFixed(1)} years`],
+      ['Weighs', `${S.kg[i].toFixed(1)} kg`],
+      ['Seeds in its gut', S.seeds[i] > 0 ? `${S.seeds[i]}, ${FLORA[S.seedKind[i]].name.toLowerCase()}` : 'none'],
+      ['Stands out', own[0]],
+      ['Also', own[1]],
+    ],
+  };
+}
+
+/** The animal at a place of the world, or -1: the one whose body is nearest. */
+function animalAt(x, y) {
+  let found = -1;
+  let near = Infinity;
+  for (const i of Animal.getAllActive()) {
+    const r = AnimalState.radius[i] + 6;
+    const d = Math.sqrt((Transform.x[i] - x) ** 2 + (Transform.y[i] - r * 0.7 - y) ** 2);
+    if (d < r && d < near) [near, found] = [d, i];
+  }
+  return found;
+}
+
 function tellPlot(plot) {
   const g = Soil.ground;
   const at = plot * NUMBERS;
@@ -50,13 +100,17 @@ function tellPlot(plot) {
 export const look = {
   /** What is at a place of the world. */
   at(x, y) {
+    const animal = animalAt(x, y);
+    if (animal >= 0) return { animal, tag: AnimalState.tag[animal], plot: -1 };
     // A plant stands on the lower part of its plot, and its leaves are over the plot behind.
     const below = plotAt(x, y + 18);
     return { plot: below >= 0 && plantOn(below) >= 0 ? below : plotAt(x, y) };
   },
 
   /** { title, rows: [name, value] } of what `at` found, as it is now. */
-  tell({ plot }) {
+  tell({ plot, animal = -1, tag = 0 }) {
+    // Its place in the pool may be somebody else's by now.
+    if (animal >= 0) return Transform.active[animal] === 1 && AnimalState.tag[animal] === tag ? tellAnimal(animal) : { title: 'It is gone', rows: [] };
     if (plot < 0) return { title: 'Nothing there', rows: [] };
     const i = plantOn(plot);
     const plant = i < 0 ? { title: 'Bare ground', rows: [] } : tellPlant(i);
