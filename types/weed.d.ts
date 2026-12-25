@@ -2036,8 +2036,9 @@ export declare class GameObject {
   static deriveSpeed: boolean;
   /**
    * Static scenery: entities of this type do not move after onSpawned. Pre-render culls their sprites through a grid, so a
-   * large world of them costs what the view holds. Moving one through the setters (x, y, scale, sprite) re-bins them;
-   * writing its Transform columns directly is not seen. Default false.
+   * large world of them costs what the view holds. One that spawns, despawns or is moved through the setters (x, y,
+   * scale, sprite) is binned again, alone; writing its Transform columns directly is not seen. Without a Collider, a RigidBody or a LightEmitter the spatial
+   * workers keep them in the grid too, and look at one again only when it changed. Default false.
    */
   static isStatic: boolean;
   /**
