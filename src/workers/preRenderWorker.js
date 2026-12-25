@@ -82,7 +82,7 @@ import { DrawnPoseLists } from './preRender/drawnPoseLists.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { staticSceneryGen } from '../core/staticScenery.js';
+import { staticBlocks, staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
@@ -102,6 +102,7 @@ import { STAMP_LOGIC } from '../util/latencyStamp.js';
 import {
     bindCapture,
     bindCaptureLocals,
+    bindCaptureStatics,
     captureSlotOf,
     dropGoneEntities,
     holdCapture,
@@ -500,8 +501,14 @@ class PreRenderWorker extends AbstractWorker {
         this._captureCamera = new Float32Array(0);
         this._captureStamp = 0;
         this._captureSim = NaN;
-        /** The static scenery counter as the held frame's copy began (the static grid is binned from that frame). */
+        /**
+         * The static scenery's counter as the held frame's copy began, and its blocks' counts (E-721): the static grid is
+         * brought up to that frame.
+         */
         this._captureStaticGen = 0;
+        this._captureStaticBlocks = EMPTY_I32;
+        /** The live ones (staticScenery.js staticBlocks), for a frame with none held. */
+        this._staticBlocks = EMPTY_I32;
 
         // Texture metadata
         this.animationFrameStart = null;
@@ -864,6 +871,7 @@ class PreRenderWorker extends AbstractWorker {
             this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
         }
         this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
+        this._staticBlocks = staticBlocks();
         this._registeredClassList = data.registeredClasses || [];
         this._staticsCheck = devChecksOn();
 
@@ -925,6 +933,7 @@ class PreRenderWorker extends AbstractWorker {
             // N-714: the children's local poses logic copies, in the scene's buffer of them.
             bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
             this._holdChildLocals(this._capture.slots[0]);
+            bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
         }
         // W4c: in the memory, where the emit kernel's persist path reads them.
         const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
@@ -1676,19 +1685,21 @@ class PreRenderWorker extends AbstractWorker {
      * E-127. The collect's walk with the static scenery culled by its grid: the published sprite list's moving
      * entities and the static ones in the cells that meet the view (widened by the largest static half extent and the
      * farthest a static entity in the air casts), in entity order, in this._staticGrid.list. Returns its length, or -1
-     * when the collect walks the list as given (no static types, the cull off, or no published list). The grid is binned
-     * again when the static counter moved; the counter is read after the list, so a static entity the list holds was
-     * binned. With a logic frame held (N-701) the counter is that frame's, as its copy began: the grid is binned from the
-     * held frame's columns, so a static entity spawned or moved in a later logic frame is binned when that frame is drawn.
+     * when the collect walks the list as given (no static types, the cull off, or no published list). When the static
+     * counter moved, the grid looks again at the blocks of ids whose count did (E-721); the counter is read after the
+     * list, so a static entity the list holds was binned, and before the blocks. With a logic frame held (N-701) the counter
+     * and the blocks are that frame's, as its copy began: the grid reads the held frame's columns, so a static entity
+     * spawned or moved in a later logic frame is binned when that frame is drawn.
      */
     _staticSceneryWalk(spriteEntities, cb) {
         const grid = this._staticGrid;
         if (!grid.enabled || this.skipCull || !cb || !spriteEntities || spriteEntities.length === 0) return -1;
-        const gen = this._captureBound ? this._captureStaticGen : staticSceneryGen();
-        if (gen !== grid.builtGen) {
-            grid.build(gen, this.config?.worldWidth || 0, this.config?.worldHeight || 0, Transform.active,
-                Transform.x, Transform.y, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, SpriteRenderer.anchorX,
-                SpriteRenderer.anchorY, Collider.visualRange, Transform.z, cameraHeightScaleY(this.config));
+        const held = this._captureBound;
+        const gen = held ? this._captureStaticGen : staticSceneryGen();
+        const heightScaleY = cameraHeightScaleY(this.config);
+        if (gen !== grid.builtGen || heightScaleY !== grid.heightScaleY) {
+            grid.update(gen, held ? this._captureStaticBlocks : this._staticBlocks, this.config?.worldWidth || 0,
+                this.config?.worldHeight || 0, heightScaleY);
         }
         const zoom = cb.zoom;
         const half = grid.maxHalf + this._shadowShift(grid.maxZ);
@@ -2258,6 +2269,7 @@ class PreRenderWorker extends AbstractWorker {
         this._captureStamp = slot.stamp[0];
         this._captureSim = slot.sim[0];
         this._captureStaticGen = slot.staticGen[0];
+        this._captureStaticBlocks = slot.staticBlocks;
     }
 
     /** N-714: the local poses of the children under a body in `slot` (logicCapture.js) that _composeChildren reads. */

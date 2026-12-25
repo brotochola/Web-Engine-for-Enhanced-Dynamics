@@ -20,7 +20,10 @@
  * Boids scene's colliders, whose bounds come from getColliderBounds' box branch.
  * `--no-physics` (E-266): no physics worker, so no mover list is bound or published and nothing tells the grid which
  * entities moved (stationarySpatialWideScene, `physics.enabled: false`). `--sparse` (E-274): the world 4 times as wide and as tall, the
- * entities in its first sixteenth as before, so most of the owned cells are empty.
+ * entities in its first sixteenth as before, so most of the owned cells are empty. `--points`: no collider is active, so
+ * every entity is a sprite's point that the grid compares itself (use it with --no-physics, as slowMoversStressScene's).
+ * `--strewn`: ids at random over the lattice, so the entities of a cell are far apart in memory. `--speed <px>` (default
+ * 2): the most a mover drifts a frame on each axis.
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/spatialGridMoversMicrobench.mjs --variants base,movers
  *   node tests/bench/spatialGridMoversMicrobench.mjs [--variant movers] [--cases 5,100] [--n 60000] [--output path]
@@ -51,7 +54,17 @@ function fnv(h, v) {
   return Math.imul(h ^ (v >>> 0), 16777619) >>> 0;
 }
 
-async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = false, sparse = false }) {
+/** Fisher-Yates, in place. */
+function shuffle(ids, rng) {
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = (rng() * (i + 1)) | 0;
+    const t = ids[i];
+    ids[i] = ids[j];
+    ids[j] = t;
+  }
+}
+
+async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = false, sparse = false, points = false, strewn = false, speed = 2 }) {
   const rows = Math.ceil(n / COLS);
   const grow = sparse ? 4 : 1;
   const spatial = {
@@ -62,7 +75,9 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
     maxEntitiesPerCell: 32,
     rowsPerBlock: 2,
   };
-  const k = await setupSpatialKernel({ n, workers: 1, spatial, publishMemory: 'product', wasm: {}, noPhysics });
+  // 32-bit ids past 65 535 entities, as a scene's 'auto' does: with 16 the ids wrap and most entities are left out.
+  const idWidth = n > 65535 ? 32 : 16;
+  const k = await setupSpatialKernel({ n, workers: 1, spatial, publishMemory: 'product', wasm: {}, noPhysics, idWidth });
   const worker = k.workers[0];
   // A tree from before E-126 has the full rebuild only: `base` times it there (runKernelsVsRev).
   const hasMovers = typeof worker._rebuildGrid === 'function';
@@ -73,13 +88,17 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
   worker.queryVersionData = queryVersion;
   if (!noPhysics) bindMovedBodies(createMovedBodiesSab(n));
 
+  // Each entity's place on the lattice: its own index, or --strewn's shuffle (its own generator, so the movers' draws stay).
+  const placeOf = new Int32Array(n);
+  for (let i = 0; i < n; i++) placeOf[i] = i;
+  if (strewn) shuffle(placeOf, mulberry32(seed ^ 0x57e3));
   for (let i = 0; i < n; i++) {
     Transform.active[i] = 1;
-    Transform.x[i] = START + (i % COLS) * SPACING;
-    Transform.y[i] = START + ((i / COLS) | 0) * SPACING;
+    Transform.x[i] = START + (placeOf[i] % COLS) * SPACING;
+    Transform.y[i] = START + ((placeOf[i] / COLS) | 0) * SPACING;
     Transform.rotC[i] = 1;
     Transform.rotS[i] = 0;
-    Collider.active[i] = 1;
+    Collider.active[i] = points ? 0 : 1;
     if (shape === 'box') {
       // A 16 x 12 box at its own angle (golden-ratio steps, so every angle class is there).
       const a = (i * 2.399963229728653) % (2 * Math.PI);
@@ -97,7 +116,7 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
     Collider.offsetY[i] = 0;
     Collider.visualRange[i] = 0;
     SpriteRenderer.active[i] = 1;
-    RigidBody.active[i] = noPhysics ? 0 : 1;
+    RigidBody.active[i] = noPhysics || points ? 0 : 1;
   }
   const active = worker.activeEntitiesData;
   function setActive(count) {
@@ -111,12 +130,7 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
   const rng = mulberry32(seed + pct);
   const order = new Int32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
-  for (let i = n - 1; i > 0; i--) {
-    const j = (rng() * (i + 1)) | 0;
-    const t = order[i];
-    order[i] = order[j];
-    order[j] = t;
-  }
+  shuffle(order, rng);
   const moverCount = Math.round((n * pct) / 100);
   const movers = order.subarray(0, moverCount);
   const shortMovers = Int32Array.from(movers.filter((e) => e < SHORT));
@@ -127,8 +141,8 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
   for (let i = 0; i < n; i++) {
     homeX[i] = Transform.x[i];
     homeY[i] = Transform.y[i];
-    vx[i] = (rng() - 0.5) * 4;
-    vy[i] = (rng() - 0.5) * 4;
+    vx[i] = (rng() - 0.5) * 2 * speed;
+    vy[i] = (rng() - 0.5) * 2 * speed;
   }
 
   function move(list) {
@@ -208,7 +222,7 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
     if (ms >= KERNEL_SAMPLE_MS || iterations >= 1 << 20) break;
     iterations = Math.max(iterations + 1, Math.ceil(((iterations * KERNEL_SAMPLE_MS) / Math.max(ms, 1e-6)) * 1.15));
   }
-  const label = `grid step ${variant}, ${pct} % movers (n=${n}${shape === 'box' ? ', boxes' : ''}${noPhysics ? ', no physics' : ''}${sparse ? ', sparse' : ''})`;
+  const label = `grid step ${variant}, ${pct} % movers (n=${n}${shape === 'box' ? ', boxes' : ''}${noPhysics ? ', no physics' : ''}${sparse ? ', sparse' : ''}${points ? ', points' : ''}${strewn ? ', strewn' : ''}${speed === 2 ? '' : `, ${speed} px`})`;
   const opsPerSec = (iterations / ms) * 1000;
   return {
     case: { label, ms, opsPerSec, iterations, reps, moversShare: moversFrames / frames, movers: moverCount },
@@ -236,13 +250,16 @@ async function main() {
   const shape = String(args.shape || 'circle');
   const noPhysics = Boolean(args['no-physics']);
   const sparse = Boolean(args.sparse);
+  const points = Boolean(args.points);
+  const strewn = Boolean(args.strewn);
+  const speed = Number(args.speed ?? 2);
   if (shape !== 'circle' && shape !== 'box') throw new Error(`unknown shape ${shape} (circle, box)`);
   const pcts = args.cases === undefined ? CASES : String(args.cases).split(',').map(Number);
   const cases = {};
   let checksum = 2166136261;
   // One case at a time: each thread is the only one running.
   for (const pct of pcts) {
-    const r = await runCaseThread({ pct, variant, n, seed, shape, noPhysics, sparse });
+    const r = await runCaseThread({ pct, variant, n, seed, shape, noPhysics, sparse, points, strewn, speed });
     cases[`movers${pct}`] = r.case;
     checksum = fnv(checksum, r.checksum);
     console.log(
@@ -259,6 +276,9 @@ async function main() {
     shape,
     noPhysics,
     sparse,
+    points,
+    strewn,
+    speed,
     workers: 1,
     checksum,
     tier: 'TurboFan normal compile (warmNormalCompile on a 512-entity slice)',

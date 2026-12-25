@@ -249,6 +249,7 @@ export function buildSceneSharedBuffers(scene) {
     // A spawn bumps it with the generation; physics' pose publish skips the per-body check while it holds.
     bodyGenEpoch: scene.buffers.bodyGenEpoch || null,
     staticSceneryGen: scene.buffers.staticSceneryGen || null,
+    captureStatics: scene.buffers.captureStatics || null,
     liquidFunRender: scene.buffers.liquidFunRender || null,
     liquidFunRenderByte: scene.buffers.liquidFunRenderByte | 0,
     liquidFunGroups: scene.buffers.liquidFunGroups || null,

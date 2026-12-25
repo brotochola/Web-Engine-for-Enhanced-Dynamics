@@ -120,7 +120,7 @@ import {
   resolveForceProcessOnLogicWorker,
 } from '../util/logicOwner.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
-import { staticSceneryChanged, staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
+import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
 import { reportWorkerError } from '../util/errorReport.js';
@@ -1676,6 +1676,7 @@ export class GameObject {
     Transform._poseMoved[this.index] = 1;
     Transform._poseTurned[this.index] = 1;
     Transform.active[this.index] = value;
+    staticSceneryChangedAt(this.index);
   }
 
   /** Entity type ID (read-only, set during registration) */
@@ -2882,7 +2883,6 @@ export class GameObject {
    */
   static _deactivateSlotComponents(i) {
     Transform.active[i] = 0;
-    staticSceneryChangedAt(i);
     Messages.releaseGeneration(i);
     Tween.cancelForDespawn(i);
     if (RigidBody.active) RigidBody.active[i] = 0;
@@ -2911,6 +2911,8 @@ export class GameObject {
       FlashComponent.initialGlow[i] = 0;
     }
     if (LightOccluder.active) LightOccluder.active[i] = 0;
+    // Once its sprite is off too (E-720: the spatial workers read it).
+    staticSceneryChangedAt(i);
   }
 
   despawn() {
@@ -3776,9 +3778,9 @@ export class GameObject {
     // E-487: with the marks its window kept, in one publish (a body-less one's marks go out as its window sent them).
     if (hasBody) publishSpawnLifecycle(i);
     else releaseSpawnMarks(i);
-    // E-127: pre-render bins the static scenery again, now that this one is active where onSpawned put it.
+    // E-127, E-720: pre-render and the spatial workers bin it, now that it is active where onSpawned put it.
     if (EntityClass.isStatic === true) {
-      staticSceneryChanged();
+      staticSceneryChangedAt(i);
       if (has.RigidBody && RigidBody.active[i] && !RigidBody.static[i] && !EntityClass._staticBodyWarned) {
         EntityClass._staticBodyWarned = true;
         console.warn(`[GameObject] ${EntityClass.name} is static scenery (isStatic) with a moving body: pre-render culls it where it spawned`);
