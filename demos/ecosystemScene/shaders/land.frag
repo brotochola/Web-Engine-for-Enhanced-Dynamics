@@ -1,38 +1,117 @@
 #version 300 es
-// The land seen from above, from its four bytes a cell (land.js): r height, g wet, b warm, a fertile.
+// The land seen from above. Its shape is in `land`, four bytes a cell (land.js): r height, g wet, b warm, a fertile. What its soil
+// is like now is in `soil`, four a plot (groundView.js): r how green, g organic matter, b pH, a nitrogen. Turf grows in
+// large pieces where the soil is good, and where it is spent there is earth: red where it is sour, pale where it is limy,
+// dark where much rots. Drawn in squares of a few px, as the plants are.
 precision highp float;
 precision highp int;
 in vec2 vWorld;
 out vec4 finalColor;
 uniform sampler2D land;
+uniform sampler2D soil;
 uniform float uSide;
+uniform float uShown;
+uniform float uWarmer;
+uniform float uYear;
 
-const float CELL = 16.0;
+const float CELL = 24.0;
+const float PLOT = 48.0;
 const float SEA = 96.0 / 255.0;
 const float ROCK = 196.0 / 255.0;
+const float PIXEL = 1.6;
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float hash(vec2 p) {
+  p = fract(p * vec2(0.1031, 0.1030));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x);
+}
 
-vec4 cellAt(ivec2 p) { return texelFetch(land, clamp(p, ivec2(0), ivec2(int(uSide) - 1)), 0); }
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 
-void main() {
-  vec2 g = vWorld / CELL - 0.5;
+vec4 smoothly(sampler2D map, vec2 at, float side) {
+  vec2 g = at - 0.5;
   ivec2 c = ivec2(floor(g));
   vec2 f = fract(g);
-  vec4 t = mix(mix(cellAt(c), cellAt(c + ivec2(1, 0)), f.x), mix(cellAt(c + ivec2(0, 1)), cellAt(c + ivec2(1, 1)), f.x), f.y);
-  float h = t.r;
-  vec3 col;
-  if (h < SEA) {
-    float deep = clamp((SEA - h) / SEA * 2.2, 0.0, 1.0);
-    col = mix(vec3(0.20, 0.46, 0.53), vec3(0.06, 0.17, 0.30), sqrt(deep));
-  } else {
-    vec3 dry = mix(vec3(0.50, 0.49, 0.44), vec3(0.73, 0.63, 0.43), t.b);
-    vec3 green = mix(vec3(0.33, 0.42, 0.33), vec3(0.30, 0.42, 0.20), t.b);
-    col = mix(dry, green, smoothstep(0.3, 0.72, t.g) * smoothstep(0.1, 0.45, t.a));
-    col = mix(vec3(0.80, 0.73, 0.55), col, smoothstep(SEA, SEA + 0.02, h));
-    col = mix(col, vec3(0.40, 0.38, 0.37), smoothstep(ROCK - 0.05, ROCK, h));
-    col = mix(col, vec3(0.90, 0.92, 0.95), smoothstep(ROCK + 0.07, ROCK + 0.13, h));
+  ivec2 most = ivec2(int(side) - 1);
+  #define T(x, y) texelFetch(map, clamp(c + ivec2(x, y), ivec2(0), most), 0)
+  return mix(mix(T(0, 0), T(1, 0), f.x), mix(T(0, 1), T(1, 1), f.x), f.y);
+}
+
+void main() {
+  float plots = uSide * CELL / PLOT;
+  if (uShown > 0.5) {
+    vec4 cell = smoothly(land, vWorld / CELL, uSide);
+    vec3 shown = texelFetch(soil, clamp(ivec2(vWorld / PLOT), ivec2(0), ivec2(int(plots) - 1)), 0).rgb;
+    bool dry = cell.r >= SEA && cell.r < ROCK && cell.a > 0.05;
+    finalColor = vec4(dry ? shown : vec3(0.10, 0.12, 0.15) + 0.05 * step(ROCK, cell.r), 1.0);
+    return;
   }
-  col *= 0.97 + 0.06 * hash(floor(vWorld / 4.0));
+  // Far off, the squares are smaller than the screen's: no need of them, and they would shimmer.
+  float px = max(fwidth(vWorld.x), 0.0001);
+  float near = 1.0 - smoothstep(1.2, 3.0, px);
+  vec2 w = mix(vWorld, (floor(vWorld / PIXEL) + 0.5) * PIXEL, step(px, PIXEL));
+  vec4 t = smoothly(land, w / CELL, uSide);
+  vec4 s = smoothly(soil, w / PLOT, plots);
+  float h = t.r;
+  float wide = noise(w / 210.0);
+  float middle = noise(w / 74.0 + 7.0);
+  float small = noise(w / 21.0 + 3.0);
+  float grain = hash(floor(w / PIXEL));
+  float ragged = (wide - 0.5) * 0.55 + (middle - 0.5) * 0.4 + (small - 0.5) * 0.2 * near;
+  vec3 col;
+  float shore = h + (small - 0.5) * 0.012;
+  if (shore < SEA) {
+    float deep = clamp((SEA - shore) / SEA * 2.2, 0.0, 1.0);
+    // In steps, as the rest.
+    deep = mix(deep, floor(deep * 9.0 + (small - 0.5) * 0.8) / 9.0, near);
+    col = mix(vec3(0.24, 0.53, 0.58), vec3(0.07, 0.19, 0.33), sqrt(clamp(deep, 0.0, 1.0)));
+    if (shore > SEA - 0.008) col = vec3(0.62, 0.78, 0.76);
+  } else {
+    float warmth = t.b + uWarmer;
+    // The earth, by what is in it.
+    float ph = s.b;
+    vec3 earth = mix(vec3(0.56, 0.31, 0.21), vec3(0.49, 0.35, 0.24), smoothstep(0.18, 0.42, ph + (middle - 0.5) * 0.1));
+    earth = mix(earth, vec3(0.74, 0.66, 0.50), smoothstep(0.55, 0.88, ph + (middle - 0.5) * 0.12));
+    earth = mix(earth, vec3(0.27, 0.20, 0.17), smoothstep(0.1, 0.8, s.g) * 0.75);
+    earth *= mix(1.06, 0.88, t.g);
+    earth *= 1.0 + (step(0.62, small) - step(small, 0.3)) * 0.06 * near;
+    earth *= 1.0 + (step(0.985, grain) * 0.28 - step(grain, 0.02) * 0.22) * near;
+
+    // The turf: green in spring, yellow in a dry summer and in autumn, grey in the cold.
+    float dryness = 1.0 - smoothstep(0.32, 0.6, t.g);
+    vec3 turf = mix(vec3(0.36, 0.55, 0.25), vec3(0.42, 0.56, 0.24), t.b);
+    turf = mix(turf, vec3(0.27, 0.46, 0.22), smoothstep(0.35, 0.85, s.a) * 0.8);
+    turf = mix(turf, vec3(0.66, 0.60, 0.31), dryness * (0.35 + 0.5 * smoothstep(0.02, 0.3, uWarmer)));
+    float autumn = smoothstep(0.42, 0.55, uYear) * (1.0 - smoothstep(0.95, 1.0, uYear));
+    turf = mix(turf, vec3(0.63, 0.53, 0.28), autumn * (1.0 - smoothstep(0.3, 0.52, warmth)) * 0.75);
+    turf = mix(turf, vec3(0.50, 0.50, 0.38), 1.0 - smoothstep(0.1, 0.24, warmth));
+    turf *= 1.0 + (step(0.6, middle) - step(middle, 0.36)) * 0.055;
+    // Blades, here and there.
+    vec2 blade = floor(w / PIXEL / vec2(1.0, 2.0));
+    float b = hash(blade + 11.0);
+    turf *= 1.0 + (step(0.955, b) * 0.14 - step(b, 0.05) * 0.16) * near;
+
+    float green = s.r + ragged;
+    float edge = 0.5;
+    col = green > edge ? turf : earth;
+    // Its edge stands a little over the earth: dark round it, light on it.
+    if (green <= edge && green > edge - 0.035) col = mix(earth, vec3(0.20, 0.26, 0.15), 0.62 * near + 0.15);
+    else if (green > edge && green < edge + 0.03) col *= 1.07;
+
+    float sand = 1.0 - smoothstep(SEA + 0.012, SEA + 0.034, h + (middle - 0.5) * 0.02);
+    col = mix(col, vec3(0.83, 0.75, 0.55) * (1.0 + (step(0.96, grain) - step(grain, 0.04)) * 0.07 * near), step(0.5, sand + (small - 0.5) * 0.3));
+    float stone = smoothstep(ROCK - 0.09, ROCK, h + (middle - 0.5) * 0.05);
+    vec3 rock = mix(vec3(0.47, 0.45, 0.44), vec3(0.37, 0.35, 0.36), step(0.5, small));
+    col = mix(col, rock, step(0.5, stone + (small - 0.5) * 0.5));
+    // Snow: always on the tops, and lower down in the cold.
+    float cold = 1.0 - smoothstep(0.02, 0.13, warmth + (middle - 0.5) * 0.09 + (small - 0.5) * 0.05);
+    float top = smoothstep(ROCK + 0.06, ROCK + 0.12, h + (small - 0.5) * 0.04);
+    col = mix(col, vec3(0.90, 0.93, 0.97), max(step(0.5, cold) * 0.92, top));
+  }
   finalColor = vec4(col, 1.0);
 }

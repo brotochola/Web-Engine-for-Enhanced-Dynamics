@@ -1,13 +1,13 @@
 // plant.js: one plant's life. Its leaves make sugar, as much as the place lets them; living and poison take their part, and what
 // is left goes to more leaves while it is young and to its fruits when it is adult. A sweeter fruit takes more of that sugar,
-// not more soil. What it does with it comes from its genes (species.js), and nothing here asks what species it is.
+// not more soil. What it does with it comes from its genes (../ecosystemScene/species.js), and nothing here asks what species it is.
 //
 // The fruits are decorations over a plant drawn with none, in greys that take the colour of its genes. Here each is a sprite
 // of its own; a field of thousands would have one for all the fruits of a plant.
 
-import { blend, fruitColour, fruitShape, leafColour } from './colours.js';
+import { blend, fruitColour, fruitShape, leafColour } from '../ecosystemScene/flora.js';
 import { BLOOM, Now, SLOTS, Spot } from './shared.js';
-import { GENES, bodyOf, eggplant, mutate, typical } from './species.js';
+import { GENES, bodyOf, eggplant, mutate, typical } from '../ecosystemScene/species.js';
 
 const { GameObject, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 
@@ -204,7 +204,7 @@ export class Plant extends GameObject {
 
 /** The plant that comes out of `genes`. */
 function sprout(of) {
-  bodyOf(eggplant, of, body);
+  bodyOf(eggplant, of, 0, body);
   Now.genes.set(of);
   Now.life[0] = 0.04;
   Now.age[0] = 0;

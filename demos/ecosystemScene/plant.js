@@ -1,231 +1,442 @@
-// plant.js: the plants. One stands on a plot of soil and lives off it: it grows while the soil and the climate give more than it
-// needs to stay alive, throws seeds when it is adult, and dies when the soil is spent or an animal eats it whole. What each is
-// like comes from its genes (plantBody.js), read once, as it sprouts.
+// plant.js: the plants. One stands on a plot of soil. Its leaves make sugar out of the air and the light, as much as the
+// weather, the soil and its genes let them; living and poison take their part, and what is left goes to more leaves while it
+// is young and to its fruits when it is adult. A sweeter fruit takes more of that sugar, not more of the soil.
 //
-// Each thinks once in 200 frames, about 3 seconds. An animal's bite does not wait for that: bitePlant takes the life there
-// and then. One bitten to nothing has no size and nobody looks at it; it despawns in its own tick, so nothing else ever
-// removes a plant.
+// What it lacks most of is what holds it back (nutrients.js). Nitrogen makes its leaves, and with them its sugar: short of it, it
+// is slow and pale. Phosphorus makes its flowers: short of it, they are few. Potassium takes the sugar to the fruits: short of
+// it, they are slow and small. In the cold it sleeps, and in more cold than it stands it dies.
+//
+// A plant is a sprite that never moves, and each of its fruits a decoration. It thinks once a second and nothing is
+// animated: a ripe fruit falls and is gone, rots into its plot, and its seeds lie on the plots nearby until one can sprout
+// (Rain). What species it is, nothing here asks: its card says it all (species.js).
 
 import { Census } from './census.js';
-import { Genomes, PLANT_GENES, apart, cross, founder, mutate } from './genes.js';
-import { WORLD } from './land.js';
-import { MAX_PLANTS, SEED } from './params.js';
-import { plantBody, suits } from './plantBody.js';
-import { ANIMAL_RULES, GENE_RULES, PLANT_RULES as R } from './rules.js';
-import { PLOT, PLOT_SIDE, feed, leavePlot, plantOn, plotAt, richness, setSpent, spentAt, standOn, takePlot } from './soil.js';
+import { Clock, yearsIn } from './clock.js';
+import { MOST_FRUITS, PICTURES, SCALE, SIZES, STAGES, blend, fruitColour, fruitShape, leafColour } from './flora.js';
+import { Genomes, apart, cross } from './genes.js';
+import { FIXING_SOURS, K, N, NUMBERS, P, PH, age as ageSoil, freeP, take } from './nutrients.js';
+import { MAX_PLANTS } from './params.js';
+import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
+import {
+  PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, shore, standOn, takePlot, warmOf, wetOf,
+} from './soil.js';
+import { FLORA, GENES, bodyOf, mutate } from './species.js';
 
-const { GameObject, Component, SpriteRenderer, Time, Transform, rng } = WEED;
+const { GameObject, Component, SharedResource, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 
-const TICK_EVERY = 200;
-/** Life a second: what the best fresh soil gives, and what living costs; and the share of its plot a full-grown one spends. */
-const GROWS = 1 / R.growsIn;
-const LIVING = 1 / R.starvesIn;
-const SPENDS = 1 / R.spendsIn;
+export const TICK_EVERY = 60;
+/** Its fruits are flowers until they are this much grown. */
+const BLOOM = 0.16;
+const UNRIPE = 0x9ccf4e;
+const DRY = 0xb89058;
+const PALE = 0xe9dc8a;
+const ASLEEP = 0xc08a4a;
+
+/** Each plant's fruits: the ids of their decorations, a row a plant. */
+export class Fruits extends SharedResource {
+  static schema = { ids: { type: Int32Array, length: MAX_PLANTS * MOST_FRUITS } };
+}
 
 export class PlantState extends Component {
   static ARRAY_SCHEMA = {
+    species: Uint8Array, // of FLORA
+    plot: Int32Array,
+    line: Uint16Array, // its generation
+    age: Float32Array, // years
     life: Float32Array, // 0 to 1: how much of its full size it has
-    full: Float32Array, // its picture's scale full grown
-    plot: Int32Array, // the plot it stands on (soil.js)
-    // From its genes, where it stands:
-    gains: Float32Array, // life a second, if its plot is fresh
-    lives: Float32Array, // life a second that living costs it
-    spends: Float32Array, // of its plot a second, full grown
-    size: Float32Array, // about 1
-    defence: Float32Array, // 0 to 1: how little it feeds one that does not resist it
-    seedLife: Float32Array, // the life its seeds start with
-    seeds: Uint8Array, // how many it throws at a time
-    reach: Float32Array, // how far most of them go, px
-    adult: Float32Array, // the life it throws them from
+    dies: Float32Array, // years since it died on its feet; 0: it lives
+    grown: Float32Array, // its fruits, 0 to 1; under BLOOM, flowers
+    ripe: Float32Array, // 0 to 1, and on until they fall
+    hangs: Uint8Array, // how many it has
+    taken: Uint8Array, // of them, those somebody ate since its last tick
+    full: Float32Array, // the size of the fruits it has now, by their potassium
+    stage: Uint8Array, // the picture it wears, plus 1
+    look: Uint8Array, // the one its fruits wear, plus 1
+    faded: Uint8Array, // how pale and how asleep it looks
+    // What of the soil is in it, and goes back to it:
+    holdsN: Float32Array,
+    holdsP: Float32Array,
+    holdsK: Float32Array,
+    // How much of what it needs it had at its last tick, 0 to 1 each (the panel shows it):
+    hasN: Float32Array,
+    hasP: Float32Array,
+    hasK: Float32Array,
+    hasPh: Float32Array,
+    hasWarm: Float32Array,
+    hasWet: Float32Array,
+    hasLight: Float32Array,
+    // From its genes:
+    warm: Float32Array,
+    wet: Float32Array,
+    stands: Float32Array,
+    vigour: Float32Array,
+    adult: Float32Array,
+    old: Float32Array,
+    size: Float32Array,
+    poison: Float32Array, // 0 to 1
+    fruits: Uint8Array, // how many at a time
+    fruitSize: Float32Array,
+    sweet: Float32Array,
+    needsN: Float32Array,
+    needsP: Float32Array,
+    needsK: Float32Array,
+    ph: Float32Array,
+    phStands: Float32Array,
+    fixes: Float32Array,
+    frost: Float32Array,
+    keeps: Float32Array,
+    shade: Float32Array,
+    shape: Uint8Array, // of its fruit's picture
+    leafTint: Uint32Array,
+    fruitTint: Uint32Array,
   };
 }
 
+/** The columns its card fills by the same name. */
+const FROM_CARD = [
+  'warm', 'wet', 'stands', 'vigour', 'adult', 'old', 'size', 'poison', 'fruitSize', 'sweet', 'needsN', 'needsP', 'needsK', 'ph', 'phStands',
+  'fixes', 'frost', 'keeps', 'shade',
+];
+
 /** The genome of the next plant to spawn on this thread, and the body it makes. */
-const next = new Uint8Array(PLANT_GENES);
+export const next = new Uint8Array(GENES);
 const body = {};
+/** Ids of the pictures of the fruits, looked up once a thread. */
+let pictures = null;
+function lookUp() {
+  const id = (name) => SpriteSheetRegistry.getTextureId(`flora_${name}`);
+  pictures = [0, 1, 2].map((shape) => Array.from({ length: SIZES }, (_, s) => id(`fruit${shape}${s}`)));
+}
+
+const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export class Plant extends GameObject {
-  // No Collider: it has no neighbour list, for it looks at nobody. Its sprite puts it on the animals'.
   static components = [SpriteRenderer, PlantState];
+  static isStatic = true;
   static tickInterval = TICK_EVERY;
   /** The frames' dtRatio, smoothed (each logic worker its own). */
   static pace = 1.01;
 
-  /** Its plot is taken already (sprout, settle). `kind`: one of the species of the start, else the genome is in `next`. */
-  static onSpawned(i, { life = 0.1, kind = -1 } = {}) {
-    if (kind >= 0) mutate(founder(kind, SEED + 1, next));
-    const row = (i - this.startIndex) * PLANT_GENES;
-    Genomes.plants.set(next, row);
-    plantBody(next, 0, body);
-    const x = Transform.x[i];
-    const y = Transform.y[i];
-    const plot = plotAt(x, y);
+  /** Its plot is taken already, and its genome is in `next`. */
+  static onSpawned(i, { plot = 0, species = 0, line = 1, age = 0 } = {}) {
+    const S = PlantState;
+    Genomes.plants.set(next, (i - this.startIndex) * GENES);
+    bodyOf(FLORA[species], next, 0, body);
+    for (const trait of FROM_CARD) S[trait][i] = body[trait];
+    S.species[i] = species;
+    S.plot[i] = plot;
+    S.line[i] = line;
+    S.age[i] = age * body.old;
+    S.life[i] = Math.min(1, 0.05 + S.age[i] / body.adult);
+    S.dies[i] = S.grown[i] = S.ripe[i] = S.hangs[i] = S.taken[i] = S.stage[i] = S.look[i] = S.faded[i] = 0;
+    S.holdsN[i] = S.holdsP[i] = S.holdsK[i] = 0;
+    S.hasN[i] = S.hasP[i] = S.hasK[i] = S.hasPh[i] = S.hasWarm[i] = S.hasWet[i] = S.hasLight[i] = 1;
+    S.fruits[i] = Math.min(MOST_FRUITS, Math.max(1, Math.round(body.fruits)));
+    S.shape[i] = fruitShape(body);
+    S.leafTint[i] = leafColour(body);
+    S.fruitTint[i] = fruitColour(body);
+    SpriteRenderer.setAnchor(i, 0.5, 0.9);
+    SpriteRenderer.setScale(i, body.size * SCALE);
+    SpriteRenderer.setTint(i, S.leafTint[i]);
+    SpriteRenderer.setAlpha(i, 1);
+    wear(i);
     standOn(plot, i);
-    PlantState.plot[i] = plot;
-    PlantState.life[i] = life;
-    PlantState.gains[i] = GROWS * body.vigour * suits(body, x, y) * richness(plot);
-    PlantState.lives[i] = LIVING * body.lives;
-    // By chance too: those of one age do not all die at once.
-    PlantState.spends[i] = SPENDS * body.spends * (0.8 + rng() * 0.4);
-    PlantState.size[i] = body.size;
-    PlantState.defence[i] = body.defence;
-    PlantState.seedLife[i] = body.seedLife;
-    PlantState.seeds[i] = body.seeds;
-    PlantState.reach[i] = body.reach;
-    PlantState.adult[i] = body.adult;
-    const { pictures, scale, foot } = body.form;
-    const full = scale * body.size * (0.9 + rng() * 0.2);
-    PlantState.full[i] = full;
-    SpriteRenderer.setSprite(i, pictures[(rng() * pictures.length) | 0]);
-    SpriteRenderer.setAnchor(i, 0.5, foot);
-    SpriteRenderer.setScale(i, full);
-    SpriteRenderer.setFlip(i, rng() < 0.5);
-    SpriteRenderer.setTint(i, body.tint);
-    draw(i, life);
   }
 
   static onDespawned(i) {
+    shed(i, PlantState.hangs[i]);
     leavePlot(PlantState.plot[i]);
   }
 
   static tickAll(list, count, dtRatio) {
-    const { life, plot, gains, lives, spends, adult } = PlantState;
+    const S = PlantState;
+    const { plot, age, life, dies, grown, ripe, hangs, taken, size, poison, fixes, holdsN, hasN, hasP, hasK, hasPh, hasWarm, hasWet, hasLight } = S;
+    const { ground } = Soil;
+    if (pictures === null) lookUp();
     this.pace += (dtRatio - this.pace) * 0.05;
-    const s = (this.pace * TICK_EVERY) / 60;
-    const now = clock();
+    const years = yearsIn((this.pace * TICK_EVERY) / 60);
+    const warmer = Clock.warmer[0];
     for (let k = 0; k < count; k++) {
       const i = list[k];
-      const had = life[i];
-      const p = plot[i];
-      const spent = spentAt(p, now) + spends[i] * s * had;
-      if (had <= 0) {
-        setSpent(p, spent, now);
-        Census.eaten.add(1);
-        this.despawn(i);
+      const at = plot[i] * NUMBERS;
+      const warmth = warmOf(plot[i]) + warmer;
+      age[i] += years;
+      const card = FLORA[S.species[i]];
+      ageSoil(ground, at, years, warmth, dies[i] > 0 ? 0 : (fixes[i] * FIXING_SOURS + (card.sours ?? 0)) * life[i]);
+      if (card.tall === true && dies[i] === 0 && life[i] > 0.35) castShade(plot[i], life[i] * 235);
+      hasLight[i] = 1 - (Soil.shade[plot[i]] / 255) * (1 - S.shade[i]);
+      dim(plot[i]);
+      if (taken[i] > 0) {
+        shed(i, Math.min(taken[i], hangs[i]));
+        taken[i] = 0;
+        wear(i);
+      }
+
+      if (dies[i] > 0 || life[i] <= 0) {
+        // Dry, then gone: what is left in it goes back to the soil. One eaten whole is gone at once.
+        dies[i] += years;
+        if (dies[i] > R.dies || life[i] <= 0) {
+          feed(plot[i], holdsN[i], S.holdsP[i], S.holdsK[i]);
+          this.despawn(i);
+        } else SpriteRenderer.setTint(i, blend(S.leafTint[i], DRY, Math.min(1, (dies[i] / R.dies) * 1.5)));
         continue;
       }
-      const has = Math.min(1, had + (gains[i] * Math.max(0, 1 - spent) - lives[i]) * s);
-      if (has <= 0) {
-        setSpent(p, spent - R.returns, now);
-        Census.withered.add(1);
-        this.despawn(i);
+
+      // The weather, and what it finds in the soil.
+      const short = S.frost[i] - warmth;
+      const awake = clamp(-short / 0.09);
+      const reach = 2 * S.stands[i] * S.stands[i];
+      const dw = warmth - S.warm[i];
+      const dr = wetOf(plot[i]) - S.wet[i];
+      const dp = ground[at + PH] - S.ph[i];
+      hasWarm[i] = Math.exp(-(dw * dw) / reach) * awake;
+      hasWet[i] = Math.exp(-(dr * dr) / reach);
+      hasPh[i] = Math.exp(-(dp * dp) / (2 * S.phStands[i] * S.phStands[i]));
+      hasN[i] = Math.min(1, fixes[i] + ground[at + N] / S.needsN[i]);
+      hasP[i] = Math.min(1, (ground[at + P] * freeP(ground[at + PH])) / S.needsP[i]);
+      hasK[i] = Math.min(1, ground[at + K] / S.needsK[i]);
+      const made = S.vigour[i] * size[i] * (0.25 + 0.75 * life[i]) * hasWarm[i] * hasWet[i] * hasPh[i] * hasLight[i] * (0.15 + 0.85 * hasN[i]);
+      const costs = R.living * size[i] * (0.3 + 0.7 * life[i]) * (0.1 + 0.9 * awake);
+      const left = made * (1 - R.poison * poison[i] - R.fixing * fixes[i]) - costs;
+      const wants = R.takesN * made * years;
+      holdsN[i] += wants * fixes[i] + take(ground, at, N, wants * (1 - fixes[i]));
+
+      // It grows, or eats itself.
+      if (life[i] < 1 || left < 0) life[i] = Math.min(1, life[i] + ((left * 2.33) / (S.adult[i] * size[i])) * years);
+      if (short > 0) life[i] -= R.chill * (short / 0.1) * years;
+      if (age[i] > S.old[i] || life[i] < 0.02) {
+        if (life[i] >= 0.02) Census.old.add(1);
+        else if (short > 0) Census.frozen.add(1);
+        else Census.withered.add(1);
+        life[i] = Math.max(0.02, life[i]);
+        dies[i] = years;
+        if (hangs[i] > 0) fall(i, hangs[i]);
         continue;
       }
-      setSpent(p, spent, now);
-      life[i] = has > adult[i] && rng() < R.seeds ? has - scatter(i) : has;
-      draw(i, life[i]);
+      fade(i, awake);
+      if (life[i] < 0.92 || left <= 0) {
+        wear(i);
+        continue;
+      }
+
+      if (hangs[i] === 0) {
+        // No more flowers than it has time to ripen, nor than its phosphorus is for.
+        const n = Math.round(S.fruits[i] * hasP[i]);
+        if (n > 0 && age[i] < S.old[i] - 0.2 && rng() < years * R.flowers) flower(i, n, at);
+        else wear(i);
+      } else if (grown[i] < 1) {
+        const each = R.fruit * S.fruitSize[i] * (0.5 + R.sweetness * S.sweet[i]) * hangs[i];
+        grown[i] = Math.min(1, grown[i] + Math.min((left * years * (0.25 + 0.75 * hasK[i])) / each, years * 5));
+        dress(i);
+      } else {
+        ripe[i] += years / R.ripens;
+        if (ripe[i] > 1 + R.hangs / R.ripens && rng() < years * R.falls) fall(i, 1);
+        else dress(i);
+      }
     }
   }
 }
 
-const clock = () => (Time.simNowMs / 1000) | 0;
-
-/** The wind: a few seeds a frame, anywhere. It is what brings the green back to a land that was eaten bare. */
-export class Wind extends GameObject {
-  static components = [];
-
-  tick(dtRatio) {
-    const seeds = ((PLOT_SIDE * PLOT_SIDE) / R.windEvery / 60) * dtRatio;
-    for (let n = Math.floor(seeds + rng()); n > 0; n--) {
-      const plants = Plant.getAllActive();
-      if (plants.length === 0 || rng() < R.strangers) founder(Math.floor(rng() * GENE_RULES.plants), SEED + 1, next);
-      else next.set(genomeOf(plants[Math.floor(rng() * plants.length)]));
-      mutate(next);
-      sprout(rng() * WORLD, rng() * WORLD);
-    }
-  }
+/** The plant's picture: how grown it is, or with the caps of the fruits it has. */
+function wear(i) {
+  const { species, life, grown, hangs, stage, full } = PlantState;
+  let now = Math.max(0, Math.min(STAGES - 1, Math.floor(life[i] * STAGES)));
+  if (hangs[i] > 0 && grown[i] >= BLOOM && now > STAGES - 3) now = STAGES + (hangs[i] - 1) * 2 + (sizeOf(grown[i], full[i]) > 1 ? 1 : 0);
+  if (stage[i] === now + 1) return;
+  stage[i] = now + 1;
+  SpriteRenderer.setSprite(i, PICTURES[species[i]][now]);
 }
 
-const genomeOf = (i) => {
-  const row = (i - Plant.startIndex) * PLANT_GENES;
-  return Genomes.plants.subarray(row, row + PLANT_GENES);
-};
+/** Short of nitrogen its leaves are pale, and in the cold they are brown. */
+function fade(i, awake) {
+  const { faded, hasN, leafTint } = PlantState;
+  const pale = Math.round((1 - hasN[i]) * 4);
+  const asleep = Math.round((1 - awake) * 4);
+  const now = pale + asleep * 5;
+  if (now === faded[i]) return;
+  faded[i] = now;
+  SpriteRenderer.setTint(i, blend(blend(leafTint[i], PALE, pale * 0.2), ASLEEP, asleep * 0.21));
+}
 
-/** Plant i throws its seeds, each a cross with a neighbour of its species if there is one. Returns the life they cost it. */
-function scatter(i) {
-  const x = Transform.x[i];
-  const y = Transform.y[i];
-  const mine = (i - Plant.startIndex) * PLANT_GENES;
-  const n = PlantState.seeds[i];
+/** Which of the pictures of a fruit, by its size. */
+function sizeOf(grown, full) {
+  const s = Math.floor(Math.sqrt((grown - BLOOM) / (1 - BLOOM)) * (0.45 + 0.55 * full) * SIZES);
+  return s < SIZES ? s : SIZES - 1;
+}
+
+const rowOf = (i) => (i - Plant.startIndex) * MOST_FRUITS;
+
+/** n flowers open, and it takes from its plot, at `at`, what their fruits will need. */
+function flower(i, n, at) {
+  const { species, hangs, grown, ripe, look, size, holdsN, holdsP, holdsK, hasK, fruitSize, full, fruitTint } = PlantState;
+  const { hang, bears, flower: big = 1 } = FLORA[species[i]];
+  let got = n;
+  if (bears !== null) {
+    const row = rowOf(i);
+    const x = Transform.x[i];
+    const y = Transform.y[i];
+    const s = size[i] * SCALE;
+    for (got = 0; got < n; got++) {
+      const [dx, dy] = hang[got];
+      // In front of the leaves of its plant, whose picture sorts by its lower edge.
+      const id = Decoration.spawn({
+        x: x + dx * s, y: y + dy * s, texture: 'flora_flower', scaleX: s * big, scaleY: s * big, anchorX: 0.5, anchorY: 0.1, sortOffsetY: 7 * s - dy * s,
+        tint: bears === 'flower' ? fruitTint[i] : blend(0xffffff, fruitTint[i], 0.35),
+      });
+      // The pool is full: it has those it got.
+      if (id < 0) break;
+      Fruits.ids[row + got] = id;
+    }
+  }
+  holdsN[i] += take(Soil.ground, at, N, FRUIT_TAKES[0] * got);
+  holdsP[i] += take(Soil.ground, at, P, FRUIT_TAKES[1] * got);
+  holdsK[i] += take(Soil.ground, at, K, FRUIT_TAKES[2] * got);
+  hangs[i] = got;
+  grown[i] = 0.02;
+  ripe[i] = 0;
+  look[i] = 1;
+  full[i] = fruitSize[i] * (0.6 + 0.4 * hasK[i]);
+  wear(i);
+}
+
+/** Its fruits' picture and colour, where they change. */
+function dress(i) {
+  const { species, hangs, grown, ripe, look, shape, full, fruitTint } = PlantState;
+  if (grown[i] < BLOOM) return;
+  // By size while they grow, and by quarters while they ripen.
+  const s = sizeOf(grown[i], full[i]);
+  const now = 2 + s + SIZES * Math.min(4, Math.floor(ripe[i] * 4));
+  if (look[i] === now) return;
+  look[i] = now;
+  if (FLORA[species[i]].bears === 'fruit') {
+    const row = rowOf(i);
+    const tint = blend(UNRIPE, fruitTint[i], Math.min(1, Math.floor(ripe[i] * 4) / 4));
+    for (let k = 0; k < hangs[i]; k++) {
+      const id = Fruits.ids[row + k];
+      Decoration.setTextureId(id, pictures[shape[i]][s]);
+      Decoration.setTint(id, tint);
+    }
+  }
+  wear(i);
+}
+
+/** n of its fruits are no more on it, the last ones first. */
+function shed(i, n) {
+  const { species, hangs } = PlantState;
+  const drawn = FLORA[species[i]].bears !== null;
+  const row = rowOf(i);
   for (let k = 0; k < n; k++) {
-    // Pollen from one of the plots round it.
-    const near = plotAt(x + (rng() - 0.5) * 6 * PLOT, y + (rng() - 0.5) * 6 * PLOT);
-    const other = near >= 0 ? plantOn(near) : -1;
-    const row = other >= 0 && other !== i ? (other - Plant.startIndex) * PLANT_GENES : mine;
-    const kin = apart(Genomes.plants, mine, Genomes.plants, row, PLANT_GENES) < GENE_RULES.species;
-    mutate(cross(Genomes.plants, mine, Genomes.plants, kin ? row : mine, next));
-    const a = rng() * Math.PI * 2;
-    const d = Math.sqrt(rng()) * (rng() < R.carried ? R.far : PlantState.reach[i]);
-    sprout(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    hangs[i]--;
+    if (drawn) Decoration.despawn(Fruits.ids[row + hangs[i]]);
   }
-  return Math.min(PlantState.life[i] * 0.5, (n * PlantState.seedLife[i] * R.seedCost) / PlantState.size[i]);
 }
 
-/** A seed with the genome in `next` falls at (x, y): it sprouts if the plot is free and suits it. Whether it did. */
-function sprout(x, y) {
-  // A full pool takes no more (it would only warn).
-  if (!(x > 0 && y > 0 && x < WORLD - 1 && y < WORLD - 1) || Plant.activeCount > MAX_PLANTS - 256) return false;
-  // Rounded as its columns are, so the plant finds the same plot from its own place.
-  const plot = plotAt(Math.fround(x), Math.fround(y));
-  if (richness(plot) < R.poor || plantOn(plot) >= 0) return false;
-  plantBody(next, 0, body);
-  const now = clock();
-  if (richness(plot) * suits(body, x, y) * (1 - spentAt(plot, now)) < R.poor + rng() * 0.2 || !takePlot(plot, now)) return false;
-  if (Plant.spawnIndex({ x, y, life: body.seedLife }) < 0) {
-    leavePlot(plot);
-    return false;
+/** n of its fruits fall: they rot into its plot, and if they were ripe their seeds go about. */
+function fall(i, n) {
+  const { species, plot, ripe, holdsN, holdsP, holdsK } = PlantState;
+  shed(i, n);
+  wear(i);
+  const gives = [holdsN, holdsP, holdsK].map((holds, e) => {
+    const some = Math.min(holds[i], FRUIT_TAKES[e] * n);
+    holds[i] -= some;
+    return some;
+  });
+  feed(plot[i], ...gives);
+  if (ripe[i] < 1) return;
+  for (let k = n * FLORA[species[i]].seeds; k > 0; k--) {
+    const to = near(plot[i], rng() < R.carried ? R.far : R.spreads, rng);
+    // Most fall where nothing can come of them: no need to make those.
+    if (to < 0 || !has(FLORA[species[i]], to) || rng() < 0.4) continue;
+    seedOf(i, next);
+    dropSeed(to, species[i], next, 0, PlantState.keeps[i], PlantState.line[i] + 1, rng);
   }
-  Census.sprouted.add(1);
-  return true;
 }
 
-/** As the scene starts, on the page: a grown plant at (x, y), of the species of the start that suits the place best. */
-export function plantFounder(x, y) {
-  if (!(x > 0 && y > 0 && x < WORLD - 1 && y < WORLD - 1)) return false;
-  const plot = plotAt(Math.fround(x), Math.fround(y));
-  let kind = -1;
-  let best = R.poor + 0.1;
-  for (let k = 0; k < GENE_RULES.plants; k++) {
-    plantBody(founder(k, SEED + 1, next), 0, body);
-    // By chance too, so that a place is not one species' alone.
-    const fits = richness(plot) * suits(body, x, y) * (0.6 + rng() * 0.8);
-    if (fits > best) {
-      best = fits;
-      kind = k;
-    }
-  }
-  if (kind < 0 || !takePlot(plot, 0)) return false;
-  if (Plant.spawnIndex({ x, y, life: 0.3 + rng() * 0.7, kind }) >= 0) return true;
-  leavePlot(plot);
-  return false;
+/** The genome of a seed of plant i, in `out`: a cross with a neighbour of its species, if one is near enough to it, and mutations. */
+export function seedOf(i, out) {
+  const { species, plot } = PlantState;
+  const mother = (i - Plant.startIndex) * GENES;
+  const by = near(plot[i], 2, rng);
+  const other = by < 0 ? -1 : plantOn(by);
+  const father = other >= 0 && species[other] === species[i] ? (other - Plant.startIndex) * GENES : mother;
+  const kin = father === mother || apart(Genomes.plants, mother, Genomes.plants, father, GENES) < GENE_RULES.apart;
+  return mutate(cross(Genomes.plants, mother, Genomes.plants, kin ? father : mother, out), Clock.mutation[0], rng);
 }
 
-/** An animal's dung at (x, y), with a seed in it: it feeds the plot, if nothing stands there. Whether the seed sprouted. */
-export function drop(x, y, seeds, row) {
-  const plot = plotAt(Math.fround(x), Math.fround(y));
-  if (plot >= 0) feed(plot, ANIMAL_RULES.dung, clock());
-  mutate(cross(seeds, row, seeds, row, next));
-  return sprout(x, y);
-}
+/** The years between two passes of the Rain over a plot. */
+const PASS = TICK_EVERY;
 
 /**
- * An animal's bite: takes up to `bite` of plant i's life and returns what it is worth, in whole plants: the square of the life
- * counts, for a young one is poor food. From any logic worker; two bites of the same instant on two workers may count as one.
+ * Goes over every plot as often as a plant would, one of these pinned to each logic worker, with a share of them: on the bare
+ * ones what lies there rots and the rain washes it, and a seed that waits there sprouts when the weather is right for it.
  */
-export function bitePlant(i, bite) {
-  const life = PlantState.life[i];
-  if (life <= 0) return 0;
-  const got = life < bite ? life : bite;
-  PlantState.life[i] = life - got;
-  draw(i, life - got);
-  return got * (2 * life - got) * PlantState.size[i];
+export class Rain extends GameObject {
+  static components = [];
+
+  onSpawned({ part = 0, parts = 1 } = {}) {
+    // Plain fields: a pinned entity lives on one worker.
+    this.first = Math.floor((PLOTS * part) / parts);
+    this.end = Math.floor((PLOTS * (part + 1)) / parts);
+    this.plot = this.first;
+    this.pace = 1;
+  }
+
+  tick(dtRatio) {
+    this.pace += (dtRatio - this.pace) * 0.05;
+    const years = yearsIn((this.pace * PASS) / 60);
+    const warmer = Clock.warmer[0];
+    const until = Math.min(this.end, this.plot + Math.ceil((this.end - this.first) / PASS));
+    for (; this.plot < until; this.plot++) {
+      const plot = this.plot;
+      if (!grows(plot) && !shore(plot)) continue;
+      const bare = Soil.who.load(plot) === 0;
+      if (bare) {
+        ageSoil(Soil.ground, plot * NUMBERS, years, warmOf(plot) + warmer, 0);
+        dim(plot);
+      }
+      if (Soil.seed[plot] === 0) continue;
+      Soil.seedYears[plot] -= years;
+      if (Soil.seedYears[plot] <= 0) Soil.seed[plot] = 0;
+      else if (bare && rng() < years * R.sprouts) sprout(plot, warmOf(plot) + warmer);
+    }
+    if (this.plot >= this.end) this.plot = this.first;
+  }
 }
 
-/** Shows its life by its size. */
-function draw(i, life) {
-  const scale = life > 0 ? PlantState.full[i] * (0.2 + 0.8 * Math.sqrt(life)) : 0;
-  SpriteRenderer.scaleX[i] = scale;
-  SpriteRenderer.scaleY[i] = scale;
-  SpriteRenderer.renderDirty[i] = 1;
-  SpriteRenderer.keyedDirty[i] = 1;
+/** The seed on a bare plot sprouts, if it can live there now. */
+function sprout(plot, warmth) {
+  const species = Soil.seed[plot] - 1;
+  if (warmth < FLORA[species].traits.frost[1]) return;
+  const from = plot * GENES;
+  for (let g = 0; g < GENES; g++) next[g] = Soil.seedGenes[from + g];
+  bodyOf(FLORA[species], next, 0, body);
+  // Too cold yet: it waits.
+  if (warmth < body.frost + 0.07) return;
+  if (suits(body, plot, warmth) < 0.22) {
+    // Not a place for it: most of those that try are lost.
+    Soil.seedYears[plot] -= 0.4;
+    return;
+  }
+  if (!takePlot(plot)) return;
+  const line = Soil.seedLine[plot];
+  Soil.seed[plot] = 0;
+  if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, line }) < 0) leavePlot(plot);
+  else Census.sprouted.add(1);
+}
+
+/** 0 to 1: how well a plant of that body does on a plot at that warmth, but for what the soil feeds it. */
+export function suits(of, plot, warmth) {
+  const dw = warmth - of.warm;
+  const dr = wetOf(plot) - of.wet;
+  const dp = Soil.ground[plot * NUMBERS + PH] - of.ph;
+  const light = 1 - (Soil.shade[plot] / 255) * (1 - of.shade);
+  return light * Math.exp(-(dw * dw + dr * dr) / (2 * of.stands * of.stands) - (dp * dp) / (2 * of.phStands * of.phStands));
+}
+
+/** The genome is in `next`: a plant of it on a plot that is free, `age` of its life along. Whether there was room. */
+export function plantAt(plot, species, age) {
+  if (!takePlot(plot)) return false;
+  if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, age }) >= 0) return true;
+  leavePlot(plot);
+  return false;
 }

@@ -1,27 +1,34 @@
-// soil.js: what the plants take from the land. The land is cut in plots, and a plot holds one plant: only that plant writes
-// its plot's numbers, so no two workers do. A bare plot rests and comes back, and nobody goes over the plots for that: each
-// keeps when it was left, and what it got back since is counted when the next seed falls on it.
+// soil.js: the land cut in plots, one plant to each. What a plot holds is nutrients.js; besides, one seed may lie in it, asleep
+// until nothing stands there and the weather is right for it.
+//
+// Only what stands on a plot writes its numbers, or, on a bare one, the Rain that goes over it (plant.js). Who eats, dies or
+// leaves its dung there adds to its organic matter from any worker: two at the same instant may count as one.
 
-import { CELL, FERTILE, Land, WORLD } from './land.js';
-import { LAND_SIDE } from './params.js';
-import { SOIL_RULES } from './rules.js';
+import { CELL, FERTILE, HEIGHT, Land, SEA, WARM, WET, WORLD } from './land.js';
+import { PLANT_GENES } from './genes.js';
+import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK } from './nutrients.js';
+import { LAND_SIDE, SEED } from './params.js';
+import { FLORA } from './species.js';
 
-const { SharedResource } = WEED;
+const { SharedResource, Noise2D } = WEED;
 
 /** Cells a side of a plot, and px. */
 const PLOT_CELLS = 2;
 export const PLOT = CELL * PLOT_CELLS;
 export const PLOT_SIDE = LAND_SIDE / PLOT_CELLS;
-
-const RENEWS_IN = SOIL_RULES.renewsIn;
-/** `spent` is kept in 16 bits. */
-const WHOLE = 65535;
+export const PLOTS = PLOT_SIDE * PLOT_SIDE;
 
 export class Soil extends SharedResource {
   static schema = {
-    who: { type: Int32Array, length: PLOT_SIDE * PLOT_SIDE, mailbox: true }, // the plant that stands there + 2; 1: one is about to; 0: none
-    spent: { type: Uint16Array, length: PLOT_SIDE * PLOT_SIDE }, // of what it can give, 0 to WHOLE
-    seen: { type: Uint16Array, length: PLOT_SIDE * PLOT_SIDE }, // the second it was worked out, the clock's low 16 bits
+    who: { type: Int32Array, length: PLOTS, mailbox: true }, // the plant that stands there + 2; 1: one is about to; 0: none
+    ground: { type: Float32Array, length: PLOTS * NUMBERS }, // nutrients.js
+    shade: { type: Uint8Array, length: PLOTS }, // that the trees round it cast on it, 0 to 255
+    // The seed that lies in it:
+    seed: { type: Uint8Array, length: PLOTS }, // its species in FLORA, plus 1; 0: none
+    seedYears: { type: Float32Array, length: PLOTS }, // it can still wait
+    seedGenes: { type: Uint8Array, length: PLOTS * PLANT_GENES },
+    seedLine: { type: Uint16Array, length: PLOTS }, // its generation
+    look: { type: Uint8Array, length: PLOTS * 4 }, // what the ground's shader reads (groundView.js)
   };
 }
 
@@ -31,54 +38,101 @@ export function plotAt(x, y) {
   return ((y / PLOT) | 0) * PLOT_SIDE + ((x / PLOT) | 0);
 }
 
-/** 0 to 1: what the land of a plot gives when nothing was taken from it. */
-export function richness(plot) {
-  const c = (plot % PLOT_SIDE) * PLOT_CELLS;
-  const r = ((plot / PLOT_SIDE) | 0) * PLOT_CELLS;
-  return Land.cells[(r * LAND_SIDE + c) * 4 + FERTILE] / 255;
+/** Where a plant stands in a plot: the same place always, a little off its middle, so that nothing is in rows. */
+const off = (plot, k) => (((Math.imul(plot + 1, k) >>> 8) & 255) / 255 - 0.5) * PLOT * 0.62;
+export const plotX = (plot) => ((plot % PLOT_SIDE) + 0.5) * PLOT + off(plot, 0x9e3779b1);
+export const plotY = (plot) => (Math.floor(plot / PLOT_SIDE) + 0.6) * PLOT + off(plot, 0x85ebca6b);
+
+/** A plot up to `far` plots from `plot`, -1 off the world. */
+export function near(plot, far, rng) {
+  const a = rng() * Math.PI * 2;
+  const d = Math.sqrt(rng()) * (far + 0.5);
+  const col = (plot % PLOT_SIDE) + Math.round(Math.cos(a) * d);
+  const row = Math.floor(plot / PLOT_SIDE) + Math.round(Math.sin(a) * d);
+  return col < 0 || row < 0 || col >= PLOT_SIDE || row >= PLOT_SIDE ? -1 : row * PLOT_SIDE + col;
 }
 
-/** Takes the plot for one plant, as of `second`: false when another has it. Any worker may ask. */
-export function takePlot(plot, second) {
-  if (Soil.who.compareExchange(0, 1, plot) !== 0) return false;
-  setSpent(plot, rested(plot, second), second);
-  return true;
+const cellOf = (plot) => ((Math.floor(plot / PLOT_SIDE) * LAND_SIDE + (plot % PLOT_SIDE)) * PLOT_CELLS) * 4;
+/** 0 to 1: what the land there is like, whatever is done to its soil. */
+export const richness = (plot) => Land.cells[cellOf(plot) + FERTILE] / 255;
+export const wetOf = (plot) => Land.cells[cellOf(plot) + WET] / 255;
+export const warmOf = (plot) => Land.cells[cellOf(plot) + WARM] / 255;
+/** Whether anything can grow there: dry land, and not bare rock or sand. */
+export const grows = (plot) => Land.cells[cellOf(plot) + FERTILE] > 14;
+/** Whether it is by the water. */
+export function shore(plot) {
+  const height = Land.cells[cellOf(plot) + HEIGHT];
+  return height >= SEA && height < SEA + 5;
 }
+/** Whether that species can have that plot: most want land, and some the water's edge. */
+export const has = (species, plot) => (species.shore === true ? shore(plot) : grows(plot));
+
+/** Takes the plot for one plant: false when another has it. Any worker may ask. */
+export const takePlot = (plot) => Soil.who.compareExchange(0, 1, plot) === 0;
 
 /** Plant i stands on the plot it took. */
-export function standOn(plot, i) {
-  Soil.who.store(i + 2, plot);
-}
+export const standOn = (plot, i) => Soil.who.store(i + 2, plot);
 
 /** The plant on a plot, or -1. */
 export function plantOn(plot) {
-  return Soil.who.load(plot) - 2 >= 0 ? Soil.who.load(plot) - 2 : -1;
+  const who = Soil.who.load(plot);
+  return who > 1 ? who - 2 : -1;
 }
 
-export function leavePlot(plot) {
-  Soil.who.store(0, plot);
+export const leavePlot = (plot) => Soil.who.store(0, plot);
+
+/** A tree casts its shade on the eight plots round it. It goes little by little once nobody does (dim). */
+export function castShade(plot, much) {
+  for (let r = -1; r <= 1; r++) {
+    for (let c = -1; c <= 1; c++) {
+      const at = plot + r * PLOT_SIDE + c;
+      if (at !== plot && at >= 0 && at < PLOTS && Soil.shade[at] < much) Soil.shade[at] = much;
+    }
+  }
 }
 
-/** 0 to 1: how much of the plot is spent at `second`. It comes back only while nothing stands on it. */
-export function spentAt(plot, second) {
-  return Soil.who.load(plot) !== 0 ? Soil.spent[plot] / WHOLE : rested(plot, second);
+/** A tick's worth of light comes back to a plot. */
+export function dim(plot) {
+  const had = Soil.shade[plot];
+  if (had > 0) Soil.shade[plot] = had > 9 ? had - 9 : 0;
 }
 
-/** What is left spent of a plot that nobody used since it was last worked out. */
-function rested(plot, second) {
-  const since = (second - Soil.seen[plot]) & 0xffff;
-  const back = (since / RENEWS_IN) * (0.25 + 0.75 * richness(plot));
-  const left = Soil.spent[plot] / WHOLE - back;
-  return left > 0 ? left : 0;
+/** Something falls to rot on a plot, with that much of each. */
+export function feed(plot, n, p, k) {
+  const at = plot * NUMBERS;
+  Soil.ground[at + OLD_N] += n;
+  Soil.ground[at + OLD_P] += p;
+  Soil.ground[at + OLD_K] += k;
 }
 
-/** Gives a bare plot some of itself back. Two that do it at the same instant may count as one. */
-export function feed(plot, share, second) {
-  if (Soil.who.load(plot) === 0) setSpent(plot, rested(plot, second) - share, second);
+/** A seed falls on a plot. If one lies there already, it stays as often as not. */
+export function dropSeed(plot, species, genes, row, years, line, rng) {
+  if (!has(FLORA[species], plot) || (Soil.seed[plot] !== 0 && rng() < 0.6)) return;
+  Soil.seed[plot] = 0;
+  const to = plot * PLANT_GENES;
+  for (let g = 0; g < PLANT_GENES; g++) Soil.seedGenes[to + g] = genes[row + g];
+  Soil.seedYears[plot] = years;
+  Soil.seedLine[plot] = line;
+  Soil.seed[plot] = species + 1;
 }
 
-/** Writes how much of it is spent, 0 to 1, as of `second`. Only the plant that holds the plot does (feed, on a bare one). */
-export function setSpent(plot, share, second) {
-  Soil.spent[plot] = Math.round((share < 0 ? 0 : share > 1 ? 1 : share) * WHOLE);
-  Soil.seen[plot] = second & 0xffff;
+/** Fills the soil of a new land (on the page, after makeLand): what the rock and the climate made of it before anyone came. */
+export function makeSoil(ground, seed = SEED) {
+  const rock = new Noise2D(seed * 7 + 1);
+  const rich = [2, 3, 4].map((k) => new Noise2D(seed * 7 + k));
+  for (let plot = 0; plot < PLOTS; plot++) {
+    const u = (plot % PLOT_SIDE) / 90;
+    const v = Math.floor(plot / PLOT_SIDE) / 90;
+    const at = plot * NUMBERS;
+    // The water leaves its mud along the shore.
+    const good = Math.max(richness(plot), shore(plot) ? 0.35 : 0);
+    // Rain washes a soil sour; dry land is limy.
+    ground[at + ROCK] = Math.max(4.6, Math.min(8.4, 6.5 + rock.fbm(u, v, 4) * 3.4 - (wetOf(plot) - 0.5) * 1.1));
+    ground[at + PH] = ground[at + ROCK];
+    for (let e = 0; e < 3; e++) {
+      const some = 0.16 + 0.46 * good + rich[e].fbm(u * 1.6, v * 1.6, 4) * 0.5;
+      ground[at + [N, P, K][e]] = good > 0 ? Math.max(0.03, some * [0.8, 1, 1][e]) : 0;
+      ground[at + [OLD_N, OLD_P, OLD_K][e]] = 0.14 * good;
+    }
+  }
 }

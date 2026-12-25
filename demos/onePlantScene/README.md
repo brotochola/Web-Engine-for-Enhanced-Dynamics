@@ -1,9 +1,9 @@
 # One Plant
 
-One eggplant, from seed to seed, to look at from close. It is a trial for the Ecosystem demo (`demos/ecosystemScene`): how a species
-is written down, and how much of it its genes may change. `/demos/?scene=oneplant`.
+One eggplant of the Ecosystem demo (`demos/ecosystemScene`), from seed to seed, to look at from close: how its species is written
+down, and how much of it its genes may change. `/demos/?scene=oneplant`.
 
-- **A species is a card** (`species.js`): for each trait, the typical value and the least and the most its genes can make of it. With
+- **A species is a card** (`../ecosystemScene/species.js`): for each trait, the typical value and the least and the most its genes can make of it. With
   every gene in the middle it is the typical one. Mutations move it from there and never past the card, so it stays an eggplant.
 - **Its sugar** (`plant.js`): leaves make it, as much as the warmth, the water and the soil of the place let them. Living and poison
   take their part. The rest goes to more leaves while it is young, and to fruits when it is adult. A sweeter fruit takes more sugar
@@ -15,10 +15,10 @@ is written down, and how much of it its genes may change. `/demos/?scene=oneplan
 The panel shows where the sugar goes, the traits against the typical ones (the mark), the fruit of each generation, and the place's
 controls. A click on a fruit eats it.
 
-It thinks on every frame, because it is one. In a field each plant would think once in 200 frames, and one sprite would hold all the
-fruits of a plant.
+It thinks on every frame, because it is one. In the Ecosystem each one thinks once a second, and a ripe fruit
+is just gone.
 
 ## Art
 
 `img/draw.py` draws all of it, in the palette of the LPC bushes. The bushes and small flowers on the ground are from
-`demos/img/objetos/lpc_revised_recortado` (credits in `demos/img/objetos/credits`). It is to be replaced by the LPC crops.
+`demos/img/objetos/lpc_revised_recortado` (credits in `demos/img/objetos/credits`).

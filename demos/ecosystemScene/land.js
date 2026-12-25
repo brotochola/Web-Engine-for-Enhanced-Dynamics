@@ -7,7 +7,7 @@ import { LAND_SIDE, SEED } from './params.js';
 const { SharedResource, Noise2D } = WEED;
 
 /** px a side of a cell. */
-export const CELL = 16;
+export const CELL = 24;
 export const WORLD = LAND_SIDE * CELL;
 
 /** The bytes of a cell, in Land.cells[cell * 4 + …]. */
@@ -53,7 +53,7 @@ const smooth = (a, b, v) => {
 };
 
 /** Cells a continent's feature spans: seas and ranges are this wide whatever the land's size. */
-const FEATURE = 420;
+const FEATURE = 250;
 /** The noise is worked out once in this many cells a side, and between them by straight lines. */
 const COARSE = 4;
 

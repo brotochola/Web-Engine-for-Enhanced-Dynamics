@@ -1,16 +1,16 @@
 // genes.js: a genome is a sequence of numbers from 0 to 1 (kept in a byte each), and no gene means anything by itself. A fixed
 // table of weights mixes them: every trait is a sum of some genes and of some pairs of them multiplied, so each gene is in
 // several traits, and what one does depends on the others it comes with. Near genomes make near bodies, and near colours.
+// What a mix of 0 to 1 is worth in each trait, the species' card says (species.js).
 //
 // The genes are read once, at birth, and written as plain numbers in the entity's columns: nobody mixes genes in a tick.
 
 import { MAX_ANIMALS, MAX_PLANTS } from './params.js';
-import { GENE_RULES } from './rules.js';
 
 const { SharedResource, rng } = WEED;
 
-export const PLANT_GENES = 16;
-export const ANIMAL_GENES = 24;
+export const PLANT_GENES = 32;
+export const ANIMAL_GENES = 40;
 
 /** One row an entity, by its place in its pool; and the genome of the seed each animal carries. */
 export class Genomes extends SharedResource {
@@ -21,7 +21,7 @@ export class Genomes extends SharedResource {
   };
 }
 
-/** Numbers from 0 to 1 that are the same on every thread and in every run: the tables and the founders come from them. */
+/** Numbers from 0 to 1 that are the same on every thread and in every run: the tables come from them. */
 function fixedNumbers(seed) {
   let s = seed >>> 0;
   return () => {
@@ -70,13 +70,6 @@ export function mixer(traits, genes, seed) {
   };
 }
 
-/** Writes the genome of founder `k` of a kind in `out`: the same on every thread. */
-export function founder(k, seed, out) {
-  const next = fixedNumbers(seed * 7919 + k * 104729 + 13);
-  for (let g = 0; g < out.length; g++) out[g] = Math.floor(next() * 256);
-  return out;
-}
-
 /** 0 to 1: how far apart two genomes are, gene by gene. */
 export function apart(a, atA, b, atB, genes) {
   let sum = 0;
@@ -90,19 +83,6 @@ export function apart(a, atA, b, atB, genes) {
 /** A child's genome in `out`: each gene from one parent or the other. */
 export function cross(a, atA, b, atB, out) {
   for (let g = 0; g < out.length; g++) out[g] = rng() < 0.5 ? a[atA + g] : b[atB + g];
-  return out;
-}
-
-/** Changes a genome as copying does: a gene now and then a little, and very seldom one altogether. */
-export function mutate(out) {
-  for (let g = 0; g < out.length; g++) {
-    const roll = rng();
-    if (roll < GENE_RULES.leaps) out[g] = Math.floor(rng() * 256);
-    else if (roll < GENE_RULES.leaps + GENE_RULES.slips) {
-      const to = out[g] + (rng() + rng() - 1) * 255 * GENE_RULES.slip;
-      out[g] = to < 0 ? 0 : to > 255 ? 255 : Math.round(to);
-    }
-  }
   return out;
 }
 

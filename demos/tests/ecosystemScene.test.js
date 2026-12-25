@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live
-// on it; a plot that one plant holds, spends and leaves to rest; and what genes make of a body.
+// The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live on
+// it; a plot that one plant holds; a soil that keeps what it is given; and species that are what their cards say.
 
 const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, makeLand } = await import('../ecosystemScene/land.js');
-const { GENE_RULES, SOIL_RULES } = await import('../ecosystemScene/rules.js');
-const { Soil, feed, leavePlot, plotAt, richness, setSpent, spentAt, takePlot } = await import('../ecosystemScene/soil.js');
+const { GENE_RULES } = await import('../ecosystemScene/rules.js');
+const S = await import('../ecosystemScene/soil.js');
+const { FIXING_SOURS, K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK: ROCK_PH, age, freeP, take } = await import('../ecosystemScene/nutrients.js');
 const G = await import('../ecosystemScene/genes.js');
-const { animalBody, animalFounder } = await import('../ecosystemScene/animalBody.js');
-const { plantBody, suits } = await import('../ecosystemScene/plantBody.js');
+const { FLORA, GENES, bodyOf, mutate, typical } = await import('../ecosystemScene/species.js');
+const { MOST_FRUITS, PICTURES, STAGES } = await import('../ecosystemScene/flora.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
 const SIDE = 512;
@@ -51,11 +53,12 @@ test('things grow on dry land only, and there is enough of it', () => {
 /** Binds the shared memory the scene would: plain arrays, and mailboxes over one. */
 function bind(Class) {
   for (const [key, { type, length, mailbox }] of Object.entries(Class.schema)) {
-    const view = new type(length);
+    const view = new type(length ?? 1);
     Class[key] = !mailbox ? view : {
       view,
       load: (i = 0) => view[i],
       store: (v, i = 0) => { view[i] = v; },
+      add: (v, i = 0) => { view[i] += v; },
       compareExchange: (was, now, i = 0) => {
         const had = view[i];
         if (had === was) view[i] = now;
@@ -65,109 +68,126 @@ function bind(Class) {
   }
 }
 
-test('one plant holds a plot; bare, the plot rests and comes back, and the clock may go round', () => {
+test('one plant holds a plot, and the plot is found from where the plant stands', () => {
   bind(Land);
-  bind(Soil);
-  Land.cells.fill(255);
-  const plot = plotAt(1000, 2000);
-  assert.equal(richness(plot), 1);
-  assert.equal(takePlot(plot, 10), true);
-  assert.equal(takePlot(plot, 10), false, 'another one took it');
-  setSpent(plot, 0.8, 100);
-  assert.ok(Math.abs(spentAt(plot, 100 + SOIL_RULES.renewsIn) - 0.8) < 1e-3, 'it came back under a plant');
-  feed(plot, 0.5, 100);
-  assert.ok(Math.abs(spentAt(plot, 100) - 0.8) < 1e-3, 'dung fed a plot that is taken');
-  leavePlot(plot);
-  assert.ok(Math.abs(spentAt(plot, 100 + SOIL_RULES.renewsIn / 2) - 0.3) < 1e-3);
-  assert.equal(spentAt(plot, 100 + SOIL_RULES.renewsIn), 0);
-  feed(plot, 0.5, 100);
-  assert.ok(Math.abs(spentAt(plot, 100) - 0.3) < 1e-3);
-  // The second is kept in 16 bits.
-  setSpent(plot, 0.8, 65530);
-  assert.ok(spentAt(plot, 65536) > 0.7);
-  assert.equal(plotAt(-1, 5), -1);
+  bind(S.Soil);
+  Land.cells.fill(150);
+  const plot = S.plotAt(1000, 2000);
+  assert.equal(S.takePlot(plot), true);
+  assert.equal(S.takePlot(plot), false, 'another one took it');
+  assert.equal(S.plantOn(plot), -1, 'nobody stands there yet');
+  S.standOn(plot, 0);
+  assert.equal(S.plantOn(plot), 0);
+  S.leavePlot(plot);
+  assert.equal(S.plantOn(plot), -1);
+  for (let k = 0; k < S.PLOTS; k += 131) assert.equal(S.plotAt(S.plotX(k), S.plotY(k)), k);
+  assert.equal(S.plotAt(-1, 5), -1);
 });
 
-/** `count` genomes of `genes` numbers, one after another. */
-function genomes(count, genes) {
-  const all = new Uint8Array(count * genes);
-  const one = new Uint8Array(genes);
-  for (let k = 0; k < count; k++) all.set(G.founder(k, 3, one), k * genes);
-  return all;
-}
+const sum = (soil) => soil[N] + soil[OLD_N] + soil[P] + soil[OLD_P] + soil[K] + soil[OLD_K];
 
-test('the same genome makes the same body, wherever it is kept; and near genomes make near bodies', () => {
-  const all = genomes(400, G.ANIMAL_GENES);
-  let near = 0;
-  let far = 0;
-  for (let k = 0; k < 399; k++) {
-    const row = k * G.ANIMAL_GENES;
-    const mine = { ...animalBody(all, row, {}) };
-    const copy = all.slice(row, row + G.ANIMAL_GENES);
-    assert.deepEqual({ ...animalBody(copy, 0, {}) }, mine);
-    copy[k % G.ANIMAL_GENES] = Math.min(255, copy[k % G.ANIMAL_GENES] + 12);
-    near += Math.abs(animalBody(copy, 0, {}).speed - mine.speed);
-    far += Math.abs(animalBody(all, row + G.ANIMAL_GENES, {}).speed - mine.speed);
-  }
-  assert.ok(near * 8 < far, `${near} against ${far}`);
+test('what rots goes to the soil: but for the little that the rain and the rock move, nothing is made or lost', () => {
+  const soil = new Float32Array(NUMBERS);
+  [soil[OLD_N], soil[OLD_P], soil[OLD_K], soil[PH], soil[ROCK_PH]] = [0.4, 0.3, 0.2, 6.5, 6.5];
+  const before = sum(soil);
+  for (let k = 0; k < 120; k++) age(soil, 0, 1 / 60, 0.5, 0);
+  assert.ok(soil[N] > 0.25 && soil[P] > 0.2 && soil[K] > 0.13, `${soil}`);
+  assert.ok(Math.abs(sum(soil) - before) < 0.09, `${before} became ${sum(soil)}`);
 });
 
-test('no animal is good at everything: what they share is one budget', () => {
-  const all = genomes(2000, G.ANIMAL_GENES);
-  for (let k = 0; k < 2000; k++) {
-    const body = animalBody(all, k * G.ANIMAL_GENES, {});
-    const good = [(body.digests - 0.35) / 0.65, body.resists, body.old / 260 - 0.5];
-    assert.ok(good.reduce((a, b) => a + b) <= 3 + 1e-6);
-    assert.ok(body.radius >= 3.5 && body.radius <= 11 && body.speed > 5 && body.speed < 91, JSON.stringify(body));
-  }
+test('a plant gets what there is, and no more', () => {
+  const soil = new Float32Array(NUMBERS);
+  soil[P] = 0.1;
+  assert.ok(Math.abs(take(soil, 0, P, 0.04) - 0.04) < 1e-6);
+  assert.ok(Math.abs(take(soil, 0, P, 1) - 0.06) < 1e-6);
+  assert.equal(take(soil, 0, P, 1), 0);
 });
 
-test('leaves or meat: nobody lives well on both, and the start has some of each', () => {
-  const all = genomes(2000, G.ANIMAL_GENES);
-  let hunters = 0;
-  for (let k = 0; k < 2000; k++) {
-    const { leaves, meat, digests, hunts } = animalBody(all, k * G.ANIMAL_GENES, {});
-    assert.ok(leaves + meat <= digests + 1e-6, `${leaves} of leaves and ${meat} of meat`);
-    hunters += hunts;
-  }
-  assert.ok(hunters > 100 && hunters < 1900, `${hunters} hunters of 2000`);
-  const genome = new Uint8Array(G.ANIMAL_GENES);
-  for (let kind = 0; kind < GENE_RULES.animals; kind++) {
-    const { hunts } = animalBody(animalFounder(kind, genome), 0, {});
-    assert.equal(hunts, kind < GENE_RULES.hunters ? 1 : 0, `species ${kind}`);
-    const first = genome.slice();
-    assert.deepEqual(animalFounder(kind, genome.fill(0)), first);
-  }
+test('one that lives off the air sours its soil, and it goes back to its rock once it is gone', () => {
+  const soil = new Float32Array(NUMBERS);
+  soil[PH] = soil[ROCK_PH] = 6.8;
+  for (let k = 0; k < 240; k++) age(soil, 0, 1 / 60, 0.5, 0.7 * FIXING_SOURS);
+  const sour = soil[PH];
+  assert.ok(sour < 6 && sour > 3.8, `pH ${sour}`);
+  for (let k = 0; k < 60 * 30; k++) age(soil, 0, 1 / 60, 0.5, 0);
+  assert.ok(Math.abs(soil[PH] - 6.8) < 0.15, `pH ${soil[PH]}`);
 });
 
-test('a child has each gene from one parent or the other, and stays of their species', () => {
-  const all = genomes(2, G.PLANT_GENES);
-  const child = G.cross(all, 0, all, G.PLANT_GENES, new Uint8Array(G.PLANT_GENES));
-  child.forEach((gene, g) => assert.ok(gene === all[g] || gene === all[G.PLANT_GENES + g]));
-  assert.equal(G.apart(all, 0, all, 0, G.PLANT_GENES), 0);
-  assert.ok(G.apart(all, 0, all, G.PLANT_GENES, G.PLANT_GENES) > GENE_RULES.species);
-  for (let k = 0; k < 200; k++) {
-    const young = G.mutate(all.slice(0, G.PLANT_GENES));
-    assert.ok(G.apart(young, 0, all, 0, G.PLANT_GENES) < GENE_RULES.species);
+test('a sour or a limy soil holds its phosphorus', () => {
+  assert.ok(freeP(6.5) > 0.99);
+  assert.ok(freeP(4.8) < 0.3 && freeP(8.2) < 0.3);
+});
+
+test('a seed lies on a plot its species can have, and waits there', () => {
+  bind(S.Soil);
+  Land.cells.fill(150);
+  const reed = FLORA.findIndex(({ shore }) => shore);
+  const grass = FLORA.findIndex(({ picture }) => picture === 'grass');
+  const genes = new Uint8Array(GENES).fill(9);
+  S.dropSeed(50, reed, genes, 0, 2, 3, () => 0.9);
+  assert.equal(S.Soil.seed[50], 0, 'a reed far from the water');
+  S.dropSeed(50, grass, genes, 0, 2, 3, () => 0.9);
+  assert.equal(S.Soil.seed[50], grass + 1);
+  assert.equal(S.Soil.seedLine[50], 3);
+  assert.deepEqual([...S.Soil.seedGenes.subarray(50 * GENES, 51 * GENES)], [...genes]);
+});
+
+test('a tree shades the plots round it, and the shade goes when the tree does', () => {
+  bind(S.Soil);
+  const plot = 40 * S.PLOT_SIDE + 40;
+  S.castShade(plot, 200);
+  assert.equal(S.Soil.shade[plot], 0);
+  assert.equal(S.Soil.shade[plot + 1], 200);
+  assert.equal(S.Soil.shade[plot - S.PLOT_SIDE - 1], 200);
+  for (let k = 0; k < 30; k++) S.dim(plot + 1);
+  assert.equal(S.Soil.shade[plot + 1], 0);
+});
+
+test('every species has the same traits, in the order that mixes them, with the typical value between the least and the most', () => {
+  const names = Object.keys(FLORA[0].traits);
+  for (const { name, traits } of FLORA) {
+    assert.deepEqual(Object.keys(traits), names, name);
+    for (const [trait, [middle, least, most]] of Object.entries(traits)) assert.ok(least <= middle && middle <= most, `${name}: ${trait}`);
   }
 });
 
-test('a plant grows best in its own climate, and one that stands many is never at its best', () => {
-  Land.cells.fill(128);
-  const at = { wet: 128 / 255, warm: 128 / 255 };
-  const narrow = { ...at, breadth: 0.08, best: 1.38 };
-  const wide = { ...at, breadth: 0.32, best: 0.62 };
-  assert.ok(suits(narrow, 100, 100) > suits(wide, 100, 100));
-  Land.cells.fill(200);
-  assert.ok(suits(narrow, 100, 100) < suits(wide, 100, 100));
-  const body = plantBody(genomes(1, G.PLANT_GENES), 0, {});
-  assert.ok(body.seeds >= 1 && body.seeds <= 4 && body.seedLife > 0);
+test('mutations never take a plant off the card of its species', () => {
+  const genes = typical(new Uint8Array(GENES));
+  const rng = Math.random;
+  for (const species of FLORA) {
+    for (let k = 0; k < 200; k++) {
+      const body = bodyOf(species, mutate(genes, 0.6, rng), 0, {});
+      for (const [trait, [, least, most]] of Object.entries(species.traits)) {
+        assert.ok(body[trait] >= least - 1e-6 && body[trait] <= most + 1e-6, `${species.name}: ${trait} ${body[trait]}`);
+      }
+    }
+  }
 });
 
-test('animals decide every 10 frames and plants every 200, and the scene lets them', () => {
+test('a child has each gene from one parent or the other; two lines apart for long are too far to breed', () => {
+  const all = new Uint8Array(GENES * 2);
+  for (let g = 0; g < all.length; g++) all[g] = Math.floor(Math.random() * 256);
+  const child = G.cross(all, 0, all, GENES, new Uint8Array(GENES));
+  child.forEach((gene, g) => assert.ok(gene === all[g] || gene === all[GENES + g]));
+  assert.equal(G.apart(all, 0, all, 0, GENES), 0);
+  assert.ok(G.apart(all, 0, all, GENES, GENES) > GENE_RULES.apart);
+});
+
+test('there is a picture for each stage of each species, and for each number of fruits', () => {
+  const { frames, animations } = JSON.parse(readFileSync(new URL('../ecosystemScene/img/flora.json', import.meta.url)));
+  assert.equal(PICTURES.length, FLORA.length);
+  for (const names of PICTURES) {
+    assert.equal(names.length, STAGES + MOST_FRUITS * 2);
+    for (const name of names) assert.ok(animations[name.replace('flora_', '')], name);
+  }
+  for (const { w, h } of Object.values(frames).map(({ frame }) => frame)) assert.ok(w > 0 && h > 0);
+  for (const { hang, bears, name } of FLORA) assert.equal(bears === null ? 0 : hang.length, bears === null ? 0 : MOST_FRUITS, name);
+});
+
+test('the plants never move and think once a second, and the scene lets them', () => {
   const classes = Object.fromEntries(EcosystemScene.entities.map(([Class]) => [Class.name, Class]));
-  assert.equal(classes.Animal.tickInterval, 10);
-  assert.equal(classes.Plant.tickInterval, 200);
+  assert.equal(classes.Plant.isStatic, true);
+  assert.equal(classes.Plant.tickInterval, 60);
   assert.equal(EcosystemScene.config.logic.staggeredUpdates, true);
   assert.equal(EcosystemScene.config.worldWidth % CELL, 0);
 });

@@ -6,14 +6,17 @@ const counter = () => ({ type: Int32Array, mailbox: true });
 
 export class Census extends SharedResource {
   static schema = {
+    // Plants:
+    sprouted: counter(),
+    old: counter(), // died of age
+    withered: counter(), // of hunger: their soil or their weather did not keep them
+    frozen: counter(),
+    eaten: counter(), // by an animal, whole
+    // Animals:
     born: counter(),
     starved: counter(), // or died of age, which starves them too
     killed: counter(), // by who eats meat
     bodies: counter(), // of those dead that still lie there (they hold their places in the pool)
     dropped: counter(), // seeds the animals left in their dung
-    throve: counter(), // those of them that sprouted
-    sprouted: counter(), // from any seed
-    eaten: counter(), // plants an animal finished
-    withered: counter(), // plants their soil could not keep
   };
 }
