@@ -4,9 +4,9 @@
 
 import { dragView } from '../ecosystemScene/dragView.js';
 import { LOGIC_WORKERS, SPATIAL_WORKERS } from '../ecosystemScene/params.js';
-import { Field, MOST_FRUITS, PLOTS, WORLD_H, WORLD_W } from './field.js';
+import { COLS, EDGE, Field, MOST_FRUITS, PLOTS, ROWS, TALL, WIDE, WORLD_H, WORLD_W } from './field.js';
 import { Panel } from './panel.js';
-import { Plant, Sower } from './plant.js';
+import { Plant, Rain, Sower } from './plant.js';
 
 const { Scene, Camera, LAYER_KIND } = WEED;
 
@@ -26,7 +26,20 @@ export class PlantFieldScene extends Scene {
     decoration: { maxDecorations: Math.min(1_048_575, PLOTS * MOST_FRUITS) },
     lighting: { enabled: false },
     renderer: { backend: 'webgl', ySort: true, atlasScaleMode: 'nearest' },
-    layers: { earth: { kind: LAYER_KIND.TILING, texture: 'field_earth', tileScale: 1, parallax: 1, zIndex: 0 } },
+    layers: {
+      earth: { kind: LAYER_KIND.TILING, texture: 'field_earth', tileScale: 1, parallax: 1, zIndex: 0 },
+      soil: {
+        zIndex: 1,
+        shader: {
+          fragment: { webgl: '/demos/plantFieldScene/shaders/soil.frag' },
+          worldRect: { width: WORLD_W, height: WORLD_H },
+          textures: [{ name: 'plots', format: 'rgba8unorm', size: { width: COLS, height: ROWS } }],
+          uniforms: {
+            uShown: { value: 0, type: 'f32' }, uEdge: { value: EDGE, type: 'f32' }, uWide: { value: WIDE, type: 'f32' }, uTall: { value: TALL, type: 'f32' },
+          },
+        },
+      },
+    },
   };
 
   static assets = {
@@ -36,7 +49,7 @@ export class PlantFieldScene extends Scene {
 
   static sharedResources = [[Field, Field.schema]];
 
-  static entities = [[Plant, PLOTS], [Sower, 1]];
+  static entities = [[Plant, PLOTS], [Sower, 1], [Rain, 1]];
 
   _panel = null;
   _stopListening = null;
