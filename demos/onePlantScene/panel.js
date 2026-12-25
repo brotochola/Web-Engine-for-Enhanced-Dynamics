@@ -1,6 +1,6 @@
 // panel.js: how the plant is, what its genes made of it, where its sugar goes, and the controls. A click on a fruit eats it.
 
-import { fruitColour, fruitShape } from './plant.js';
+import { fruitColour, fruitShape } from './colours.js';
 import { BLOOM, Now, PHASES, SLOTS, Spot } from './shared.js';
 import { GENES, bodyOf, eggplant, typical } from './species.js';
 

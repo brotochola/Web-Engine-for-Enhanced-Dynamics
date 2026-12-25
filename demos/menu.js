@@ -57,6 +57,7 @@ const scenes = [
   { name: 'Oriented Boxes', url: '/demos/orientedBoxScene/orientedBoxScene.js' },
   { name: '🍆 One Plant', url: '/demos/onePlantScene/onePlantScene.js', export: 'OnePlantScene' },
   { name: '🏗️ Parent Trees', url: '/demos/parentTreeScene/parentTreeScene.js', export: 'ParentTreeScene' },
+  { name: '🌱 Plant Field', url: '/demos/plantFieldScene/plantFieldScene.js', export: 'PlantFieldScene' },
   { name: '✨ Particle Lab', url: '/demos/particleLabScene/particleLabScene.js' },
   { name: '🪐 Planet', url: '/demos/planetScene/planetScene.js' },
   { name: '🪐 Planet Box2D', url: '/demos/planetPhysicsScene/planetPhysicsScene.js' },
