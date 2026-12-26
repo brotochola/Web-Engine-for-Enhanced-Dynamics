@@ -414,7 +414,7 @@ export class WarScene extends Scene {
   /** Two armies face to face, `gap` px from the middle, each with `health` times its own. */
   drawUp(army, gap = 560, health = 1) {
     const middle = WORLD_W / 2;
-    const parts = [[5, 0.05], [1, 0.5], [2, 0.2], [3, 0.12], [4, 0.13]];
+    const parts = [[5, 0.05], [1, 0.48], [2, 0.2], [3, 0.12], [4, 0.13], [6, 0.02]];
     const steel = Math.max(6, Math.min(170, Math.round(army / 42)));
     for (const head of this.heads) {
       const to = head.side === BLUE ? 1 : -1;

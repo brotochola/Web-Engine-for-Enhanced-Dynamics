@@ -538,3 +538,5 @@ export function muster(side, wants = () => true) {
   return units;
 }
 export const isFighter = (i) => Unit.kind[i] !== WORKER && Unit.kind[i] < FIRST_BUILDING;
+/** Whether it has something to hit with: all but who mends. */
+export const isArmed = (i) => Unit.kind[i] < FIRST_BUILDING && TRAINED[Unit.kind[i]].weapon !== undefined;

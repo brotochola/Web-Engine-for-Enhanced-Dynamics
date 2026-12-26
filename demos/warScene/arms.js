@@ -50,11 +50,11 @@ const DUST = ParticleEmitter.define({
   lifespan: { min: 180, max: 420 }, scale: { from: { min: 0.02, max: 0.05 }, to: 0.1 }, tint: { min: 0x7a6a48, max: 0xa89468 },
   alpha: { from: 0.5, to: 0 },
 });
-const SPARKS = ParticleEmitter.define({
+export const SPARKS = ParticleEmitter.define({
   texture: '_white', layer: GLOW, flat: true, angleXY: { min: 0, max: TAU }, speed: { min: 40, max: 170 }, gravity: 320,
   lifespan: { min: 80, max: 240 }, scale: { min: 0.12, max: 0.25 }, tint: { min: 0xffb040, max: 0xfff0c0 }, alpha: { from: 1, to: 0 },
 });
-const CHIPS = ParticleEmitter.define({
+export const CHIPS = ParticleEmitter.define({
   texture: '_white', angleXY: { min: 0, max: TAU }, speed: { min: 15, max: 90 }, vz: { min: 30, max: 130 }, gravity: 620,
   lifespan: { min: 300, max: 600 }, scale: { min: 0.12, max: 0.35 }, tint: { min: 0x6e685c, max: 0xb4ab98 },
 });

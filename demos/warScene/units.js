@@ -1,6 +1,6 @@
 // units.js: the soldiers and the vehicles, their weapons and what they cost, as data. After the first Red Alert: riflemen,
-// machine gunners, grenadiers, rocket soldiers and flamethrowers; a carrier, a light and a heavy tank, a titan with two
-// guns, and a rocket launcher. The vehicles are one hull (demos/apcScene's) under five turrets.
+// machine gunners, grenadiers, rocket soldiers and flamethrowers, and who mends people, tanks and buildings; a carrier, a light
+// and a heavy tank, a titan with two guns, and a rocket launcher. The vehicles are one hull (demos/apcScene's) under five turrets.
 
 /** What everything is paid with. */
 export const GOODS = Object.freeze(['food', 'wood', 'gold', 'oil']);
@@ -14,7 +14,7 @@ export const ARMOR = Object.freeze({ MAN: 0, LIGHT: 1, HEAVY: 2, BASE: 3 });
 export const ARMORS = 4;
 
 /** What a weapon throws; how it is fired is arms.js's. */
-export const ARM = Object.freeze({ GUN: 0, GRENADE: 1, ROCKET: 2, FLAME: 3, SHELL: 4, MISSILE: 5, BOLT: 6, CRUSH: 7 });
+export const ARM = Object.freeze({ GUN: 0, GRENADE: 1, ROCKET: 2, FLAME: 3, SHELL: 4, MISSILE: 5, BOLT: 6, CRUSH: 7, BLOW: 8 });
 /** The share of its damage each arm does to each ARMOR, [man, light, heavy, base]. */
 export const VERSUS = Object.freeze([
   [1, 0.5, 0.16, 0.14], // GUN
@@ -25,6 +25,7 @@ export const VERSUS = Object.freeze([
   [0.7, 0.9, 0.6, 1.5], // MISSILE
   [1.2, 1.2, 1, 0.5], // BOLT
   [1, 0, 0, 0], // CRUSH
+  [1, 0.3, 0.1, 0.3], // BLOW
 ]);
 
 /**
@@ -34,6 +35,8 @@ export const VERSUS = Object.freeze([
 /** By rank (Unit.rank): seconds of fighting it takes, and what its shots do more. */
 export const RANKS = Object.freeze([{ after: 0, hits: 1 }, { after: 34, hits: 1.25 }, { after: 100, hits: 1.6 }]);
 const ranked = (weapon) => ({ ...weapon, ranks: RANKS.map(({ hits }) => ({ ...weapon, damage: weapon.damage * hits })) });
+/** A worker's tool. Near a wall it is nearer than its reach says (soldier.js). */
+const TOOL = ranked({ arm: ARM.BLOW, range: 13, every: 710, damage: 9 });
 const RIFLE = ranked({ arm: ARM.GUN, range: 178, every: 1150, damage: 6.5, sound: 'rifle' });
 const MACHINE_GUN = ranked({ arm: ARM.GUN, range: 214, every: 700, damage: 6.5, sound: 'rifle' });
 const GRENADE = ranked({ arm: ARM.GRENADE, range: 160, every: 2100, damage: 40, area: 22 });
@@ -47,15 +50,20 @@ const LAUNCHER = ranked({ arm: ARM.MISSILE, range: 620, least: 170, every: 7500,
 
 /**
  * The soldiers. `look`: their characters, less the side's name (lpc/<side>-<look>.lpc); `gun`: whose actions they use;
- * `cost` [food, wood, gold, oil] for a squad of `squad`, trained in `train` s; `needs`: the building it takes.
+ * `cost` [food, wood, gold, oil] for a squad of `squad`, trained in `train` s; `needs`: the building it takes. `mends`: who
+ * has no weapon and mends its own: `what` ('men', 'steel' or 'base'), `amount` of health to each of `most` at a time, `every`
+ * ms, `range` px away; and it goes to whoever is hurt within `sight`.
  */
 export const SOLDIERS = Object.freeze([
-  { key: 'worker', name: 'Workers', about: 'Harvest crops, fell trees and dig gold', look: ['workman', 'workwoman'], gun: null, health: 70, speed: 64, squad: 5, cost: [150, 0, 0, 0], train: 9, needs: 'hq' },
+  { key: 'worker', name: 'Workers', about: 'Harvest crops, fell trees and dig gold; and hit with their tools', look: ['workman', 'workwoman'], gun: null, health: 70, speed: 64, weapon: TOOL, squad: 5, cost: [150, 0, 0, 0], train: 9, needs: 'hq' },
   { key: 'rifle', name: 'Riflemen', about: 'Cheap, and good against people', look: ['rifle'], gun: 'm16', health: 130, speed: 60, weapon: RIFLE, squad: 16, cost: [160, 0, 0, 0], train: 8, needs: 'barracks' },
   { key: 'gunner', name: 'Machine guns', about: 'Long bursts that mow a crowd down', look: ['gunner'], gun: 'ak47', health: 150, speed: 52, weapon: MACHINE_GUN, squad: 12, cost: [180, 0, 50, 0], train: 10, needs: 'barracks' },
   { key: 'grenadier', name: 'Grenadiers', about: 'Grenades for crowds and walls', look: ['grenadier'], gun: null, health: 140, speed: 66, weapon: GRENADE, squad: 12, cost: [170, 60, 0, 0], train: 10, needs: 'barracks' },
   { key: 'rocket', name: 'Bazookas', about: 'Bazookas: they eat tanks', look: ['rocket'], gun: 'bazooka', health: 125, speed: 50, weapon: BAZOOKA, squad: 8, cost: [150, 0, 100, 0], train: 11, needs: 'barracks' },
   { key: 'flamer', name: 'Flamers', about: 'Burn people and buildings from close by', look: ['flamer'], gun: 'shotgun', health: 240, speed: 56, weapon: FLAMES, squad: 8, cost: [150, 0, 60, 60], train: 12, needs: 'radar' },
+  { key: 'medic', name: 'Medics', about: 'Heal the wounded round them', look: ['medic'], gun: null, health: 120, speed: 66, mends: { what: 'men', amount: 22, most: 4, every: 2400, range: 95, sight: 260 }, squad: 4, cost: [170, 0, 60, 0], train: 10, needs: 'barracks' },
+  { key: 'mechanic', name: 'Mechanics', about: 'Mend the tanks near them', look: ['mechanic'], gun: null, health: 120, speed: 62, mends: { what: 'steel', amount: 46, most: 1, every: 1420, range: 26, sight: 380 }, squad: 3, cost: [150, 0, 80, 0], train: 10, needs: 'factory' },
+  { key: 'engineer', name: 'Engineers', about: 'Mend the buildings near them', look: ['engineer'], gun: null, health: 120, speed: 62, mends: { what: 'base', amount: 50, most: 1, every: 1420, range: 40, sight: 520 }, squad: 3, cost: [150, 80, 0, 0], train: 10, needs: 'barracks' },
 ]);
 export const WORKER = 0;
 

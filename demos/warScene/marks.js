@@ -23,7 +23,7 @@ const FEW = 90;
 /** Over the fog, and in no light (warScene.js puts the fog's between). */
 export const markLayers = { signs: { zIndex: 5.6, maxItems: 4096, ySort: true } };
 export const markTextures = Object.fromEntries(
-  ['ring_man', 'ring_steel', 'sign_arrow', 'sign_corner', 'sign_flag', 'sign_rank1', 'sign_rank2'].map((name) => [name, `/demos/warScene/img/${name}.png`]),
+  ['ring_man', 'ring_steel', 'sign_arrow', 'sign_corner', 'sign_cross', 'sign_flag', 'sign_rank1', 'sign_rank2'].map((name) => [name, `/demos/warScene/img/${name}.png`]),
 );
 
 /** What makes something: it has a flag, and a bar of how far it is. */

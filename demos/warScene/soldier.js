@@ -9,19 +9,20 @@ import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpc
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
 import { ROLL, barrier, pick } from './aim.js';
-import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
-import { BLUE, RED, SCOUT_LAYER, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
+import { BLUE, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { BUILDINGS } from './buildings.js';
 import { Building } from './base.js';
 import { freeNear, isFree, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
-import { ARM, ARMOR, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
+import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
 import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
 
 const {
-  Camera, Collider, Component, Decal, GameObject, LpcAnimComponent, NeighborAggregates, ParticleEmitter, ShadowCaster, SoundManager,
+  Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, NeighborAggregates, ParticleEmitter, ShadowCaster, SoundManager,
   SpriteRenderer, Transform, rng,
 } = WEED;
 const TAU = Math.PI * 2;
@@ -35,19 +36,23 @@ const RIDING = 4;
 /** What it is seen doing. A worker goes to its work with the tool in its hand. */
 const POSE = Object.freeze({
   NONE: 0, STAND: 1, GO: 2, AIM: 3, SHOOT: 4, CARRY: 5, REAP: 6, CHOP: 7, DIG: 8, GO_REAP: 9, GO_CHOP: 10, GO_DIG: 11,
+  /** Who mends people, tanks or walls, at it. */
+  MEND: 12,
 });
 /** By good (units.js): what one does with it, and how one goes to it. */
 const WORKS = { [FOOD]: POSE.REAP, [WOOD]: POSE.CHOP, [GOLD]: POSE.DIG };
 const TOOLED = { [FOOD]: POSE.GO_REAP, [WOOD]: POSE.GO_CHOP, [GOLD]: POSE.GO_DIG };
 const DEATHS = ['die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
 /** The action of each pose for each kind, [name, loop, whether its pace is that of its legs]. */
-const POSES = SOLDIERS.map(({ gun, key }) => {
+const POSES = SOLDIERS.map(({ gun, key, mends }) => {
   if (key === 'worker') {
     return {
       1: ['idle', true], 2: ['walk', true, 34], 5: ['bag_walk', true, 34], 6: ['reap', true], 7: ['chop', true], 8: ['dig', true],
       9: ['reap_walk', true, 34], 10: ['chop_walk', true, 34], 11: ['dig_walk', true, 34],
     };
   }
+  if (key === 'medic') return { 1: ['idle', true], 2: ['run', true, 88], 12: ['spellcast', false] };
+  if (mends) return { 1: ['idle', true], 2: ['run', true, 88], 12: ['mend', true] };
   if (!gun) return { 1: ['idle', true], 2: ['run', true, 88], 3: ['idle', true], 4: ['throw', false] };
   return { 1: [`${gun}_walk`, true, 0], 2: [`${gun}_run`, true, 88], 3: [`${gun}_aim`, true], 4: [gun === 'shotgun' ? `${gun}_aim` : `${gun}_shoot`, gun === 'shotgun'] };
 });
@@ -101,6 +106,9 @@ const GIB_KICK = 330;
 const TORN = [0.08, 0, 0, 0.3, 1];
 const GIBS_PER_FRAME = 7;
 const LOAD = 30;
+/** A worker's blow lands this long after it starts, ms; and with its tool it reaches over what the grid keeps free of a building, px. */
+const BLOW_LANDS = 320;
+const OVER_WALLS = 32;
 /** What a worker takes at a time, and how often, ms. */
 const TAKES = 6;
 const TAKES_MS = [620, 760, 820, 1000];
@@ -136,6 +144,8 @@ export class Man extends Component {
     depot: Int32Array,
     load: Uint8Array,
     good: Uint8Array,
+    /** Who mends: whom it goes to, -1. */
+    patient: Int32Array,
   };
 }
 
@@ -144,6 +154,11 @@ const chips = (low, high) => ParticleEmitter.define({
   texture: '_white', angleXY: { min: 0, max: TAU }, speed: { min: 8, max: 46 }, vz: { min: 40, max: 120 }, gravity: 520,
   lifespan: { min: 300, max: 560 }, scale: { min: 0.1, max: 0.26 }, tint: { min: low, max: high }, alpha: { from: 1, to: 0 },
 });
+/** What rises from whoever is mended. */
+const CURE = ParticleEmitter.define({
+  texture: 'sign_cross', speed: { min: 0, max: 5 }, vz: { min: 16, max: 26 }, gravity: 0, lifespan: { min: 620, max: 900 },
+  scale: { from: 0.34, to: 0.62 }, tint: 0x7dff6a, alpha: { from: 1, to: 0 },
+});
 const STONE = chips(0x8a8478, 0xffd050);
 const SPLINTERS = chips(0x7a5030, 0xd0a060);
 
@@ -151,6 +166,8 @@ let gibs = 0;
 const _way = new Float64Array(2);
 const _via = new Float64Array(2);
 const _spot = new Float64Array(2);
+const _near = new Int32Array(1024);
+const _hurt = new Int32Array(8);
 
 function setPose(i, pose) {
   if (Man.pose[i] === pose) return;
@@ -182,7 +199,8 @@ class Soldier extends GameObject {
     Man.aside[i] = i % 2 === 0 ? 1 : -1;
     Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.pushX[i] = Man.pushY[i] = Man.stirs[i] = Man.ms[i] = 0;
     Man.coolMs[i] = rng() * 500;
-    Man.node[i] = Man.depot[i] = -1;
+    Man.node[i] = Man.depot[i] = Man.patient[i] = -1;
+    Man.good[i] = WOOD;
     Man.wasX[i] = Man.wasY[i] = 0;
     const size = 0.57 + rng() * 0.06;
     Man.size[i] = size;
@@ -220,7 +238,9 @@ class Soldier extends GameObject {
   }
 
   static onAnimationEnd(i) {
-    if (Man.act[i] === READY && Man.pose[i] === POSE.SHOOT) setPose(i, POSE.AIM);
+    if (Man.act[i] !== READY) return;
+    if (Man.pose[i] === POSE.SHOOT) setPose(i, POSE.AIM);
+    else if (Man.pose[i] === POSE.MEND) setPose(i, POSE.STAND);
   }
 
   static tickAll(list, count, dtRatio) {
@@ -365,6 +385,9 @@ function heed(i) {
   // At once, but not ten thousand in one frame.
   Man.sinceMs[i] = THINK_MS * (0.45 + rng() * 0.55);
   const gathers = Unit.order[i] === ORDER.GATHER && Unit.kind[i] === WORKER;
+  Man.patient[i] = -1;
+  // With nothing to fight with it goes where the others do.
+  if (Unit.order[i] === ORDER.ATTACK && !SOLDIERS[Unit.kind[i]].weapon) Unit.order[i] = ORDER.HUNT;
   if (!gathers) {
     if (Unit.order[i] === ORDER.GATHER) Unit.order[i] = ORDER.MOVE;
     letGo(i);
@@ -402,7 +425,8 @@ function think(i, ms) {
     return;
   }
   if (Unit.rank[i] === 2 && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + ms * 0.0025);
-  const { weapon } = SOLDIERS[kind];
+  const { mends, weapon } = SOLDIERS[kind];
+  if (mends && order !== ORDER.MOVE && tend(i, x, y, side, order, mends)) return;
   let target = Unit.target[i];
   if (!weapon || order === ORDER.MOVE) target = -1;
   else if (order === ORDER.ATTACK) {
@@ -421,19 +445,23 @@ function think(i, ms) {
     if (target >= 0 && order === ORDER.GUARD && gapTo(target, x, y) > weapon.range
       && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > LEASH * LEASH) target = -1;
   }
+  // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
+  const reaches = target >= 0 && gapOf(target, x, y, weapon) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0);
   Unit.target[i] = target;
+  const tool = kind === WORKER;
   if (target >= 0) {
-    // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
-    if (gapTo(target, x, y) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0)) {
+    if (reaches) {
       if (Man.barred[i] > 1 && order !== ORDER.HOLD && findLine(i, x, y, target, weapon)) return;
+      if (tool && Man.fights[i] === 0) Man.coolMs[i] = BLOW_LANDS;
       Man.fights[i] = 1;
       stand(i);
       LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - y, Transform.x[target] - x));
-      if (Man.pose[i] !== POSE.SHOOT) setPose(i, POSE.AIM);
+      if (tool) setPose(i, WORKS[Man.good[i]]);
+      else if (Man.pose[i] !== POSE.SHOOT) setPose(i, POSE.AIM);
       return;
     }
     Man.fights[i] = 0;
-    goNear(i, Transform.x[target], Transform.y[target]);
+    goNear(i, Transform.x[target], Transform.y[target], tool ? TOOLED[Man.good[i]] : POSE.GO);
     getsOn(i, x, y);
     return;
   }
@@ -459,7 +487,7 @@ function think(i, ms) {
     Unit.goalY[i] = y;
     return;
   }
-  goTo(i, Unit.goalX[i], Unit.goalY[i], Unit.viaX[i], Unit.viaY[i], Man.load[i] > 0 ? POSE.CARRY : POSE.GO);
+  goTo(i, Unit.goalX[i], Unit.goalY[i], Unit.viaX[i], Unit.viaY[i], Man.load[i] > 0 ? POSE.CARRY : tool && order !== ORDER.MOVE ? TOOLED[Man.good[i]] : POSE.GO);
   // Somebody has its place, or the way is full: near enough is there.
   if (!getsOn(i, x, y) && Man.still[i] > 5 && d2 < 170 * 170) {
     Unit.goalX[i] = x;
@@ -514,9 +542,120 @@ function findLine(i, x, y, target, weapon) {
 }
 
 /** Sets off for somebody or something at (x, y) that other people go to as well: by a field they share. */
-function goNear(i, x, y) {
+function goNear(i, x, y, pose = POSE.GO) {
   viaNear(x, y, _via);
-  return goTo(i, x, y, _via[0], _via[1]);
+  return goTo(i, x, y, _via[0], _via[1], pose);
+}
+
+/** From (x, y) to `target` for one with `weapon`, px: to a building's own wall for a tool, not to the circle others aim at. */
+function gapOf(target, x, y, weapon) {
+  if (weapon.arm !== ARM.BLOW || Unit.armor[target] !== ARMOR.BASE) return gapTo(target, x, y);
+  return Math.max(0, gapToBase(target, x, y) - OVER_WALLS);
+}
+function gapToBase(target, x, y) {
+  const { wide, deep } = BUILDINGS[Unit.kind[target] - FIRST_BUILDING];
+  const dx = Math.max(0, Math.abs(Transform.x[target] - x) - wide / 2);
+  const dy = Math.max(0, Math.abs(Transform.y[target] - y) - deep / 2);
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+// ---- it mends ----
+
+/** Whoever mends does not walk up to an enemy it sees this near, px. */
+const LOOKOUT = { arm: ARM.GUN, range: 0 };
+const WARY = 215;
+
+/**
+ * Its own round (x, y) that are hurt, `reach` px away at most, of the kind `what`: the worst `most` of them into _hurt.
+ * Returns how many.
+ */
+function hurtNear(i, side, x, y, what, reach, most) {
+  let n = 0;
+  const add = (j) => {
+    if (j === i || Unit.alive[j] !== 1 || Unit.side[j] !== side) return;
+    const share = Unit.health[j] / Unit.full[j];
+    if (share > 0.985) return;
+    let k = n < most ? n++ : most;
+    for (; k > 0 && Unit.health[_hurt[k - 1]] / Unit.full[_hurt[k - 1]] > share; k--) if (k < most) _hurt[k] = _hurt[k - 1];
+    if (k < most) _hurt[k] = j;
+  };
+  if (what === 'men') {
+    const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, MEN_MASK[side], QUERY_BIT));
+    for (let k = 0; k < count; k++) add(_near[k]);
+    return n;
+  }
+  const all = (what === 'steel' ? ROLL.vehicles : ROLL.buildings).getAllActive();
+  for (let k = 0; k < all.length; k++) {
+    const j = all[k];
+    if ((what === 'steel' ? gapTo(j, x, y) : gapToBase(j, x, y)) <= reach) add(j);
+  }
+  return n;
+}
+
+/** A medic, a mechanic or an engineer: mends whoever is hurt round it, and goes to who is farther. False when it has nobody. */
+function tend(i, x, y, side, order, mends) {
+  const { what, amount, most, every, range, sight } = mends;
+  const wary = order !== ORDER.GUARD && pick(x, y, side, LOOKOUT, WARY) >= 0;
+  const passes = order === ORDER.HUNT && !wary;
+  if (Man.coolMs[i] <= 0) {
+    const n = hurtNear(i, side, x, y, what, range, most);
+    for (let k = 0; k < n; k++) cure(_hurt[k], amount, what);
+    if (n > 0) {
+      Man.coolMs[i] = every;
+      Man.patient[i] = -1;
+      if (!passes) {
+        stand(i);
+        LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[_hurt[0]] - y, Transform.x[_hurt[0]] - x));
+        setPose(i, POSE.MEND);
+        return true;
+      }
+    } else if (Man.pose[i] === POSE.MEND) setPose(i, POSE.STAND);
+  } else if (Man.pose[i] === POSE.MEND) return true;
+  if (passes) return false;
+  if (order !== ORDER.HOLD) {
+    let patient = Man.patient[i];
+    if (patient >= 0 && (Unit.alive[patient] !== 1 || Unit.health[patient] >= Unit.full[patient] * 0.985)) patient = -1;
+    // The wide look, now and then; and never far from its place.
+    if (patient < 0 && rng() < 0.3) {
+      const n = hurtNear(i, side, x, y, what, sight, 1);
+      if (n > 0 && (Transform.x[_hurt[0]] - Unit.goalX[i]) ** 2 + (Transform.y[_hurt[0]] - Unit.goalY[i]) ** 2 < (sight * 1.3) ** 2) patient = _hurt[0];
+    }
+    Man.patient[i] = patient;
+    if (patient >= 0) {
+      let toX = Transform.x[patient];
+      let toY = Transform.y[patient];
+      if (what === 'base') {
+        // To its nearest side.
+        const { wide, deep } = BUILDINGS[Unit.kind[patient] - FIRST_BUILDING];
+        toX = Math.max(toX - wide / 2 - 14, Math.min(toX + wide / 2 + 14, x));
+        toY = Math.max(toY - deep / 2 - 14, Math.min(toY + deep / 2 + 14, y));
+        if (freeNear(toX, toY, _spot, 4)) [toX, toY] = _spot;
+      }
+      const d = goNear(i, toX, toY);
+      if (getsOn(i, x, y) || Man.still[i] < 12) {
+        if (d < 8) stand(i);
+        return true;
+      }
+      Man.patient[i] = -1;
+    }
+  }
+  if (!wary) return false;
+  stand(i);
+  setPose(i, POSE.STAND);
+  return true;
+}
+
+/** Gives `j` some of its health back. */
+function cure(j, amount, what) {
+  Unit.health[j] = Math.min(Unit.full[j], Unit.health[j] + amount);
+  const x = Transform.x[j];
+  const y = Transform.y[j];
+  if (!watched(x, y)) return;
+  const wide = what === 'men' ? 6 : 34;
+  ParticleEmitter.emitPreset(CURE, x + (rng() - 0.5) * wide, y + 2, what === 'men' ? 30 : 34 + rng() * 14, 1);
+  if (what === 'men') return;
+  ParticleEmitter.emitPreset(SPARKS, x + (rng() - 0.5) * wide * 1.4, y - 8 - rng() * 14, 0, 3);
+  if (rng() < 0.4) SoundManager.play('metal', x, y);
 }
 
 /** Whether it moved since its last thought. One that does not for a while tries the field, and the other side. */
@@ -623,6 +762,12 @@ function attack(i, ms) {
     return;
   }
   Man.coolMs[i] -= ms;
+  if (weapon.arm === ARM.BLOW) {
+    if (Man.coolMs[i] > 0) return;
+    Man.coolMs[i] += weapon.every;
+    strike(i, target, weapon);
+    return;
+  }
   if (weapon.arm === ARM.FLAME) {
     const burns = Man.coolMs[i] <= 0;
     if (burns) {
@@ -647,6 +792,24 @@ function attack(i, ms) {
   learn(i, weapon.every);
   LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - Transform.y[i], Transform.x[target] - Transform.x[i]));
   setPose(i, POSE.SHOOT);
+}
+
+/** A worker's tool comes down on `target`. */
+function strike(i, target, weapon) {
+  const x = Transform.x[target];
+  const y = Transform.y[target];
+  const dx = x - Transform.x[i];
+  const dy = y - Transform.y[i];
+  const d = Math.sqrt(dx * dx + dy * dy) || 1;
+  hurt(target, weapon.damage * (0.8 + rng() * 0.4), ARM.BLOW, (dx / d) * 34, (dy / d) * 34, CAUSE.SHOT);
+  learn(i, weapon.every);
+  const hx = Transform.x[i] + (dx / d) * 14;
+  const hy = Transform.y[i] + (dy / d) * 12;
+  if (!watched(hx, hy)) return;
+  const armor = Unit.armor[target];
+  if (armor === ARMOR.MAN) bleed(x, y, 15, dx / d, dy / d, 24 + Math.floor(rng() * 40));
+  else ParticleEmitter.emitPreset(armor === ARMOR.BASE ? CHIPS : SPARKS, hx, hy, 12, 4);
+  if (rng() < 0.5) SoundManager.play(armor === ARMOR.MAN ? 'chop' : armor === ARMOR.BASE ? 'dig' : 'metal', x, y);
 }
 
 const GUN_HEIGHT = 18;

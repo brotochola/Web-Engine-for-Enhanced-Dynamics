@@ -15,7 +15,7 @@
 import { ROLL } from './aim.js';
 import { BaseState } from './base.js';
 import { BUILDINGS } from './buildings.js';
-import { command, isFighter, muster } from './commander.js';
+import { command, isArmed, isFighter, muster } from './commander.js';
 import { WORLD_H, WORLD_W } from './params.js';
 import { Fog, shown } from './fog.js';
 import { ARMY } from './soldier.js';
@@ -397,7 +397,7 @@ export class Controls {
       if (Unit.chosen[own] === 1 && seated(own) > 0) return { does: 'open', aim: own };
     }
     const foe = this.at(x, y, 1 - side);
-    if (foe >= 0 && this.units.some(isFighter)) return { does: 'attack', aim: foe };
+    if (foe >= 0 && this.units.some(isArmed)) return { does: 'attack', aim: foe };
     if (this.units.some((i) => Unit.kind[i] === WORKER)) {
       const node = this.nodeAt(x, y);
       if (node >= 0) return { does: 'gather', aim: node };
@@ -429,7 +429,7 @@ export class Controls {
     const fighters = this.units.filter(isFighter);
     const workers = this.units.filter((i) => Unit.kind[i] === WORKER);
     if (does === 'attack') {
-      command(fighters, ORDER.ATTACK, Transform.x[aim], Transform.y[aim] + (Unit.kind[aim] >= FIRST_BUILDING ? 60 : 0), aim);
+      command(this.units, ORDER.ATTACK, Transform.x[aim], Transform.y[aim] + (Unit.kind[aim] >= FIRST_BUILDING ? 60 : 0), aim);
       hud.mark(Transform.x[aim], Transform.y[aim], 'attack');
     } else if (does === 'gather') {
       // Each to a patch of its own round there.
