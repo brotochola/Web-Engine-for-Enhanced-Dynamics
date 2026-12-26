@@ -8,13 +8,15 @@
 // - the slot goes back before Pixi takes the queue: the worker packs twice meanwhile, none held;
 // - the order rule: no maps from rows newer than the queue frame drawn, whatever the lag; a camera jump draws the maps
 //   again after the sprites from the copy kept of the slot, without a take;
-// - N-726: a renderer slower than pre-render, a queue frame always out past the one it draws, draws its maps every frame.
+// - N-726: a renderer slower than pre-render, a queue frame always out past the one it draws, draws its maps every frame,
+//   and at lighting.updateInterval 2 every second one, a camera jump included.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Collider } from '../../src/components/collider.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { Transform } from '../../src/components/transform.js';
+import { LightingControl } from '../../src/core/lightingControl.js';
 import { Query } from '../../src/core/query.js';
 import { lightDataTextureFloatCount } from '../../src/util/utils.js';
 import {
@@ -404,5 +406,44 @@ test('N-726: a renderer slower than pre-render, two queue frames packed past the
     assert.equal(lighting.packsHeld - heldBefore, 0, 'none skipped for a slot Pixi held');
   } finally {
     w.close();
+  }
+});
+
+test('N-726: at lighting.updateInterval 2, a camera jump under a renderer slower than pre-render: its maps on the next frame, and every second one from then on', async () => {
+  // The jump forces a frame of both halves, which asks the worker for a pack out of turn: from there the newest slot is a
+  // frame too new at every maps' frame, and refusing it forced the next one, for as long as the renderer was slower.
+  for (const jumpAt of [13, 14]) {
+    const w = await shadowSceneWorkers();
+    const { lighting } = w;
+    try {
+      LightingControl.updateInterval = 2;
+      const camera = (k) => sceneCamera(k, k >= jumpAt ? 400 : 0);
+      const publish = (k) => {
+        w.publish(k, { camera: camera(k) });
+        stepLightingFree(lighting);
+      };
+      const R = w.publish(0);
+      stepLightingFree(lighting);
+      publish(1);
+      let takes = R;
+      const { px, frame } = await pixiFrames(w, () => takes, (f) => camera(f - R));
+      px.lighting.lightingRT = {};
+      let rows = 0; // the queue frame the maps on the screen were made from
+      const maps = [];
+      for (let k = 1; k <= 26; k++) {
+        publish(k + 1);
+        takes = R + k;
+        const drawn = frame(R + k - 1).filter((e) => e.step.startsWith('maps'));
+        if (drawn.length > 0) {
+          rows = drawn[drawn.length - 1].rows;
+          maps.push(k);
+        }
+        if (k > jumpAt) assert.ok(rows >= R + jumpAt, `jump at ${jumpAt}, frame ${k}: maps from rows ${rows - R}, before the jump`);
+      }
+      const after = maps.filter((k) => k > jumpAt);
+      for (let i = 1; i < after.length; i++) assert.equal(after[i] - after[i - 1], 2, `maps every second frame: ${after}`);
+    } finally {
+      w.close();
+    }
   }
 });
