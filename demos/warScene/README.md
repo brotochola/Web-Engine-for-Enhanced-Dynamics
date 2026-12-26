@@ -112,12 +112,19 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 ## How the rest goes
 
 - **No physics engine.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go
-  straight, so an army keeps its ranks. They keep apart by the boids' separation, as in
-  [Hold the Barn](../towerDefenseScene/README.md).
+  straight, so an army keeps its ranks, and round whatever is just ahead (`nav.js`, `wayTo`). Whoever chases somebody, digs or
+  goes to a vehicle shares the field of its 256 px square: the navigation keeps 64, and an army's would be thrown away.
+- **They keep apart by the boids' separation**, but nobody is carried by it: a walker steps aside at most at 0.42 of its pace,
+  slows down behind somebody and never walks backwards; one that stands makes room only for who is on top of it. Before, in a
+  battle of 16 000, a walker turned sharply in 24 % of the tenths of a second and went backwards in 12 %; now, 5 % and 5 %.
 - **Bullets are settled as they are fired:** a die says whether one hits, and a tracer is drawn to where it went. A rank fires
   over the shoulders of the one before it. Shells, rockets, grenades and missiles fly.
 - **The page thinks for both sides** (`commander.js`): it writes an order into the units' own columns and each unit takes it at
   its next tick, so nothing is sent.
+
+- **Nothing is drawn by the page over the world.** The health bars, the rings, the goals and the marks of the orders are sprites
+  that hang from their unit or stand on the land (`marks.js`), and the fog is a layer with a shader. On a canvas of the page they
+  ran ahead of the soldiers as the view moved: the renderer is a frame or two behind the page.
 
 ## The page's parameters
 
@@ -138,7 +145,8 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
 | `arms.js` | the weapons, the blasts and the fires |
 | `nav.js` | the way there |
 | `commander.js`, `rival.js` | a side's head, and the machine's |
-| `controls.js`, `hud.js`, `marks.js` | the player's hands, the page's side, the rings |
+| `controls.js`, `hud.js` | the player's hands, and the page's side, in HTML |
+| `marks.js` | the rings, the health bars, the goals and the orders' marks, as sprites |
 | `river.js`, `fog.js` | the water and its crossings; who sees what |
 | `missions.js` | the campaign, as data, and what runs a mission |
 | `index.html`, `play.js` | the game's own page |
@@ -152,5 +160,6 @@ the files.
 
 The APC is the owner's (Facundo Saiegh's), painted in two colours; the other turrets were drawn over it by a script. The people come from
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
-maps and flattened by `tools/flatten_lpc.py`. The buildings, the gold and the title were drawn by Gemini; the bridge and the water, by scripts. `sounds/` was made with a script. The farm, the crops, the
+maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe in their hands (LPC's; the files
+credit them). The buildings, the gold and the title were drawn by Gemini; the bridge and the water, by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.
