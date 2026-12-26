@@ -10,6 +10,7 @@
 //   ?speed=<s>         the scene's clock, times this (0.1 to 4); ?hour=<h> (default 10); ?day=<minutes> a day lasts (default 12)
 //   ?rich=1            plenty of everything at the start; ?seed=<n> another map
 //   ?bias=<b>          how soft the small copies (mip levels) things are drawn from when far: 0 the GPU's own, -1 the sharpest
+//   ?fog=0             no fog of war (a battle has none)
 //   ?zoom=<z>          how near a battle is looked at as it starts
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
@@ -49,6 +50,8 @@ export const START_HOUR = numberParam('hour', 10, 0, 24);
 export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
 export const ZOOM = numberParam('zoom', 0, 0, 2.6);
 export const MIP_BIAS = numberParam('bias', -0.5, -2, 1);
+/** ?fog=0: everything is seen. */
+export const FOG = param('fog') !== '0';
 export const SEED = Math.round(numberParam('seed', 1996, 1, 1e9));
 /** Trees of the first world, and the branches one has at most: each is a decoration, as the plants and the grass are. */
 export const TREES = 760;

@@ -2,6 +2,7 @@
 // weapon can hurt. There are few of the last two, so they are looked through one by one.
 
 import { BUILDINGS } from './buildings.js';
+import { sees } from './fog.js';
 import { MOST_STEEL, NAMED, Watch, scoutFor, steelNear } from './scouts.js';
 import { Unit, gapTo } from './unit.js';
 import { ARMOR, FIRST_BUILDING, MOST_REACH, VERSUS } from './units.js';
@@ -22,7 +23,9 @@ export function pick(x, y, side, weapon, sight) {
   let least = Infinity;
   const far = sight > MOST_REACH + 60;
   if (far) {
+    // It reaches farther than it sees: somebody else has to see for it.
     best = manInReach(x, y, sight, side, nearest);
+    if (best >= 0 && !sees(side, Transform.x[best], Transform.y[best])) best = -1;
     // Long arms look for what does not run first.
     if (best >= 0) least = (gapTo(best, x, y) * 1.6) / vs[ARMOR.MAN];
   } else {
@@ -56,7 +59,7 @@ export function pick(x, y, side, weapon, sight) {
     const dy = Transform.y[j] - y;
     const reach = sight + Unit.radius[j];
     const d2 = dx * dx + dy * dy;
-    if (d2 > reach * reach || Unit.alive[j] !== 1 || Unit.side[j] === side) continue;
+    if (d2 > reach * reach || Unit.alive[j] !== 1 || Unit.side[j] === side || (far && !sees(side, Transform.x[j], Transform.y[j]))) continue;
     const d = Math.sqrt(d2) - Unit.radius[j];
     if (d < nearest) continue;
     const armor = Unit.armor[j];

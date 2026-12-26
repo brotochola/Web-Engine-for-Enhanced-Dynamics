@@ -9,6 +9,7 @@ import { regrow } from './map.js';
 import { FLOOR_Y, WORLD_H, WORLD_W } from './params.js';
 import { MOST_STEEL, Posting, SHOWS, Watch } from './scouts.js';
 import { Unit } from './unit.js';
+import { lookRound } from './fog.js';
 import { ARM, FOOD } from './units.js';
 import { Nodes, ORDERS, War, playing } from './war.js';
 
@@ -79,6 +80,7 @@ export class Director extends GameObject {
     }
     Watch.steelCount[0] = count[0];
     Watch.steelCount[1] = count[1];
+    lookRound(this.posting.seen, MOST_STEEL);
   }
 
   grow(ms) {

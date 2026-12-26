@@ -1,6 +1,7 @@
 // base.js: the buildings: they go up, burn, fall, and some shoot; the pumps bring the oil up. The page decides what is built and
 // where (commander.js); each stands for itself here.
 
+import { Fog, shown, watched } from './fog.js';
 import { feedFire } from '../mistyFieldScene/mist.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
@@ -40,6 +41,8 @@ export class BaseState extends Component {
     rallyY: Float32Array,
     /** The node its workers go to, -1. */
     rallyNode: Int32Array,
+    /** 1: the player has seen it: it stays on the map till seen gone. */
+    known: Uint8Array,
   };
 }
 const is = (i) => BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
@@ -63,6 +66,8 @@ export class Building extends GameObject {
     BaseState.rallyX[i] = Transform.x[i];
     BaseState.rallyY[i] = Transform.y[i] + b.deep * 0.5 + 70;
     BaseState.rallyNode[i] = -1;
+    BaseState.known[i] = side === Fog.mine[0] ? 1 : 0;
+    SpriteRenderer.setVisible(i, BaseState.known[i] === 1);
     if (node >= 0) Nodes.entity[node] = i;
     SpriteRenderer.setSprite(i, `${b.key}_${SIDE_NAMES[side]}`);
     SpriteRenderer.setAnchor(i, 0.5, (b.size[1] - b.rise) / b.size[1]);
@@ -106,11 +111,16 @@ export class Building extends GameObject {
         SpriteRenderer.setTint(i, (Unit.flashMs[i] -= ms) > 0 ? 0xffd8cc : 0xffffff);
       }
       BaseState.ms[i] += ms;
+      if (BaseState.known[i] === 0 && shown(Transform.x[i], Transform.y[i])) {
+        BaseState.known[i] = 1;
+        SpriteRenderer.setVisible(i, true);
+        if (BaseState.turret[i] >= 0) SpriteRenderer.setVisible(BaseState.turret[i], true);
+      }
       if (BaseState.up[i] === 0) {
         rise(i, b);
         continue;
       }
-      LightEmitter.brightness[i] = Sun.nightFactor > BaseState.lampAt[i] ? 0.8 : 0;
+      LightEmitter.brightness[i] = BaseState.known[i] === 1 && Sun.nightFactor > BaseState.lampAt[i] ? 0.8 : 0;
       smoke(i, b);
       if (!go) continue;
       if (b.pumps && Math.floor(BaseState.ms[i] / 1000) !== Math.floor((BaseState.ms[i] - ms) / 1000)) {
@@ -164,7 +174,7 @@ function rise(i, b) {
   SpriteRenderer.setScaleY(i, b.scale * Math.max(0.05, eased * (1 + 0.06 * Math.sin(part * Math.PI))));
   const x = Transform.x[i];
   const y = Transform.y[i];
-  if (rng() < 0.5 && Camera.isOnScreen(x, y, 200)) {
+  if (rng() < 0.5 && watched(x, y, 200)) {
     ParticleEmitter.withScaleFactor(1.3).emitPreset(ROCKET_SMOKE, x + (rng() - 0.5) * b.wide * 1.1, y + (rng() - 0.3) * b.deep, 4, 2, 0, -0.4);
   }
   if (part < 1) return;
@@ -179,6 +189,7 @@ function mount(i, b) {
   });
   if (!turret) return;
   BaseState.turret[i] = turret.index;
+  SpriteRenderer.setVisible(turret.index, BaseState.known[i] === 1);
   // On the roof: the turret's own picture stands 29 px over its point already.
   Transform.setZ(turret.index, b.muzzle[1] - 29);
 }
@@ -189,7 +200,7 @@ function smoke(i, b) {
   const y = Transform.y[i];
   const worn = Unit.health[i] / Unit.full[i];
   if (b.key !== 'power' && worn > 0.62) return;
-  if (rng() > 0.12 || !Camera.isOnScreen(x, y, 220)) return;
+  if (rng() > 0.12 || !watched(x, y, 220)) return;
   if (b.key === 'power') {
     const tower = rng() < 0.5 ? -4 : 38;
     ParticleEmitter.withScaleFactor(1.4).emitPreset(ROCKET_SMOKE, x + tower + (rng() - 0.5) * 12, y, 158, 1, 0.25, -0.2);
@@ -276,7 +287,7 @@ function fall(i, b) {
   setFire(x, y, b.wide * 0.32, 0, 9000, side);
   flatten(x, y, b.wide * 0.7, true);
   SoundManager.play('explosion', x, y);
-  if (Camera.isOnScreen(x, y, 300)) Camera.shake(9, 500);
+  if (watched(x, y, 300)) Camera.shake(9, 500);
   GameObject.despawn(i);
 }
 export { RUBBLE };

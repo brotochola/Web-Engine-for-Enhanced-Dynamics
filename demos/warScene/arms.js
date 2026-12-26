@@ -4,6 +4,7 @@
 // Bullets are settled as they are fired: a die says whether it hits, and a tracer is drawn to where it went. So a rank fires
 // over the shoulders of the one before it, as in the games this one comes from.
 
+import { watched } from './fog.js';
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { feedFire } from '../mistyFieldScene/mist.js';
 import { flatten } from '../survivorsScene/crops.js';
@@ -84,7 +85,7 @@ export function shoot(x, y, z, target, weapon, aim) {
   const lx = ex - x;
   const ly = ey - ez * HEIGHT_Y - sy;
   const length = Math.sqrt(lx * lx + ly * ly) || 1;
-  if (Camera.isOnScreen(x, y, 120) || Camera.isOnScreen(tx, ty, 120)) {
+  if (watched(x, y, 120) || watched(tx, ty, 120)) {
     ParticleEmitter.withSpeedFactor((length * 1000) / TRACER_MS).emitPreset(TRACER, x, sy, 0, 1, lx / length, ly / length);
     const share = crowdShare();
     if (rng() < share) Flash.spawnPreset(MUZZLE, x, y, z);
@@ -125,7 +126,7 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
     budgetUntil = now + 100;
     budget = PARTICLE_BUDGET;
   }
-  const seen = Camera.isOnScreen(x, y, radius * 5);
+  const seen = watched(x, y, radius * 5);
   if (seen) {
     const wanted = Math.round(BLAST_PARTICLES * Math.min(4, (radius / 20) ** 1.4));
     const particles = Math.max(70, Math.min(wanted, budget));
@@ -231,7 +232,7 @@ export class Shot extends GameObject {
 function trail(i, s) {
   const x = Transform.x[i];
   const y = Transform.y[i];
-  if (!Camera.isOnScreen(x, y, 200)) return;
+  if (!watched(x, y, 200)) return;
   const c = Math.cos(Transform.rotation[i]);
   const n = Math.sin(Transform.rotation[i]);
   ParticleEmitter.emitPreset(ROCKET_FLAME, x - c * 7, y - n * 4, Transform.z[i], 1, -c, -n);
@@ -293,7 +294,7 @@ const CANNON_SMOKE = ParticleEmitter.define({
 });
 const CANNON_FLASH = Flash.define({ lifespan: 60, color: 0xffb040, radius: 260, glow: 0.12, elevation: 30 });
 export function cannonFire(x, y, z, dx, dy, big = 1) {
-  if (!Camera.isOnScreen(x, y, 160)) return;
+  if (!watched(x, y, 160)) return;
   ParticleEmitter.withScaleFactor(1.6 * big).emitPreset(MUZZLE_FIRE, x, y, z, 6, dx, dy);
   ParticleEmitter.withScaleFactor(big).emitPreset(CANNON_SMOKE, x, y, z, 5, dx, dy);
   Flash.spawnPreset(CANNON_FLASH, x, y, z);
@@ -311,7 +312,7 @@ export function flame(x, y, z, target, weapon, side, burns) {
   uy /= d;
   const nx = x + ux * 13;
   const ny = y + uy * 9;
-  if (Camera.isOnScreen(x, y, 120)) {
+  if (watched(x, y, 120)) {
     ParticleEmitter.withSpeedFactor(0.8).emitPreset(JET_CORE, nx, ny, z, 1, ux, uy);
     ParticleEmitter.withSpeedFactor(0.8).emitPreset(JET, nx, ny, z, 2, ux, uy);
     if (rng() < 0.12) ParticleEmitter.emitPreset(JET_LIGHT, nx, ny, z, 1, ux, uy);
@@ -382,7 +383,7 @@ function burn(i, ms) {
   LightEmitter.brightness[i] = strength * (0.75 + Math.sin(t * 11) * 0.1 + Math.sin(t * 27) * 0.05);
   if ((FireState.feedMs[i] -= ms) <= 0) {
     FireState.feedMs[i] = FEED_MS;
-    if (rng() < strength && Camera.isOnScreen(x, y, 150)) feedFire(x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 6, 0.15);
+    if (rng() < strength && watched(x, y, 150)) feedFire(x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 6, 0.15);
   }
   const { damage } = { damage: FireState.damage[i] };
   if (damage <= 0 || (FireState.hurtMs[i] -= ms) > 0) return;

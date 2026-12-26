@@ -15,13 +15,14 @@ import { BUILDINGS, POWERS, building } from './buildings.js';
 import { Commander, slots } from './commander.js';
 import { Controls } from './controls.js';
 import { Director } from './director.js';
+import { Fog } from './fog.js';
 import { Hud, PAGES } from './hud.js';
 import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } from './map.js';
 import { RINGS, Ring } from './marks.js';
 import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
@@ -110,7 +111,7 @@ export class WarScene extends Scene {
     },
   };
 
-  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Crops, Crops.schema]];
+  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [Crops, Crops.schema]];
 
   static entities = [
     [Director, 1],
@@ -190,7 +191,7 @@ export class WarScene extends Scene {
   _raf = 0;
   _won = false;
   _why = '';
-  _picks = { side: SIDE, level: LEVEL, army: ARMY_SIZE, size: SIZE };
+  _picks = { side: SIDE, level: LEVEL, army: ARMY_SIZE, size: SIZE, fog: FOG ? 1 : 0 };
 
   /** What the next click does: { build }, { power }, or null. */
   holding = null;
@@ -278,6 +279,10 @@ export class WarScene extends Scene {
     this.head = this.heads[side];
     this.hud.dress(side);
     War.battle[0] = battle ? 1 : 0;
+    Fog.mine[0] = side;
+    Fog.seen.fill(0);
+    Fog.on[0] = battle ? 0 : this._picks.fog;
+    this.hud.fog.reset();
     this.rivals = [new Rival(this.heads[1 - side], level)];
     if (BOT || forever) this.rivals.push(new Rival(this.head, 1));
     if (battle) this.drawUp(army, forever ? 240 : 560, forever ? 1000 : 1);
@@ -403,7 +408,7 @@ export class WarScene extends Scene {
     hud.draw({ units: controls.units, building: controls.building, box: controls.box, hover: controls.hover, side: head.side });
     if (now - this._mapAt > 160) {
       this._mapAt = now;
-      hud.drawMap(head.side, War.battle[0] === 1 || head.has('radar'));
+      hud.drawMap(head.side);
       this.hear(now);
     }
   }
@@ -692,6 +697,7 @@ export class WarScene extends Scene {
 
   again() {
     War.phase[0] = PHASE.TITLE;
+    Fog.on[0] = 0;
     this._overAt = 0;
     this.reset();
     this.controls.view.zoom = this.controls.want.zoom = 0.8;

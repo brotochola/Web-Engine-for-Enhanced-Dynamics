@@ -12,9 +12,9 @@ import { MOST_REACH } from './units.js';
 const { Collider, GameObject, NeighborAggregates, SharedResource, Transform } = WEED;
 
 export const SCOUT_CELL = 80;
-const COLUMNS = Math.ceil(WORLD_W / SCOUT_CELL);
-const ROWS = Math.ceil(WORLD_H / SCOUT_CELL);
-const CELLS = COLUMNS * ROWS;
+export const COLUMNS = Math.ceil(WORLD_W / SCOUT_CELL);
+export const ROWS = Math.ceil(WORLD_H / SCOUT_CELL);
+export const CELLS = COLUMNS * ROWS;
 /** Scouts a side has. */
 export const SCOUTS = 2400;
 /** How many enemies each names. */
@@ -57,7 +57,7 @@ export class Scout extends GameObject {
 
 const columnOf = (x) => Math.min(COLUMNS - 1, Math.max(0, (x / SCOUT_CELL) | 0));
 const rowOf = (y) => Math.min(ROWS - 1, Math.max(0, (y / SCOUT_CELL) | 0));
-const cellOf = (x, y) => rowOf(y) * COLUMNS + columnOf(x);
+export const cellOf = (x, y) => rowOf(y) * COLUMNS + columnOf(x);
 
 /** One of `side` stands at (x, y). */
 export function mark(side, x, y) {

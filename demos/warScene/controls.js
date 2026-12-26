@@ -16,6 +16,7 @@ import { BaseState } from './base.js';
 import { BUILDINGS } from './buildings.js';
 import { command, isFighter, muster } from './commander.js';
 import { WORLD_H, WORLD_W } from './params.js';
+import { Fog, shown } from './fog.js';
 import { ARMY } from './soldier.js';
 import { choose } from './marks.js';
 import { ORDER, Unit } from './unit.js';
@@ -179,6 +180,7 @@ export class Controls {
 
   /** The unit or building under (x, y) of world, the nearest in front; `side` its side. -1 for none. */
   at(x, y, side) {
+    const hides = side !== Fog.mine[0];
     let best = -1;
     let least = Infinity;
     const grace = Math.min(10, 5 / Camera.zoom);
@@ -186,7 +188,7 @@ export class Controls {
       if (Unit.alive[i] !== 1) continue;
       const dx = Math.abs(Transform.x[i] - x);
       const dy = Transform.y[i] - y;
-      if (dx > 9 + grace || dy < -5 - grace || dy > 32 + grace) continue;
+      if (dx > 9 + grace || dy < -5 - grace || dy > 32 + grace || (hides && !shown(Transform.x[i], Transform.y[i]))) continue;
       const d = dx + Math.abs(dy - 13) * 0.6;
       if (d < least) {
         least = d;
@@ -198,7 +200,7 @@ export class Controls {
       const r = Unit.radius[i];
       const dx = Math.abs(Transform.x[i] - x);
       const dy = Transform.y[i] - y;
-      if (dx > r * 1.8 || dy < -r * 0.8 || dy > r * 2) continue;
+      if (dx > r * 1.8 || dy < -r * 0.8 || dy > r * 2 || (hides && !shown(Transform.x[i], Transform.y[i]))) continue;
       const d = dx * 0.5 + Math.abs(dy - r * 0.6) * 0.5;
       if (d < least) {
         least = d;
@@ -207,7 +209,7 @@ export class Controls {
     }
     if (best >= 0) return best;
     for (const i of ROLL.buildings.getAllActive()) {
-      if (Unit.alive[i] !== 1 || Unit.side[i] !== side) continue;
+      if (Unit.alive[i] !== 1 || Unit.side[i] !== side || BaseState.known[i] === 0) continue;
       const b = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
       const up = (b.size[1] - b.rise) * b.scale;
       const dy = Transform.y[i] - y;

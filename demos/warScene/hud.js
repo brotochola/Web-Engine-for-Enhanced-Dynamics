@@ -7,6 +7,7 @@ import { ROLL } from './aim.js';
 import { BaseState } from './base.js';
 import { BUILDINGS, POWERS } from './buildings.js';
 import { TRAINED } from './commander.js';
+import { Fog, FogPicture, shown } from './fog.js';
 import { drawLand } from './map.js';
 import { SIDE_NAMES, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
@@ -151,6 +152,8 @@ export class Hud {
     this.shown = new Map();
     this.marks = [];
     this.pings = [];
+    this.fog = new FogPicture();
+    this.fogAt = 0;
     this.land = document.createElement('canvas');
     this.land.width = this.map.width;
     this.land.height = this.map.height;
@@ -395,6 +398,14 @@ export class Hud {
     context.setTransform(this.dense, 0, 0, this.dense, 0, -(this.topPx ?? 0) * this.dense);
     const zoom = this.place(0, 0).zoom;
     const now = performance.now();
+    if (Fog.on[0] === 1) {
+      if (now - this.fogAt > 33) {
+        this.fog.update(now - this.fogAt);
+        this.fogAt = now;
+      }
+      this.fog.draw(context, innerWidth, innerHeight);
+    }
+    const known = (i) => Unit.side[i] === side || shown(Transform.x[i], Transform.y[i]);
     const bar = (i, wide, up) => {
       const at = this.place(Transform.x[i], Transform.y[i]);
       if (at.x < -60 || at.y < -60 || at.x > innerWidth + 60 || at.y > innerHeight + 160) return;
@@ -416,8 +427,8 @@ export class Hud {
       } else if (kind >= FIRST_VEHICLE) bar(i, 46, 56);
       else bar(i, 16, 36);
     };
-    for (const i of ROLL.vehicles.getAllActive()) if (Unit.alive[i] === 1 && (Unit.chosen[i] === 1 || Unit.health[i] < Unit.full[i])) barOf(i);
-    for (const i of ROLL.buildings.getAllActive()) if (Unit.alive[i] === 1 && (i === building || Unit.health[i] < Unit.full[i])) barOf(i);
+    for (const i of ROLL.vehicles.getAllActive()) if (Unit.alive[i] === 1 && (Unit.chosen[i] === 1 || Unit.health[i] < Unit.full[i]) && known(i)) barOf(i);
+    for (const i of ROLL.buildings.getAllActive()) if (Unit.alive[i] === 1 && (i === building || Unit.health[i] < Unit.full[i]) && known(i)) barOf(i);
     if (units.length <= 90) for (const i of units) if (Unit.alive[i] === 1 && Unit.kind[i] < FIRST_VEHICLE) barOf(i);
     if (hover >= 0 && Unit.alive[hover] === 1 && Unit.kind[hover] < FIRST_VEHICLE) barOf(hover);
     if (building >= 0 && Unit.alive[building] === 1) this.drawCorners(context, building, zoom, side);
@@ -535,21 +546,24 @@ export class Hud {
   }
 
   /** Draws the map: now and then, not every frame. `sees`: whether the enemy shows on it. */
-  drawMap(side, sees) {
+  drawMap(side) {
     const context = this.map.getContext('2d');
     const scale = this.map.width / WORLD_W;
     context.drawImage(this.land, 0, 0);
     const now = performance.now();
-    for (const of of sees ? [1 - side, side] : [side]) {
+    if (Fog.on[0] === 1) this.fog.drawMap(context, this.map.width, this.map.height);
+    const hides = Fog.on[0] === 1;
+    for (const of of [1 - side, side]) {
+      const hidden = (i) => hides && of !== side && !shown(Transform.x[i], Transform.y[i]);
       context.fillStyle = of === 0 ? '#5aa0ff' : '#ff4a38';
       const men = ARMY[of].getAllActive();
       // A dot for each, or for each few of a great army.
       const step = Math.ceil(men.length / 4000);
-      for (let k = 0; k < men.length; k += step) context.fillRect((Transform.x[men[k]] * scale) | 0, (Transform.y[men[k]] * scale) | 0, 1, 1);
-      for (const i of ROLL.vehicles.getAllActive()) if (Unit.side[i] === of) context.fillRect(((Transform.x[i] * scale) | 0) - 1, ((Transform.y[i] * scale) | 0) - 1, 2, 2);
+      for (let k = 0; k < men.length; k += step) if (!hidden(men[k])) context.fillRect((Transform.x[men[k]] * scale) | 0, (Transform.y[men[k]] * scale) | 0, 1, 1);
+      for (const i of ROLL.vehicles.getAllActive()) if (Unit.side[i] === of && !hidden(i)) context.fillRect(((Transform.x[i] * scale) | 0) - 1, ((Transform.y[i] * scale) | 0) - 1, 2, 2);
       context.fillStyle = of === 0 ? '#2f6af0' : '#e02a1a';
       for (const i of ROLL.buildings.getAllActive()) {
-        if (Unit.side[i] !== of) continue;
+        if (Unit.side[i] !== of || BaseState.known[i] === 0) continue;
         const b = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
         const w = Math.max(4, b.wide * scale * 1.1);
         context.fillRect(Transform.x[i] * scale - w / 2, Transform.y[i] * scale - w * 0.35, w, w * 0.7);

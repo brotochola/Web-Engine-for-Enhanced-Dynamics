@@ -1,6 +1,7 @@
 // vehicle.js: the vehicles: the APC of demos/apcScene in the side's colour, with one of five turrets that is its child and
 // turns by itself. They steer with their wheels, keep off one another, and drive over whoever is in the way.
 
+import { veil, watched } from './fog.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot } from './arms.js';
@@ -102,6 +103,7 @@ export class Vehicle extends GameObject {
     Collider.setCollisionLayer(i, steelLayer(side));
     const turret = Turret.spawn({ parent: i, localX: 0, localY: 1, sheet: `turret_${is.turret}_${SIDE_NAMES[side]}`, size: is.size, facing });
     Wheels.turret[i] = turret ? turret.index : -1;
+    veil(i, side, Transform.x[i], Transform.y[i]);
   }
 
   static onDespawned(i) {
@@ -148,6 +150,8 @@ function think(i) {
   const y = Transform.y[i];
   const side = Unit.side[i];
   mark(side, x, y);
+  veil(i, side, x, y);
+  if (Wheels.turret[i] >= 0) veil(Wheels.turret[i], side, x, y);
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   const { weapon } = is;
   const order = Unit.order[i];
@@ -298,7 +302,7 @@ const PRINT = { texture: '_whiteCircle_64x64', x: 0, y: 0, scaleX: 0.13, scaleY:
 function roll(i, x, y, c, n, speed, s, is) {
   if ((Wheels.printPx[i] += speed * s) > PRINT_PX) {
     Wheels.printPx[i] = 0;
-    if (Camera.isOnScreen(x, y, 60)) {
+    if (watched(x, y, 60)) {
       for (const side of [-1, 1]) {
         PRINT.x = x - n * side * 13 * is.size - c * 26 * is.size;
         PRINT.y = y + (c * side * 13 - n * 26) * 0.62 * is.size;
@@ -344,7 +348,7 @@ function gun(i, ms, s) {
   if (Wheels.recoilMs[i] > 0 && (Wheels.recoilMs[i] -= ms) <= 0 && turret >= 0) SpriteRenderer.setAnimation(turret, 'aim');
   if (is.mends && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + is.mends * s);
   const worn = Unit.health[i] / Unit.full[i];
-  if (worn < 0.5 && rng() < (worn < 0.25 ? 0.16 : 0.06) && Camera.isOnScreen(x, y, 60)) {
+  if (worn < 0.5 && rng() < (worn < 0.25 ? 0.16 : 0.06) && watched(x, y, 60)) {
     ParticleEmitter.emitPreset(ROCKET_SMOKE, x + (rng() - 0.5) * 24, y - 4, 34, 1, 0.2, -0.4);
   }
   if (Wheels.salvo[i] > 0) {
@@ -404,7 +408,7 @@ function launch(i, is, target, aim) {
   const my = y + Math.sin(aim) * is.muzzle * ART_FLOOR;
   lob(SHOT.MISSILE, mx, my, is.height, -1, Transform.x[target] + (rng() - 0.5) * 2 * wide, Transform.y[target] + (rng() - 0.5) * 1.6 * wide, seconds, weapon, Unit.side[i]);
   recoil(i, Wheels.turret[i], 400);
-  if (Camera.isOnScreen(x, y, 100)) SoundManager.play('rocket', x, y);
+  if (watched(x, y, 100)) SoundManager.play('rocket', x, y);
 }
 
 const HUSK = { texture: '', x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, tint: 0x2a2623, alpha: 1 };
@@ -425,6 +429,6 @@ function wreck(i) {
   HUSK.scaleX = HUSK.scaleY = is.size;
   Decal.stamp(HUSK);
   setFire(x, y, 20, 0, 7000, side);
-  if (Camera.isOnScreen(x, y, 100)) Camera.shake(4, 200);
+  if (watched(x, y, 100)) Camera.shake(4, 200);
   GameObject.despawn(i);
 }

@@ -4,6 +4,7 @@
 // boids' separation, which the spatial workers sum for it, and asks a scout who is near (scouts.js). It thinks a few times a
 // second and moves every frame. Any logic worker may hurt one (unit.js's hurt); only its own tick kills it, so it dies once.
 
+import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
@@ -141,6 +142,7 @@ class Soldier extends GameObject {
     LpcAnimComponent.setFacing(i, facing);
     LpcAnimComponent.tint[i] = 0xffffff;
     setPose(i, POSE.STAND);
+    veil(i, side, Transform.x[i], Transform.y[i]);
     ShadowCaster.setFootLength(i, 3);
     Transform.setZ(i, 0);
     Collider.setRadius(i, 4.8);
@@ -299,6 +301,7 @@ function think(i, ms) {
   const y = Transform.y[i];
   const side = Unit.side[i];
   mark(side, x, y);
+  veil(i, side, x, y);
   if (kind === WORKER && Unit.order[i] === ORDER.GATHER) {
     work(i, ms);
     return;
@@ -414,7 +417,7 @@ function fire(i) {
   // From afar a rocket goes a little wide of a man.
   const off = Unit.armor[target] === ARMOR.MAN ? d * 0.06 : d * 0.03;
   fireStraight(SHOT.ROCKET, mx, my, GUN_HEIGHT + 4, target, Transform.x[target] + (rng() - 0.5) * off, Transform.y[target] + (rng() - 0.5) * off, weapon, Unit.side[i]);
-  if (Camera.isOnScreen(x, y, 80) && rng() < 0.5) SoundManager.play('rocket', x, y);
+  if (watched(x, y, 80) && rng() < 0.5) SoundManager.play('rocket', x, y);
 }
 
 function throwOne(i) {
@@ -495,7 +498,7 @@ function work(i, ms) {
   if (before > 0 && before <= TAKES) finish(node, good);
   Man.load[i] += TAKES;
   if (good === FOOD) flatten(x + (rng() - 0.5) * 34, y + (rng() - 0.5) * 24, 9);
-  if (rng() < 0.12 && Camera.isOnScreen(x, y)) SoundManager.play(good === WOOD ? 'chop' : good === GOLD ? 'dig' : 'reap', x, y);
+  if (rng() < 0.12 && watched(x, y)) SoundManager.play(good === WOOD ? 'chop' : good === GOLD ? 'dig' : 'reap', x, y);
   if (Man.load[i] >= LOAD) Man.phase[i] = 2;
 }
 
@@ -569,7 +572,7 @@ function die(i, kx, ky) {
   Man.ms[i] = 0;
   Man.fights[i] = 0;
   War.lostMen.add(1, Unit.side[i]);
-  const seen = Camera.isOnScreen(x, y, 200);
+  const seen = watched(x, y, 200);
   const ux = kick > 0 ? kx / kick : 0;
   const uy = kick > 0 ? ky / kick : 1;
   if (seen && cause !== CAUSE.FIRE) bleed(x, y, 16, ux, uy, 60 + Math.floor(rng() * 260));
@@ -613,7 +616,7 @@ function fall(i, ms, s) {
   Man.vy[i] *= slows;
   Transform.setPosition(i, x + Man.vx[i] * s, y + Man.vy[i] * s);
   if ((Man.ms[i] += ms) >= DYING_MS || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) layDown(i);
-  else if (Unit.cause[i] !== CAUSE.FIRE && rng() < 0.08 && Camera.isOnScreen(x, y)) ParticleEmitter.emitPreset(DRIP, x, y, 14, 5);
+  else if (Unit.cause[i] !== CAUSE.FIRE && rng() < 0.08 && watched(x, y)) ParticleEmitter.emitPreset(DRIP, x, y, 14, 5);
 }
 
 function fly(i, ms, s) {
@@ -628,11 +631,11 @@ function fly(i, ms, s) {
   Transform.setPosition(i, x, y);
   if (z > 0 || Man.vz[i] > 0) {
     Transform.setZ(i, Math.max(0, z));
-    if (Camera.isOnScreen(x, y)) bleedInFlight({ x, y, z, vx, vy, vz: Man.vz[i], dtMs: ms, amount: 0.7 });
+    if (watched(x, y)) bleedInFlight({ x, y, z, vx, vy, vz: Man.vz[i], dtMs: ms, amount: 0.7 });
     if (before < 280 && before + ms >= 280) LpcAnimComponent.play(i, 'blast_fly', true);
     return;
   }
-  if (Camera.isOnScreen(x, y)) bleedOnLanding({ x, y, vx, vy, impactSpeed: -Man.vz[i], amount: 0.7 });
+  if (watched(x, y)) bleedOnLanding({ x, y, vx, vy, impactSpeed: -Man.vz[i], amount: 0.7 });
   Transform.setZ(i, 0);
   Man.act[i] = DYING;
   Man.ms[i] = 0;
