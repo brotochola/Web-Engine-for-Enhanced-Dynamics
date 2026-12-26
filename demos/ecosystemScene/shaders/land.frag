@@ -42,13 +42,39 @@ vec4 smoothly(sampler2D map, vec2 at, float side) {
   return mix(mix(T(0, 0), T(1, 0), f.x), mix(T(0, 1), T(1, 1), f.x), f.y);
 }
 
+/** Where there is fresh water, 0 to 1 and round at its corners, and in `h` the height of the ground by it: the water's own says nothing. */
+float river(vec2 at, inout float h, out float open) {
+  vec2 g = at / 2.0;
+  ivec2 c = ivec2(floor(g));
+  vec2 f = fract(g);
+  ivec2 most = ivec2(int(uSide) / 2 - 1);
+  // What each of the nine plots round it counts for.
+  vec2 before = 0.5 * (1.0 - f) * (1.0 - f);
+  vec2 after = 0.5 * f * f;
+  vec2 here = 1.0 - before - after;
+  float wet = 0.0;
+  float ground = 0.0;
+  open = 0.0;
+  for (int k = 0; k < 9; k++) {
+    ivec2 d = ivec2(k % 3, k / 3);
+    vec4 t = texelFetch(land, clamp(c + d - 1, ivec2(0), most) * 2, 0);
+    float part = (d.x == 0 ? before.x : d.x == 1 ? here.x : after.x) * (d.y == 0 ? before.y : d.y == 1 ? here.y : after.y);
+    if (t.g > 0.998) {
+      wet += part;
+      if (t.r < SEA) open += part;
+    } else ground += part * t.r;
+  }
+  if (wet > 0.0) h = wet < 0.98 ? max(h, ground / (1.0 - wet)) : SEA + 0.12;
+  return wet;
+}
+
 void main() {
   float plots = uSide * CELL / PLOT;
   if (uShown > 0.5) {
     vec4 cell = smoothly(land, vWorld / CELL, uSide);
     vec3 shown = texelFetch(soil, clamp(ivec2(vWorld / PLOT), ivec2(0), ivec2(int(plots) - 1)), 0).rgb;
     bool dry = cell.r >= SEA && cell.r < ROCK && cell.a > 0.05;
-    finalColor = vec4(dry ? shown : vec3(0.10, 0.12, 0.15) + 0.05 * step(ROCK, cell.r), 1.0);
+    finalColor = vec4(dry ? shown : vec3(0.10, 0.12, 0.15) + 0.05 * step(ROCK, cell.r) + vec3(0.02, 0.10, 0.16) * step(0.998, texelFetch(land, ivec2(vWorld / CELL), 0).g), 1.0);
     return;
   }
   // Far off, the squares are smaller than the screen's: no need of them, and they would shimmer.
@@ -61,6 +87,9 @@ void main() {
   float wide = noise(w / 210.0);
   float middle = noise(w / 74.0 + 7.0);
   float small = noise(w / 21.0 + 3.0);
+  // Its banks wind about.
+  float open;
+  float fresh = river(w / CELL + (vec2(noise(w / 58.0 + 31.0), noise(w / 58.0 + 67.0)) - 0.5) * 1.5, h, open);
   float grain = hash(floor(w / PIXEL));
   float ragged = (wide - 0.5) * 0.55 + (middle - 0.5) * 0.4 + (small - 0.5) * 0.2 * near;
   vec3 col;
@@ -109,9 +138,22 @@ void main() {
     vec3 rock = mix(vec3(0.47, 0.45, 0.44), vec3(0.37, 0.35, 0.36), step(0.5, small));
     col = mix(col, rock, step(0.5, stone + (small - 0.5) * 0.5));
     // Snow: always on the tops, and lower down in the cold.
-    float cold = 1.0 - smoothstep(0.02, 0.13, warmth + (middle - 0.5) * 0.09 + (small - 0.5) * 0.05);
+    // cover.js has the same warmth: whoever is white hides there.
+    float cold = 1.0 - smoothstep(0.12, 0.22, warmth + (middle - 0.5) * 0.07 + (small - 0.5) * 0.05);
     float top = smoothstep(ROCK + 0.06, ROCK + 0.12, h + (small - 0.5) * 0.04);
     col = mix(col, vec3(0.90, 0.93, 0.97), max(step(0.5, cold) * 0.92, top));
+    // The rivers and the lakes: mud at their edge, and ice in the cold.
+    if (fresh > 0.0) {
+      float bank = fresh + (small - 0.5) * 0.12 * near;
+      if (bank > 0.34) {
+        float deep = clamp(open * 0.85 + (bank - 0.34) * 0.35, 0.0, 1.0);
+        deep = mix(deep, floor(deep * 6.0 + (small - 0.5) * 0.7) / 6.0, near);
+        vec3 water = mix(vec3(0.40, 0.66, 0.68), vec3(0.16, 0.40, 0.55), deep);
+        water *= 1.0 + (step(0.985, grain) * 0.18) * near;
+        vec3 ice = mix(vec3(0.80, 0.90, 0.95), vec3(0.70, 0.83, 0.91), step(0.55, small));
+        col = mix(water, ice, step(0.5, cold));
+      } else if (bank > 0.25) col = mix(col, vec3(0.42, 0.34, 0.24), 0.55);
+    }
   }
   finalColor = vec4(col, 1.0);
 }

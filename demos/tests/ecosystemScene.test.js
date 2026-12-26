@@ -7,7 +7,7 @@ import '../../tests/helpers/registerWebRoot.mjs';
 // The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live on
 // it; a plot that one plant holds; a soil that keeps what it is given; and species that are what their cards say.
 
-const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, landMaker, makeLand } = await import('../ecosystemScene/land.js');
+const { CELL, FERTILE, FRESH, HEIGHT, Land, ROCK, SEA, WARM, WET, landMaker, makeLand, walkable } = await import('../ecosystemScene/land.js');
 const { GENE_RULES } = await import('../ecosystemScene/rules.js');
 const S = await import('../ecosystemScene/soil.js');
 const { FIXING_SOURS, K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK: ROCK_PH, age, freeP, take } = await import('../ecosystemScene/nutrients.js');
@@ -18,6 +18,10 @@ const { MOST_FRUITS, PICTURES, STAGES } = await import('../ecosystemScene/flora.
 const { FAUNA, animalBody } = await import('../ecosystemScene/fauna.js');
 const { DOES } = await import('../ecosystemScene/animal.js');
 const PL = await import('../ecosystemScene/plant.js');
+const { Clock } = await import('../ecosystemScene/clock.js');
+const { groundOf, showsOn } = await import('../ecosystemScene/cover.js');
+const { DRY, OPEN, SHALLOW, riversOf } = await import('../ecosystemScene/rivers.js');
+const CH = await import('../ecosystemScene/changes.js');
 const { EcosystemScene } = await import('../ecosystemScene/ecosystemScene.js');
 
 const SIDE = 512;
@@ -182,8 +186,9 @@ test('a child has each gene from one parent or the other; two lines apart for lo
 test('there is a picture for each stage of each species, and for each number of fruits', () => {
   const { frames, animations } = JSON.parse(readFileSync(new URL('../ecosystemScene/img/flora.json', import.meta.url)));
   assert.equal(PICTURES.length, FLORA.length);
-  for (const names of PICTURES) {
-    assert.equal(names.length, STAGES + MOST_FRUITS * 2);
+  for (const [k, names] of PICTURES.entries()) {
+    // Those that shed their leaves have others for the autumn and for the winter.
+    assert.equal(names.length, STAGES + MOST_FRUITS * 2 + (FLORA[k].sheds === undefined ? 0 : STAGES));
     for (const name of names) assert.ok(animations[name.replace('flora_', '')], name);
   }
   for (const { w, h } of Object.values(frames).map(({ frame }) => frame)) assert.ok(w > 0 && h > 0);
@@ -337,4 +342,94 @@ test('the plants never move and think once a second, and the scene lets them', (
   assert.equal(classes.Animal.tickInterval, 10);
   assert.equal(EcosystemScene.config.logic.staggeredUpdates, true);
   assert.equal(EcosystemScene.config.worldWidth % CELL, 0);
+});
+
+test('the rain goes down to the sea, more of it the farther down, and what fills a hollow is a lake', () => {
+  const side = 256;
+  // A slope to the sea on the left, a valley along the middle of it, and a hole in the valley.
+  const height = (c, r) => {
+    const hole = Math.sqrt((c - 150) ** 2 + (r - 128) ** 2) < 12 ? 8 : 0;
+    return Math.min(190, 80 + c * 0.35 + Math.abs(r - 128) * 0.25 - hole);
+  };
+  const make = (much) => riversOf(side, height, () => 0.6, much, () => 0.5);
+  const { water } = make(1);
+  const plots = side / 2;
+  const row = (c) => Array.from({ length: plots }, (_, r) => water[r * plots + c]);
+  // From where the slope leaves the water to the hole, there is water in the valley.
+  for (let c = 26; c < 70; c++) assert.ok(row(c).some((v) => v !== DRY), `no water at column ${c}`);
+  assert.equal(water[64 * plots + 75], OPEN, 'the hole is a lake');
+  const count = (all) => all.reduce((sum, v) => sum + (v === DRY ? 0 : 1), 0);
+  assert.ok(count(make(3).water) > count(water));
+  assert.equal(count(make(0).water), 0);
+});
+
+test('from wherever there is fresh water to be had, each step of the way is on dry land and nearer to it', () => {
+  makeLand(Land.cells = new Uint8Array(S.PLOTS * 16), S.PLOT_SIDE * 2, 7);
+  assert.equal(S.findWater(), true);
+  let far = 0;
+  for (let plot = 5; plot < S.PLOTS; plot += 211) {
+    const off = S.Soil.waterFar[plot];
+    if (S.Soil.toWater[plot] === 0 || off === 0) continue;
+    far = Math.max(far, off);
+    const next = S.towardsWater(plot, 1);
+    assert.ok(S.Soil.waterFar[next] < off || off === 254, `${plot} goes to ${next}`);
+    const there = S.towardsWater(plot, 400);
+    assert.ok(off > 250 || S.freshAt(there), `${plot} ends at ${there}`);
+  }
+  assert.ok(far > 10);
+});
+
+test('nobody walks on a deep river, but over its ice', () => {
+  bind(Clock);
+  Land.cells.fill(150);
+  Clock.warmer[0] = 0;
+  const at = 4 * (40 * S.PLOT_SIDE * 2 + 40);
+  Land.cells[at + HEIGHT] = SEA - 1;
+  Land.cells[at + WET] = FRESH;
+  Land.cells[at + WARM] = 100;
+  const [x, y] = [40.5 * CELL, 40.5 * CELL];
+  assert.equal(walkable(x, y), false);
+  Clock.warmer[0] = -0.3;
+  assert.equal(walkable(x, y), true);
+  Clock.warmer[0] = 0;
+  Land.cells[at + HEIGHT] = SEA;
+  assert.equal(walkable(x, y), true, 'shallow');
+});
+
+test('a coat like the ground hides who wears it: white on the snow, and there only', () => {
+  Land.cells.fill(150);
+  const like = (ground) => [...ground].reduce((all, c) => all * 256 + Math.min(255, Math.round(c * 320)), 0);
+  Clock.warmer[0] = -1;
+  const white = 0xf6f7fb;
+  const snow = showsOn(3000, white);
+  Clock.warmer[0] = 0;
+  assert.ok(snow < showsOn(3000, white) * 0.7, 'white shows where there is no snow');
+  const same = showsOn(3000, like(groundOf(3000)));
+  assert.ok(same < 0.35, `${same}`);
+  Clock.warmer[0] = -1;
+  assert.ok(showsOn(3000, 0x5a4030) > snow * 1.5);
+  Clock.warmer[0] = 0;
+});
+
+test('of what has changed in a species, the panel tells the most of it first', () => {
+  const [{ card, traits }] = CH.KINDS;
+  const usual = { traits: Object.fromEntries(Object.keys(traits).map((t) => [t, card.traits[t][0]])) };
+  const now = { traits: { ...usual.traits, weight: card.traits.weight[2], coat: card.traits.coat[0] - 0.05 } };
+  const [first, second, third] = CH.changes(0, usual, now);
+  assert.equal(first.words, 'are bigger');
+  assert.equal(first.is, '3.6 kg');
+  assert.equal(second.words, 'have thinner coats');
+  assert.equal(third.much, 0);
+  // Every species has all the traits that are told of it.
+  for (const { card: { name, traits: has }, traits: told } of CH.KINDS) for (const t in told) assert.ok(has[t], `${name}: ${t}`);
+});
+
+test('a land of another size keeps how many there are of the plants that were chosen', () => {
+  globalThis.location = { href: 'http://here/demos/?scene=ecosystem' };
+  const world = O.worldOf(O.PRESETS.find(({ name }) => name === 'One tree'), 7, Math.random);
+  const url = new URL(O.urlOf(world, [1, 2], 2048));
+  assert.equal(url.searchParams.get('apple-trees'), '1');
+  assert.equal(url.searchParams.get('oaks'), '0');
+  assert.equal(new URL(O.urlOf(O.worldOf({ set: {} }, 7, Math.random), null, 2048)).searchParams.has('oaks'), false);
+  delete globalThis.location;
 });

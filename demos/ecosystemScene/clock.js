@@ -19,8 +19,8 @@ const SWING = 0.34;
 /** The years that go by in some seconds. */
 export const yearsIn = (seconds) => seconds / Math.max(1, Clock.yearSeconds[0]);
 
-/** How much faster than with a year of a minute the animals move and bite. In a very short year there is no keeping up. */
-export const haste = () => Math.min(3, Math.max(0.6, 60 / Math.max(1, Clock.yearSeconds[0])));
+/** How much faster than with a year of a minute the animals move and bite. In a year of under 20 s they think too seldom to keep up. */
+export const haste = () => Math.min(6, Math.max(0.6, 60 / Math.max(1, Clock.yearSeconds[0])));
 
 /** Turns the year. One of them. */
 export class Sky extends GameObject {

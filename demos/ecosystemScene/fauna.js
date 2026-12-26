@@ -6,7 +6,7 @@
 
 import { ANIMAL_GENES, colour } from './genes.js';
 import { SIGHT } from './params.js';
-import { bodyOf } from './species.js';
+import { along, bodyOf } from './species.js';
 
 /**
  * Times are in years, speeds in px a second. Besides the traits, what no gene changes:
@@ -17,6 +17,7 @@ import { bodyOf } from './species.js';
  *   diet     that, in words
  *   hunts    it kills to eat, and those smaller than it run from it. One that eats meat and does not hunt finds it
  *   guards   they close ranks: to hunt one among its own takes a bigger one, or more of them
+ *   roots    (in eats) whole plants, dug up: it leaves nothing of them
  *   flies    over water and rock, out of everybody's reach until it comes down
  *   sleeps   the winter through
  *   kilos    real ones for each of its weight: a year here is a minute, and there would not be plants enough, nor time to get to
@@ -58,6 +59,7 @@ export const rabbit = {
     coatHue:     [0.075, 0.03, 0.115],
     coatStrong:  [0.3, 0.02, 0.6],
     coatLight:   [0.68, 0.24, 0.96],
+    moults:      [0.25, 0, 1], // how white it turns for the winter
   },
 };
 
@@ -96,6 +98,7 @@ export const fox = {
     coatHue:     [0.062, 0.02, 0.11],
     coatStrong:  [0.8, 0.1, 0.95],
     coatLight:   [0.55, 0.2, 0.92],
+    moults:      [0.2, 0, 1],
   },
 };
 
@@ -133,7 +136,7 @@ export const deer = like(rabbit, {
 /** A boar: it eats whatever there is, digs up plants whole, and does not run from everybody. */
 export const boar = like(rabbit, {
   name: 'Boar', many: 'Boars', picture: 'boar', kilos: 12, diet: 'anything, also dead',
-  eats: { leaves: 1, fruit: 1, meat: 0.8, fibre: 0.5, grubs: 1 },
+  eats: { leaves: 1, fruit: 1, meat: 0.8, fibre: 0.5, grubs: 1, roots: true },
   guards: true,
   starts: { many: 24, together: 6, from: 300, to: 2800 },
   traits: {
@@ -187,14 +190,8 @@ export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush];
 /** The colour of a species, as it is with every gene in the middle. */
 export const typicalTint = ({ traits: { coatHue, coatStrong, coatLight } }) => colour(coatHue[0], coatStrong[0], Math.min(0.97, coatLight[0] + 0.06));
 
-/** What costs to keep. */
-const DEAR = ['speed', 'sprint', 'wind', 'sight', 'bite', 'digests', 'resists', 'coat'];
-
-/** 0 at the least of the card, a half at the typical value, 1 at the most. */
-function along([middle, least, most], v) {
-  if (v < middle) return (0.5 * (v - least)) / (middle - least);
-  return most > middle ? 0.5 + (0.5 * (v - middle)) / (most - middle) : 0.5;
-}
+/** What costs to keep; and so does to be grown early. */
+const DEAR = ['speed', 'sprint', 'wind', 'sight', 'bite', 'digests', 'resists', 'coat', 'old'];
 
 /** The body that the genome at `at` in `genes` makes of species `kind`, in `out`. */
 export function animalBody(kind, genes, at, out) {
@@ -202,7 +199,8 @@ export function animalBody(kind, genes, at, out) {
   bodyOf(card, genes, at, out);
   let sum = 0;
   for (const trait of DEAR) sum += along(card.traits[trait], out[trait]);
-  out.expense = 0.4 + (1.2 * sum) / DEAR.length;
+  sum += 1 - along(card.traits.adult, out.adult);
+  out.expense = 0.4 + (1.2 * sum) / (DEAR.length + 1);
   out.burns = out.weight ** 0.75;
   out.radius = 4.6 * Math.cbrt(out.weight);
   out.sight = Math.min(SIGHT, out.sight);

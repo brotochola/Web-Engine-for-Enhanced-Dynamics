@@ -23,6 +23,12 @@ export function bodyOf(species, genes, at, out) {
   return out;
 }
 
+/** Where a value of a trait is on its card: 0 at the least, a half at the typical one, 1 at the most. */
+export function along([middle, least, most], v) {
+  if (v < middle) return (0.5 * (v - least)) / (middle - least);
+  return most > middle ? 0.5 + (0.5 * (v - middle)) / (most - middle) : 0.5;
+}
+
 /** Every gene in the middle. */
 export const typical = (genes) => genes.fill(128);
 

@@ -1,9 +1,11 @@
 // hud.js: the panel: how many there are of each species and how it went, what comes and goes in a year, the soil by what is in
-// it, how one animal, plant or plot is (a click on it), and the controls. It looks once a second. The comings and goings are counted
+// it, how one animal, plant or plot is (a click on it), how a species has changed and where it lives (a click on its name), the
+// news, and the controls. It looks once a second. The comings and goings are counted
 // by the workers (census.js).
 
 import { Animal, AnimalState } from './animal.js';
 import { Census } from './census.js';
+import { KINDS, changes, means, oneOf, whereabouts } from './changes.js';
 import { Clock, SEASONS, seasonNow } from './clock.js';
 import { placeOf } from './dragView.js';
 import { FAUNA, typicalTint } from './fauna.js';
@@ -15,7 +17,15 @@ import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
 
+const { Camera } = WEED;
+
 const EVERY_MS = 1000;
+/** How many looks from one at all the genes to the next. */
+const STUDY = 6;
+/** The lines of news that are kept, how much a trait has to change for one, of what its card lets it, and how much a colour, of 442. */
+const NEWS = 4;
+const NEWSWORTHY = 0.2;
+const SHADE = 34;
 /** Rates are over this many looks. */
 const WINDOW = 12;
 /** The most points a line keeps: past it, every other one goes and they come half as often. */
@@ -40,6 +50,8 @@ const CSS = `
 .eco-hud h3{margin:0 0 4px;font-size:13px;font-weight:500;color:#efefef}
 .eco-hud p{display:flex;justify-content:space-between;gap:10px;margin:0;color:#b4b4b4}
 .eco-hud p b{font-weight:400;color:#efefef;font-variant-numeric:tabular-nums}
+.eco-hud button.kind{width:100%;background:none;border-radius:4px;padding:0;text-align:left}
+.eco-hud button.kind:hover,.eco-hud button.kind[aria-expanded=true]{background:#343434;color:#efefef}
 .eco-hud .kind{display:grid;grid-template-columns:${ICON}px 1fr ${LINE_W}px 42px;align-items:center;gap:7px;color:#b4b4b4;height:${ICON + 1}px;font-size:12px}
 .eco-hud summary{cursor:pointer;font-weight:500;list-style-position:outside;margin-left:13px}
 .eco-hud summary:focus-visible{outline:2px solid #8fc63f;outline-offset:1px}
@@ -49,6 +61,11 @@ const CSS = `
 .eco-hud .kind b{font-weight:500;color:#efefef;text-align:right;font-variant-numeric:tabular-nums}
 .eco-hud .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;font-size:12px}
 .eco-hud .pair p{gap:4px}
+.eco-hud .grew{margin:3px 0 8px ${ICON + 7}px;font-size:12px;white-space:normal}
+.eco-hud .grew button{margin-top:5px}
+.eco-hud .news p{display:grid;grid-template-columns:${ICON}px 1fr;gap:7px;align-items:start;justify-content:start;font-size:12px;white-space:normal;color:#efefef}
+.eco-hud .news p+p{margin-top:3px;color:#b4b4b4}
+.eco-hud .news i{font-style:normal;color:#a0a0a0}
 .eco-hud .views{display:flex;gap:4px}
 .eco-hud .scale{height:8px;border-radius:4px;margin-top:7px}
 .eco-hud small{display:flex;justify-content:space-between;font-size:12px;color:#b4b4b4}
@@ -59,10 +76,10 @@ const CSS = `
 @media (max-width:699px){.eco-hud{left:0;right:0;top:auto;bottom:0;width:auto;max-height:42vh;border-radius:12px 12px 0 0}}
 `;
 
-/** Whoever is counted, and its picture. */
-const KINDS = [
-  ...FAUNA.map((card) => ({ name: card.many, sheet: 'fauna', frame: `${card.picture}StillSide`, tint: typicalTint(card) })),
-  ...FLORA.map((card) => ({ name: card.many, sheet: 'flora', frame: portrait(card), tint: 0xffffff })),
+/** The pictures of KINDS. */
+const PICTURES = [
+  ...FAUNA.map((card) => ({ sheet: 'fauna', frame: `${card.picture}StillSide`, tint: typicalTint(card) })),
+  ...FLORA.map((card) => ({ sheet: 'flora', frame: portrait(card), tint: 0xffffff })),
 ];
 const LINE = '#9fc46a';
 
@@ -77,6 +94,7 @@ const CONTROLS = Object.entries({ yearSeconds: 'year', seasons: 'seasons', mutat
 
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 const whole = (v) => Math.round(v).toLocaleString('en-US');
+const plain = (v) => String(+v.toFixed(v < 10 ? 1 : 0));
 const rgb = (c) => `rgb(${c})`;
 
 export class Hud {
@@ -85,11 +103,16 @@ export class Hud {
     this.nextMs = 0;
     this.looks = []; // the last WINDOW counts, for the rates
     this.points = []; // the counts since the start
+    this.studied = 0;
     this.step = 1; // looks a point stands for
     this.waited = 0;
     this.chosen = null; // what the click was on
+    this.open = null; // the species whose changes are shown, by its place in KINDS
+    this.began = null; // how each was when the land was settled (changes.js), and
+    this.now = null; // how it is
+    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {} })); // what the news said of each
     this.root = make('div', 'eco-hud');
-    this.root.append(make('style', '', CSS), this.header(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
+    this.root.append(make('style', '', CSS), this.header(), this.news(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
     document.body.append(this.root);
     // A click, not a drag.
     this.down = ({ clientX, clientY }) => {
@@ -143,8 +166,11 @@ export class Hud {
       return { group, sum, title, many };
     });
     this.groups = groups;
-    this.lines = KINDS.map(({ name }, k) => {
-      const row = make('div', 'kind');
+    this.lines = KINDS.map(({ card: { many: name } }, k) => {
+      const row = make('button', 'kind');
+      row.type = 'button';
+      row.setAttribute('aria-expanded', 'false');
+      row.addEventListener('click', () => this.unfold(this.open === k ? null : k));
       const picture = canvasOf('', ICON, ICON);
       const canvas = canvasOf('', LINE_W, LINE_H);
       const count = make('b');
@@ -158,7 +184,121 @@ export class Hud {
 
   /** The pictures by the names. */
   draw() {
-    KINDS.forEach(async ({ sheet, frame, tint }, k) => icon(this.lines[k].picture, tinted(await sheetOf(sheet), frame, tint), ICON));
+    PICTURES.forEach((_, k) => this.paint(this.lines[k].picture, k));
+  }
+
+  /** Kind k's picture on a canvas, the animals in the colour that they have come to. */
+  async paint(canvas, k) {
+    const { sheet, frame, tint } = PICTURES[k];
+    const mean = KINDS[k].animal && this.now?.[k].n > 0 ? this.now[k].tint.reduce((all, c) => all * 256 + Math.round(c), 0) : tint;
+    const picture = tinted(await sheetOf(sheet), frame, mean);
+    canvas.getContext('2d').clearRect(0, 0, ICON, ICON);
+    icon(canvas, picture, ICON);
+  }
+
+  news() {
+    this.paper = make('section', 'news');
+    this.paper.hidden = true;
+    this.paper.append(make('h3', '', 'News'));
+    return this.paper;
+  }
+
+  /** The latest first, and the last few of them. */
+  say(k, text) {
+    const line = make('p');
+    const picture = canvasOf('', ICON, ICON);
+    const words = make('span', '', `${text} `);
+    words.append(make('i', '', `Year ${Math.floor(Clock.year[0]) + 1}`));
+    line.append(picture, words);
+    this.paint(picture, k);
+    this.paper.hidden = false;
+    this.paper.children[0].after(line);
+    while (this.paper.children.length > 1 + NEWS) this.paper.lastChild.remove();
+  }
+
+  /** Shows how kind k has changed, under its name, and where it lives; null, nobody. */
+  unfold(k) {
+    this.grew?.remove();
+    if (this.open !== null) this.lines[this.open].row.setAttribute('aria-expanded', 'false');
+    this.open = k;
+    if (k === null) {
+      this.show(null);
+      return;
+    }
+    const { row } = this.lines[k];
+    row.setAttribute('aria-expanded', 'true');
+    this.grew = make('div', 'grew');
+    row.after(this.grew);
+    this.now = means();
+    this.tellKind();
+    this.show(whereabouts(k));
+  }
+
+  tellKind() {
+    const k = this.open;
+    const now = this.now[k];
+    this.grew.replaceChildren();
+    if (now.n === 0) this.grew.append('There are none left.');
+    else if (this.began?.[k].n > 0) {
+      this.row(this.grew, 'Generation').textContent = plain(now.line);
+      for (const { name, was, is } of changes(k, this.began[k], now).slice(0, 5)) this.row(this.grew, name).textContent = was === is ? is : `${was} → ${is}`;
+      const go = make('button', '', 'Take me to one');
+      go.type = 'button';
+      go.addEventListener('click', () => {
+        const place = oneOf(k);
+        if (place === null) return;
+        this.unfold(null);
+        Camera.setZoom(Math.max(1, Camera.zoom));
+        Camera.centerOn(...place);
+      });
+      this.grew.append(go);
+    } else this.grew.append('They have only just come.');
+  }
+
+  /** Every few looks: what the genes have come to, and what of it is news. */
+  study(counts) {
+    this.now = means();
+    if (this.began === null) {
+      this.began = this.now;
+      this.told.forEach((told, k) => { told.colour = this.now[k].tint; });
+      return;
+    }
+    KINDS.forEach(({ card, animal }, k) => {
+      const now = this.now[k];
+      const began = this.began[k];
+      const told = this.told[k];
+      // The first of a species that came later are what it began with.
+      if (now.n > 0 && began.n === 0) [this.began[k], told.colour] = [now, now.tint];
+      if (counts[k] < 30 || began.n === 0) return;
+      const [most] = changes(k, began, now);
+      if (most.much > NEWSWORTHY * (animal ? 1 : 2) * ((told.traits[most.name] ?? 0) + 1)) {
+        told.traits[most.name] = Math.floor(most.much / (NEWSWORTHY * (animal ? 1 : 2)));
+        this.say(k, `${card.many} ${most.words}: ${most.is}, and at first ${most.was}.`);
+      }
+      const off = Math.sqrt(now.tint.reduce((sum, c, n) => sum + (c - told.colour[n]) ** 2, 0));
+      if (animal && off > SHADE) {
+        const light = ([r, g, b]) => r + g + b;
+        this.say(k, `${card.many} have turned ${light(now.tint) < light(told.colour) - 20 ? 'darker' : light(now.tint) > light(told.colour) + 20 ? 'lighter' : 'another colour'}.`);
+        told.colour = now.tint;
+      }
+      if (animal) this.paint(this.lines[k].picture, k);
+    });
+    if (this.open !== null) this.tellKind();
+  }
+
+  /** Who is gone, and who is back. */
+  roll(counts) {
+    counts.forEach((many, k) => {
+      const told = this.told[k];
+      const { card, animal } = KINDS[k];
+      if (many === 0 && !told.gone && this.points.some((p) => p[k] > 0)) {
+        told.gone = true;
+        this.say(k, `The last ${card.name.toLowerCase()} is gone.`);
+      } else if (many > 0 && told.gone) {
+        told.gone = false;
+        this.say(k, animal ? `A few ${card.many.toLowerCase()} came from over the sea.` : `There is ${card.name.toLowerCase()} again: some seeds came from elsewhere.`);
+      }
+    });
   }
 
   row(into, name) {
@@ -206,10 +346,16 @@ export class Hud {
   /** The soil by one of VIEWS; null, as it is. */
   show(view) {
     this.view = view;
+    // One of the soil's: nobody's whereabouts.
+    if (this.open !== null && view?.begins === undefined && view?.of.length !== 3) {
+      this.grew.remove();
+      this.lines[this.open].row.setAttribute('aria-expanded', 'false');
+      this.open = null;
+    }
     this.buttons.forEach((button, k) => button.setAttribute('aria-pressed', String(VIEWS[k] === view)));
-    this.scale.hidden = view === null;
+    this.scale.hidden = view === null || this.open !== null;
     this.ends.replaceChildren();
-    if (view !== null) {
+    if (view !== null && this.open === null) {
       this.scale.style.background = `linear-gradient(90deg,${scaleOf(view).map(rgb)})`;
       this.ends.append(...(view.sour ? ['Sour, 4.7', 'Limy, 8.3'] : [`${view.full}: none`, 'plenty']).map((text) => make('span', '', text)));
     }
@@ -280,6 +426,9 @@ export class Hud {
       sum.textContent = `${title}: ${whole(seen.counts.slice(from, (from += many)).reduce((a, b) => a + b, 0))}`;
     }
     this.tell();
+    if (settled < 1) return;
+    this.roll(seen.counts);
+    if (this.studied++ % STUDY === 0) this.study(seen.counts);
   }
 
   keep(seen) {

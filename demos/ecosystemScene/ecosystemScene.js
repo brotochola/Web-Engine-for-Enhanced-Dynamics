@@ -13,11 +13,12 @@ import { Genomes, fixedNumbers } from './genes.js';
 import { GroundView } from './groundView.js';
 import { Hud } from './hud.js';
 import { Land, WORLD, landMaker, makeLand } from './land.js';
+import { Newcomers } from './newcomers.js';
 import { Start, fromUrl, homeFromUrl, writeStart } from './options.js';
 import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, MENU, SEED, SPATIAL_WORKERS } from './params.js';
 import { Fruits, Plant, Rain } from './plant.js';
 import { Settler, greenest } from './settle.js';
-import { PLOTS, PLOT_SIDE, Soil, grows, makeSoil, soilMaker } from './soil.js';
+import { PLOTS, PLOT_SIDE, Soil, findWater, grows, makeSoil, soilMaker } from './soil.js';
 import { StartMenu } from './startMenu.js';
 import { Walk } from './walk.js';
 
@@ -78,6 +79,7 @@ export class EcosystemScene extends Scene {
     [Rain, LOGIC_WORKERS],
     [Sky, 1],
     [Settler, 1],
+    [Newcomers, 1],
   ];
 
   _stopListening = null;
@@ -99,7 +101,7 @@ export class EcosystemScene extends Scene {
    * Returns on how many plots things can grow.
    */
   remake(world, what, sketch = false) {
-    const every = sketch ? Math.max(1, LAND_SIDE >> 10) : 1;
+    const every = sketch ? Math.max(2, LAND_SIDE >> 10) : 1;
     if (what === 'land') {
       makeLand(Land.cells, LAND_SIDE, world.seed, world, every);
       Layer.get('land').updateTexture('land', Land.cells);
@@ -149,12 +151,14 @@ export class EcosystemScene extends Scene {
   /** Lets life loose on the land, round `home`. */
   begin(world, [x, y]) {
     writeStart(world);
+    Start.thirst[0] = findWater() ? 1 : 0;
     Clock.yearSeconds[0] = world.year;
     Clock.seasons[0] = world.seasons;
     Clock.mutation[0] = world.mutation;
     Clock.year[0] = world.begins / 4;
     Sky.spawn();
     Settler.spawn({ x, y });
+    Newcomers.spawn();
     for (let k = 0; k < LOGIC_WORKERS; k++) {
       Rain.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
       Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
@@ -163,11 +167,18 @@ export class EcosystemScene extends Scene {
     this._flight = flight([x, y], MENU && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 0);
   }
 
-  /** The land and its soil come with the save, and not their pictures. */
-  onLoadGame() {
+  /** The land and its soil come with a save, and not their pictures; nor who lived there, but when the scene is reloaded as it was. */
+  onLoadGame(payload) {
     Layer.get('land').updateTexture('land', Land.cells);
     this._ground.show(null);
-    this._hud = new Hud(this._ground);
+    if (payload?.allEntitiesRestored === true) {
+      this._hud = new Hud(this._ground);
+      return;
+    }
+    // Life starts again, on the soil as the old one left it.
+    for (let plot = 0; plot < PLOTS; plot++) Soil.who.store(0, plot);
+    const world = fromUrl();
+    this.begin(world, homeFromUrl() ?? greenest(fixedNumbers(world.seed)));
   }
 
   update() {

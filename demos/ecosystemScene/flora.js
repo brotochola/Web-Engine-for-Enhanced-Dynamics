@@ -17,14 +17,18 @@ const STEMS = ['mushroom'];
 const HEADS = ['grass', 'fern', 'reed', 'pine'];
 
 /** Of each species: its pictures from sprout to grown, and then grown with 1 to MOST_FRUITS fruits, small and big. */
-export const PICTURES = FLORA.map(({ picture }) => [
+export const PICTURES = FLORA.map(({ picture, sheds }) => [
   ...Array.from({ length: STAGES }, (_, k) => `flora_${picture}${k}`),
   ...Array.from({ length: MOST_FRUITS * 2 }, (_, k) => {
     if (CAPS.includes(picture)) return `flora_${picture}With${(k >> 1) + 1}${k & 1 ? 'b' : 's'}`;
     if (STEMS.includes(picture)) return `flora_${picture}With${(k >> 1) + 1}`;
     return HEADS.includes(picture) ? `flora_${picture}Seeds` : `flora_${picture}${STAGES - 1}`;
   }),
+  // Of those that shed their leaves, in autumn and in winter, half as many of each.
+  ...(sheds === undefined ? [] : ['Fall', 'Bare'].flatMap((when) => Array.from({ length: STAGES / 2 }, (_, k) => `flora_${picture}${when}${k}`))),
 ]);
+/** Where in them those of autumn begin. */
+export const FALLS = STAGES + MOST_FRUITS * 2;
 
 /** The picture that says which species it is: grown, and with something on it if that is how it is known. */
 export const portrait = ({ picture }) => (STEMS.includes(picture) ? `${picture}With3` : `${picture}${STAGES - 1}`);

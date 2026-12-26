@@ -9,6 +9,7 @@
 //   blooms    how much of its full size it has to have for it: hardly less than all, but for what lives with who grazes it
 //   share     how much of the land it has at the start, to the others'
 //   tall      a tree: it shades the plots round it, and grown, its leaves are out of reach but for the lowest
+//   sheds     its leaves, where the winter is cold: the two colours between which they turn before
 //   tough     0 to 1: how much of its leaves is fibre, thorns or wax, that only some guts are made for (fauna.js)
 //   shore     it lives by the water and nowhere else
 //   sours     pH a year that it takes off its soil, grown
@@ -72,7 +73,7 @@ export const bean = {
     stands:      [0.24, 0.14, 0.4],
     vigour:      [1, 0.7, 1.35],
     adult:       [0.26, 0.18, 0.42],
-    old:         [0.85, 0.6, 1.4],
+    old:         [1.15, 0.8, 1.8],
     size:        [0.86, 0.62, 1.15],
     leafHue:     [0.22, 0.14, 0.32],
     poison:      [0.2, 0, 0.7],
@@ -139,6 +140,7 @@ export const apple = {
   name: 'Apple tree',
   many: 'Apple trees',
   picture: 'apple',
+  sheds: [0xffe9a0, 0xf08a50],
   bears: 'fruit',
   tall: true,
   hang: [[-22, -58], [18, -66], [2, -48], [-6, -76], [30, -52], [-32, -46]],
@@ -418,6 +420,7 @@ export const berry = {
   name: 'Berry bush',
   many: 'Berry bushes',
   picture: 'berry',
+  sheds: [0xf0a060, 0xd85a48],
   bears: 'fruit',
   hang: [[-11, -16], [10, -19], [0, -9], [-3, -25], [17, -10], [-18, -8]],
   seeds: 4,
@@ -453,11 +456,12 @@ export const berry = {
 };
 
 /** A card like another's, but for what is said. */
-const like = (card, { traits, ...rest }) => ({ ...card, ...rest, traits: { ...card.traits, ...traits } });
+/** A card like another, but for what is said; that it sheds its leaves, each says for itself. */
+const like = (card, { traits, ...rest }) => ({ ...card, sheds: undefined, ...rest, traits: { ...card.traits, ...traits } });
 
 /** An oak: slow, and it outlives everybody. Its acorns are what boars and deer live on in the autumn. */
 export const oak = like(apple, {
-  name: 'Oak', many: 'Oaks', picture: 'oak', hang: [[-30, -62], [26, -70], [4, -50], [-12, -88], [42, -60], [-44, -66]],
+  name: 'Oak', many: 'Oaks', picture: 'oak', sheds: [0xf0b868, 0xd07848], hang: [[-30, -62], [26, -70], [4, -50], [-12, -88], [42, -60], [-44, -66]],
   flower: 0.6, seeds: 1, share: 0.06, tough: 0.55, unripe: 0x8fae58,
   traits: {
     warm: [0.46, 0.28, 0.7], wet: [0.54, 0.32, 0.8], stands: [0.26, 0.16, 0.4], vigour: [1.05, 0.75, 1.35],

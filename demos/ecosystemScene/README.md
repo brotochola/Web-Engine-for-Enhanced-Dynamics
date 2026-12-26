@@ -14,6 +14,9 @@ and the worlds ready to start from: `One tree` is spent ground with a tree and s
 The land goes from 512 to 8 192 cells a side (24 px each). Up to 3 072 it can be as full as the usual one; from there on it is
 emptier, for the engine holds 1 048 575 entities a scene.
 
+The panel tells the news: who is gone, who is back, what has come to be different in a species. A click on a species there shows where
+it lives, and how it has changed since the start.
+
 ## The rules
 
 - **A species is a card** (`herbarium.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
@@ -27,6 +30,10 @@ emptier, for the engine holds 1 048 575 entities a scene.
 - **The soil** (`nutrients.js`, `soil.js`): the land is cut in plots of 48 px, one plant to each. A plot has nitrogen, for leaves;
   phosphorus, for flowers; potassium, to take the sugar to the fruits; the same three in what rots there; and a pH. What a plant
   lacks most of holds it back. Sour and limy soils keep their phosphorus.
+- **Fresh water** (`rivers.js`): the rain runs down the land, from every place to the lowest of those round it. Where enough comes
+  together there is a stream, and farther down a river; what fills a hollow before it goes on is a lake. The land by it is
+  greener. Animals wade through what is shallow, and slowly; a wide river stops them but at its fords, and in the cold, when it
+  is ice. So one side of it can go its own way.
 - **It goes round.** What a plant took goes back with what falls from it and with its body. Beans and clover bring nitrogen from
   the air, pay for it in sugar, and sour their soil; pines sour it too. Trees shade the plots round them.
 - **Fruits** have a colour, a shape, a size and a sweetness of their own. Ripe, they fall and rot, and their seeds lie on the plots
@@ -35,6 +42,8 @@ emptier, for the engine holds 1 048 575 entities a scene.
 - **Animals** (`animal.js`) spend energy on being alive, by their weight to the 3/4 power, as real ones do; on the cold; on walking, and
   far more on running; on growing and on having young. Eating is the only way to get it back. What makes one better than the
   typical one of its species (legs, eyes, gut, fur) costs it more to keep.
+- **Thirst**: they dry up, sooner in the heat, and go to the nearest water before it is late. There is water in what they eat too, more
+  where it rains. In a land with no fresh water at all, nobody is thirsty.
 - **Rabbits** eat leaves and ripe fruit, and pick by taste: what feeds most for the way there, sweet rather than bland, and not
   bitter, if they are of those who mind. Poison feeds them less either way. They leave part of the plant, so that it grows again;
   starving, they leave less, and may kill it. They keep with their own and near where they were born, and run from foxes for as
@@ -48,6 +57,9 @@ emptier, for the engine holds 1 048 575 entities a scene.
 - **What keeps a species from being hunted to the last**: flocks close ranks round their young, so that it takes a bigger hunter,
   or more of them; one that is left alone lies low, and is hard to see; and who hunts goes for what it knows how to hunt, which
   is what there is more of.
+- **A coat hides, or does not** (`cover.js`): who looks like the ground it stands on is seen from nearer, by who hunts it or by who it
+  hunts, unless it runs. The ground changes from place to place and with the year, so no colour is good for all. How white one
+  turns for the winter is in its genes too: good where there is snow, and bad where there is not.
 - **Far off** (`calls.js`), one that looks for a mate hears the nearest that does too, and one that hunts smells its prey. The few
   that there are of a species in a wide land would never meet otherwise.
 - **What is tough** (grass, needles, thorns, wax) feeds only the guts that are made for it: that is what keeps so many who eat
@@ -56,13 +68,16 @@ emptier, for the engine holds 1 048 575 entities a scene.
   them, and whoever grows there finds it. Their caps are their fruit, with all of their poison.
 - **Where there is too little, they leave.** Nobody goes for a plant others have eaten to the ground. One that is weaned goes off to
   find a place of its own, up to 2 400 px away, where there is most to eat; and so does a grown one that goes hungry in a crowd.
-  Without it, they starve side by side in a land that is full.
+  Without it, they starve side by side in a land that is full. Of those who like company, the hungry go along.
+- **The lost return** (`newcomers.js`): a species that is gone comes again after some years, a few of them, from over the sea or as
+  seeds. The menu says how long it takes, or never.
 - **Young** are born small and live off their mother's milk, by her side, until they are weaned.
 - **Dung** gives back to the soil, wherever the animal is by then, what the plants took from it, and some of the seeds it ate. A
   dead one lies until it is eaten or rots, and what was in it goes to the soil too.
-- **The year** (`clock.js`) lasts what its control says. Warmth goes round with it: in the cold plants sleep, and in more cold than
-  they stand they die. Everything that lives counts its time in years. In a short year the animals walk and bite faster, so that
-  they get as much done in it.
+- **The year** (`clock.js`) lasts what its control says. Warmth goes round with it: in the cold plants sleep, and in more cold
+  than they stand they die. Apple trees, oaks and berry bushes turn yellow and red as the winter comes, and stand bare in it,
+  where it is cold; in the warm lands they are always green. Everything that lives counts its time in years. In a short year the
+  animals walk and bite faster, so that they get as much done in it.
 - **The ground** is painted from the soil (`groundView.js`, `shaders/land.frag`): turf where it is good, earth where it is spent, red
   where it is sour and pale where it is limy. The panel paints any one thing over all of it.
 

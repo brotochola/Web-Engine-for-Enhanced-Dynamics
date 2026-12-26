@@ -1,9 +1,11 @@
 // lookCloser.js: what the panel says of the animal, the plant or the plot that was clicked.
 
 import { Animal, AnimalState, DOES } from './animal.js';
+import { weighs } from './changes.js';
 import { Clock } from './clock.js';
 import { FAUNA } from './fauna.js';
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
+import { Start } from './options.js';
 import { PlantState } from './plant.js';
 import { ANIMAL_RULES } from './rules.js';
 import { Soil, plantOn, plotAt, warmOf, wetOf } from './soil.js';
@@ -38,8 +40,6 @@ function tellPlant(i) {
   return { title: `${FLORA[S.species[i]].name}, generation ${S.line[i]}`, rows };
 }
 
-const weight = (kg) => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg.toFixed(kg < 10 ? 1 : 0)} kg`);
-
 /** Its traits that are the farthest from the typical one of its species, in words. */
 const OWN = {
   weight: ['small', 'big'], speed: ['slow', 'quick'], sprint: ['a poor runner', 'a good runner'], wind: ['short of breath', 'tireless'],
@@ -50,10 +50,11 @@ const OWN = {
 
 function tellAnimal(i) {
   const S = AnimalState;
-  const { name, traits, kilos, diet } = FAUNA[S.species[i]];
+  const { name, traits, kilos, diet, eats } = FAUNA[S.species[i]];
   const title = `${name}, generation ${S.line[i]}`;
   if (S.dead[i] === 1) return { title, rows: [['Now', 'dead']] };
-  const far = Object.keys(OWN).map((trait) => {
+  // Of who eats no leaves, nothing about them.
+  const far = Object.keys(OWN).filter((trait) => eats.leaves > 0 || !['spares', 'minds'].includes(trait)).map((trait) => {
     const [middle, least, most] = traits[trait];
     const d = S[trait][i] - middle;
     return [trait, d < 0 ? d / (middle - least || 1) : d / (most - middle || 1)];
@@ -64,9 +65,11 @@ function tellAnimal(i) {
     rows: [
       ['Now', DOES[S.does[i]]],
       ['Energy', percent(S.energy[i] / (ANIMAL_RULES.holds * S.kg[i]))],
+      ...(Start.thirst[0] > 0 ? [['Water', percent(S.water[i])]] : []),
       ['Age', `${S.age[i].toFixed(1)} of ${S.old[i].toFixed(1)} years`],
-      ['Weighs', weight(S.kg[i] * kilos)],
+      ['Weighs', weighs(S.kg[i] * kilos)],
       ['Eats', diet],
+      ['Against this ground', S.shows[i] > 0.75 ? 'plain to see' : S.shows[i] > 0.5 ? 'hard to see' : 'nearly unseen'],
       ['Seeds in its gut', S.seeds[i] > 0 ? `${S.seeds[i]}, ${FLORA[S.seedKind[i]].name.toLowerCase()}` : 'none'],
       ['Stands out', own[0]],
       ['Also', own[1]],

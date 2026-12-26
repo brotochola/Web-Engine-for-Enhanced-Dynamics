@@ -19,6 +19,7 @@ export const GENE_RULES = tuned('gene', {
 });
 
 export const PLANT_RULES = tuned('plant', {
+  luxury: 0.5, // of its sugar, what the hardiest and least demanding one makes less than the most delicate
   living: 0.1, // the sugar that being alive costs a full-grown one
   poison: 0.3, // of its sugar, what the most poisonous put in it
   sweetness: 1.4, // how much more sugar a sweet fruit takes than a plain one
@@ -59,6 +60,11 @@ export const ANIMAL_RULES = tuned('animal', {
   turns: 0.45, // how much of that is gone for it
   strikes: 420, // off who it bites
   mouthful: 8, // of what it would get of a plant, for one of a kilo, what is not worth going for
+  thirst: 1.7, // times a year that one of them has to fill up with water, if what it eats has none
+  drinks: 2.4, // how fast it does, times a second
+  thirsty: 0.4, // it goes to drink when it has less than this
+  parched: 3, // how much dearer living is with no water left
+  juice: 0.5, // of its water, what a kilo gets of a kilo's worth of leaves
   spare: 0.5, // it looks for a mate from this share of the energy it can hold
   rest: 0.2, // years between two litters
   young: 0.14, // what one weighs when it is born, of what it will
