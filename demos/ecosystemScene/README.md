@@ -6,6 +6,14 @@ panel shows what becomes of them. It starts from the idea of `ecosystem_simulato
 `npm run dev`, then `/demos/?scene=ecosystem`. Drag, WASD or the arrows move the view; the wheel or a pinch zooms; a click tells how an
 animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from close.
 
+It opens on a menu, over the land it is about: how many there are of each species, the sea, the climate, the soil, the genes and the
+year. What changes the land is seen on it, and a click says where life begins. The choices stay in the page's URL, which is the
+address of that world: opened again, the menu has them (`&menu=0` goes straight in). `options.js` has them all with their limits,
+and the worlds ready to start from: `One tree` is spent ground with a tree and some weeds.
+
+The land goes from 512 to 8 192 cells a side (24 px each). Up to 3 072 it can be as full as the usual one; from there on it is
+emptier, for the engine holds 1 048 575 entities a scene.
+
 ## The rules
 
 - **A species is a card** (`herbarium.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
@@ -46,6 +54,9 @@ animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from
   leaves from living off the same plants.
 - **Mushrooms** make their sugar out of what is dead on their plot and the eight round it, not out of light. It rots sooner for
   them, and whoever grows there finds it. Their caps are their fruit, with all of their poison.
+- **Where there is too little, they leave.** Nobody goes for a plant others have eaten to the ground. One that is weaned goes off to
+  find a place of its own, up to 2 400 px away, where there is most to eat; and so does a grown one that goes hungry in a crowd.
+  Without it, they starve side by side in a land that is full.
 - **Young** are born small and live off their mother's milk, by her side, until they are weaned.
 - **Dung** gives back to the soil, wherever the animal is by then, what the plants took from it, and some of the seeds it ate. A
   dead one lies until it is eaten or rots, and what was in it goes to the soil too.

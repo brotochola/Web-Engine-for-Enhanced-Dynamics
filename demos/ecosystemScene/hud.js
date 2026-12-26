@@ -11,7 +11,7 @@ import { portrait } from './flora.js';
 import { VIEWS, scaleOf } from './groundView.js';
 import { FLORA } from './herbarium.js';
 import { look } from './lookCloser.js';
-import { OPTIONS } from './options.js';
+import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
 
@@ -265,7 +265,8 @@ export class Hud {
     const seen = { year: Clock.year[0], counts: count() };
     for (const key of Object.keys(Census.schema)) seen[key] = Census[key].load();
     this.keep(seen);
-    this.date.textContent = `Year ${Math.floor(seen.year) + 1}, ${SEASONS[seasonNow()].toLowerCase()}`;
+    const { settled: [settled] } = Start;
+    this.date.textContent = settled < 1 ? `Planting… ${Math.round(settled * 100)} %` : `Year ${Math.floor(seen.year) + 1}, ${SEASONS[seasonNow()].toLowerCase()}`;
     const [before] = this.looks;
     const years = seen.year - before.year;
     for (const [key, cell] of this.rateCells) cell.textContent = years > 0 ? whole((seen[key] - before[key]) / years) : '–';

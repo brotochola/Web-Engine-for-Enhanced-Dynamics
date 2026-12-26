@@ -58,12 +58,16 @@ export const ANIMAL_RULES = tuned('animal', {
   wormy: 0.03, // how much there has to be for it to dig there at all, and
   turns: 0.45, // how much of that is gone for it
   strikes: 420, // off who it bites
+  mouthful: 8, // of what it would get of a plant, for one of a kilo, what is not worth going for
   spare: 0.5, // it looks for a mate from this share of the energy it can hold
   rest: 0.2, // years between two litters
   young: 0.14, // what one weighs when it is born, of what it will
   milk: 900, // a year that its mother gives a young one of a kilo, and
   weaned: 0.45, // how grown it is when she stops, and
   hunts: 0.75, // if it has to hunt to eat
+  moving: 0.8, // the years it has to get to a new home
+  poor: 0.35, // with less than this of its energy and too many round it, one that is grown may leave for another place
+  leaves: 5, // how soon: times a year
   full: 0.97, // it eats until this share of what it can hold
   dungs: 9, // times a year
   dung: 0.4, // of what the soil had that is in it, what goes in each

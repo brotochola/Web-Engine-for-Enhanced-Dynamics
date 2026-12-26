@@ -3,12 +3,13 @@
 // see it: a colour a plot.
 
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
+import { AREA } from './params.js';
 import { PLOTS, Soil, grows, shore, warmOf, wetOf } from './soil.js';
 
 const { Layer } = WEED;
 
 /** Frames to go over all of it. */
-const FRAMES = 45;
+const FRAMES = Math.round(45 * Math.max(1, AREA));
 /** How fast the turf follows its soil: of what it is short of it, in each pass. */
 const GREENS = 0.12;
 const DARK = [38, 34, 36];

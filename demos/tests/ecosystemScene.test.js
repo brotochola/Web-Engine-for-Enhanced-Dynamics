@@ -7,7 +7,7 @@ import '../../tests/helpers/registerWebRoot.mjs';
 // The ecosystem's land and soil: the same land for the same seed, closed by the sea, with room and soil for those that live on
 // it; a plot that one plant holds; a soil that keeps what it is given; and species that are what their cards say.
 
-const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, makeLand } = await import('../ecosystemScene/land.js');
+const { CELL, FERTILE, HEIGHT, Land, ROCK, SEA, landMaker, makeLand } = await import('../ecosystemScene/land.js');
 const { GENE_RULES } = await import('../ecosystemScene/rules.js');
 const S = await import('../ecosystemScene/soil.js');
 const { FIXING_SOURS, K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK: ROCK_PH, age, freeP, take } = await import('../ecosystemScene/nutrients.js');
@@ -267,6 +267,57 @@ test('one that calls is heard by the nearest squares first, from as far as it is
   Transform.active[1] = 0;
   assert.equal(from(9, (j) => j !== 0), 2, 'one that is gone');
   [Transform.x, Transform.y, Transform.active] = was;
+});
+
+const O = await import('../ecosystemScene/options.js');
+
+test('every option starts within its limits, and so does every world the menu offers, by chance or not', () => {
+  assert.equal(new Set(O.OPTIONS.map(({ key }) => key)).size, O.OPTIONS.length, 'two with one name');
+  const within = (world, name) => O.OPTIONS.forEach(({ key, least, most }) => {
+    assert.ok(world[key] >= least && world[key] <= most, `${name}: ${key} ${world[key]}`);
+  });
+  within(O.fromUrl(), 'as usual');
+  for (const preset of O.PRESETS) {
+    for (const key of Object.keys(preset.set ?? {})) assert.ok(O.OPTIONS.some((option) => option.key === key), `${preset.name}: ${key}`);
+    for (let k = 0; k < (preset.any ? 40 : 1); k++) within(O.worldOf(preset, 3, Math.random), preset.name);
+  }
+});
+
+test('the workers are told how many there are of each', () => {
+  bind(O.Start);
+  O.writeStart({ ...O.fromUrl(), bears: 7, 'apple-trees': 1, growth: 1.5 });
+  assert.equal(O.Start.animals[FAUNA.findIndex(({ name }) => name === 'Bear')], 7);
+  assert.equal(O.Start.plants[FLORA.findIndex(({ name }) => name === 'Apple tree')], 1);
+  assert.equal(O.Start.growth[0], 1.5);
+});
+
+test('a higher sea leaves less land, and by parts or in a sketch it is the same land', () => {
+  const dry = (cells) => cells.reduce((sum, v, k) => sum + (k % 4 === HEIGHT && v >= SEA ? 1 : 0), 0);
+  const make = (options, every) => {
+    const cells = new Uint8Array(whole.length);
+    makeLand(cells, SIDE, 7, options, every);
+    return cells;
+  };
+  assert.ok(dry(make({ water: 0.2 })) < dry(whole) * 0.95);
+  const sketch = make({}, 4);
+  for (const cell of [0, 200 * SIDE + 120, 300 * SIDE + 64]) assert.deepEqual([...sketch.subarray(cell * 4, cell * 4 + 4)], [...whole.subarray(cell * 4, cell * 4 + 4)]);
+  assert.ok(Math.abs(dry(sketch) / dry(whole) - 1) < 0.05);
+  const parts = new Uint8Array(whole.length);
+  const maker = landMaker(parts, SIDE, 7);
+  for (let r = 0; r < SIDE; r += 128) maker(r, r + 128);
+  assert.deepEqual(parts, whole);
+});
+
+test('a poor soil has what it is said to have, of what it would', () => {
+  makeLand(Land.cells = new Uint8Array(S.PLOTS * 16), S.PLOT_SIDE * 2, 7);
+  const usual = new Float32Array(S.PLOTS * NUMBERS);
+  const poor = new Float32Array(S.PLOTS * NUMBERS);
+  S.makeSoil(usual, 7);
+  S.makeSoil(poor, 7, { nitrogen: 0.1, organic: 0 });
+  const plot = Array.from({ length: S.PLOTS }, (_, k) => k).find((k) => S.grows(k) && usual[k * NUMBERS + N] > 0.2) * NUMBERS;
+  assert.ok(Math.abs(poor[plot + N] - usual[plot + N] * 0.1) < 1e-6);
+  assert.equal(poor[plot + OLD_N], 0);
+  assert.equal(poor[plot + P], usual[plot + P]);
 });
 
 test('there is a picture for all that an animal does, every way it faces', () => {

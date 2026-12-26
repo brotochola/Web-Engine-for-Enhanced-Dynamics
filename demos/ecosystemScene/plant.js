@@ -17,7 +17,7 @@ import { Genomes, apart, cross } from './genes.js';
 import { FLORA } from './herbarium.js';
 import { FIXING_SOURS, K, N, NUMBERS, P, PH, age as ageSoil, freeP, take } from './nutrients.js';
 import { Start } from './options.js';
-import { MAX_PLANTS } from './params.js';
+import { MAX_PLANTS, PLANTS_EVERY } from './params.js';
 import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
   PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, recycle, shore, standOn, takePlot, warmOf, wetOf,
@@ -26,7 +26,7 @@ import { GENES, bodyOf, mutate } from './species.js';
 
 const { GameObject, Component, SharedResource, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 
-export const TICK_EVERY = 60;
+const TICK_EVERY = PLANTS_EVERY;
 /** Its fruits are flowers until they are this much grown. */
 const BLOOM = 0.16;
 /** Bitten, or starved, down to this much of its leaves, it has nothing left to hold its flowers and fruits up. */

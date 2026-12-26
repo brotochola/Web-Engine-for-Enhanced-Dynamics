@@ -12,12 +12,12 @@ import { MOST_FRUITS } from './flora.js';
 import { Genomes, fixedNumbers } from './genes.js';
 import { GroundView } from './groundView.js';
 import { Hud } from './hud.js';
-import { Land, WORLD, makeLand } from './land.js';
+import { Land, WORLD, landMaker, makeLand } from './land.js';
 import { Start, fromUrl, homeFromUrl, writeStart } from './options.js';
 import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, MENU, SEED, SPATIAL_WORKERS } from './params.js';
 import { Fruits, Plant, Rain } from './plant.js';
 import { Settler, greenest } from './settle.js';
-import { PLOTS, PLOT_SIDE, Soil, grows, makeSoil } from './soil.js';
+import { PLOTS, PLOT_SIDE, Soil, grows, makeSoil, soilMaker } from './soil.js';
 import { StartMenu } from './startMenu.js';
 import { Walk } from './walk.js';
 
@@ -25,6 +25,8 @@ const { Scene, Camera, Layer } = WEED;
 
 const HERE = '/demos/ecosystemScene/';
 const MAX_ZOOM = 4;
+/** Rows of the land that are made in one go. */
+const PART = 256;
 
 export class EcosystemScene extends Scene {
   static config = {
@@ -35,7 +37,7 @@ export class EcosystemScene extends Scene {
     // Animals and plants are in the grid; only the animals have a list. It says who is near, and their places are read as
     // they are, so it may last a few of their ticks.
     spatial: {
-      cellSize: 128, maxNeighbors: 128, maxEntitiesPerCell: 128, neighborTickInterval: LISTS_EVERY, neighborReuseMaxFrames: LISTS_EVERY + 10,
+      cellSize: LAND_SIDE > 1536 ? 192 : 128, maxNeighbors: 128, maxEntitiesPerCell: 128, neighborTickInterval: LISTS_EVERY, neighborReuseMaxFrames: LISTS_EVERY + 10,
       neighborReuseSkin: 0,
       numberOfSpatialWorkers: SPATIAL_WORKERS,
     },
@@ -88,20 +90,40 @@ export class EcosystemScene extends Scene {
     this._ground = new GroundView();
     Camera.setFree(true, { maxZoom: MAX_ZOOM, panSpeed: 14, smoothing: 0.25 });
     this._stopListening = dragView(MAX_ZOOM, 'button, .eco-hud, .eco-menu, .debug-ui-header');
-    this.remake(fromUrl(), 'land');
+    this.remake(fromUrl(), 'land', MENU);
     this._ground.show(null);
   }
 
-  /** The land and its soil, or only the soil, as that world says (options.js). Returns on how many plots things can grow. */
-  remake(world, what) {
+  /**
+   * The land and its soil, or only the soil, as that world says (options.js); a sketch of them, if it is only to look at.
+   * Returns on how many plots things can grow.
+   */
+  remake(world, what, sketch = false) {
+    const every = sketch ? Math.max(1, LAND_SIDE >> 10) : 1;
     if (what === 'land') {
-      makeLand(Land.cells, LAND_SIDE, world.seed, world);
+      makeLand(Land.cells, LAND_SIDE, world.seed, world, every);
       Layer.get('land').updateTexture('land', Land.cells);
     }
-    makeSoil(Soil.ground, world.seed, world);
+    makeSoil(Soil.ground, world.seed, world, every);
     let plots = 0;
     for (let plot = 0; plot < PLOTS; plot++) if (grows(plot)) plots++;
     return plots;
+  }
+
+  /** The same for good, by parts, for a wide land takes some seconds. `tell` is told how far it is, 0 to 1. */
+  async finish(world, tell) {
+    const land = landMaker(Land.cells, LAND_SIDE, world.seed, world);
+    const soil = soilMaker(Soil.ground, world.seed, world);
+    const parts = Math.ceil(LAND_SIDE / PART);
+    for (const [maker, side, share, done] of [[land, LAND_SIDE, 0.7, 0], [soil, PLOT_SIDE, 0.3, 0.7]]) {
+      for (let k = 0; k < parts; k++) {
+        tell(done + (share * k) / parts);
+        // A frame for that to be seen.
+        await new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); });
+        maker(Math.floor((side * k) / parts), Math.floor((side * (k + 1)) / parts));
+      }
+    }
+    Layer.get('land').updateTexture('land', Land.cells);
   }
 
   createNewGame() {
@@ -115,7 +137,8 @@ export class EcosystemScene extends Scene {
     Camera.setZoom(Camera.minZoom);
     Camera.centerOn(WORLD / 2, WORLD / 2);
     this._menu = new StartMenu({
-      remake: (world, what) => this.remake(world, what), best, paint: (view) => this._ground.show(view),
+      remake: (world, what) => this.remake(world, what, true), finish: (world, tell) => this.finish(world, tell), best,
+      paint: (view) => this._ground.show(view),
       start: (world, home) => {
         this._menu = null;
         this.begin(world, home);
@@ -140,7 +163,10 @@ export class EcosystemScene extends Scene {
     this._flight = flight([x, y], MENU && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 0);
   }
 
+  /** The land and its soil come with the save, and not their pictures. */
   onLoadGame() {
+    Layer.get('land').updateTexture('land', Land.cells);
+    this._ground.show(null);
     this._hud = new Hud(this._ground);
   }
 
