@@ -593,6 +593,7 @@ export class WarScene extends Scene {
       a: () => controls.order('hunt'),
       s: () => controls.order('stop'),
       h: () => controls.order('hold'),
+      u: () => controls.order('open'),
       f: () => controls.army(),
       i: () => controls.nextIdle(),
       ' ': () => { const { x, y } = controls.alarmPlace(); if (x > 0) controls.look(x, y, true); },
@@ -669,7 +670,7 @@ export class WarScene extends Scene {
   static keysTable() {
     const keys = [
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
-      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
+      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
       ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'],
     ];

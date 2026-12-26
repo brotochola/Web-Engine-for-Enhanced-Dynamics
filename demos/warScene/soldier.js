@@ -8,25 +8,29 @@ import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
-import { pick } from './aim.js';
+import { ROLL, pick } from './aim.js';
 import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot } from './arms.js';
 import { BLUE, RED, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { Building } from './base.js';
 import { isFree, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, isEnemy, listen } from './unit.js';
-import { ARM, ARMOR, FOOD, GOLD, GOODS, SOLDIERS, WOOD, WORKER } from './units.js';
+import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
+import { ARM, ARMOR, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
+import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
 
 const {
   Camera, Collider, Component, Decal, GameObject, LpcAnimComponent, NeighborAggregates, ParticleEmitter, ShadowCaster, SoundManager,
-  Transform, rng,
+  SpriteRenderer, Transform, rng,
 } = WEED;
+const TAU = Math.PI * 2;
 
 const READY = 0;
 const DYING = 1;
 const FLYING = 2;
+/** Inside a vehicle, Unit.aim. */
+const RIDING = 4;
 
 /** What it is seen doing. */
 const POSE = Object.freeze({ NONE: 0, STAND: 1, GO: 2, AIM: 3, SHOOT: 4, WORK: 5, CARRY: 6, DIG: 7 });
@@ -64,12 +68,12 @@ const THERE = 7;
 const OFF = 17;
 /** A guard chases this far from its place. */
 const LEASH = 230;
+/** Of its pace, in water. */
+const WADES = 0.62;
 const DYING_MS = 1500;
 const GRAVITY = 720;
 const GIB_KICK = 330;
 /** The share of the dead that come apart, by CAUSE; how many a frame on each worker. */
-/** Of its pace, in water. */
-const WADES = 0.62;
 const TORN = [0.08, 0, 0, 0.3, 1];
 const GIBS_PER_FRAME = 7;
 const LOAD = 30;
@@ -94,11 +98,11 @@ export class Man extends Component {
     size: Float32Array,
     wasX: Float32Array,
     wasY: Float32Array,
+    wet: Uint8Array, // it wades
     still: Uint8Array, // thinks in a row it did not get on
     /** A worker's: 0 to the node, 1 at it, 2 to a depot; the node it holds; the depot; what it carries. */
     phase: Uint8Array,
     node: Int32Array,
-    wet: Uint8Array, // it wades
     depot: Int32Array,
     load: Uint8Array,
     good: Uint8Array,
@@ -187,7 +191,8 @@ class Soldier extends GameObject {
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (act[i] !== READY) {
-        if (act[i] === FLYING) fly(i, ms, s);
+        if (act[i] === RIDING) ride(i);
+        else if (act[i] === FLYING) fly(i, ms, s);
         else fall(i, ms, s);
         continue;
       }
@@ -298,11 +303,6 @@ function heed(i) {
   Man.phase[i] = Man.load[i] >= LOAD ? 2 : 0;
 }
 
-/** `ms` since the last time. */
-function think(i, ms) {
-  const kind = Unit.kind[i];
-  const x = Transform.x[i];
-  const y = Transform.y[i];
 /** Through the water it goes slower, and leaves rings. */
 function wade(i, x, y) {
   const wet = wetAt(x, y) > 0 ? 1 : 0;
@@ -310,15 +310,25 @@ function wade(i, x, y) {
   if (wet === 1 && rng() < (Man.wayX[i] !== 0 || Man.wayY[i] !== 0 ? 0.55 : 0.1) && watched(x, y)) ParticleEmitter.emitPreset(RIPPLE, x, y, 0, 1);
 }
 
+/** `ms` since the last time. */
+function think(i, ms) {
+  const kind = Unit.kind[i];
+  const x = Transform.x[i];
+  const y = Transform.y[i];
   const side = Unit.side[i];
   mark(side, x, y);
   veil(i, side, x, y);
+  wade(i, x, y);
   if (kind === WORKER && Unit.order[i] === ORDER.GATHER) {
     work(i, ms);
     return;
   }
   const order = Unit.order[i];
-  wade(i, x, y);
+  if (order === ORDER.BOARD) {
+    board(i, x, y);
+    return;
+  }
+  if (Unit.rank[i] === 2 && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + ms * 0.0025);
   const { weapon } = SOLDIERS[kind];
   let target = Unit.target[i];
   if (!weapon || order === ORDER.MOVE) target = -1;
@@ -375,6 +385,71 @@ function wade(i, x, y) {
     arrive(i);
   }
 }
+/** On its way to the vehicle Unit.aim, and in, if there is room. */
+function board(i, x, y) {
+  const car = Unit.aim[i];
+  Man.fights[i] = 0;
+  const { seats = 0 } = VEHICLES[Unit.kind[car] - FIRST_VEHICLE] ?? {};
+  const slot = car - ROLL.vehicles.startIndex;
+  if (car < 0 || Unit.alive[car] !== 1 || Unit.side[car] !== Unit.side[i] || War.seats.load(slot) >= seats) {
+    Unit.order[i] = ORDER.GUARD;
+    Unit.goalX[i] = x;
+    Unit.goalY[i] = y;
+    arrive(i);
+    return;
+  }
+  if (gapTo(car, x, y) > 16) {
+    goTo(i, Transform.x[car], Transform.y[car], placeOf(Transform.x[car]), placeOf(Transform.y[car]));
+    return;
+  }
+  // Two that take the last seat at once: one gives it back.
+  if (War.seats.add(1, slot) >= seats) {
+    War.seats.add(-1, slot);
+    return;
+  }
+  stand(i);
+  Unit.alive[i] = 2;
+  Unit.chosen[i] = 0;
+  Man.act[i] = RIDING;
+  Man.phase[i] = Wheels.opens[car];
+  Man.vx[i] = Man.vy[i] = 0;
+  Collider.visualRange[i] = 0;
+  SpriteRenderer.setVisible(i, false);
+}
+
+/** Inside: out when the vehicle opens, or is no more. */
+function ride(i) {
+  const car = Unit.aim[i];
+  const lives = Unit.alive[car] === 1 && Unit.side[car] === Unit.side[i];
+  if (lives && Wheels.opens[car] === Man.phase[i]) {
+    Man.wasX[i] = Transform.x[car];
+    Man.wasY[i] = Transform.y[car];
+    // Out of everybody's way meanwhile.
+    Transform.setPosition(i, 60 + (i % 50) * 18, 30);
+    return;
+  }
+  const x = Man.wasX[i];
+  const y = Man.wasY[i];
+  const angle = rng() * TAU;
+  let toX = x + Math.cos(angle) * 40;
+  let toY = y + Math.sin(angle) * 30;
+  if (!isFree(toX, toY)) [toX, toY] = [x, y];
+  if (lives) War.seats.add(-1, car - ROLL.vehicles.startIndex);
+  Transform.setPosition(i, toX, toY);
+  Man.act[i] = READY;
+  Man.phase[i] = 0;
+  Unit.alive[i] = 1;
+  Unit.done[i] = Unit.ask[i];
+  Unit.order[i] = ORDER.GUARD;
+  Unit.goalX[i] = Unit.viaX[i] = x + Math.cos(angle) * (62 + rng() * 26);
+  Unit.goalY[i] = Unit.viaY[i] = y + Math.sin(angle) * (50 + rng() * 22);
+  Unit.target[i] = -1;
+  Collider.visualRange[i] = 15;
+  veil(i, Unit.side[i], toX, toY);
+  // A burning one lets go of few unhurt.
+  if (!lives) hurt(i, Unit.full[i] * (0.5 + rng() * 2.6), ARM.SHELL, Math.cos(angle) * 160, Math.sin(angle) * 160, CAUSE.BLAST);
+}
+
 /** The middle of the 128 px a place is in: whoever goes near there shares a field. */
 const placeOf = (v) => Math.floor(v / 128) * 128 + 64;
 
@@ -389,7 +464,7 @@ function arrive(i) {
 
 function attack(i, ms) {
   const kind = Unit.kind[i];
-  const { weapon } = SOLDIERS[kind];
+  const weapon = SOLDIERS[kind].weapon.ranks[Unit.rank[i]];
   const target = Unit.target[i];
   if (target < 0 || Unit.alive[target] !== 1) {
     Man.fights[i] = 0;
@@ -399,12 +474,16 @@ function attack(i, ms) {
   Man.coolMs[i] -= ms;
   if (weapon.arm === ARM.FLAME) {
     const burns = Man.coolMs[i] <= 0;
-    if (burns) Man.coolMs[i] = weapon.every;
+    if (burns) {
+      Man.coolMs[i] = weapon.every;
+      learn(i, weapon.every);
+    }
     flame(Transform.x[i], Transform.y[i], 17, target, weapon, Unit.side[i], burns);
     return;
   }
   if (Man.coolMs[i] > 0 || Man.pose[i] === POSE.SHOOT) return;
   Man.coolMs[i] = weapon.every * (0.85 + rng() * 0.3);
+  learn(i, weapon.every);
   LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - Transform.y[i], Transform.x[target] - Transform.x[i]));
   setPose(i, POSE.SHOOT);
 }
@@ -414,7 +493,7 @@ const GUN_HEIGHT = 18;
 function fire(i) {
   const target = Unit.target[i];
   if (target < 0 || Unit.alive[target] !== 1) return;
-  const { weapon } = SOLDIERS[Unit.kind[i]];
+  const weapon = SOLDIERS[Unit.kind[i]].weapon.ranks[Unit.rank[i]];
   const x = Transform.x[i];
   const y = Transform.y[i];
   const dx = Transform.x[target] - x;
@@ -435,7 +514,7 @@ function fire(i) {
 function throwOne(i) {
   const target = Unit.target[i];
   if (target < 0 || Unit.alive[target] !== 1) return;
-  const { weapon } = SOLDIERS[Unit.kind[i]];
+  const weapon = SOLDIERS[Unit.kind[i]].weapon.ranks[Unit.rank[i]];
   const x = Transform.x[i];
   const y = Transform.y[i];
   const seconds = 0.65 + gapTo(target, x, y) / 420;

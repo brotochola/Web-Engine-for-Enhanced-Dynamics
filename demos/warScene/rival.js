@@ -4,12 +4,14 @@
 import { BaseState, Building } from './base.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
 import { command, isFighter, muster } from './commander.js';
+import { carries } from './controls.js';
 import { FIELDS, GOLD_SPOTS, STARTS } from './map.js';
 import { WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
+import { CROSSINGS } from './river.js';
 import { ORDER, Unit, tell } from './unit.js';
 import { FIRST_VEHICLE, FOOD, GOLD, OIL, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
-import { Vehicle } from './vehicle.js';
+import { Vehicle, Wheels, seated } from './vehicle.js';
 import { Nodes, War, nearestNode } from './war.js';
 
 const { Transform } = WEED;
@@ -52,6 +54,9 @@ export class Rival {
     this.alarm = 0;
     this.defendsMs = 0;
     this.noPlace = 0;
+    /** A carrier behind their lines: { car, men, phase, forMs }, or null; and when the next one goes. */
+    this.raid = null;
+    this.raidIn = 150000 / this.level.pace;
   }
 
   get enemy() {
@@ -69,6 +74,7 @@ export class Rival {
     this.work();
     this.build();
     this.train();
+    this.drop();
     this.fight();
     this.sky();
   }
@@ -276,7 +282,68 @@ export class Rival {
     if (!goal) return;
     this.waves++;
     this.wave = Math.min(2600, this.wave * this.level.grows);
-    command(ready, ORDER.HUNT, goal.x, goal.y);
+    // The first comes by the bridge; then some go round by a ford, and all of them meet at the enemy's.
+    const ways = CROSSINGS.slice(1);
+    const share = this.waves === 1 ? 0 : 0.3 + Math.random() * 0.4;
+    const round = ready.slice(0, Math.floor(ready.length * share));
+    const rest = ready.slice(round.length);
+    command(rest, ORDER.HUNT, goal.x, goal.y);
+    if (round.length < 6) {
+      command(round, ORDER.HUNT, goal.x, goal.y);
+      return;
+    }
+    const ford = ways[Math.floor(Math.random() * ways.length)];
+    command(round, ORDER.HUNT, ford.x + (this.enemy === 0 ? -240 : 240), ford.y);
+  }
+
+  /** Now and then a carrier full of soldiers goes round by a ford and lets them out among the enemy's workers. */
+  drop() {
+    const { side } = this.head;
+    if (!this.raid) {
+      if ((this.raidIn -= this.level.thinkMs) > 0) return;
+      const idle = (i) => Unit.order[i] === ORDER.GUARD && Unit.target[i] < 0;
+      const [car] = muster(side, (i) => carries(i) && idle(i));
+      if (car === undefined) return;
+      const men = muster(side, (i) => isFighter(i) && Unit.kind[i] < FIRST_VEHICLE && idle(i) && (Transform.x[i] - Transform.x[car]) ** 2 + (Transform.y[i] - Transform.y[car]) ** 2 < 700 ** 2)
+        .slice(0, VEHICLES[Unit.kind[car] - FIRST_VEHICLE].seats);
+      if (men.length < 8) return;
+      command([car], ORDER.HOLD, 0, 0);
+      command(men, ORDER.BOARD, Transform.x[car], Transform.y[car], car);
+      this.raid = { car, phase: 'board', forMs: 0 };
+      this.raidIn = (170000 + Math.random() * 60000) / this.level.pace;
+      return;
+    }
+    const { raid } = this;
+    const { car } = raid;
+    raid.forMs += this.level.thinkMs;
+    if (Unit.alive[car] !== 1 || Unit.side[car] !== side || raid.forMs > 120000) {
+      this.raid = null;
+      return;
+    }
+    const x = Transform.x[car];
+    const y = Transform.y[car];
+    if (raid.phase === 'board') {
+      if (seated(car) < 8 && raid.forMs < 15000) return;
+      if (seated(car) === 0) {
+        this.raid = null;
+        return;
+      }
+      // By the ford farther from the bridge's fight, to a field of theirs.
+      const ways = CROSSINGS.slice(1);
+      const ford = ways[Math.floor(Math.random() * ways.length)];
+      const home = STARTS[this.enemy];
+      raid.to = [...FIELDS].sort((a, b) => (a.x - home.x) ** 2 + (a.y - home.y) ** 2 - (b.x - home.x) ** 2 - (b.y - home.y) ** 2)[Math.floor(Math.random() * 3)];
+      raid.phase = 'ford';
+      raid.ford = ford;
+      command([car], ORDER.MOVE, ford.x, ford.y);
+    } else if (raid.phase === 'ford') {
+      if ((x - raid.ford.x) ** 2 + (y - raid.ford.y) ** 2 > 120 ** 2 && Unit.order[car] !== ORDER.GUARD) return;
+      raid.phase = 'go';
+      command([car], ORDER.MOVE, raid.to.x, raid.to.y);
+    } else if (Unit.order[car] === ORDER.GUARD || (x - raid.to.x) ** 2 + (y - raid.to.y) ** 2 < 150 ** 2) {
+      Wheels.opens[car]++;
+      this.raid = null;
+    }
   }
 
   /** What to go for: the enemy's building nearest to them; else its people. */

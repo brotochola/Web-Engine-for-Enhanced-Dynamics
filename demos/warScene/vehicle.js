@@ -9,7 +9,7 @@ import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } f
 import { isFree, wayTo } from './nav.js';
 import { SPLASH, wetAt } from './river.js';
 import { mark } from './scouts.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, listen } from './unit.js';
+import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
 
@@ -107,6 +107,7 @@ export class Vehicle extends GameObject {
     Collider.setCollisionLayer(i, steelLayer(side));
     const turret = Turret.spawn({ parent: i, localX: 0, localY: 1, sheet: `turret_${is.turret}_${SIDE_NAMES[side]}`, size: is.size, facing });
     Wheels.turret[i] = turret ? turret.index : -1;
+    War.seats.store(0, i - Vehicle.startIndex);
     veil(i, side, Transform.x[i], Transform.y[i]);
   }
 
@@ -149,18 +150,21 @@ export class Vehicle extends GameObject {
 }
 ROLL.vehicles = Vehicle;
 
+/** How many are inside. */
+export const seated = (i) => War.seats.load(i - Vehicle.startIndex);
+
 function think(i) {
   const x = Transform.x[i];
   const y = Transform.y[i];
   const side = Unit.side[i];
   mark(side, x, y);
   veil(i, side, x, y);
+  Wheels.wet[i] = wetAt(x, y) > 0 ? 1 : 0;
+  if (Wheels.wet[i] === 1 && Wheels.speed[i] > 8 && watched(x, y)) ParticleEmitter.emitPreset(SPLASH, x, y, 0, 5);
   if (Wheels.turret[i] >= 0) veil(Wheels.turret[i], side, x, y);
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   const { weapon } = is;
   const order = Unit.order[i];
-  Wheels.wet[i] = wetAt(x, y) > 0 ? 1 : 0;
-  if (Wheels.wet[i] === 1 && Wheels.speed[i] > 8 && watched(x, y)) ParticleEmitter.emitPreset(SPLASH, x, y, 0, 5);
   let target = Unit.target[i];
   const sight = weapon.range + (order === ORDER.GUARD || order === ORDER.HUNT ? 50 : 0);
   if (order === ORDER.ATTACK) {
@@ -178,6 +182,8 @@ function think(i) {
     } else if (!isEnemy(target, side) || gapTo(target, x, y) > sight * 1.1) target = -1;
   }
   Unit.target[i] = target;
+  // A carrier that meets somebody on the way lets its people out.
+  if (is.seats && order === ORDER.HUNT && target >= 0 && gapTo(target, x, y) < weapon.range && seated(i) > 0) Wheels.opens[i]++;
   // It fires on the move; it stops for a target only when it hunts, or was sent for it.
   let toX = Unit.goalX[i];
   let toY = Unit.goalY[i];
@@ -339,7 +345,7 @@ function roll(i, x, y, c, n, speed, s, is) {
 
 function gun(i, ms, s) {
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
-  const { weapon } = is;
+  const weapon = is.weapon.ranks[Unit.rank[i]];
   const target = Unit.target[i];
   const x = Transform.x[i];
   const y = Transform.y[i];
@@ -352,7 +358,8 @@ function gun(i, ms, s) {
   const turret = Wheels.turret[i];
   if (turret >= 0) DirectionalSprite.setFacing(turret, aim);
   if (Wheels.recoilMs[i] > 0 && (Wheels.recoilMs[i] -= ms) <= 0 && turret >= 0) SpriteRenderer.setAnimation(turret, 'aim');
-  if (is.mends && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + is.mends * s);
+  const mends = (is.mends ?? 0) + (Unit.rank[i] === 2 ? 6 : 0);
+  if (mends > 0 && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + mends * s);
   const worn = Unit.health[i] / Unit.full[i];
   if (worn < 0.5 && rng() < (worn < 0.25 ? 0.16 : 0.06) && watched(x, y, 60)) {
     ParticleEmitter.emitPreset(ROCKET_SMOKE, x + (rng() - 0.5) * 24, y - 4, 34, 1, 0.2, -0.4);
@@ -371,6 +378,7 @@ function gun(i, ms, s) {
   const gap = gapTo(target, x, y);
   if (gap > weapon.range || (weapon.least !== undefined && gap < weapon.least)) return;
   Wheels.coolMs[i] = weapon.every * (0.9 + rng() * 0.2);
+  learn(i, weapon.every);
   if (weapon.arm === ARM.MISSILE) {
     Wheels.salvo[i] = weapon.burst;
     Wheels.salvoMs[i] = 0;
@@ -404,7 +412,7 @@ function recoil(i, turret, ms) {
 
 /** One rocket of a salvo, up and over. */
 function launch(i, is, target, aim) {
-  const { weapon } = is;
+  const weapon = is.weapon.ranks[Unit.rank[i]];
   const x = Transform.x[i];
   const y = Transform.y[i];
   const d = gapTo(target, x, y);

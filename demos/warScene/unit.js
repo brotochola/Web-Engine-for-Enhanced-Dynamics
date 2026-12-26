@@ -3,7 +3,7 @@
 
 import { BASE_MASK, MEN_MASK, STEEL_MASK } from './params.js';
 import { War } from './war.js';
-import { ARMOR, ARMORS, VERSUS } from './units.js';
+import { ARMOR, ARMORS, RANKS, VERSUS } from './units.js';
 
 const { Component, Transform, rng } = WEED;
 
@@ -21,6 +21,8 @@ export const ORDER = Object.freeze({
   HOLD: 4,
   /** A worker's: brings what node `askAim` has. */
   GATHER: 5,
+  /** Gets into the vehicle `askAim`. */
+  BOARD: 6,
 });
 
 /** What killed it: how it falls. */
@@ -28,7 +30,11 @@ export const CAUSE = Object.freeze({ SHOT: 0, BLAST: 1, FIRE: 2, BOLT: 3, CRUSH:
 
 export class Unit extends Component {
   static ARRAY_SCHEMA = {
+    /** 0 dead, 1 alive; 2 inside a vehicle: nobody sees it, hurts it or commands it. */
     alive: Uint8Array,
+    /** Its rank (units.js, RANKS), and the seconds it has fought. */
+    rank: Uint8Array,
+    fought: Float32Array,
     side: Uint8Array,
     kind: Uint8Array, // SOLDIERS, then VEHICLES, then BUILDINGS
     armor: Uint8Array, // ARMOR
@@ -138,6 +144,19 @@ export function enlist(i, side, kind, armor, health, radius) {
   Unit.goalY[i] = Unit.viaY[i] = Transform.y[i];
   Unit.kickX[i] = Unit.kickY[i] = Unit.flashMs[i] = 0;
   Unit.cause[i] = CAUSE.SHOT;
+  Unit.rank[i] = Unit.fought[i] = 0;
   Unit.done[i] = Unit.ask[i];
   Unit.alive[i] = 1;
+}
+
+/** It has fired for `ms` more: those that live through enough of it are worth more. Returns whether it rose. */
+export function learn(i, ms) {
+  const fought = Unit.fought[i] + ms * 0.001;
+  Unit.fought[i] = fought;
+  const next = RANKS[Unit.rank[i] + 1];
+  if (next === undefined || fought < next.after) return false;
+  Unit.rank[i]++;
+  // And a little of what it had lost.
+  Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + Unit.full[i] * 0.35);
+  return true;
 }

@@ -5,6 +5,7 @@
 //   right   does what makes sense there: goes, attacks, harvests, or says where a building sends its own; on the map too
 //   A       attack-move: goes there and fights whoever is on the way (Ctrl and the right button do the same)
 //   S, H    stop; hold: fight without moving
+//   U       whoever is in the selected carriers gets out; the right button on a carrier gets the selected soldiers in
 //   1 to 9  a group: Ctrl or Alt makes it, Shift adds to it, twice goes there
 //   F       every soldier and tank; I the next idle worker; Space where the last alarm was; Home the base
 //   arrows, the screen's edges, the middle button and the map move the view; the wheel zooms to the pointer
@@ -20,11 +21,14 @@ import { Fog, shown } from './fog.js';
 import { ARMY } from './soldier.js';
 import { choose } from './marks.js';
 import { ORDER, Unit } from './unit.js';
-import { FIRST_BUILDING, FIRST_VEHICLE, FOOD, OIL, WORKER } from './units.js';
+import { FIRST_BUILDING, FIRST_VEHICLE, FOOD, OIL, VEHICLES, WORKER } from './units.js';
+import { Wheels, seated } from './vehicle.js';
 import { Nodes, War } from './war.js';
 
 const { Camera, SoundManager, Transform } = WEED;
 
+/** Whether `i` takes people in. */
+export const carries = (i) => (VEHICLES[Unit.kind[i] - FIRST_VEHICLE]?.seats ?? 0) > 0;
 /** A press that moves less than this is a click, px of page. */
 const CLICK_PX = 6;
 const DOUBLE_MS = 320;
@@ -47,6 +51,7 @@ const CURSORS = (() => {
     attack: svg(cross('#ff4a3a'), 16, 16, 'crosshair'),
     hunt: svg(cross('#ff9a3a'), 16, 16, 'crosshair'),
     gather: svg('<path d="M8 26L20 9M13 6c6-2 11 1 13 7-4-3-8-4-13-7z" stroke="#000" stroke-width="5"/><path d="M8 26L20 9" stroke="#c98a4a" stroke-width="2.6"/><path d="M13 6c6-2 11 1 13 7-4-3-8-4-13-7z" fill="#dfe6ec" stroke="#5a6672" stroke-width="1"/>', 8, 26, 'cell'),
+    board: svg('<g stroke="#000" stroke-width="5"><path d="M16 4v15M9 13l7 7 7-7M6 26h20"/></g><g stroke="#7fd0ff" stroke-width="2.6"><path d="M16 4v15M9 13l7 7 7-7M6 26h20"/></g>', 16, 20, 'pointer'),
     sky: svg(`${cross('#ffd23a')}<circle cx="16" cy="16" r="2.4" fill="#ffd23a"/>`, 16, 16, 'crosshair'),
   };
 })();
@@ -283,7 +288,7 @@ export class Controls {
     const { side } = this.game.head;
     // A pool gives a dead one's place to another: its group is not that one's.
     this.groups.forEach((group, k) => {
-      if (group.some((i) => Unit.alive[i] !== 1 || Unit.group[i] !== k || Unit.side[i] !== side)) this.groups[k] = group.filter((i) => Unit.alive[i] === 1 && Unit.group[i] === k && Unit.side[i] === side);
+      if (group.some((i) => Unit.alive[i] === 0 || Unit.group[i] !== k || Unit.side[i] !== side)) this.groups[k] = group.filter((i) => Unit.alive[i] !== 0 && Unit.group[i] === k && Unit.side[i] === side);
     });
   }
 
@@ -345,7 +350,7 @@ export class Controls {
       if (units.length > 0) this.game.hud.say(`Group ${k}: ${units.length}`);
       return;
     }
-    const units = this.groups[k];
+    const units = this.groups[k].filter((i) => Unit.alive[i] === 1);
     if (units.length === 0) return;
     const now = performance.now();
     const twice = this.lastTap.key === k && now - this.lastTap.at < 420;
@@ -386,6 +391,11 @@ export class Controls {
   sense(x, y) {
     const { side } = this.game.head;
     if (this.units.length === 0) return { does: this.building >= 0 ? 'rally' : '', aim: -1 };
+    const own = this.at(x, y, side);
+    if (own >= 0 && carries(own)) {
+      if (this.units.some((i) => Unit.kind[i] < FIRST_VEHICLE)) return { does: 'board', aim: own };
+      if (Unit.chosen[own] === 1 && seated(own) > 0) return { does: 'open', aim: own };
+    }
     const foe = this.at(x, y, 1 - side);
     if (foe >= 0 && this.units.some(isFighter)) return { does: 'attack', aim: foe };
     if (this.units.some((i) => Unit.kind[i] === WORKER)) {
@@ -408,6 +418,14 @@ export class Controls {
       SoundManager.play('order');
       return;
     }
+    if (does === 'open') {
+      this.unload();
+      return;
+    }
+    if (does === 'board') {
+      this.board(aim);
+      return;
+    }
     const fighters = this.units.filter(isFighter);
     const workers = this.units.filter((i) => Unit.kind[i] === WORKER);
     if (does === 'attack') {
@@ -424,6 +442,36 @@ export class Controls {
       hud.mark(x, y, does);
     }
     SoundManager.play('order');
+  }
+
+  /** The selected soldiers get into `car`, and into the other carriers near it when there is no room for all. */
+  board(car) {
+    const { side } = this.game.head;
+    const cars = muster(side, (i) => i === car || (carries(i) && (Transform.x[i] - Transform.x[car]) ** 2 + (Transform.y[i] - Transform.y[car]) ** 2 < 320 ** 2))
+      .sort((a, b) => (a === car ? -1 : b === car ? 1 : a - b));
+    const men = this.units.filter((i) => Unit.kind[i] < FIRST_VEHICLE);
+    let at = 0;
+    for (const i of cars) {
+      const room = VEHICLES[Unit.kind[i] - FIRST_VEHICLE].seats - seated(i);
+      const some = men.slice(at, at + room);
+      if (some.length === 0) continue;
+      at += some.length;
+      command([i], ORDER.GUARD, 0, 0, -2);
+      command(some, ORDER.BOARD, Transform.x[i], Transform.y[i], i);
+      this.game.hud.mark(Transform.x[i], Transform.y[i], 'go');
+    }
+    if (at < men.length) this.game.hud.say(at === 0 ? 'It is full' : `Room for ${at} only`, at === 0);
+    SoundManager.play(at > 0 ? 'order' : 'empty');
+  }
+
+  /** Whoever is inside the selected carriers gets out. */
+  unload() {
+    const cars = this.units.filter((i) => carries(i) && seated(i) > 0);
+    for (const i of cars) {
+      Wheels.opens[i]++;
+      command([i], ORDER.GUARD, 0, 0, -2);
+    }
+    if (cars.length > 0) SoundManager.play('order');
   }
 
   spread(workers, good, aim) {
@@ -443,6 +491,10 @@ export class Controls {
 
   order(key) {
     if (this.units.length === 0) return;
+    if (key === 'open') {
+      this.unload();
+      return;
+    }
     if (key === 'hunt') {
       this.mode = this.mode === 'hunt' ? '' : 'hunt';
       return;
@@ -478,6 +530,7 @@ export class Controls {
         this.hover = aim;
         this.cursor('attack');
       } else if (does === 'gather') this.cursor('gather');
+      else if (does === 'board' || does === 'open') this.cursor('board');
       else if (own >= 0) this.cursor('take');
       else {
         const foe = this.at(at.x, at.y, 1 - side);

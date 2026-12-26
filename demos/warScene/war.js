@@ -3,7 +3,7 @@
 // Who writes what: the page the phase, who plays, the power and what is asked of the sky; any logic worker the mailboxes
 // (`atomic`), which add up; the nodes' places the page, once, as the map is laid out.
 
-import { SIZE, WORLD_H, WORLD_W } from './params.js';
+import { MOST_VEHICLES, SIZE, WORLD_H, WORLD_W } from './params.js';
 import { GOODS } from './units.js';
 
 const { SharedResource } = WEED;
@@ -26,6 +26,8 @@ export class War extends SharedResource {
     /** Power made and taken: [blue made, blue taken, red made, red taken]. */
     power: { type: Int32Array, length: 4 },
     /** Soldiers and vehicles each side lost. */
+    /** Who is inside each vehicle of the pool. */
+    seats: { type: Int32Array, length: MOST_VEHICLES, atomic: true },
     lostMen: { type: Int32Array, length: 2, atomic: true },
     lostSteel: { type: Int32Array, length: 2, atomic: true },
     lostBase: { type: Int32Array, length: 2, atomic: true },

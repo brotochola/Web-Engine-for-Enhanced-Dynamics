@@ -7,12 +7,14 @@ import { ROLL } from './aim.js';
 import { BaseState } from './base.js';
 import { BUILDINGS, POWERS } from './buildings.js';
 import { TRAINED } from './commander.js';
+import { carries } from './controls.js';
 import { Fog, FogPicture, shown } from './fog.js';
 import { drawLand } from './map.js';
 import { SIDE_NAMES, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING, FIRST_VEHICLE, GOODS, SOLDIERS } from './units.js';
+import { seated } from './vehicle.js';
 import { War } from './war.js';
 
 const { Camera, Transform } = WEED;
@@ -67,7 +69,7 @@ const CSS = `
 .rh-tip .cost span { display: flex; align-items: center; gap: .2em; } .rh-tip .cost img { width: 1.1em; height: 1.1em; image-rendering: pixelated; } .rh-tip .no { color: #ff8a7a; }
 .rh-chosen { position: absolute; left: .5em; bottom: .5em; display: flex; gap: .3em; align-items: flex-end; } .rh .rh-chip { position: relative; width: 4.6em; padding: 0; aspect-ratio: 112/84; overflow: hidden; border-radius: .15em; } .rh-chip b { position: absolute; right: .2em; bottom: .05em; font-size: 1.2em; }
 .rh-chip i { position: absolute; left: 0; bottom: 0; height: .22em; background: #7dff6a; }
-.rh-orders { display: grid; grid-template-columns: repeat(3, auto); gap: .2em; } .rh .rh-orders button { font-size: .92em; padding: .4em .6em; } .rh .rh-orders button.on { background: linear-gradient(#d8621c, #7a2f08); }
+.rh-orders { display: grid; grid-template-columns: repeat(4, auto); gap: .2em; } .rh .rh-orders button { font-size: .92em; padding: .4em .6em; } .rh .rh-orders button.on { background: linear-gradient(#d8621c, #7a2f08); }
 .rh-groups { position: absolute; left: 50%; top: .5em; transform: translateX(-50%); display: flex; gap: .2em; } .rh .rh-groups button { padding: .2em .5em; font-size: .92em; } .rh-groups small { display: block; color: #aab6c0; font-size: .8em; }
 .rh-say { position: absolute; left: 0; right: 15.4em; top: 15%; text-align: center; font-size: 1.5em; opacity: 0; transition: opacity .3s; } .rh-say.bad { color: #ff9a8a; }
 .rh-ghost { position: absolute; left: 0; top: 0; opacity: .72; } .rh-ghost.bad { opacity: .45; filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4); }
@@ -82,6 +84,22 @@ const CSS = `
 `;
 
 const goodPicture = (good) => `${IMG}good_${GOODS[good]}.png`;
+
+/** Gold stripes: one that has fought a lot. */
+function chevrons(context, x, y, rank, size) {
+  for (let k = 0; k < rank; k++) {
+    const up = y - k * 4 * size;
+    for (const [color, wide] of [['#05080c', 4 * size], ['#ffd24a', 2 * size]]) {
+      context.strokeStyle = color;
+      context.lineWidth = wide;
+      context.beginPath();
+      context.moveTo(x - 4 * size, up);
+      context.lineTo(x, up - 3.5 * size);
+      context.lineTo(x + 4 * size, up);
+      context.stroke();
+    }
+  }
+}
 
 export class Hud {
   /** `act`: what its buttons do (warScene.js). */
@@ -134,7 +152,7 @@ export class Hud {
     this.tip = el('div', 'rh-tip');
     this.chosen = el('div', 'rh-chosen');
     this.orders = el('div', 'rh-orders');
-    this.orderButtons = [['hunt', 'Attack', 'A'], ['stop', 'Stop', 'S'], ['hold', 'Hold', 'H']].map(([key, name, letter]) => {
+    this.orderButtons = [['hunt', 'Attack', 'A'], ['stop', 'Stop', 'S'], ['hold', 'Hold', 'H'], ['open', 'Unload', 'U']].map(([key, name, letter]) => {
       const button = el('button', '', `${name} <small>${letter}</small>`);
       button.addEventListener('click', () => act.order(key));
       this.orders.append(button);
@@ -335,6 +353,7 @@ export class Hud {
     this.chosen.hidden = units.length === 0 && building < 0;
     this.orders.hidden = units.length === 0;
     this.orderButtons[0].classList.toggle('on', mode === 'hunt');
+    this.orderButtons[3].hidden = !units.some((i) => carries(i) && seated(i) > 0);
     if (this.chosen.hidden) return;
     const counts = new Map();
     const worn = new Map();
@@ -418,6 +437,16 @@ export class Hud {
       context.fillRect(x - 1, y - 1, w + 2, h + 2);
       context.fillStyle = share > 0.6 ? '#6fe85a' : share > 0.3 ? '#ffd23a' : '#ff4a3a';
       context.fillRect(x, y, w * share, h);
+      // Its rank, and who is inside.
+      const rank = Unit.rank[i];
+      if (rank > 0 && zoom > 0.5) chevrons(context, x + w + 6, y + h, rank, Math.min(1.5, Math.max(0.8, zoom)));
+      const inside = Unit.kind[i] >= FIRST_VEHICLE && Unit.kind[i] < FIRST_BUILDING ? seated(i) : 0;
+      for (let k = 0; k < inside; k++) {
+        context.fillStyle = '#05080cd0';
+        context.fillRect(x + (k % 12) * 5 - 1, y - 7, 5, 5);
+        context.fillStyle = '#7fd0ff';
+        context.fillRect(x + (k % 12) * 5, y - 6, 3, 3);
+      }
     };
     const barOf = (i) => {
       const kind = Unit.kind[i];
@@ -427,7 +456,7 @@ export class Hud {
       } else if (kind >= FIRST_VEHICLE) bar(i, 46, 56);
       else bar(i, 16, 36);
     };
-    for (const i of ROLL.vehicles.getAllActive()) if (Unit.alive[i] === 1 && (Unit.chosen[i] === 1 || Unit.health[i] < Unit.full[i]) && known(i)) barOf(i);
+    for (const i of ROLL.vehicles.getAllActive()) if (Unit.alive[i] === 1 && (Unit.chosen[i] === 1 || Unit.health[i] < Unit.full[i] || Unit.rank[i] > 0) && known(i)) barOf(i);
     for (const i of ROLL.buildings.getAllActive()) if (Unit.alive[i] === 1 && (i === building || Unit.health[i] < Unit.full[i]) && known(i)) barOf(i);
     if (units.length <= 90) for (const i of units) if (Unit.alive[i] === 1 && Unit.kind[i] < FIRST_VEHICLE) barOf(i);
     if (hover >= 0 && Unit.alive[hover] === 1 && Unit.kind[hover] < FIRST_VEHICLE) barOf(hover);
@@ -559,7 +588,7 @@ export class Hud {
       const men = ARMY[of].getAllActive();
       // A dot for each, or for each few of a great army.
       const step = Math.ceil(men.length / 4000);
-      for (let k = 0; k < men.length; k += step) if (!hidden(men[k])) context.fillRect((Transform.x[men[k]] * scale) | 0, (Transform.y[men[k]] * scale) | 0, 1, 1);
+      for (let k = 0; k < men.length; k += step) if (Unit.alive[men[k]] === 1 && !hidden(men[k])) context.fillRect((Transform.x[men[k]] * scale) | 0, (Transform.y[men[k]] * scale) | 0, 1, 1);
       for (const i of ROLL.vehicles.getAllActive()) if (Unit.side[i] === of && !hidden(i)) context.fillRect(((Transform.x[i] * scale) | 0) - 1, ((Transform.y[i] * scale) | 0) - 1, 2, 2);
       context.fillStyle = of === 0 ? '#2f6af0' : '#e02a1a';
       for (const i of ROLL.buildings.getAllActive()) {

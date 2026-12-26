@@ -31,16 +31,19 @@ export const VERSUS = Object.freeze([
  * `range` px; `every` ms from one attack to the next; `burst` shots in one; `damage` a shot; `area` px of its blast;
  * `least` px: nearer than this it cannot fire.
  */
-const RIFLE = { arm: ARM.GUN, range: 178, every: 1150, damage: 6.5, sound: 'rifle' };
-const MACHINE_GUN = { arm: ARM.GUN, range: 214, every: 700, damage: 6.5, sound: 'rifle' };
-const GRENADE = { arm: ARM.GRENADE, range: 160, every: 2100, damage: 40, area: 22 };
-const BAZOOKA = { arm: ARM.ROCKET, range: 236, every: 3000, damage: 78, area: 15 };
-const FLAMES = { arm: ARM.FLAME, range: 98, every: 120, damage: 7.5, area: 0.16 };
-const TWIN_MG = { arm: ARM.GUN, range: 220, every: 150, damage: 7, sound: 'rifle' };
-const LIGHT_CANNON = { arm: ARM.SHELL, range: 240, every: 1500, damage: 46, area: 17 };
-const HEAVY_CANNON = { arm: ARM.SHELL, range: 262, every: 2000, damage: 92, area: 22 };
-const TWO_CANNONS = { arm: ARM.SHELL, range: 280, every: 1250, damage: 104, area: 26 };
-const LAUNCHER = { arm: ARM.MISSILE, range: 620, least: 170, every: 7500, burst: 8, damage: 52, area: 34 };
+/** By rank (Unit.rank): seconds of fighting it takes, and what its shots do more. */
+export const RANKS = Object.freeze([{ after: 0, hits: 1 }, { after: 34, hits: 1.25 }, { after: 100, hits: 1.6 }]);
+const ranked = (weapon) => ({ ...weapon, ranks: RANKS.map(({ hits }) => ({ ...weapon, damage: weapon.damage * hits })) });
+const RIFLE = ranked({ arm: ARM.GUN, range: 178, every: 1150, damage: 6.5, sound: 'rifle' });
+const MACHINE_GUN = ranked({ arm: ARM.GUN, range: 214, every: 700, damage: 6.5, sound: 'rifle' });
+const GRENADE = ranked({ arm: ARM.GRENADE, range: 160, every: 2100, damage: 40, area: 22 });
+const BAZOOKA = ranked({ arm: ARM.ROCKET, range: 236, every: 3000, damage: 78, area: 15 });
+const FLAMES = ranked({ arm: ARM.FLAME, range: 98, every: 120, damage: 7.5, area: 0.16 });
+const TWIN_MG = ranked({ arm: ARM.GUN, range: 220, every: 150, damage: 7, sound: 'rifle' });
+const LIGHT_CANNON = ranked({ arm: ARM.SHELL, range: 240, every: 1500, damage: 46, area: 17 });
+const HEAVY_CANNON = ranked({ arm: ARM.SHELL, range: 262, every: 2000, damage: 92, area: 22 });
+const TWO_CANNONS = ranked({ arm: ARM.SHELL, range: 280, every: 1250, damage: 104, area: 26 });
+const LAUNCHER = ranked({ arm: ARM.MISSILE, range: 620, least: 170, every: 7500, burst: 8, damage: 52, area: 34 });
 
 /**
  * The soldiers. `look`: their characters, less the side's name (lpc/<side>-<look>.lpc); `gun`: whose actions they use;
@@ -58,7 +61,7 @@ export const WORKER = 0;
 
 /** The vehicles. `turret`: img/turret_<turret>_<side>.png; `size`: of the hull's picture; `muzzle` px from its middle, `height` px up. */
 export const VEHICLES = Object.freeze([
-  { key: 'apc', name: 'APC', about: 'Eight wheels and two machine guns, the fastest', turret: 'apc', size: 0.94, health: 700, armor: ARMOR.LIGHT, speed: 128, turn: 3.4, weapon: TWIN_MG, muzzle: 26, height: 30, cost: [0, 60, 150, 40], train: 10, needs: 'factory' },
+  { key: 'apc', name: 'APC', about: 'The fastest, with two machine guns; carries twelve soldiers (U lets them out)', seats: 12, turret: 'apc', size: 0.94, health: 700, armor: ARMOR.LIGHT, speed: 128, turn: 3.4, weapon: TWIN_MG, muzzle: 26, height: 30, cost: [0, 60, 150, 40], train: 10, needs: 'factory' },
   { key: 'light', name: 'Light tank', about: 'Quick, with a small cannon', turret: 'light', size: 0.98, health: 900, armor: ARMOR.HEAVY, speed: 104, turn: 2.8, weapon: LIGHT_CANNON, muzzle: 50, height: 32, cost: [0, 0, 240, 80], train: 13, needs: 'factory' },
   { key: 'heavy', name: 'Heavy tank', about: 'Thick armour and a long gun', turret: 'heavy', size: 1.1, health: 1600, armor: ARMOR.HEAVY, speed: 74, turn: 2, weapon: HEAVY_CANNON, muzzle: 66, height: 33, cost: [0, 0, 360, 160], train: 18, needs: 'factory' },
   { key: 'titan', name: 'Titan', about: 'Two guns, and it mends itself', turret: 'titan', size: 1.32, health: 3800, armor: ARMOR.HEAVY, speed: 54, turn: 1.4, weapon: TWO_CANNONS, muzzle: 62, height: 35, twin: 6.5, mends: 14, cost: [0, 0, 700, 380], train: 32, needs: 'lab' },

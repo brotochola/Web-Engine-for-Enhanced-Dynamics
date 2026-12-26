@@ -386,7 +386,7 @@ export function command(units, order, x, y, aim = -1) {
   cy /= units.length;
   const dx = viaX - cx;
   const dy = viaY - cy;
-  if (order === ORDER.ATTACK || order === ORDER.GATHER) {
+  if (order === ORDER.ATTACK || order === ORDER.GATHER || order === ORDER.BOARD) {
     for (const i of units) tell(i, order, x, y, viaX, viaY, aim);
     return;
   }
