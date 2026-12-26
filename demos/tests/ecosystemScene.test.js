@@ -445,3 +445,40 @@ test('a species is two kinds when it falls in two groups that hardly breed with 
   // One alike, one that goes little by little from an end to the other, and one with a few odd ones.
   for (const one of [spread(0, 30), Array.from({ length: 40 }, (_, k) => k * 0.01), [...spread(0, 30), 0.5, 0.5]]) assert.equal(split(one.length, at(one), 0.17), null);
 });
+
+test('who swims and who climbs go where the rest do not, and the rest leave them alone there', async () => {
+  const { climbable, swimmable } = await import('../ecosystemScene/land.js');
+  Land.cells.fill(150);
+  const side = S.PLOT_SIDE * 2;
+  const put = (col, row, height, wet) => {
+    for (const [c, r] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const at = ((row * 2 + r) * side + col * 2 + c) * 4;
+      Land.cells[at + HEIGHT] = height;
+      Land.cells[at + WET] = wet;
+    }
+    return row * S.PLOT_SIDE + col;
+  };
+  const middle = (plot) => [((plot % S.PLOT_SIDE) + 0.5) * S.PLOT, (Math.floor(plot / S.PLOT_SIDE) + 0.5) * S.PLOT];
+  const lake = put(30, 30, SEA - 1, FRESH);
+  const top = put(50, 30, ROCK + 4, 120);
+  assert.deepEqual([walkable, swimmable, climbable].map((can) => can(...middle(lake))), [false, true, false]);
+  assert.deepEqual([walkable, swimmable, climbable].map((can) => can(...middle(top))), [false, false, true]);
+  assert.deepEqual([S.placeOf(lake), S.placeOf(top), S.placeOf(lake + 9)], [S.DEEP, S.STEEP, S.LEVEL]);
+  const lives = Object.fromEntries(FLORA.map((card) => [card.name, [lake, top, lake + 9].map((plot) => S.has(card, plot))]));
+  assert.deepEqual(lives['Water lily'], [true, false, false]);
+  assert.deepEqual(lives.Juniper, [false, true, false]);
+  assert.deepEqual(lives.Grass.slice(2), [true]);
+});
+
+test('the panel says what a species eats and dies of, the most of it first', async () => {
+  const C = await import('../ecosystemScene/census.js');
+  bind(C.Web);
+  const before = CH.webNow();
+  const [fox, rabbit] = ['Fox', 'Rabbit'].map((name) => FAUNA.findIndex((card) => card.name === name));
+  C.eats(rabbit, C.foodOf.plant(FLORA.findIndex(({ name }) => name === 'Grass')), 300);
+  C.eats(rabbit, C.foodOf.grubs, 100);
+  for (let k = 0; k < 3; k++) C.ends(rabbit, fox);
+  C.ends(rabbit, C.HUNGER);
+  assert.deepEqual(CH.livesOff(rabbit, before, CH.webNow()), [['Eats', 'grass 75 %, worms and grubs 25 %'], ['Dies of', 'foxes 75 %, hunger 25 %']]);
+  assert.deepEqual(CH.livesOff(fox, before, CH.webNow()), []);
+});

@@ -415,6 +415,7 @@ FALLEN = ((186, 118, 44), (206, 152, 60), (150, 84, 44))
 FALL = ((184, 128, 52), (220, 164, 66), (240, 194, 92), (252, 222, 134))
 OAK = ((38, 74, 46), (66, 104, 48), (100, 136, 48), (134, 164, 58))
 ORANGE = ((24, 72, 48), (36, 104, 52), (62, 138, 52), (110, 172, 62))
+JUNIPER = ((28, 56, 60), (44, 84, 74), (70, 116, 88), (112, 154, 112))
 HEATHER = ((52, 72, 60), (78, 102, 66), (108, 130, 74), (140, 158, 88))
 
 
@@ -557,6 +558,62 @@ def sun():
     return img
 
 
+def lily(g):
+    """Round leaves that lie on the water, each with its notch: more of them, and wider, as it grows."""
+    img = np.zeros((40, 72, 4), np.uint8)
+    foot = (36, 24)
+    yy, xx = np.mgrid[0:40, 0:72]
+    pads = [(0, 0, 1), (-15, -5, 0.85), (15, -4, 0.9), (-3, -11, 0.8), (-21, 4, 0.7), (20, 5, 0.75), (4, 7, 0.8), (12, -13, 0.62)]
+    for k, (x, y, r) in enumerate(sorted(pads[:1 + round(7 * g)], key=lambda q: q[1])):
+        wide = (3.4 + 6.4 * g) * r
+        dx, dy = xx - foot[0] - x * (0.35 + 0.65 * g), (yy - foot[1] - y * (0.35 + 0.65 * g)) / 0.52
+        turn = np.angle(dx + 1j * dy) - (0.6 + k * 1.9)
+        mask = (np.hypot(dx, dy) < wide) & ~((np.abs((turn + np.pi) % (2 * np.pi) - np.pi) < 0.32) & (np.hypot(dx, dy) > 1.2))
+        img[np.hypot(dx - 1, dy - 2.6) < wide + 1] = (22, 52, 74, 110)
+        one.outlined(img, mask)
+        one.put(img, mask, one.MID)
+        one.put(img, mask & (dy < -0.1 * wide), one.LIGHT)
+        one.put(img, mask & (np.hypot(dx + wide * 0.2, dy + wide * 0.35) < wide * 0.3), one.SHINE)
+        one.put(img, mask & (dy > wide * 0.62), one.DARK)
+    return img
+
+
+def lotus():
+    """Its flower, open on the water, in greys."""
+    img = np.zeros((15, 19, 4), np.uint8)
+    yy, xx = np.mgrid[0:15, 0:19]
+    for x, y, a, tone in [(-5.4, 0.6, -62, 176), (5.4, 0.6, 62, 176), (-3.4, -1.2, -34, 208), (3.4, -1.2, 34, 208), (0, -2, 0, 236), (-2.4, 1.2, -22, 246), (2.4, 1.2, 22, 246)]:
+        r = np.radians(a)
+        dx, dy = xx - 9 - x, yy - 8 - y
+        u, v = dx * np.cos(r) + dy * np.sin(r), -dx * np.sin(r) + dy * np.cos(r)
+        mask = (u / 2) ** 2 + (v / 4.3) ** 2 < 1
+        one.outlined(img, mask, (74, 60, 78))
+        one.put(img, mask, (tone,) * 3)
+    one.put(img, (np.abs(xx - 9) < 1.6) & (np.abs(yy - 9.4) < 1.2), (250, 206, 92))
+    return img
+
+
+def cushion(g):
+    """Fat little leaves in roses, close together on the stone."""
+    img = np.zeros((32, 52, 4), np.uint8)
+    foot = (26, 25)
+    shadow(img, foot, 4 + 17 * g, 1.6 + 3.4 * g)
+    yy, xx = np.mgrid[0:32, 0:52]
+    rng = np.random.default_rng(9)
+    places = [(0, -4)] + [(np.cos(a) * 11.5, -4.2 + np.sin(a) * 5) for a in np.linspace(0.3, 2 * np.pi + 0.3, 8)[:-1]] + [(-5, -7.6), (6, -7.2), (-17, -2.4), (17.6, -3)]
+    for x, y in sorted(places[:2 + round(10 * g)], key=lambda q: q[1]):
+        r = (1.8 + 3.4 * g) * rng.uniform(0.85, 1.1)
+        dx, dy = xx - foot[0] - x * (0.3 + 0.7 * g), (yy - foot[1] - y * (0.4 + 0.6 * g)) * 1.18
+        d, a = np.hypot(dx, dy), np.angle(dx + 1j * dy)
+        mask = d < r * (0.86 + 0.2 * np.cos(a * 6 + x))
+        one.outlined(img, mask, (44, 50, 58))
+        one.put(img, mask, (92, 132, 104))
+        one.put(img, mask & (np.cos(a * 6 + x) > 0.2) & (d > r * 0.3), (128, 166, 124))
+        one.put(img, mask & (d > r * 0.72) & (dy > 0), (150, 96, 92))
+        one.put(img, mask & (d < r * 0.34), (176, 204, 150))
+    return img
+
+
 def mushroom(g, n=0):
     """Buttons that come up; grown, `n` stems, and their caps are its fruits."""
     img = np.zeros((34, 48, 4), np.uint8)
@@ -603,6 +660,9 @@ for k in range(STAGES):
     frames[f'strawberry{k}'] = (one.plant(g, STRAWBERRY, 6, 12), (32, FOOT))
     frames[f'lavender{k}'] = (lavender(g), (26, 38))
     frames[f'heather{k}'] = (berry(g, 11, HEATHER)[:, :], (30, 40))
+    frames[f'juniper{k}'] = (berry(g, 23, JUNIPER), (30, 40))
+    frames[f'lily{k}'] = (lily(g), (36, 24))
+    frames[f'stonecrop{k}'] = (cushion(g), (26, 25))
     frames[f'mushroom{k}'] = (mushroom(g), (24, 28))
 for k in range(STAGES // 2):
     g = (2 * k + 1) / (STAGES - 1)
@@ -632,6 +692,7 @@ for shape in range(9):
         frames[f'fruit{shape}{s}'] = (f, (12, 1), 0.1)
 f = one.flower()[1:12, 1:12]
 frames['flower'] = (f, (5, 3), 0.1)
+frames['lotus'] = (lotus(), (9, 3), 0.1)
 frames['spike'] = (spike(), (4, 3), 0.1)
 frames['sun'] = (sun(), (10, 3), 0.1)
 print(sheet.save(frames, os.path.join(HERE, '../img'), 'flora', 1024))

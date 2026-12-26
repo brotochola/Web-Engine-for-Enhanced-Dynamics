@@ -1,11 +1,11 @@
 // changes.js: what the genes of each species have come to, for the panel: its mean body against the one it began with, its
-// mean colour, and where it lives.
+// mean colour, what it eats and what it dies of.
 
 import { Animal, AnimalState } from './animal.js';
+import { AGE, ENDS, FOODS, HUNGER, Web } from './census.js';
 import { FAUNA } from './fauna.js';
 import { FLORA } from './herbarium.js';
 import { Plant, PlantState } from './plant.js';
-import { PLOTS, PLOT_SIDE, Soil, plotAt } from './soil.js';
 
 const { Transform } = WEED;
 
@@ -101,44 +101,26 @@ export function changes(k, before, now) {
   }).sort((a, b) => b.much - a.much);
 }
 
-export const weighs = (kg) => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg.toFixed(kg < 10 ? 1 : 0)} kg`);
+/** Web as it is now, to tell what came since. */
+export const webNow = () => Object.fromEntries([['fed', FOODS], ['fell', ENDS]].map(([key, wide]) => [key, Int32Array.from({ length: FAUNA.length * wide }, (_, k) => Web[key].load(k))]));
 
-const PLANT_GREEN = [130, 205, 80];
-const ANIMAL_RED = [255, 170, 70];
-/** Plots round an animal that it shows on. */
-const SPOT = 3;
-
-/** A view of the ground (groundView.js) that shows where kind k lives. */
-export function whereabouts(k) {
-  const { card, species, animal } = KINDS[k];
-  const view = { name: card.many, full: card.many, color: animal ? ANIMAL_RED : PLANT_GREEN };
-  if (!animal) {
-    view.of = (g, at, plot) => {
-      const i = Soil.who.load(plot) - 2;
-      return i >= 0 && PlantState.species[i] === species ? 1 : 0;
-    };
-    return view;
-  }
-  const near = new Uint8Array(PLOTS);
-  // Before it is painted again.
-  view.begins = () => {
-    near.fill(0);
-    for (const i of Animal.getAllActive()) {
-      if (AnimalState.dead[i] === 1 || AnimalState.species[i] !== species) continue;
-      const plot = plotAt(Transform.x[i], Transform.y[i]);
-      if (plot < 0) continue;
-      const [c, r] = [plot % PLOT_SIDE, Math.floor(plot / PLOT_SIDE)];
-      for (let y = Math.max(0, r - SPOT); y <= Math.min(PLOT_SIDE - 1, r + SPOT); y++) {
-        for (let x = Math.max(0, c - SPOT); x <= Math.min(PLOT_SIDE - 1, c + SPOT); x++) {
-          const d = Math.sqrt((x - c) ** 2 + (y - r) ** 2);
-          if (d <= SPOT + 0.5) near[y * PLOT_SIDE + x] = Math.min(255, near[y * PLOT_SIDE + x] + 150 - 30 * d);
-        }
-      }
-    }
-  };
-  view.of = (g, at, plot) => near[plot] / 255;
-  return view;
+const small = ({ many }) => many.toLowerCase();
+/** The few that count the most of a row, in words: `off` is what there was before. */
+function mostly(now, off, row, wide, name) {
+  const parts = Array.from({ length: wide }, (_, k) => [now[row * wide + k] - off[row * wide + k], k]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]);
+  const all = parts.reduce((sum, [n]) => sum + n, 0);
+  const top = parts.slice(0, 3).filter(([n]) => n > all * 0.04);
+  return top.map(([n, k]) => `${name(k)} ${percent(n / all)}`).join(', ');
 }
+
+/** What animal species k eats, and what it dies of, from one `webNow` to another: [name, words], but for what there is nothing of. */
+export function livesOff(k, before, now) {
+  const food = (f) => (f === FOODS - 1 ? 'worms and grubs' : small(f < FAUNA.length ? FAUNA[f] : FLORA[f - FAUNA.length]));
+  const end = (e) => (e === HUNGER ? 'hunger' : e === AGE ? 'old age' : small(FAUNA[e]));
+  return [['Eats', mostly(now.fed, before.fed, k, FOODS, food)], ['Dies of', mostly(now.fell, before.fell, k, ENDS, end)]].filter(([, words]) => words !== '');
+}
+
+export const weighs = (kg) => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${kg.toFixed(kg < 10 ? 1 : 0)} kg`);
 
 /** Where one of kind k is, by chance: [x, y], or null. */
 export function oneOf(k) {

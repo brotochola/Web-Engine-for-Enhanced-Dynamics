@@ -136,6 +136,7 @@ def rabbit_front(pose, behind=False):
 
 
 HOOF = (62, 54, 60)
+HORN = (150, 134, 116)
 
 
 def beast(pose, view, long=11.2, deep=4.9, legs=8, head=(5, 4.2), neck=5, snout=(3.6, 1.7), pale=WHITE, leg=3, tail='brush', ears='point', sock=(70, 62, 66),
@@ -167,6 +168,12 @@ def beast(pose, view, long=11.2, deep=4.9, legs=8, head=(5, 4.2), neck=5, snout=
         else:
             for dx, turn in ([(-2.2, -112)] if side else [(-hw * 0.95, -100), (hw * 0.95, 100)]):
                 p.ear(x + dx, top + hh * 0.6, 5.5, 2.4, turn, False)
+        if horns == 'goat':
+            # Up and back.
+            for sx in ([-1.4, 0.8] if side else [-1.7, 1.7]):
+                pts = [(x + sx - (6.5 * t * t if side else -np.sign(sx) * 2.6 * t * t), top + 1.2 - 8 * t + 3.4 * t * t) for t in np.linspace(0, 1, 6)]
+                for k, (a, b) in enumerate(zip(pts, pts[1:])):
+                    p.limb(*a, *b, 2.2 - 0.26 * k, HORN)
         if horns == 'antlers':
             for sx in ([-1.6, 0.6] if side else [-2.2, 2.2]):
                 lean = -0.5 if side else np.sign(sx) * 0.55
@@ -213,6 +220,8 @@ def beast(pose, view, long=11.2, deep=4.9, legs=8, head=(5, 4.2), neck=5, snout=
         nose = hx + hw + snout[0] - 0.8
         p.dot(nose, hy + hh * 0.28)
         p.dot(nose, hy + hh * 0.28 + 1)
+        if horns == 'goat':
+            p.limb(hx + hw * 0.8, hy + hh * 0.9, hx + hw * 0.55, hy + hh * 0.9 + 3.4, 1.5, WHITE)
         if horns == 'tusks':
             p.dot(nose - 1.6, hy + hh * 0.38 + 1, WHITE)
             p.dot(nose - 1.6, hy + hh * 0.38, WHITE)
@@ -254,6 +263,8 @@ def beast(pose, view, long=11.2, deep=4.9, legs=8, head=(5, 4.2), neck=5, snout=
         crown(gx, hy - hh * 0.7, False)
         p.ball(gx, hy, hw * 1.08, hh * 1.05, 0, skin)
         p.ball(gx, hy + hh * 0.55, snout[1] * 1.5, snout[1] * 1.25, 0, (pale, pale, LIGHT), line=pale is not WHITE)
+        if horns == 'goat':
+            p.limb(gx, hy + hh * 1.1, gx, hy + hh * 1.1 + 3, 1.6, WHITE)
         for s in (-1, 1):
             p.dot(gx + s * hw * 0.5, hy - hh * 0.12)
             if horns == 'tusks':
@@ -272,6 +283,7 @@ BEASTS = {
     'deer': dict(long=10.4, deep=5, legs=11.5, head=(4, 3.4), neck=9, snout=(3, 1.7), pale=LIGHT, leg=2.3, tail='white', ears='hang', sock=HOOF, horns='antlers', gait=6.5),
     'boar': dict(long=11, deep=6.2, legs=6, head=(5, 4.6), neck=2, snout=(4.4, 2.2), pale=DARK, leg=2.8, tail='curl', ears='point', sock=HOOF, horns='tusks', hump=1.6, gait=4.6),
     'wolf': dict(long=11.8, deep=5.2, legs=9.4, head=(5, 4.2), neck=4.6, snout=(4.2, 1.9), pale=LIGHT, leg=2.8, tail='long', ears='point', sock=DARK, gait=6.5),
+    'goat': dict(long=9.8, deep=5.4, legs=7.6, head=(4, 3.6), neck=5.6, snout=(3, 1.8), pale=LIGHT, leg=2.5, tail='stub', ears='hang', sock=HOOF, horns='goat', gait=5),
     'bear': dict(long=13, deep=8, legs=6.6, head=(5.8, 5.2), neck=3.4, snout=(3.8, 2.5), pale=LIGHT, leg=4.6, tail='stub', ears='round', sock=(84, 76, 80), hump=2, gait=4.6),
 }
 
@@ -322,6 +334,227 @@ def thrush(pose, view):
             p.dot(gx, y - 9 + drop, beak)
             p.dot(gx, y - 8 + drop, beak)
     p.shadow(gx, gy, 4.6, 1.4)
+    return p.img
+
+
+def duck(pose, view):
+    """`pose`: still, eat, 0 to 3 of its walk, or swim0 to swim3: then the water is up to its breast."""
+    p = Picture()
+    gx, gy = FOOT
+    swims = isinstance(pose, str) and pose.startswith('swim')
+    walks = isinstance(pose, int)
+    step = np.sin(pose * np.pi / 2) * 2.4 if walks else 0
+    y = gy + (2.6 + [0, 0.5, 0.8, 0.5][int(pose[4:])] if swims else 0)
+    bill, foot = (232, 160, 54), (222, 132, 48)
+    if swims:
+        k = int(pose[4:])
+        for wide in (11.5 + k * 1.3, 8):
+            ring = np.abs(np.hypot((xx - gx) / wide, (yy - gy + 1.4) / (wide * 0.27)) - 1) < 0.09
+            p.img[ring] = (206, 234, 236, 190)
+    if view == 'Side':
+        if not swims:
+            for x, s in ((-1.4, -1), (1.4, 1)):
+                p.limb(gx + x, y - 3.4, gx + x + s * step, y - 0.6, 1.2, foot)
+                p.limb(gx + x + s * step, y - 0.5, gx + x + s * step + 2.2, y - 0.4, 1.2, foot)
+        p.point(gx - 7.4, y - 5.6, 4.4, 4.2, -2.4, DARK)
+        p.ball(gx, y - 6.2, 8, 4.4, -4)
+        p.ball(gx + 4, y - 5.6, 4, 3.6, 0, (LIGHT, WHITE, MID), line=False)
+        p.ball(gx - 1.4, y - 7, 5.2, 2.7, -6, (DARK, MID, DARK))
+        hx, hy = (gx + 9.4, y - 5.4) if pose == 'eat' else (gx + 6.6, y - 13)
+        p.limb(gx + 5.6, y - 7.6, hx - 0.6, hy + 1.4, 3.4, LIGHT)
+        p.limb(hx + 2.6, hy + 0.9 + (1.6 if pose == 'eat' else 0), hx + 5.6, hy + 1.4 + (2.4 if pose == 'eat' else 0), 2, bill)
+        p.ball(hx, hy, 3.3, 3)
+        p.dot(hx + 1.2, hy - 0.5)
+    else:
+        up = view == 'Up'
+        if not swims:
+            for s in (-1, 1):
+                p.limb(gx + s * 2, y - 3, gx + s * 2, y - 0.4 - max(0, s * step * 0.7), 1.4, foot)
+        low = 5 if pose == 'eat' and not up else 0
+        head = lambda: (p.ball(gx, y - 13.4 + low, 3.2, 3), None)
+        if up:
+            head()
+        p.ball(gx, y - 6.2, 5.6, 4.8)
+        for s in (-1, 1):
+            p.ball(gx + s * 4, y - 6.4, 1.9, 3.7, s * -8, (DARK, MID, DARK))
+        if up:
+            p.point(gx, y - 3.2, 3.6, 3.4, 0, DARK)
+        else:
+            p.ball(gx, y - 5.6, 3.3, 3.4, 0, (LIGHT, WHITE, MID), line=False)
+            p.limb(gx, y - 8, gx, y - 11 + low, 3.2, LIGHT)
+            head()
+            p.limb(gx - 0.8, y - 11.8 + low, gx + 0.8, y - 11.8 + low, 1.8, bill)
+            p.dot(gx - 1.7, y - 14 + low)
+            p.dot(gx + 1.7, y - 14 + low)
+    if swims:
+        # What is under the water is not seen.
+        p.img[yy > gy - 0.2] = 0
+    else:
+        p.shadow(gx, gy, 7, 1.7)
+    return p.img
+
+
+def dead_duck():
+    p = Picture()
+    gx, gy = FOOT
+    y = gy - 3.4
+    p.shadow(gx, gy - 0.4, 12, 2.4)
+    p.point(gx - 8, y + 2, 4, 3.4, -3, DARK)
+    p.ball(gx, y, 8, 3.8)
+    p.ball(gx + 1, y - 1.6, 5.6, 1.9, 0, (LIGHT, WHITE, MID), line=False)
+    p.ball(gx - 2, gy - 0.9, 6.4, 1.7, 4, (DARK, MID, DARK))
+    for x in (-2.4, 0.4):
+        p.limb(gx + x, y - 3.4, gx + x - 1, y - 6.4, 1.2, (222, 132, 48))
+        p.limb(gx + x - 1, y - 6.6, gx + x + 1.2, y - 7.2, 1.2, (222, 132, 48))
+    p.limb(gx + 6, gy - 2.4, gx + 12, gy - 2, 3, LIGHT)
+    p.limb(gx + 15, gy - 1.6, gx + 18.4, gy - 1, 1.9, (232, 160, 54))
+    p.ball(gx + 13, gy - 2.6, 3.2, 2.7)
+    shut(p, gx + 12.6, gy - 3)
+    return p.img
+
+
+def hawk(pose, view):
+    """As the thrush: still, eat, or 0 to 3 of its flight. Bigger, with a hooked beak, and it hardly beats its wings."""
+    p = Picture()
+    gx, gy = FOOT
+    flies = isinstance(pose, int)
+    y = gy - (25 + [0, 1, 0, -1][pose] if flies else 0)
+    beak, talon = (222, 172, 66), (216, 168, 64)
+    beat = [-5, -1.5, 3, 0][pose] if flies else 0
+    if view == 'Side':
+        if not flies:
+            for x in (-0.8, 1.8):
+                p.limb(gx + x, y - 4, gx + x, y, 1.6, talon)
+        dip = 20 if pose == 'eat' else 0
+        p.ball(gx - 9.4, y - (6.2 if flies else 4), 5.6, 1.9, -4 if flies else -38 + dip, (DARK, MID, DARK))
+        p.ball(gx, y - 7.6, 7.2, 4.2, -4 if flies else -36 + dip)
+        p.ball(gx + 2.2, y - 6.4, 4.2, 2.6, -4 if flies else -36 + dip, (WHITE, WHITE, LIGHT), line=False)
+        for k in range(3):
+            p.dot(gx + 1 + k * 1.8, y - 6 - (k % 2), DARK)
+        hx, hy = (gx + 7.4, y - 8.6) if flies else (gx + 7.2, y - 7.4) if pose == 'eat' else (gx + 4.6, y - 14)
+        p.ball(hx, hy, 3.5, 3.2)
+        p.limb(hx + 2.8, hy + 0.2, hx + 4.4, hy + 0.8, 1.6, beak)
+        p.dot(hx + 4.6, hy + 2, (92, 72, 50))
+        p.dot(hx + 1.2, hy - 0.6)
+        p.dot(hx + 0.2, hy - 1.4, DARK)
+        p.dot(hx + 1.2, hy - 1.6, DARK)
+        if flies:
+            p.ball(gx - 2.4, y - 8.4 + beat, 4.4, 8.4 if abs(beat) > 2 else 4.4, 24 if beat < 0 else -18, (DARK, MID, DARK))
+        else:
+            p.ball(gx - 2, y - 7.6, 6.2, 2.7, -40 + dip, (DARK, MID, DARK))
+    else:
+        up = view == 'Up'
+        if flies:
+            for s in (-1, 1):
+                p.ball(gx + s * 8.6, y - 8 + beat * 0.5, 7.4, 3.1, s * beat * 4, (DARK, MID, DARK))
+                for k in range(3):
+                    p.limb(gx + s * (13.4 + k * 0.6), y - 8.6 + beat + k * 1.9, gx + s * (16.6 + k * 0.2), y - 8.8 + beat * 1.3 + k * 2.2, 1.3, DARK)
+        else:
+            for s in (-1, 1):
+                p.limb(gx + s * 2, y - 4, gx + s * 2, y, 1.6, talon)
+        tall = 4.2 if flies else 5.6
+        if up:
+            p.ball(gx, y - 13.4, 3.3, 3)
+            p.ball(gx, y - 7.4, 4.8, tall)
+            p.ball(gx, y - 2.6, 2.5, 3.8, 0, (DARK, MID, DARK))
+        else:
+            drop = 4 if pose == 'eat' else 0
+            p.ball(gx, y - 7.4, 4.8, tall)
+            p.ball(gx, y - 6.8, 3.2, tall * 0.76, 0, (WHITE, WHITE, LIGHT), line=False)
+            for k in range(4):
+                p.dot(gx - 1.6 + (k % 2) * 3, y - 8 + k, DARK)
+            if not flies:
+                for s in (-1, 1):
+                    p.ball(gx + s * 4.2, y - 7.4, 1.6, 4.8, s * -6, (DARK, MID, DARK))
+            hy = y - 13.6 + drop
+            p.ball(gx, hy, 3.5, 3.2)
+            p.dot(gx - 1.8, hy - 0.4)
+            p.dot(gx + 1.8, hy - 0.4)
+            p.limb(gx, hy + 0.8, gx, hy + 1.8, 1.4, beak)
+    p.shadow(gx, gy, 7, 1.8)
+    return p.img
+
+
+def dead_hawk():
+    p = Picture()
+    gx, gy = FOOT
+    y = gy - 3
+    p.shadow(gx, gy - 0.4, 15, 2.6)
+    p.ball(gx - 9.6, y + 1, 5, 1.7, 0, (DARK, MID, DARK))
+    p.ball(gx - 3, gy - 1, 10, 2, 5, (DARK, MID, DARK))
+    p.ball(gx, y - 0.4, 6.8, 3.4)
+    p.ball(gx + 0.4, y - 1.6, 5, 1.9, 0, (WHITE, WHITE, LIGHT), line=False)
+    for x in (-2, 1):
+        p.limb(gx + x, y - 3.4, gx + x - 0.6, y - 6.8, 1.5, (216, 168, 64))
+    p.limb(gx + 10.6, y + 0.4, gx + 12.8, y + 0.6, 1.4, (222, 172, 66))
+    p.ball(gx + 8, y, 3.4, 2.8)
+    shut(p, gx + 7.6, y - 0.2)
+    return p.img
+
+
+def mouse(pose, view):
+    """A ball with a tail and two round ears, close to the ground. Drawn big: the scene makes it small."""
+    p = Picture()
+    gx, gy = FOOT
+    runs = isinstance(pose, int)
+    step = np.sin(pose * np.pi / 2) if runs else 0
+    y = gy - (abs(step) if runs else 0)
+    pink = (224, 164, 160)
+    if view == 'Side':
+        pts = [(gx - 7 - 11 * t, y - 2.4 + np.sin(t * 5 + step * 1.4) * 1.8 - 2 * t) for t in np.linspace(0, 1, 7)]
+        for a, b in zip(pts, pts[1:]):
+            p.limb(*a, *b, 1.1, pink)
+        for x, s in ((-4, 1), (3.4, -1)):
+            p.limb(gx + x, y - 2, gx + x + s * step * 3, gy - 0.5, 1.7, pink)
+        p.ball(gx - 1.4, y - 5.4, 7.4, 4.8, -6)
+        hx, hy = gx + 6.4, y - (3.8 if pose == 'eat' else 5.6)
+        p.ball(hx - 2.6, hy - 3.8, 2.6, 2.8, -14, (DARK, MID, DARK))
+        p.ball(hx, hy, 4.6, 3.5, 12)
+        p.ball(hx - 1, hy - 3.8, 2.8, 3, -8, (pink, pink, (196, 134, 134)))
+        p.dot(hx + 1.6, hy - 0.9)
+        p.dot(hx + 1.6, hy + 0.1)
+        p.dot(hx + 4.8, hy + 0.9, pink)
+        p.dot(hx + 4.8, hy + 1.8, pink)
+    else:
+        up = view == 'Up'
+        for s in (-1, 1):
+            p.limb(gx + s * 3, y - 2, gx + s * 3, gy - 0.4 - max(0, s * step) * 1.4, 1.7, pink)
+        if up:
+            for s in (-1, 1):
+                p.ball(gx + s * 3.4, y - 12, 2.7, 2.8, 0, (DARK, MID, DARK))
+            p.ball(gx, y - 9.6, 3.9, 3.4)
+            p.ball(gx, y - 5.2, 5.6, 5)
+            pts = [(gx + np.sin(t * 5 + step) * 2, y - 2.6 + 6.5 * t) for t in np.linspace(0, 1, 6)]
+            for a, b in zip(pts, pts[1:]):
+                p.limb(*a, *b, 1.1, pink)
+        else:
+            low = 2 if pose == 'eat' else 0
+            p.ball(gx, y - 5.6, 5.6, 5)
+            for s in (-1, 1):
+                p.ball(gx + s * 4, y - 10.4 + low, 2.9, 3, 0, (pink, pink, (196, 134, 134)))
+            p.ball(gx, y - 6.6 + low, 4.2, 3.7)
+            for s in (-1, 1):
+                p.dot(gx + s * 1.9, y - 7.4 + low)
+                p.dot(gx + s * 1.9, y - 6.4 + low)
+            p.dot(gx, y - 4.6 + low, pink)
+    p.shadow(gx, gy, 7.6, 1.9)
+    return p.img
+
+
+def dead_mouse():
+    p = Picture()
+    gx, gy = FOOT
+    y = gy - 3
+    pink = (224, 164, 160)
+    p.shadow(gx, gy - 0.4, 10, 2.2)
+    p.limb(gx - 7, gy - 1.4, gx - 17, gy - 1, 1.1, pink)
+    for x, to in ((-4, -9), (4, 9.6)):
+        p.limb(gx + x, gy - 1.2, gx + to, gy - 0.5, 1.6, pink)
+    p.ball(gx - 1, y, 7.4, 3.3)
+    p.ball(gx + 4.4, y - 3, 2.4, 2, -30, (pink, pink, (196, 134, 134)))
+    p.ball(gx + 7.2, y + 0.4, 4.4, 2.8, 6)
+    shut(p, gx + 7.4, y - 0.2)
+    p.dot(gx + 11.6, y + 1, pink)
     return p.img
 
 
@@ -377,6 +610,10 @@ def dead_beast(long=11.2, deep=4.9, legs=8, head=(5, 4.2), neck=5, snout=(3.6, 1
             for a, b in zip(pts, pts[1:]):
                 p.limb(*a, *b, 1.1, (176, 150, 118))
             p.limb(*pts[3], pts[3][0] + 3, pts[3][1] - 1.6, 1, (196, 172, 138))
+    if horns == 'goat':
+        pts = [(hx - 1 - 7 * t, hy - hh + 1 - 4.6 * t + 4 * t * t) for t in np.linspace(0, 1, 6)]
+        for k, (a, b) in enumerate(zip(pts, pts[1:])):
+            p.limb(*a, *b, 2.2 - 0.26 * k, HORN)
     if ears == 'point':
         p.point(hx - 1.6, hy - hh + 1.6, hw * 0.9, hh * 0.95, -3, skin[0], (60, 52, 58))
     elif ears == 'round':
@@ -434,7 +671,7 @@ def dead_thrush():
 
 
 VIEWS = ('Side', 'Down', 'Up')
-ALL = {'rabbit': lambda pose, view: rabbit_side(pose) if view == 'Side' else rabbit_front(pose, view == 'Up'), 'thrush': thrush}
+ALL = {'rabbit': lambda pose, view: rabbit_side(pose) if view == 'Side' else rabbit_front(pose, view == 'Up'), 'thrush': thrush, 'duck': duck, 'hawk': hawk, 'mouse': mouse}
 for name, shape in BEASTS.items():
     ALL[name] = lambda pose, view, shape=shape: beast(pose, view, **shape)
 
@@ -446,7 +683,10 @@ for name, picture in ALL.items():
         frames[f'{name}Eat{view}-1'] = (picture('still', view), FOOT)
         for k in range(4):
             frames[f'{name}Go{view}-{k}'] = (picture(k, view), FOOT)
-    lies = {'rabbit': dead_rabbit, 'thrush': dead_thrush}.get(name) or (lambda: dead_beast(**BEASTS[name]))
+    lies = {'rabbit': dead_rabbit, 'thrush': dead_thrush, 'duck': dead_duck, 'hawk': dead_hawk, 'mouse': dead_mouse}.get(name) or (lambda: dead_beast(**BEASTS[name]))
     frames[f'{name}Dead'] = (lies(), FOOT)
+for view in VIEWS:
+    for k in range(4):
+        frames[f'duckSwim{view}-{k}'] = (duck(f'swim{k}', view), FOOT)
 frames['bearSleep'] = (ALL['bear']('sleep', 'Side'), FOOT)
 print(sheet.save(frames, os.path.join(HERE, '../img'), 'fauna', 1024))

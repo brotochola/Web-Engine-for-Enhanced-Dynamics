@@ -147,7 +147,7 @@ void main() {
       float bank = fresh + (small - 0.5) * 0.12 * near;
       if (bank > 0.34) {
         float deep = clamp(open * 0.85 + (bank - 0.34) * 0.35, 0.0, 1.0);
-        deep = mix(deep, floor(deep * 6.0 + (small - 0.5) * 0.7) / 6.0, near);
+        deep = mix(deep, floor(deep * 6.0 + 0.25 + (small - 0.5) * 0.4) / 6.0, near);
         vec3 water = mix(vec3(0.40, 0.66, 0.68), vec3(0.16, 0.40, 0.55), deep);
         water *= 1.0 + (step(0.985, grain) * 0.18) * near;
         vec3 ice = mix(vec3(0.80, 0.90, 0.95), vec3(0.70, 0.83, 0.91), step(0.55, small));

@@ -21,7 +21,7 @@ import { Start } from './options.js';
 import { MAX_PLANTS, PLANTS_EVERY } from './params.js';
 import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
-  PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, recycle, shore, standOn, takePlot, warmOf, wetOf,
+  PLOTS, Soil, castShade, dim, dropSeed, feed, has, leavePlot, lives, near, placeOf, plantOn, plotX, plotY, recycle, standOn, takePlot, warmOf, wetOf,
 } from './soil.js';
 import { GENES, along, bodyOf, mutate } from './species.js';
 
@@ -96,6 +96,7 @@ export class PlantState extends Component {
     keeps: Float32Array,
     shade: Float32Array,
     shape: Uint8Array, // of its fruit's picture
+    place: Uint8Array, // who gets to it: soil.js's placeOf
     luxury: Float32Array, // 0 to 1: how much of what is good to have it has
     leafTint: Uint32Array,
     fruitTint: Uint32Array,
@@ -145,6 +146,7 @@ export class Plant extends GameObject {
     for (const trait of FROM_CARD) S[trait][i] = body[trait];
     S.species[i] = species;
     S.plot[i] = plot;
+    S.place[i] = placeOf(plot);
     S.line[i] = line;
     S.age[i] = age * body.old;
     S.life[i] = Math.min(1, 0.05 + S.age[i] / body.adult);
@@ -509,7 +511,7 @@ export class Rain extends GameObject {
     const until = Math.min(this.end, this.plot + Math.ceil((this.end - this.first) / PASS));
     for (; this.plot < until; this.plot++) {
       const plot = this.plot;
-      if (!grows(plot) && !shore(plot)) continue;
+      if (!lives(plot)) continue;
       const bare = Soil.who.load(plot) === 0;
       if (bare) {
         ageSoil(Soil.ground, plot * NUMBERS, years, warmOf(plot) + warmer, 0);
@@ -538,7 +540,7 @@ function sprout(plot, warmth) {
     Soil.seedYears[plot] -= 0.4;
     return;
   }
-  if (!walkable(plotX(plot), plotY(plot))) {
+  if (!roots(species, plot)) {
     // Its plot is dry, but not just there.
     Soil.seed[plot] = 0;
     return;
@@ -553,6 +555,12 @@ function sprout(plot, warmth) {
   Census.sprouted.add(1);
 }
 
+/** Whether just where a plant of that species would stand on a plot there is what it wants: a plot may be half in the sea. */
+function roots(species, plot) {
+  const { floats, rocky } = FLORA[species];
+  return floats === true || rocky === true || walkable(plotX(plot), plotY(plot));
+}
+
 /** 0 to 1: how well a plant of that body does on a plot at that warmth, but for what the soil feeds it. */
 export function suits(of, plot, warmth) {
   const dw = warmth - of.warm;
@@ -564,7 +572,7 @@ export function suits(of, plot, warmth) {
 
 /** The genome is in `next`: a plant of it on a plot that is free, `age` of its life along. Whether there was room. */
 export function plantAt(plot, species, age) {
-  if (!walkable(plotX(plot), plotY(plot)) || !takePlot(plot)) return false;
+  if (!roots(species, plot) || !takePlot(plot)) return false;
   if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, age }) >= 0) return true;
   leavePlot(plot);
   return false;

@@ -5,7 +5,7 @@
 
 import { Animal, AnimalState } from './animal.js';
 import { Census } from './census.js';
-import { KINDS, changes, means, oneOf, whereabouts } from './changes.js';
+import { KINDS, changes, livesOff, means, oneOf, webNow } from './changes.js';
 import { Clock, SEASONS, seasonNow } from './clock.js';
 import { placeOf } from './dragView.js';
 import { FAUNA, typicalTint } from './fauna.js';
@@ -14,6 +14,7 @@ import { VIEWS, scaleOf } from './groundView.js';
 import { FLORA } from './herbarium.js';
 import { look } from './lookCloser.js';
 import { kindsOf } from './kinds.js';
+import { MiniMap } from './miniMap.js';
 import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
@@ -21,6 +22,8 @@ import { Plant, PlantState } from './plant.js';
 const { Camera } = WEED;
 
 const EVERY_MS = 1000;
+/** What is eaten and what is died of is told over this many of the looks below. */
+const WEBS = 12;
 /** How many looks from one at all the genes to the next. */
 const STUDY = 6;
 /** The lines of news that are kept, how much a trait has to change for one, of what its card lets it, and how much a colour, of 442. */
@@ -63,6 +66,9 @@ const CSS = `
 .eco-hud .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;font-size:12px}
 .eco-hud .pair p{gap:4px}
 .eco-hud .grew{margin:3px 0 8px ${ICON + 7}px;font-size:12px;white-space:normal}
+.eco-hud .grew .long{display:block;color:#b4b4b4}
+.eco-hud .grew .long b{color:#efefef}
+.eco-hud .mini{display:block;width:100%;margin:2px 0 6px;border-radius:5px;cursor:crosshair}
 .eco-hud .grew button{margin-top:5px}
 .eco-hud .news p{display:grid;grid-template-columns:${ICON}px 1fr;gap:7px;align-items:start;justify-content:start;font-size:12px;white-space:normal;color:#efefef}
 .eco-hud .news p+p{margin-top:3px;color:#b4b4b4}
@@ -107,6 +113,7 @@ export class Hud {
     this.looks = []; // the last WINDOW counts, for the rates
     this.points = []; // the counts since the start
     this.studied = 0;
+    this.webs = []; // who ate whom (census.js), as it was in the last looks at it
     this.step = 1; // looks a point stands for
     this.waited = 0;
     this.chosen = null; // what the click was on
@@ -211,7 +218,7 @@ export class Hud {
     const line = make('p');
     const picture = canvasOf('', ICON, ICON);
     const words = make('span', '', `${text} `);
-    words.append(make('i', '', `Year ${Math.floor(Clock.year[0]) + 1}`));
+    words.append(make('i', '', `Year ${Math.floor(Clock.year[0] + 0.125) + 1}`));
     line.append(picture, words);
     this.paint(picture, k);
     this.paper.hidden = false;
@@ -219,42 +226,50 @@ export class Hud {
     while (this.paper.children.length > 1 + NEWS) this.paper.lastChild.remove();
   }
 
-  /** Shows how kind k has changed, under its name, and where it lives; null, nobody. */
+  /** Shows where kind k lives and how it has changed, under its name; null, nobody. */
   unfold(k) {
     this.grew?.remove();
     if (this.open !== null) this.lines[this.open].row.setAttribute('aria-expanded', 'false');
     this.open = k;
-    if (k === null) {
-      this.show(null);
-      return;
-    }
+    if (k === null) return;
     const { row } = this.lines[k];
     row.setAttribute('aria-expanded', 'true');
     this.grew = make('div', 'grew');
     row.after(this.grew);
     this.now = means();
     this.tellKind();
-    this.show(whereabouts(k));
   }
 
   tellKind() {
     const k = this.open;
     const now = this.now[k];
     this.grew.replaceChildren();
+    if (now.n > 0) {
+      this.map ??= new MiniMap();
+      this.map.draw(k);
+      this.grew.append(this.map.canvas);
+    }
     if (now.n === 0) this.grew.append('There are none left.');
     else if (this.began?.[k].n > 0) {
       this.row(this.grew, 'Generation').textContent = plain(now.line);
       const { kinds } = this.told[k];
       if (kinds !== null && kinds !== 'maybe') this.row(this.grew, 'Kinds that do not breed').textContent = '2';
       for (const { name, was, is } of changes(k, this.began[k], now).slice(0, 5)) this.row(this.grew, name).textContent = was === is ? is : `${was} → ${is}`;
+      if (KINDS[k].animal) {
+        for (const [name, words] of livesOff(k, this.webs[0] ?? webNow(), webNow())) {
+          const line = make('p', 'long', `${name} `);
+          line.append(make('b', '', words));
+          this.grew.append(line);
+        }
+      }
       const go = make('button', '', 'Take me to one');
       go.type = 'button';
       go.addEventListener('click', () => {
         const place = oneOf(k);
         if (place === null) return;
-        this.unfold(null);
         Camera.setZoom(Math.max(1, Camera.zoom));
         Camera.centerOn(...place);
+        this.map.draw(k);
       });
       this.grew.append(go);
     } else this.grew.append('They have only just come.');
@@ -263,6 +278,8 @@ export class Hud {
   /** Every few looks: what the genes have come to, and what of it is news. */
   study(counts) {
     this.now = means();
+    this.webs.push(webNow());
+    if (this.webs.length > WEBS) this.webs.shift();
     if (this.began === null) {
       this.began = this.now;
       this.told.forEach((told, k) => { told.colour = this.now[k].tint; });
@@ -360,16 +377,10 @@ export class Hud {
   /** The soil by one of VIEWS; null, as it is. */
   show(view) {
     this.view = view;
-    // One of the soil's: nobody's whereabouts.
-    if (this.open !== null && view?.begins === undefined && view?.of.length !== 3) {
-      this.grew.remove();
-      this.lines[this.open].row.setAttribute('aria-expanded', 'false');
-      this.open = null;
-    }
     this.buttons.forEach((button, k) => button.setAttribute('aria-pressed', String(VIEWS[k] === view)));
-    this.scale.hidden = view === null || this.open !== null;
+    this.scale.hidden = view === null;
     this.ends.replaceChildren();
-    if (view !== null && this.open === null) {
+    if (view !== null) {
       this.scale.style.background = `linear-gradient(90deg,${scaleOf(view).map(rgb)})`;
       this.ends.append(...(view.sour ? ['Sour, 4.7', 'Limy, 8.3'] : [`${view.full}: none`, 'plenty']).map((text) => make('span', '', text)));
     }
@@ -426,7 +437,7 @@ export class Hud {
     for (const key of Object.keys(Census.schema)) seen[key] = Census[key].load();
     this.keep(seen);
     const { settled: [settled] } = Start;
-    this.date.textContent = settled < 1 ? `Planting… ${Math.round(settled * 100)} %` : `Year ${Math.floor(seen.year) + 1}, ${SEASONS[seasonNow()].toLowerCase()}`;
+    this.date.textContent = settled < 1 ? `Planting… ${Math.round(settled * 100)} %` : `Year ${Math.floor(seen.year + 0.125) + 1}, ${SEASONS[seasonNow()].toLowerCase()}`;
     const [before] = this.looks;
     const years = seen.year - before.year;
     for (const [key, cell] of this.rateCells) cell.textContent = years > 0 ? whole((seen[key] - before[key]) / years) : '–';
@@ -440,6 +451,7 @@ export class Hud {
       sum.textContent = `${title}: ${whole(seen.counts.slice(from, (from += many)).reduce((a, b) => a + b, 0))}`;
     }
     this.tell();
+    if (this.open !== null && this.now[this.open].n > 0) this.map.draw(this.open);
     if (settled < 1) return;
     this.roll(seen.counts);
     if (this.studied++ % STUDY === 0) this.study(seen.counts);

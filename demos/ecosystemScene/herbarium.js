@@ -11,7 +11,7 @@
 //   tall      a tree: it shades the plots round it, and grown, its leaves are out of reach but for the lowest
 //   sheds     its leaves, where the winter is cold: the two colours between which they turn before
 //   tough     0 to 1: how much of its leaves is fibre, thorns or wax, that only some guts are made for (fauna.js)
-//   shore     it lives by the water and nowhere else
+//   shore     it lives by the water and nowhere else; `floats`, on fresh water; `rocky`, on the bare rock, under the snow
 //   sours     pH a year that it takes off its soil, grown
 //   rots      it lives off what is dead, not off the light
 //   toxic     0 to 1: how much of the poison is in its fruit too
@@ -590,8 +590,41 @@ export const mushroom = like(strawberry, {
   },
 });
 
+/** A water lily: its roots in the mud and its leaves on the water, where there is all the light and nobody else. */
+export const lily = like(heather, {
+  name: 'Water lily', many: 'Water lilies', picture: 'lily', hang: [[-3, -9], [13, -3], [-15, -4], [8, -13], [-9, 4], [19, 5]],
+  flower: 1, blossom: 'lotus', floats: true, seeds: 8, share: 0.07, tough: 0.1,
+  traits: {
+    warm: [0.62, 0.4, 0.88], wet: [1, 0.96, 1], stands: [0.24, 0.16, 0.38], vigour: [0.9, 0.62, 1.2], adult: [0.4, 0.26, 0.7], old: [4, 2.4, 7], size: [1, 0.72, 1.3], leafHue: [0.27, 0.17, 0.4],
+    poison: [0.12, 0, 0.6], fruits: [2.6, 1.2, 5.4], fruitHue: [0.93, 0.68, 1.18], fruitStrong: [0.35, 0, 0.8], fruitLight: [0.88, 0.62, 0.97],
+    needsN: [0.2, 0.1, 0.34], needsP: [0.16, 0.08, 0.3], needsK: [0.16, 0.08, 0.3], ph: [6.4, 5.4, 7.6], phStands: [1.3, 0.8, 1.9], frost: [0.28, 0.16, 0.4], keeps: [4, 1.5, 8], shade: [0.1, 0, 0.35],
+  },
+});
+
+/** Stonecrop: fat leaves that keep their water, on bare rock, with next to no soil. */
+export const stonecrop = like(heather, {
+  name: 'Stonecrop', many: 'Stonecrop', picture: 'stonecrop', hang: [[-7, -9], [8, -10], [0, -13], [-14, -5], [15, -6], [2, -5]],
+  flower: 0.75, blossom: 'flower', rocky: true, seeds: 9, share: 0.05, tough: 0.35,
+  traits: {
+    warm: [0.42, 0.2, 0.7], wet: [0.45, 0.15, 0.8], stands: [0.34, 0.22, 0.5], vigour: [0.7, 0.5, 0.95], adult: [0.35, 0.22, 0.6], old: [5, 3, 9], size: [0.9, 0.65, 1.2], leafHue: [0.33, 0.2, 0.5],
+    poison: [0.15, 0, 0.7], fruits: [3.4, 1.6, 5.6], fruitHue: [0.14, -0.12, 0.4], fruitStrong: [0.7, 0.3, 0.95], fruitLight: [0.7, 0.5, 0.9],
+    needsN: [0.05, 0.02, 0.14], needsP: [0.05, 0.02, 0.14], needsK: [0.05, 0.02, 0.14], ph: [6.6, 5.2, 8.2], phStands: [1.5, 0.9, 2.1], frost: [0.08, -0.02, 0.2], keeps: [6, 2, 12], shade: [0.05, 0, 0.3],
+  },
+});
+
+/** Juniper: a bush of needles that holds on to the stone, where no tree does. Its berries are what birds cross a range for. */
+export const juniper = like(berry, {
+  name: 'Juniper', many: 'Junipers', picture: 'juniper', rocky: true, seeds: 8, share: 0.05, tough: 0.7, unripe: 0x9fb58a,
+  traits: {
+    warm: [0.36, 0.16, 0.62], wet: [0.5, 0.22, 0.82], stands: [0.34, 0.22, 0.5], vigour: [0.72, 0.5, 0.98], adult: [0.8, 0.5, 1.3], old: [11, 6, 18], size: [0.95, 0.7, 1.25], leafHue: [0.36, 0.24, 0.5],
+    poison: [0.35, 0.05, 0.85], fruits: [4, 1.8, 6.4], fruitSize: [0.62, 0.5, 0.85], fruitHue: [0.62, 0.42, 0.82], fruitStrong: [0.4, 0.1, 0.8], fruitLight: [0.5, 0.3, 0.75], sweet: [0.3, 0, 0.8],
+    needsN: [0.07, 0.03, 0.16], needsP: [0.06, 0.02, 0.15], needsK: [0.07, 0.03, 0.16], ph: [6.2, 4.8, 8], phStands: [1.5, 0.9, 2.1], frost: [0.02, -0.06, 0.14], keeps: [5, 2, 10], shade: [0.1, 0, 0.35],
+  },
+});
+
 /** Their places here are what `species` is in the plants' columns: new ones go last. */
 export const FLORA = [
   eggplant, bean, grass, apple, clover, thistle, fern, wildflower, reed, pine, berry,
   oak, orange, palm, cactus, sunflower, maize, pumpkin, strawberry, lavender, heather, mushroom,
+  lily, stonecrop, juniper,
 ];

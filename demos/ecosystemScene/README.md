@@ -15,7 +15,7 @@ The land goes from 512 to 8 192 cells a side (24 px each). Up to 3 072 it can be
 emptier, for the engine holds 1 048 575 entities a scene.
 
 The panel tells the news: who is gone, who is back, what has come to be different in a species. A click on a species there shows where
-it lives, and how it has changed since the start.
+it lives, how it has changed since the start, what it eats and what it dies of.
 
 ## The rules
 
@@ -51,15 +51,20 @@ it lives, and how it has changed since the start.
 - **Sheep** have a gut for grass and stay in a flock. **Deer** get to the lowest leaves of the trees. **Boars** eat anything, dig
   up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate. With nothing else in
   sight, thrushes, boars and bears look for worms and grubs where something is rotting in the ground.
+- **Goats** climb the bare rock, where no wolf follows, and live off what is tough: stonecrop and junipers grow there and nowhere else.
+  **Ducks** swim on any fresh water, among the water lilies, out of reach of all but the hawks. **Mice** live fast, on seeds.
 - **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
-  together they bring down what none could alone. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
+  together they bring down what none could alone. **Hawks** hunt what is small from the air, and being a hawk is dear. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
   Those who hunt leave each other alone.
+- **Fear**: they run from who is after somebody as soon as they see it, and from one that only goes by when it is near.
 - **What keeps a species from being hunted to the last**: flocks close ranks round their young, so that it takes a bigger hunter,
   or more of them; one that is left alone lies low, and is hard to see; and who hunts goes for what it knows how to hunt, which
   is what there is more of.
 - **A coat hides, or does not** (`cover.js`): who looks like the ground it stands on is seen from nearer, by who hunts it or by who it
   hunts, unless it runs. The ground changes from place to place and with the year, so no colour is good for all. How white one
   turns for the winter is in its genes too: good where there is snow, and bad where there is not.
+- **Two kinds** (`kinds.js`): those who live apart for long change each their own way. When a sample of a species falls in two groups
+  that hardly breed with each other, the panel tells.
 - **Far off** (`calls.js`), one that looks for a mate hears the nearest that does too, and one that hunts smells its prey. The few
   that there are of a species in a wide land would never meet otherwise.
 - **What is tough** (grass, needles, thorns, wax) feeds only the guts that are made for it: that is what keeps so many who eat
