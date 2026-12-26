@@ -1,11 +1,12 @@
 """Flattens the characters of an army: each frame of a .lpc is some ten pieces (head, chest, legs, gun...), each a quad to
 draw. With forty thousand people in view that is what the renderer spends its time on, so here every frame an action uses
 becomes one picture. The loose parts the gore throws (`parts`) stay as they are, and actions nobody plays are left out.
+The workers get their tools here: a pickaxe, an axe and a scythe, in the hand as they walk and as they work.
 
-    python3 demos/warScene/tools/flatten_lpc.py <folder of .lpc files> demos/warScene/lpc
+    python3 demos/warScene/tools/flatten_lpc.py <folder of .lpc files> demos/warScene/lpc <the generator's spritesheets>
 
-Needs Pillow and numpy. The files come from the character generator (github.com/brotochola/characters.lpc); keep the
-originals: a flat one cannot be unflattened.
+Needs Pillow and numpy. The files and the tools come from the character generator (github.com/brotochola/characters.lpc);
+keep the originals: a flat one cannot be unflattened.
 """
 import io
 import json
@@ -22,18 +23,46 @@ GUNS = {'rifle': 'm16', 'gunner': 'ak47', 'rocket': 'bazooka', 'flamer': 'shotgu
 # What each kind plays (soldier.js, POSES); every file keeps `walk`, which says where the loose parts rest.
 PLAYS = {kind: [f'{gun}_{a}' for a in ('walk', 'run', 'aim', 'shoot')] for kind, gun in GUNS.items()}
 PLAYS['grenadier'] = ['idle', 'run', 'throw']
-PLAYS['workman'] = PLAYS['workwoman'] = ['idle', 'slash', 'bag_walk', 'thrust']
-ROOM = 48  # px round the 64 px cell, for what sticks out
+PLAYS['workman'] = PLAYS['workwoman'] = ['idle', 'bag_walk']
+ROOM = 64  # px round the 64 px cell, for what sticks out
+SIDES = ['up', 'left', 'down', 'right']  # the rows of a sheet
+# A tool's actions: [the action it is held in, the sheets behind and before the body, their cell, the steps: (frame, ms)].
+# `{body}`: the hands of a man's sheets are not where a woman's are. A blow is LPC's slash backwards: up, and down hard.
+BLOW = [(5, 150), (4, 110), (3, 60), (1, 60), (0, 330)]
+SWING = [(0, 210), (1, 90), (2, 80), (3, 80), (4, 80), (5, 260)]
+TOOLS = {
+    'dig': ('slash', 'tools/pickaxe/bg.png', 'tools/pickaxe/fg.png', 128, BLOW),
+    'dig_walk': ('walk', None, 'tools/pickaxe/{body}/walk.png', 64, None),
+    'chop': ('slash', 'tools/axe/bg.png', 'tools/axe/fg.png', 128, BLOW),
+    'chop_walk': ('walk', None, 'tools/axe/{body}/walk.png', 64, None),
+    'reap': ('slash', 'weapon/polearm/scythe/attack_slash/behind/scythe.png', 'weapon/polearm/scythe/attack_slash/scythe.png', 192, SWING),
+    'reap_walk': ('walk', 'weapon/polearm/scythe/universal_behind/walk/scythe.png', 'weapon/polearm/scythe/walk/scythe.png', 64, None),
+}
+CREDITS = [
+    ('tools/pickaxe, tools/axe', 'LPC hand tools, held by the workers', ['bluecarrot16', 'JaidynReiman', 'Pierre Vigier (pvigier)', 'Tuomo Untinen (reemax)'],
+     ['OGA-BY 3.0', 'CC-BY 4.0', 'CC-BY-SA 3.0', 'GPL 2.0'], ['https://opengameart.org/content/lpc-hand-tools']),
+    ('weapon/polearm/scythe', 'LPC scythe, held by the workers', ['bluecarrot16'], ['CC-BY-SA 3.0'], ['https://opengameart.org/content/lpc-extended-weapon-animations']),
+]
 WIDE = 1024
 
 
-def draw(frame, pieces, atlas):
-    """The frame's picture, its layers one over another, and where its corner is: (rgba, x, y)."""
+def draw(frame, pieces, atlas, behind=None, before=None):
+    """The frame's picture, its layers one over another, and where its corner is: (rgba, x, y). `behind`, `before`: a tool's."""
     side = 64 + 2 * ROOM
     out = np.zeros((side, side, 4), np.float64)  # premultiplied
     ys, xs = np.mgrid[0:side, 0:side]
     xs = xs + 0.5 - ROOM
     ys = ys + 0.5 - ROOM
+
+    def lay(cell):
+        if cell is None:
+            return
+        at = ROOM + 32 - cell.shape[0] // 2
+        a = cell[:, :, 3:4] / 255
+        part = out[at:at + cell.shape[0], at:at + cell.shape[1]]
+        part[:] = np.concatenate([cell[:, :, :3] / 255 * a, a], axis=2) + part * (1 - a)
+
+    lay(behind)
     for layer in frame['layers']:
         piece = pieces.get(layer['p'])
         if piece is None:
@@ -50,6 +79,7 @@ def draw(frame, pieces, atlas):
         a = texel[:, 3:4] * layer.get('a', 1)
         over = np.concatenate([texel[:, :3] * a, a], axis=1)
         out[inside] = over + out[inside] * (1 - a)
+    lay(before)
     alpha = out[:, :, 3]
     rows = np.flatnonzero(alpha.max(axis=1) > 0.002)
     columns = np.flatnonzero(alpha.max(axis=0) > 0.002)
@@ -80,7 +110,21 @@ def pack(pictures):
     return atlas, places
 
 
-def flatten(source, target):
+def cell_of(sheets, name, body, size, side, column):
+    """One cell of a tool's sheet, or None."""
+    if name is None:
+        return None
+    path = sheets / name.format(body=body)
+    if path not in cell_of.read:
+        cell_of.read[path] = np.array(Image.open(path).convert('RGBA'))
+    row = SIDES.index(side) * size
+    return cell_of.read[path][row:row + size, column * size:(column + 1) * size]
+
+
+cell_of.read = {}
+
+
+def flatten(source, target, sheets):
     files = zipfile.ZipFile(source)
     doc = json.loads(files.read('character-extended.json'))
     image = doc['meta']['image']
@@ -99,6 +143,22 @@ def flatten(source, target):
         pieces[name] = {'rect': index[key], 'at': at, 'pivot': pivot}
 
     before = 0
+    kind = source.stem.split('-')[1]
+    for action, (held, behind, over, size, steps) in TOOLS.items() if kind.startswith('work') else ():
+        base = doc['actions'][held]
+        body = 'male' if kind == 'workman' else 'thin'
+        directions = {}
+        for side in SIDES:
+            directions[side] = []
+            for column, ms in steps or [(int(step['f'].rsplit('_', 1)[1]), step['t']) for step in base['directions'][side]]:
+                name = f'{action}_{side}_{column}'
+                frame = doc['frames'][f'{held}_{side}_{column}']
+                cells = [cell_of(sheets, sheet, body, size, side, column) for sheet in (behind, over)]
+                picture, x, y = draw(frame, doc['pieces'], atlas, *cells)
+                keep(name, picture, [x, y], [32 - x, 32 - y])
+                frames[name] = {**frame, 'layers': [{'p': name}]}
+                directions[side].append({'f': name, 't': ms})
+        actions[action] = {**base, 'label': action, 'directions': directions}
     for name in wanted:
         frame = doc['frames'][name]
         before += len(frame['layers'])
@@ -118,6 +178,9 @@ def flatten(source, target):
     doc['meta']['size'] = {'w': packed.shape[1], 'h': packed.shape[0]}
     doc['meta'].pop('maps', None)
 
+    more = CREDITS if kind.startswith('work') else []
+    doc['credits'] += [dict(zip(('file', 'notes', 'authors', 'licenses', 'urls'), credit)) for credit in more]
+
     png = io.BytesIO()
     Image.fromarray(packed).save(png, 'PNG')
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as out:
@@ -129,11 +192,18 @@ def flatten(source, target):
                 data = png.getvalue()
             elif name == 'character-extended.json':
                 data = json.dumps(doc, separators=(',', ':')).encode()
+            elif name == 'credits.txt':
+                for file, notes, authors, licenses, urls in more:
+                    lists = ''.join(f'\t- {title}:\n' + ''.join(f'\t\t- {one}\n' for one in some) for title, some in (('Licenses', licenses), ('Authors', authors), ('Links', urls)))
+                    data = data.rstrip() + f'\n\n{file}\n\t- Note: {notes}\n{lists}'.encode()
+            elif name == 'credits.csv':
+                for file, notes, *some in more:
+                    data = data.rstrip() + ('\n' + ','.join(f'"{one}"' for one in (file, notes, *map(', '.join, (some[0], some[1], some[2])))) + '\n').encode()
             out.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED, 9)
-    print(f'{source.name}: {len(frames)} frames, {before / len(frames):.1f} pieces a frame before, {packed.shape[1]}x{packed.shape[0]}, {target.stat().st_size // 1024} KB')
+    print(f'{source.name}: {len(frames)} frames, {before / max(1, len(wanted)):.1f} pieces a frame before, {packed.shape[1]}x{packed.shape[0]}, {target.stat().st_size // 1024} KB')
 
 
 if __name__ == '__main__':
-    folder, into = map(Path, sys.argv[1:3])
+    folder, into, tools = map(Path, sys.argv[1:4])
     for path in sorted(folder.glob('*.lpc')):
-        flatten(path, into / path.name)
+        flatten(path, into / path.name, tools)

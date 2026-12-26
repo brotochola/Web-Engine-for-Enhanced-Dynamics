@@ -32,13 +32,21 @@ const FLYING = 2;
 /** Inside a vehicle, Unit.aim. */
 const RIDING = 4;
 
-/** What it is seen doing. */
-const POSE = Object.freeze({ NONE: 0, STAND: 1, GO: 2, AIM: 3, SHOOT: 4, WORK: 5, CARRY: 6, DIG: 7 });
+/** What it is seen doing. A worker goes to its work with the tool in its hand. */
+const POSE = Object.freeze({
+  NONE: 0, STAND: 1, GO: 2, AIM: 3, SHOOT: 4, CARRY: 5, REAP: 6, CHOP: 7, DIG: 8, GO_REAP: 9, GO_CHOP: 10, GO_DIG: 11,
+});
+/** By good (units.js): what one does with it, and how one goes to it. */
+const WORKS = { [FOOD]: POSE.REAP, [WOOD]: POSE.CHOP, [GOLD]: POSE.DIG };
+const TOOLED = { [FOOD]: POSE.GO_REAP, [WOOD]: POSE.GO_CHOP, [GOLD]: POSE.GO_DIG };
 const DEATHS = ['die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
 /** The action of each pose for each kind, [name, loop, whether its pace is that of its legs]. */
 const POSES = SOLDIERS.map(({ gun, key }) => {
   if (key === 'worker') {
-    return { 1: ['idle', true], 2: ['walk', true, 34], 5: ['slash', true], 6: ['bag_walk', true, 34], 7: ['thrust', true] };
+    return {
+      1: ['idle', true], 2: ['walk', true, 34], 5: ['bag_walk', true, 34], 6: ['reap', true], 7: ['chop', true], 8: ['dig', true],
+      9: ['reap_walk', true, 34], 10: ['chop_walk', true, 34], 11: ['dig_walk', true, 34],
+    };
   }
   if (!gun) return { 1: ['idle', true], 2: ['run', true, 88], 3: ['idle', true], 4: ['throw', false] };
   return { 1: [`${gun}_walk`, true, 0], 2: [`${gun}_run`, true, 88], 3: [`${gun}_aim`, true], 4: [gun === 'shotgun' ? `${gun}_aim` : `${gun}_shoot`, gun === 'shotgun'] };
@@ -127,6 +135,14 @@ export class Man extends Component {
     good: Uint8Array,
   };
 }
+
+/** What flies from under a pick, an axe. */
+const chips = (low, high) => ParticleEmitter.define({
+  texture: '_white', angleXY: { min: 0, max: TAU }, speed: { min: 8, max: 46 }, vz: { min: 40, max: 120 }, gravity: 520,
+  lifespan: { min: 300, max: 560 }, scale: { min: 0.1, max: 0.26 }, tint: { min: low, max: high }, alpha: { from: 1, to: 0 },
+});
+const STONE = chips(0x8a8478, 0xffd050);
+const SPLINTERS = chips(0x7a5030, 0xd0a060);
 
 let gibs = 0;
 const _way = new Float64Array(2);
@@ -630,24 +646,25 @@ function work(i, ms) {
     bring(i, x, y);
     return;
   }
-  // Each has its own spot round it.
-  const reach = Nodes.reach[node];
-  const angle = i * 2.399;
-  const spotX = Nodes.x[node] + Math.cos(angle) * reach;
-  const spotY = Nodes.y[node] + Math.sin(angle) * reach * 0.7;
   const good = Nodes.good[node];
+  const away = Math.sqrt((Nodes.x[node] - x) ** 2 + (Nodes.y[node] - y) ** 2) - Nodes.reach[node];
   if (Man.phase[i] === 0) {
-    const d = goTo(i, spotX, spotY, Nodes.x[node], Nodes.y[node] + reach);
-    const near = (Nodes.x[node] - x) ** 2 + (Nodes.y[node] - y) ** 2 < (reach + 26) ** 2;
-    if (d > 12 && !(near && stuck(i, x, y))) return;
+    spotAt(node, i, good, _spot);
+    viaNear(_spot[0], _spot[1], _via);
+    const d = goTo(i, _spot[0], _spot[1], _via[0], _via[1], TOOLED[good]);
+    const on = getsOn(i, x, y);
+    if (d > 12 && (on || Man.still[i] < 4 || away > 70)) return;
+    Man.still[i] = 0;
     Man.phase[i] = 1;
     Man.good[i] = good;
     Man.ms[i] = 0;
     stand(i);
     LpcAnimComponent.setFacing(i, Math.atan2(Nodes.y[node] - y, Nodes.x[node] - x));
-    setPose(i, good === GOLD ? POSE.DIG : POSE.WORK);
+    setPose(i, WORKS[good]);
     return;
   }
+  // Somebody pushed it off.
+  if (away > 95) Man.phase[i] = 0;
   Man.ms[i] += ms;
   if (Man.ms[i] < TAKES_MS[good]) return;
   Man.ms[i] -= TAKES_MS[good];
@@ -656,20 +673,25 @@ function work(i, ms) {
   if (before > 0 && before <= TAKES) finish(node, good);
   Man.load[i] += TAKES;
   if (good === FOOD) flatten(x + (rng() - 0.5) * 34, y + (rng() - 0.5) * 24, 9);
+  else if (watched(x, y)) {
+    const share = 0.3 + 10 / Math.max(20, away + Nodes.reach[node]);
+    ParticleEmitter.emitPreset(good === GOLD ? STONE : SPLINTERS, x + (Nodes.x[node] - x) * share, y + (Nodes.y[node] - y) * share, 8, 4);
+  }
   if (rng() < 0.12 && watched(x, y)) SoundManager.play(good === WOOD ? 'chop' : good === GOLD ? 'dig' : 'reap', x, y);
   if (Man.load[i] >= LOAD) Man.phase[i] = 2;
 }
 
-function stuck(i, x, y) {
-  const on = (x - Man.wasX[i]) ** 2 + (y - Man.wasY[i]) ** 2;
-  Man.wasX[i] = x;
-  Man.wasY[i] = y;
-  if (on > 4) Man.still[i] = 0;
-  else if (++Man.still[i] > 3) {
-    Man.still[i] = 0;
-    return true;
+/** Where worker `i` stands to work at `node`, into out[0], out[1]: a place of its own, before it or beside it, where it is seen. */
+function spotAt(node, i, good, out) {
+  const share = (i * 0.618034) % 1;
+  const angle = good === FOOD ? share * TAU : share * (Math.PI + 0.7) - 0.35;
+  const reach = Nodes.reach[node];
+  for (let r = reach; r < reach + 70; r += 7) {
+    out[0] = Nodes.x[node] + Math.cos(angle) * r;
+    out[1] = Nodes.y[node] + Math.sin(angle) * r * 0.75;
+    if (isFree(out[0], out[1])) return;
   }
-  return false;
+  freeNear(Nodes.x[node], Nodes.y[node] + reach, out, 6);
 }
 
 /** Nothing is left of `node`: a tree falls, a rock is gone; a patch grows back (director.js). */
@@ -707,7 +729,8 @@ function bring(i, x, y) {
   const spread = Building.wide(depot) * 0.36;
   const toX = doorX + (((i * 37) % 100) / 50 - 1) * spread;
   const d = goTo(i, toX, doorY, doorX, doorY, POSE.CARRY);
-  if (d > 16 && !(d < 60 && stuck(i, x, y))) return;
+  const on = getsOn(i, x, y);
+  if (d > 16 && (d > 60 || on || Man.still[i] < 4)) return;
   const good = Man.good[i];
   War.stock.add(Man.load[i], side * GOODS.length + good);
   War.earned.add(Man.load[i], side * GOODS.length + good);

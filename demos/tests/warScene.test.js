@@ -214,3 +214,13 @@ test('a soldier is one picture a frame, and still comes apart', async () => {
     for (const direction of ['up', 'left', 'down', 'right']) assert.ok(Object.keys(doc.parts.blown[direction]).length > 5, `${url} ${direction}`);
   }
 });
+
+test('the workers have a tool for each thing, in the hand and at work', async () => {
+  for (const [name, { url }] of Object.entries(WarScene.assets.LpcCharacters)) {
+    if (!name.includes('-work')) continue;
+    const { doc } = await decodeLpc(readFileSync(root + url.slice(1)));
+    for (const action of ['dig', 'chop', 'reap', 'dig_walk', 'chop_walk', 'reap_walk', 'bag_walk']) {
+      for (const direction of ['up', 'left', 'down', 'right']) assert.ok(doc.actions[action]?.directions[direction].length >= 5, `${name} ${action} ${direction}`);
+    }
+  }
+});
