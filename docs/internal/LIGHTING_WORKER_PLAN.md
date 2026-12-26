@@ -351,7 +351,8 @@ layouts' constants, not measured.
 - **One state word**: the newest complete slot, and whether Pixi is reading. The worker writes the slot that is not
   the newest and then makes it the newest. Pixi reads the newest, or the one before it when the newest was made from a
   queue frame past the one it draws (N-726: LW-6 had left that half of LW-3's pick out, and a renderer slower than
-  pre-render, always a queue frame behind, drew no shadow maps at `updateInterval: 1`).
+  pre-render, always a queue frame behind, drew no shadow maps at `updateInterval: 1`, nor at a longer one after a
+  camera jump).
 - The margin is what makes two enough. Pixi reads the newest slot in the first ms of its frame. The worker writes the
   other one for the rest of the period. They can only meet when Pixi runs a whole period late; then the worker finds
   the slot held, packs nothing that step and counts it.

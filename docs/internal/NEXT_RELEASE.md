@@ -7,8 +7,10 @@ In the next release (since v0.24.0):
 
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
-  again: whoever walked left the shadow behind. Now each frame draws its own. Such a scene does the shadow maps' work it
-  was skipping. No API change.
+  again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start
+  it. Now each frame draws its own. Such a scene does the shadow maps' work it was skipping, and draws fewer frames for
+  it: Predator filled with shadows on an integrated Radeon, which skipped them on about half of its frames, goes from 38
+  to 35 frames a second. A GPU that keeps up draws as before, at the same cost. No API change.
 - **A pool hands out its ids one after another** (E-722). An entity type's ids used to come 8 apart (and a decoration's
   after a `despawnAll`), so a pool with room to spare kept 2 entities on each cache line that holds 16, and a type with an
   even `tickInterval` had frames with twice the ticks and frames with almost none. Now what lives is together in memory,
