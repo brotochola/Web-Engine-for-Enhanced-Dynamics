@@ -67,9 +67,10 @@ const sheets = (json, name) => Object.fromEntries(SIDE_NAMES.map((side) => [`${n
 function picked() {
   const last = typeof localStorage === 'undefined' ? {} : kept().picks;
   const level = Math.min(LEVELS.length - 1, LEVEL >= 0 ? LEVEL : last.level ?? 0);
+  const { truce } = LEVEL < 0 && TRUCES.includes(last.truce) ? last : LEVELS[level];
   return {
     side: SIDE, level, army: ARMY_SIZE, size: SIZE, fog: FOG ? 1 : 0,
-    truce: TRUCE >= 0 ? TRUCE : LEVEL >= 0 ? LEVELS[level].truce : last.truce ?? LEVELS[level].truce,
+    truce: TRUCE >= 0 ? TRUCE : truce,
     purse: PURSE >= 0 ? PURSE : last.purse ?? 1,
   };
 }
