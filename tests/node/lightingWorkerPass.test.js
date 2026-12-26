@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { LightingControl } from '../../src/core/lightingControl.js';
 import { RENDER_QUEUE_SYNC_BEGUN } from '../../src/render/renderQueueLayout.js';
 import {
-  LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotSerial,
+  LIGHT_HDR_FRAME, LIGHT_SLOT_WRITTEN, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, lightSlotSerial,
 } from '../../src/render/lightSlots.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { shadowSceneWorkers } from '../helpers/lightPassShadowFrames.mjs';
@@ -240,7 +240,7 @@ test('LW-6: a slot pre-render begins to rewrite while the worker reads it: the p
     }
     assert.equal(scans, 1, 'the scan ran');
     assert.equal(lighting.packsDropped, dropped + 1, 'thrown away, counted (LIGHTING_STATS.PACKS_DROPPED)');
-    assert.equal(Atomics.load(lightState, 0), state, 'nothing published');
+    assert.equal(Atomics.load(lightState, 0), state | LIGHT_SLOT_WRITTEN, 'nothing published; the slot it wrote into is no pack\'s');
     assert.equal(newestLightSlot(slots, lightState).frame, R0, 'the last light frame stands');
     assert.deepEqual(slotBytes(w, newest.index), bytes, 'its slot as it was');
     assert.equal(lighting._packOwed, true, 'owed');
