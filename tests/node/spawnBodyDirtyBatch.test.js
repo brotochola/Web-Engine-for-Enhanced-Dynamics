@@ -64,7 +64,7 @@ const SIZE = BODY_DIRTY.GEOMETRY | BODY_DIRTY.MASS;
 function bindPool(Entity, alsoOnSpawned = null) {
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(N);
-  resetFreeList(top, links, N, 1);
+  resetFreeList(top, links, N);
   Entity.startIndex = 0;
   Entity.poolSize = N;
   Entity.entityType = 0;

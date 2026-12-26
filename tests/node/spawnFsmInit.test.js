@@ -24,7 +24,7 @@ test('a spawn initializes its class\'s FSMs in map order, the list read once a m
   class Talker extends GameObject {}
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(N);
-  resetFreeList(top, links, N, 1);
+  resetFreeList(top, links, N);
   Object.assign(Talker, { startIndex: 0, endIndex: N, poolSize: N, entityType: 0, freeList: links, freeListTop: top });
   Talker.instances = Array.from({ length: N }, (_, index) => ({ index, _hasComponents: {} }));
   Talker._componentClassMap = { walk: Walk, plain: Plain, talk: Talk };

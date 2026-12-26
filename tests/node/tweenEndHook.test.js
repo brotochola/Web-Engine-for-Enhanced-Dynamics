@@ -151,7 +151,7 @@ test('no onTweenEnd after Tween.cancel or a despawn, nor for a type without the 
   try {
     const top = new Int32Array(new SharedArrayBuffer(8));
     const links = new (EntityIdArray())(PER_TYPE);
-    resetFreeList(top, links, PER_TYPE, 0);
+    resetFreeList(top, links, PER_TYPE);
     Fader.freeList = links;
     Fader.freeListTop = top;
 

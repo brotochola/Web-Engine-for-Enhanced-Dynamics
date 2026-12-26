@@ -31,7 +31,7 @@ function bindEntityPool() {
   Transform.rotation = new Float32Array(N);
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(new SharedArrayBuffer(N * 2));
-  resetFreeList(top, links, N, 1);
+  resetFreeList(top, links, N);
   SlotReuseEntity.startIndex = 0;
   SlotReuseEntity.poolSize = N;
   SlotReuseEntity.entityType = TYPE;

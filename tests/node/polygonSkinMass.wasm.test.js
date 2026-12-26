@@ -36,7 +36,7 @@ function boot(n) {
   ColliderFixture.initializeArrays(fixtureData, maxFixtures, n);
   const freeList = new Uint16Array(new SharedArrayBuffer(maxFixtures * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, maxFixtures, 1);
+  resetFreeList(freeListTop, freeList, maxFixtures);
   ColliderFixture.initialize(maxFixtures);
   ColliderFixture.initializeFreeList(freeList.buffer, freeListTop.buffer);
   return bootPhysicsBodies(n, {

@@ -133,7 +133,7 @@ test('a type with only static hooks gets each one with its index first and its c
   Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(16, PER_TYPE)), 16, PER_TYPE);
   const freeJoints = new Uint16Array(new SharedArrayBuffer(16 * 2));
   const freeJointsTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeJointsTop, freeJoints, 16, 1);
+  resetFreeList(freeJointsTop, freeJoints, 16);
   Joint.initialize(16);
   Joint.initializeFreeList(freeJoints.buffer, freeJointsTop.buffer);
   const joint = Joint.addWeld({ entityA: 4, entityB: 5 });
@@ -201,7 +201,7 @@ test('static onSpawned gets the index and the config, static onDespawned the ind
   const lw = await setup([Gem]);
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new (EntityIdArray())(PER_TYPE);
-  resetFreeList(top, links, PER_TYPE, 1);
+  resetFreeList(top, links, PER_TYPE);
   Gem.freeList = links;
   Gem.freeListTop = top;
 
@@ -282,7 +282,7 @@ test('E-534: spawnIndex returns the index, applies the engine keys, runs static 
   for (const C of [Gem, Ruby]) {
     const top = new Int32Array(new SharedArrayBuffer(8));
     const links = new (EntityIdArray())(PER_TYPE);
-    resetFreeList(top, links, PER_TYPE, 1);
+    resetFreeList(top, links, PER_TYPE);
     C.freeList = links;
     C.freeListTop = top;
   }
@@ -323,7 +323,7 @@ test('E-534: a class registered at a type another class held (a reload) gets its
     const C = order[0];
     const top = new Int32Array(new SharedArrayBuffer(8));
     const links = new (EntityIdArray())(PER_TYPE);
-    resetFreeList(top, links, PER_TYPE, 1);
+    resetFreeList(top, links, PER_TYPE);
     C.freeList = links;
     C.freeListTop = top;
     const i = C.spawnIndex({ value: 5 });

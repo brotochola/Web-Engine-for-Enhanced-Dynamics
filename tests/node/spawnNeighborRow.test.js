@@ -29,7 +29,7 @@ test('a spawned entity has no neighbours until the spatial worker finds its own'
   GameObject.nextTick = null;
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(1);
-  resetFreeList(top, links, 1, 1);
+  resetFreeList(top, links, 1);
   Object.assign(Scout, { startIndex: 0, poolSize: 1, entityType: 0, freeList: links, freeListTop: top });
   GameObject._assignComponentClassMap(Scout);
   Scout.instances = [new Scout(0, undefined, null, { page: true })];

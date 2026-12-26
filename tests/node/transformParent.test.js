@@ -81,7 +81,7 @@ function pool(C, start, size, type) {
   C.entityType = type;
   C.freeListTop = new Int32Array(new SharedArrayBuffer(8));
   C.freeList = new Uint16Array(new SharedArrayBuffer(size * 2));
-  resetFreeList(C.freeListTop, C.freeList, size, 1);
+  resetFreeList(C.freeListTop, C.freeList, size);
   C.instances = [];
   GameObject.classByType[type] = C;
   for (let i = start; i < start + size; i++) new C(i);
@@ -638,7 +638,7 @@ test('two despawns at once, on two threads, free the slot once', async () => {
   };
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(new SharedArrayBuffer(2));
-  resetFreeList(top, links, n, 1);
+  resetFreeList(top, links, n);
   const go = new Int32Array(new SharedArrayBuffer(8));
   const active = new Uint8Array(transform, 0, n);
   const url = new URL('../helpers/parentDespawnRaceWorker.mjs', import.meta.url);
@@ -664,7 +664,7 @@ test('two despawns at once, on two threads, free the slot once', async () => {
       }
       if (getFreeListCount(top) !== 1) {
         doubled++;
-        resetFreeList(top, links, n, 1);
+        resetFreeList(top, links, n);
       }
       assert.equal(active[0], 0, 'despawned');
     }

@@ -53,7 +53,7 @@ function bind(Pool, n, linkBytes = poolSlotBytes(n), topBytes = poolFreeListTopB
   const links = new SharedArrayBuffer(n * linkBytes);
   const top = new SharedArrayBuffer(topBytes);
   Pool.initializeFreeList(links, top);
-  resetFreeList(Pool.freeListTop, Pool.freeList, n, 1);
+  resetFreeList(Pool.freeListTop, Pool.freeList, n);
   return { links, top };
 }
 

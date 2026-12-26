@@ -22,7 +22,7 @@ const K = 64;
 function makeList(n) {
   const top = new Int32Array(new SharedArrayBuffer(16));
   const links = new Uint32Array(new SharedArrayBuffer(n * 4));
-  resetFl4(top, links, n, 8);
+  resetFl4(top, links, n);
   return { top, links };
 }
 

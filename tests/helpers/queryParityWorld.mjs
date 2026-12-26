@@ -82,7 +82,7 @@ export function bindWeedColumns(n) {
   );
   const freeList = new Uint16Array(new SharedArrayBuffer(MAX_FIXTURES * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, MAX_FIXTURES, 1);
+  resetFreeList(freeListTop, freeList, MAX_FIXTURES);
   ColliderFixture.initialize(MAX_FIXTURES);
   ColliderFixture.initializeFreeList(freeList.buffer, freeListTop.buffer);
   ChainPoints.initializeArrays(

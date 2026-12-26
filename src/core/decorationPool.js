@@ -1036,8 +1036,7 @@ export class DecorationPool extends SharedAtomicPool {
 
     DecorationSpatial.clear();
 
-    // Reset free list with interleaved ordering (reduces cache contention in multi-worker scenarios)
-    this.resetFreeListInterleaved();
+    this.resetFreeList();
   }
 
   /**

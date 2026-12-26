@@ -29,7 +29,7 @@ class Walker extends GameObject {}
 function bindWalkers() {
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(N);
-  resetFreeList(top, links, N, 1);
+  resetFreeList(top, links, N);
   Object.assign(Walker, { startIndex: 0, endIndex: N, poolSize: N, entityType: 1, freeList: links, freeListTop: top });
   Walker._componentClassMap = {};
   Walker.instances = Array.from({ length: N }, (_, index) => ({ index, _hasComponents: {} }));

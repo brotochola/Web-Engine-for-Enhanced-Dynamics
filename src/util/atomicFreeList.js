@@ -26,19 +26,18 @@ const FL4_INDEX_MASK = (1 << FL4_INDEX_BITS) - 1;
 /** One step of FL4's tag. The head after a step is ((((head + FL4_TAG_ONE) << 1) >> 1) & ~FL4_INDEX_MASK) | next. */
 const FL4_TAG_ONE = 1 << FL4_INDEX_BITS;
 
-function chainLinks(links, count, interleaveFactor) {
-  let headPlusOne = 0;
-  for (let offset = 0; offset < interleaveFactor; offset++) {
-    for (let i = offset; i < count; i += interleaveFactor) {
-      links[i] = headPlusOne;
-      headPlusOne = i + 1;
-    }
-  }
-  return headPlusOne;
+/**
+ * A full list: each slot links to the one before it, so pops hand them out one after another, from the last down (E-722).
+ * A pool is mostly larger than what lives in it, and every pass over the living reads whole cache lines: slots handed out
+ * 8 apart, as they were, left 2 of a line's 16 in use until an eighth of the pool was taken. Returns the head, as local + 1.
+ */
+function chainLinks(links, count) {
+  for (let i = 0; i < count; i++) links[i] = i;
+  return count;
 }
 
-export function resetU16(top, links, count, interleaveFactor = 8) {
-  const headPlusOne = chainLinks(links, count, interleaveFactor);
+export function resetU16(top, links, count) {
+  const headPlusOne = chainLinks(links, count);
   Atomics.store(top, 1, count);
   Atomics.store(top, 0, headPlusOne);
 }
@@ -92,8 +91,8 @@ export function pushU16(top, links, index, startIndex = 0) {
   }
 }
 
-export function resetFl4(top, links, count, interleaveFactor = 8) {
-  const headPlusOne = chainLinks(links, count, interleaveFactor);
+export function resetFl4(top, links, count) {
+  const headPlusOne = chainLinks(links, count);
   Atomics.store(top, 2, count);
   Atomics.store(top, 0, headPlusOne & FL4_INDEX_MASK);
 }
@@ -168,13 +167,13 @@ export function bindEntityFreeList(width32) {
 }
 
 /** Init: branches once on element size, then the concrete Treiber. */
-export function resetFreeList(top, links, count, interleaveFactor = 8) {
-  if (links.BYTES_PER_ELEMENT === 4) resetFl4(top, links, count, interleaveFactor);
-  else resetU16(top, links, count, interleaveFactor);
+export function resetFreeList(top, links, count) {
+  if (links.BYTES_PER_ELEMENT === 4) resetFl4(top, links, count);
+  else resetU16(top, links, count);
 }
 
 /**
- * Give many slots back in one exchange (despawnAll): chained among themselves in a fresh list's interleaved order, on
+ * Give many slots back in one exchange (despawnAll): chained among themselves in a fresh list's order (chainLinks), on
  * top of what is free now. Other threads pop and push meanwhile: what they took stays taken.
  * @param {Int32Array} top
  * @param {Uint16Array|Uint32Array} links
@@ -182,17 +181,15 @@ export function resetFreeList(top, links, count, interleaveFactor = 8) {
  * @param {number} count the pool's size
  * @param {number} startIndex
  */
-export function pushFreeSet(top, links, slots, count, startIndex, interleaveFactor = 8) {
+export function pushFreeSet(top, links, slots, count, startIndex) {
   const mask = links.BYTES_PER_ELEMENT === 4 ? FL4_INDEX_MASK : 0xffff;
   let first = 0; // local + 1, as a head; `last` is the chain's end, which will link to what is free
   let last = -1;
-  for (let offset = 0; offset < interleaveFactor; offset++) {
-    for (let i = offset; i < count; i += interleaveFactor) {
-      if (!slots.has(startIndex + i)) continue;
-      if (last < 0) last = i;
-      links[i] = first;
-      first = i + 1;
-    }
+  for (let i = 0; i < count; i++) {
+    if (!slots.has(startIndex + i)) continue;
+    if (last < 0) last = i;
+    links[i] = first;
+    first = i + 1;
   }
   for (;;) {
     const head = Atomics.load(top, 0);

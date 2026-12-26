@@ -111,7 +111,7 @@ async function crateWorld() {
   class Crate extends GameObject {}
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(N);
-  resetFreeList(top, links, N, 1);
+  resetFreeList(top, links, N);
   Crate.startIndex = 0;
   Crate.endIndex = N;
   Crate.poolSize = N;

@@ -78,7 +78,7 @@ async function setup() {
   for (const C of classes) {
     const top = new Int32Array(new SharedArrayBuffer(8));
     const links = new (EntityIdArray())(BATCH);
-    resetFreeList(top, links, BATCH, 1);
+    resetFreeList(top, links, BATCH);
     C.freeList = links;
     C.freeListTop = top;
   }

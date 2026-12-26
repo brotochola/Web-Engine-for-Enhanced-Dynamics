@@ -26,7 +26,7 @@ test('a spawn config sets x and y in its own order, and reads each other key onc
   GameObject.nextTick = null;
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(2);
-  resetFreeList(top, links, 2, 2);
+  resetFreeList(top, links, 2);
   Object.assign(Probe, { startIndex: 0, poolSize: 2, entityType: 0, freeList: links, freeListTop: top });
   GameObject._assignComponentClassMap(Probe);
   Probe.instances = [new Probe(0, undefined, null, { page: true }), new Probe(1, undefined, null, { page: true })];
@@ -61,7 +61,7 @@ test('a spawn key that names a read-only property is skipped, with one warning',
   GameObject.nextTick = null;
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(3);
-  resetFreeList(top, links, 3, 3);
+  resetFreeList(top, links, 3);
   Object.assign(Car, { startIndex: 0, poolSize: 3, entityType: 0, freeList: links, freeListTop: top });
   GameObject._assignComponentClassMap(Car);
   Car.instances = [0, 1, 2].map((i) => new Car(i, undefined, null, { page: true }));

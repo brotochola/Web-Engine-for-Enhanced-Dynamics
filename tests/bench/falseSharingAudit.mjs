@@ -892,10 +892,10 @@ export async function entityFindings(L, buffers, A) {
     const bLines = bc ? A.shotsPerFrame * bCols * (W > 1 ? (W - 1) / W : 0) : 0;
     out.push({
       cls: 'c', id: 'poolSlots', kind: 'false', transfers: 2 * bLines,
-      title: 'Bullet slots: the free list hands adjacent slots to whichever logic worker pops next (interleave 1, LIFO), so concurrent spawns of logic0 and logic1 share lines of every column the spawn writes; the misc worker ticks and frees on the same lines',
+      title: 'Bullet slots: the free list hands adjacent slots to whichever logic worker pops next (LIFO, one after another), so concurrent spawns of logic0 and logic1 share lines of every column the spawn writes; the misc worker ticks and frees on the same lines',
       regions: `BulletComponent (${bCols} columns, ${scene.config.bullet.maxBullets} slots) in the engine block; the 8-B free-list top`,
       writers: 'logic0, logic1 (spawn), misc (bullet tick, frees)',
-      evidence: 'src/util/sceneSharedBuffers.js (resetFreeList(..., 1); entity pools use 8), src/util/atomicFreeList.js, src/core/bulletPool.js:109-232',
+      evidence: 'src/util/sceneSharedBuffers.js (resetFreeList), src/util/atomicFreeList.js (chainLinks), src/core/bulletPool.js:109-232',
       estimate: `~${Math.round(bLines)} lines a frame written by both logic workers (${A.shotsPerFrame} shots), ~${Math.round(2 * bLines)} transfers, plus the free-list top`,
       confirm: 'DCRefillFromSystem per function: BulletPool.spawn (logic) and bullet_tick (misc), in a firefight window',
       fix: 'each logic worker takes a line-aligned run of slots per pop and serves its spawns from it (a per-worker slot cache), or the free lists interleaved by a line (16 f32 slots)',

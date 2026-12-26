@@ -176,7 +176,7 @@ test('production u32 free list (FL4) pops 499999', () => {
   const n = 500000;
   const top = new Int32Array(new SharedArrayBuffer(16));
   const links = new Uint32Array(new SharedArrayBuffer(n * 4));
-  resetFreeList(top, links, n, 1);
+  resetFreeList(top, links, n);
   const first = popFreeIndex(top, links);
   assert.equal(first, 499999);
   pushFreeIndex(top, links, first);
@@ -312,7 +312,7 @@ test('packed joint leftover aliases; width 32 two-column stores 65536', () => {
     Joint.initializeArrays(sab, maxJoints, entityCount);
     const freeListSab = new SharedArrayBuffer(maxJoints * 2);
     const freeListTopSab = new SharedArrayBuffer(8);
-    resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), maxJoints, 1);
+    resetFreeList(new Int32Array(freeListTopSab), new Uint16Array(freeListSab), maxJoints);
     Joint.initialize(maxJoints);
     Joint.initializeFreeList(freeListSab, freeListTopSab);
     const idx = Joint.addDistance({ entityA: 10, entityB: 65536, length: 8 });
@@ -414,7 +414,7 @@ test('width 32 slot pool stays Uint16 Treiber; entity popEntity is FL4', () => {
     const links = new SharedArrayBuffer(4 * 2);
     const top = new SharedArrayBuffer(8);
     SlotPool.initializeFreeList(links, top);
-    SlotPool.resetFreeListInterleaved(1);
+    SlotPool.resetFreeList();
     assert.ok(SlotPool.freeList instanceof Uint16Array);
     assert.equal(SlotPool.acquireIndex(), 3);
     assert.equal(popU16(SlotPool.freeListTop, SlotPool.freeList), 2);
@@ -422,9 +422,9 @@ test('width 32 slot pool stays Uint16 Treiber; entity popEntity is FL4', () => {
     const n = 300000;
     const etop = new Int32Array(new SharedArrayBuffer(16));
     const elinks = new Uint32Array(new SharedArrayBuffer(n * 4));
-    resetEntity(etop, elinks, n, 1);
+    resetEntity(etop, elinks, n);
     assert.equal(popEntity(etop, elinks), 299999);
-    resetU16(new Int32Array(new SharedArrayBuffer(8)), new Uint16Array(new SharedArrayBuffer(8)), 4, 1);
+    resetU16(new Int32Array(new SharedArrayBuffer(8)), new Uint16Array(new SharedArrayBuffer(8)), 4);
   } finally {
     bindEntityIdWidth(16);
   }

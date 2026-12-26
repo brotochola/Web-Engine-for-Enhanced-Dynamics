@@ -86,7 +86,7 @@ async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics 
 
   const freeList = new SharedArrayBuffer(N * entityIdBytes());
   const freeListTop = new SharedArrayBuffer(entityIdBytes() === 4 ? 16 : 8);
-  resetEntity(new Int32Array(freeListTop), new (EntityIdArray())(freeList), N, 1);
+  resetEntity(new Int32Array(freeListTop), new (EntityIdArray())(freeList), N);
   const customStats = new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER);
   const before = postedMessages().length;
 

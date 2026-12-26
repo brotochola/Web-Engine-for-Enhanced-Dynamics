@@ -36,7 +36,7 @@ function setup() {
   BulletComponent.bulletCount = MAX;
   const freeList = new Uint16Array(new SharedArrayBuffer(MAX * 2));
   const top = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(top, freeList, MAX, 1);
+  resetFreeList(top, freeList, MAX);
   BulletPool.reset();
   BulletPool.initialize(MAX);
   BulletPool.initializeFreeList(freeList.buffer, top.buffer);
