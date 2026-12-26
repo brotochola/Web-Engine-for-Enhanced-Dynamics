@@ -433,3 +433,15 @@ test('a land of another size keeps how many there are of the plants that were ch
   assert.equal(new URL(O.urlOf(O.worldOf({ set: {} }, 7, Math.random), null, 2048)).searchParams.has('oaks'), false);
   delete globalThis.location;
 });
+
+test('a species is two kinds when it falls in two groups that hardly breed with each other, and not before', async () => {
+  const { split } = await import('../ecosystemScene/kinds.js');
+  // Each one a place on a line: how far apart two are is how far their genomes are.
+  const at = (places) => (a, b) => Math.abs(places[a] - places[b]);
+  const spread = (from, many) => Array.from({ length: many }, (_, k) => from + (k % 5) * 0.02);
+  const two = [...spread(0, 20), ...spread(0.4, 12)];
+  const group = split(two.length, at(two), 0.17);
+  assert.deepEqual(group.map((g) => g === group[0]), two.map((v) => v < 0.2));
+  // One alike, one that goes little by little from an end to the other, and one with a few odd ones.
+  for (const one of [spread(0, 30), Array.from({ length: 40 }, (_, k) => k * 0.01), [...spread(0, 30), 0.5, 0.5]]) assert.equal(split(one.length, at(one), 0.17), null);
+});

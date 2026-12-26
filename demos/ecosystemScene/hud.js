@@ -13,6 +13,7 @@ import { portrait } from './flora.js';
 import { VIEWS, scaleOf } from './groundView.js';
 import { FLORA } from './herbarium.js';
 import { look } from './lookCloser.js';
+import { kindsOf } from './kinds.js';
 import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
@@ -95,6 +96,8 @@ const CONTROLS = Object.entries({ yearSeconds: 'year', seasons: 'seasons', mutat
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 const whole = (v) => Math.round(v).toLocaleString('en-US');
 const plain = (v) => String(+v.toFixed(v < 10 ? 1 : 0));
+/** The two kinds of a species, by where they live. */
+const apartIn = ({ sides: [a, b] }) => (a === b ? 'they live together, and' : `those of the ${a} and those of the ${b}`);
 const rgb = (c) => `rgb(${c})`;
 
 export class Hud {
@@ -110,7 +113,7 @@ export class Hud {
     this.open = null; // the species whose changes are shown, by its place in KINDS
     this.began = null; // how each was when the land was settled (changes.js), and
     this.now = null; // how it is
-    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {} })); // what the news said of each
+    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {}, kinds: null })); // what the news said of each
     this.root = make('div', 'eco-hud');
     this.root.append(make('style', '', CSS), this.header(), this.news(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
     document.body.append(this.root);
@@ -241,6 +244,8 @@ export class Hud {
     if (now.n === 0) this.grew.append('There are none left.');
     else if (this.began?.[k].n > 0) {
       this.row(this.grew, 'Generation').textContent = plain(now.line);
+      const { kinds } = this.told[k];
+      if (kinds !== null && kinds !== 'maybe') this.row(this.grew, 'Kinds that do not breed').textContent = '2';
       for (const { name, was, is } of changes(k, this.began[k], now).slice(0, 5)) this.row(this.grew, name).textContent = was === is ? is : `${was} → ${is}`;
       const go = make('button', '', 'Take me to one');
       go.type = 'button';
@@ -281,7 +286,16 @@ export class Hud {
         this.say(k, `${card.many} have turned ${light(now.tint) < light(told.colour) - 20 ? 'darker' : light(now.tint) > light(told.colour) + 20 ? 'lighter' : 'another colour'}.`);
         told.colour = now.tint;
       }
-      if (animal) this.paint(this.lines[k].picture, k);
+      if (!animal) return;
+      this.paint(this.lines[k].picture, k);
+      // One look may be wrong of a species that is about to split: it is news at the second.
+      const kinds = kindsOf(k);
+      if (kinds !== null && told.kinds === 'maybe') {
+        this.say(k, `${card.many} are two kinds now: ${apartIn(kinds)} no longer breed with each other.`);
+        told.kinds = kinds;
+      } else if (kinds !== null) told.kinds ??= 'maybe';
+      else if (told.kinds !== null) told.kinds = null;
+      if (kinds !== null && told.kinds !== 'maybe') told.kinds = kinds;
     });
     if (this.open !== null) this.tellKind();
   }
