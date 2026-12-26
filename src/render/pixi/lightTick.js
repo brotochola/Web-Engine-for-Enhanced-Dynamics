@@ -53,8 +53,8 @@ export class PixiLightTick {
      * LW-6, LW-7: the frames since the scene started whose maps were drawn after the sprites, not in the renderer's early
      * part (RENDERER_STATS.MAPS_LATE): a camera jump or a resize since it, rows newer than the frame after the last one drawn or no pack
      * newer than the last maps' (pixiWorker.js _lightBeforeQueue), a frame whose maps the plan did not foresee (a jump at
-     * an interval above 1), and every frame in lockstep. A frame whose slot after the queue holds rows newer than the
-     * frame it draws counts too: its maps stand (the order rule) and the next frame draws them.
+     * an interval above 1), and every frame in lockstep. A frame with no slot after the queue whose rows are no newer than
+     * the frame it draws counts too: its maps stand (the order rule) and the next frame draws them.
      */
     this.mapsLate = 0;
     // LW-7: the halves plan() foresees for the frame after the last one drawn: the maps, the light.

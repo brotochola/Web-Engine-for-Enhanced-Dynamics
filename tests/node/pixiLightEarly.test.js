@@ -7,7 +7,8 @@
 // real frame (update, _lightBeforeQueue, its light tick, the light slot's take and give back), its passes stubbed:
 // - the slot goes back before Pixi takes the queue: the worker packs twice meanwhile, none held;
 // - the order rule: no maps from rows newer than the queue frame drawn, whatever the lag; a camera jump draws the maps
-//   again after the sprites from the copy kept of the slot, without a take.
+//   again after the sprites from the copy kept of the slot, without a take;
+// - N-726: a renderer slower than pre-render, a queue frame always out past the one it draws, draws its maps every frame.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -329,15 +330,14 @@ test('LW-7: the order rule on the real workers: no maps from rows newer than the
     takes = R + 2;
     assert.deepEqual(steps(frame(R + 1)), ['queue', 'lights', `tiles:${R + 2}`, 'sprites', `maps:${R + 2}`]);
     // No new pack before the queue, and one packed meanwhile from rows newer than the queue frame it takes (R + 4
-    // with R + 3): the maps stand, the next frame draws both.
+    // with R + 3): the pack before it, the rows it drew last, again after the queue (N-726).
     w.publish(3);
     during = () => {
       w.publish(4);
       stepLightingFree(lighting);
     };
     takes = R + 3;
-    assert.deepEqual(steps(frame(R + 2)), ['queue', 'lights', 'sprites']);
-    assert.equal(px.lightTick.forced, true);
+    assert.deepEqual(steps(frame(R + 2)), ['queue', 'lights', `tiles:${R + 2}`, 'sprites', `maps:${R + 2}`]);
     during = () => {};
     takes = R + 4;
     assert.deepEqual(steps(frame(R + 3)), [`tiles:${R + 4}`, `maps-early:${R + 4}`, 'prepare', 'queue', 'lights', 'sprites']);
@@ -373,6 +373,35 @@ test('LW-7: the order rule on the real workers: no maps from rows newer than the
     assert.deepEqual(again.lights, early.lights, 'its stamp lights');
     assert.equal(lighting.packsHeld - heldBefore, 0, 'none skipped for a slot Pixi held');
     assert.equal(px.lightTick.mapsLate, 3, 'after the sprites: no fresh pack before the queue (twice), and the jump');
+  } finally {
+    w.close();
+  }
+});
+
+test('N-726: a renderer slower than pre-render, two queue frames packed past the last one drawn at every frame, draws the maps of each frame from its own rows', async () => {
+  const w = await shadowSceneWorkers();
+  const { lighting } = w;
+  // The worker is one instance a process: its counts run on from the scene before.
+  const heldBefore = lighting.packsHeld;
+  try {
+    const R = w.publish(0);
+    stepLightingFree(lighting);
+    w.publish(1);
+    stepLightingFree(lighting);
+    let takes = R + 1;
+    const { px, frame } = await pixiFrames(w, () => takes, (f) => sceneCamera(f - R));
+    for (let k = 1; k <= 12; k++) {
+      // Pixi drew R + k - 1 and gave it back: pre-render publishes R + k + 1, as far as its backpressure goes, and the
+      // worker packs it before Pixi's next frame.
+      w.publish(k + 1);
+      stepLightingFree(lighting);
+      takes = R + k;
+      assert.deepEqual(steps(frame(R + k - 1)), [`tiles:${R + k}`, `maps-early:${R + k}`, 'prepare', 'queue', 'lights', 'sprites'], `frame ${k}`);
+      assert.equal(px._lightRowsAge, 0);
+    }
+    assert.equal(px._lightMapFrames, 12, 'maps at every frame');
+    assert.equal(px.lightTick.mapsLate, 0);
+    assert.equal(lighting.packsHeld - heldBefore, 0, 'none skipped for a slot Pixi held');
   } finally {
     w.close();
   }
