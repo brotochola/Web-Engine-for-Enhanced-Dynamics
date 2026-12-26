@@ -30,6 +30,7 @@ export class Soil extends SharedResource {
     seedLine: { type: Uint16Array, length: PLOTS }, // its generation
     toWater: { type: Uint8Array, length: PLOTS }, // the way to the nearest fresh water, over land: 1 to 8 of ROUND; 9, here; 0, none
     waterFar: { type: Uint8Array, length: PLOTS }, // and how many plots off it is, to 255
+    was: { type: Uint8Array, length: PLOTS }, // the species that stood there last, plus 1
     look: { type: Uint8Array, length: PLOTS * 4 }, // what the ground's shader reads (groundView.js)
   };
 }
@@ -104,6 +105,19 @@ export function plantOn(plot) {
 }
 
 export const leavePlot = (plot) => Soil.who.store(0, plot);
+
+/** 0 to 1: how tired of a species a plot is: how many of the eight round it have one, and whether the last one there was. */
+export function tiredOf(plot, species, speciesOf) {
+  let same = Soil.was[plot] === species + 1 ? 3 : 0;
+  for (let r = -1; r <= 1; r++) {
+    for (let c = -1; c <= 1; c++) {
+      const at = plot + r * PLOT_SIDE + c;
+      const j = at === plot || at < 0 || at >= PLOTS ? -1 : plantOn(at);
+      if (j >= 0 && speciesOf[j] === species) same++;
+    }
+  }
+  return Math.min(1, same / 9);
+}
 
 /** A tree casts its shade on the eight plots round it. It goes little by little once nobody does (dim). */
 export function castShade(plot, much) {

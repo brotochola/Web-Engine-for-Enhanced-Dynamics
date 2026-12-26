@@ -482,3 +482,20 @@ test('the panel says what a species eats and dies of, the most of it first', asy
   assert.deepEqual(CH.livesOff(rabbit, before, CH.webNow()), [['Eats', 'grass 75 %, worms and grubs 25 %'], ['Dies of', 'foxes 75 %, hunger 25 %']]);
   assert.deepEqual(CH.livesOff(fox, before, CH.webNow()), []);
 });
+
+test('a soil is tired of a species where there is more of it round, and where it was the last to stand', () => {
+  bind(S.Soil);
+  const plot = 40 * S.PLOT_SIDE + 40;
+  const speciesOf = [2, 2, 5];
+  assert.equal(S.tiredOf(plot, 2, speciesOf), 0);
+  S.takePlot(plot + 1);
+  S.standOn(plot + 1, 0);
+  const one = S.tiredOf(plot, 2, speciesOf);
+  S.takePlot(plot - S.PLOT_SIDE);
+  S.standOn(plot - S.PLOT_SIDE, 1);
+  const two = S.tiredOf(plot, 2, speciesOf);
+  assert.ok(one > 0 && two > one && two < 0.5);
+  assert.equal(S.tiredOf(plot, 5, speciesOf), 0, 'others do well there');
+  S.Soil.was[plot] = 3;
+  assert.ok(S.tiredOf(plot, 2, speciesOf) > two);
+});

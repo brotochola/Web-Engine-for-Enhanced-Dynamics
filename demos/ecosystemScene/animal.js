@@ -29,7 +29,7 @@ import {
   Plant, PlantState, biteFruit, biteLeaves, bitten, digestible, fruitOf, fruitPoison, leavesOf, offers, outOfReach, seedOf,
 } from './plant.js';
 import { ANIMAL_RULES as R, GENE_RULES } from './rules.js';
-import { LEVEL, PLOT, PLOT_SIDE, Soil, dropSeed, feed, freshAt, plantOn, placeOf, plotAt, towardsWater, warmOf, wetOf } from './soil.js';
+import { LEVEL, STEEP, PLOT, PLOT_SIDE, Soil, dropSeed, feed, freshAt, plantOn, placeOf, plotAt, towardsWater, warmOf, wetOf } from './soil.js';
 import { mutate } from './species.js';
 
 const { GameObject, Component, Collider, Grid, SpriteRenderer, Transform, rng } = WEED;
@@ -230,7 +230,7 @@ export class Animal extends GameObject {
     S.kg[i] = kilos(i);
     S.energy[i] = energy > 0 ? energy : R.holds * S.kg[i] * (0.6 + rng() * 0.3);
     S.water[i] = 0.7 + rng() * 0.3;
-    S.rests[i] = rng() * R.rest;
+    S.rests[i] = rng() * R.rest * body.old;
     S.breath[i] = body.wind;
     S.heading[i] = rng() * Math.PI * 2;
     S.homeX[i] = Transform.x[i];
@@ -374,6 +374,8 @@ export class Animal extends GameObject {
       let bites = false;
       if (flees) {
         wish = Math.atan2(seen.awayY, seen.awayX);
+        // Who has somewhere that the other does not get to goes there.
+        if (goes === climbable || goes === swimmable) wish = refuge(x, y, wish, goes === climbable);
         runs = true;
         does[i] = FLEES;
       } else if (drinks) {
@@ -553,6 +555,19 @@ function moveOut(i, x, y) {
   }
 }
 
+/** The way to the nearest place that only who climbs or swims gets to, if it is not through whom it runs from; else, `away`. */
+function refuge(x, y, away, climbs) {
+  for (let far = 60; far <= 300; far += 80) {
+    for (let k = 0; k < 7; k++) {
+      // Straight away first, and then more and more to the sides.
+      const a = away + (((k + 1) >> 1) * (k % 2 === 0 ? 0.42 : -0.42));
+      const plot = plotAt(x + Math.cos(a) * far, y + Math.sin(a) * far);
+      if (plot >= 0 && (climbs ? placeOf(plot) === STEEP : freshAt(plot))) return a;
+    }
+  }
+  return away;
+}
+
 /** It goes along with j, which is on its way to a new home. */
 function goWith(i, j) {
   const { homeX, homeY, moves } = AnimalState;
@@ -691,7 +706,7 @@ function suitsMe(i, j) {
 const whim = (i, j) => 0.65 + (Math.imul(i ^ Math.imul(j, 0x9e3779b1), 0x85ebca6b) >>> 16) / 93622;
 
 /** What it has to get off a plant to go for it. The hungrier it is, the less it asks. */
-const least = (i, { leaves }) => Math.min(R.mouthful * AnimalState.burns[i], PICKY * leaves * AnimalState.digests[i]) * (AnimalState.moves[i] > 0 ? 1.6 : 1) * Math.min(1, (AnimalState.energy[i] / (R.holds * AnimalState.kg[i])) * 4);
+const least = (i, { leaves }) => Math.min(R.mouthful * AnimalState.burns[i], PICKY * leaves * AnimalState.digests[i]) * (AnimalState.moves[i] > 0 ? 1.2 : 1) * Math.min(1, (AnimalState.energy[i] / (R.holds * AnimalState.kg[i])) * 4);
 
 /** Of a fruit, what a gut like its gets: more than of leaves. */
 const juicy = (i) => 0.55 + 0.48 * AnimalState.digests[i];
@@ -725,7 +740,7 @@ function graze(i, j, s, { eats }) {
   if (eats.fruit > 0 && offers(j, eats)) {
     pocket(i, j);
     const got = biteFruit(j);
-    energy[i] = Math.min(most, energy[i] + got * eats.fruit * juicy(i) * (1 - fruitPoison(j) * harm));
+    energy[i] = Math.min(most, energy[i] + got * eats.fruit * juicy(i) * (1 - fruitPoison(j) * harm) * R.feeds);
     sip(i, got * 1.5);
     ate(AnimalState.species[i], foodOf.plant(PlantState.species[j]), got);
   } else if (eats.leaves > 0) {
@@ -735,7 +750,7 @@ function graze(i, j, s, { eats }) {
     if (PlantState.hangs[j] > 0 && PlantState.ripe[j] >= 1 && rng() < 0.4) pocket(i, j);
     const good = eats.leaves * digests[i] * digestible(j, eats) * (1 - PlantState.poison[j] * harm);
     const got = biteLeaves(j, R.chews * burns[i] * bite[i] * s, spared);
-    energy[i] = Math.min(most, energy[i] + got * good);
+    energy[i] = Math.min(most, energy[i] + got * good * R.feeds);
     // There is water in the leaves too, where it rains.
     sip(i, got * wetOf(PlantState.plot[j]));
     if (got > 0) ate(AnimalState.species[i], foodOf.plant(PlantState.species[j]), got * good);
@@ -846,7 +861,7 @@ function breed(i, j, x, y) {
   // No room for more: they try again later.
   if (Animal.activeCount > MAX_ANIMALS - 64) {
     wants[i] = 0;
-    rests[i] = R.rest;
+    rests[i] = R.rest * AnimalState.old[i];
     return;
   }
   const mine = gives[i] * energy[i];
@@ -881,7 +896,8 @@ function breed(i, j, x, y) {
   energy[i] -= mine * spent;
   energy[j] -= its * spent;
   wants[i] = wants[j] = 0;
-  rests[i] = rests[j] = R.rest;
+  rests[i] = R.rest * AnimalState.old[i];
+  rests[j] = R.rest * AnimalState.old[j];
 }
 
 /** Where it strolls to when all is well: on, with its own if it is one for company, and home if it is one for that. */
