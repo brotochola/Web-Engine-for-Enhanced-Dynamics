@@ -46,3 +46,11 @@ export function icon(canvas, { canvas: picture, w, h }, side) {
   g.imageSmoothingEnabled = fits < 1;
   g.drawImage(picture, (side - w * fits) / 2, side - h * fits, w * fits, h * fits);
 }
+
+/** The same, and small pictures are made as big as that. */
+export function portrayed(canvas, { canvas: picture, w, h }, side) {
+  const g = canvas.getContext('2d');
+  const fits = side / Math.max(w, h);
+  g.imageSmoothingEnabled = fits < 1;
+  g.drawImage(picture, (side - w * fits) / 2, side - h * fits, w * fits, h * fits);
+}
