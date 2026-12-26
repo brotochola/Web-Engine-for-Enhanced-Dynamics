@@ -3,7 +3,22 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.24.0): nothing yet.
+In the next release (since v0.24.0):
+
+- **A pool hands out its ids one after another** (E-722). An entity type's ids used to come 8 apart (and a decoration's
+  after a `despawnAll`), so a pool with room to spare kept 2 entities on each cache line that holds 16, and a type with an
+  even `tickInterval` had frames with twice the ticks and frames with almost none. Now what lives is together in memory,
+  and the ticks are spread over the interval as `tickInterval` says. The emptier the pool, the more it gives: the
+  ecosystem demo (20 000 animals and 200 000 plants) pre-render -29 %, spatial -35 %, logic -24 %; balls pre-render -32 %;
+  a full pool as before. A long `tickInterval` in a small scene can cost logic about 10 % more on average, for lower
+  peaks. A game that counted on the order of the ids sees another one. No API change.
+- **A long `tickInterval` costs only the frame it ticks on** (E-717, N-725). A birth or a death in a type with a
+  `tickInterval` made each logic worker build every one of the interval's lists again; now each list is built on the frame
+  that ticks it, and takes its share of the pool, not all of it. 200 000 plants on an interval of 200: logic 6.19 → 3.88 ms
+  on the first worker and 3.23 → 0.27 on the second, and 353 MB less committed on Windows. No API change.
+- **A type with `static isStatic` costs only what changes** (E-720, E-721). The spatial workers leave its sprites in their
+  cells, and pre-render looks again only at the blocks of 64 ids where one was born, died, moved or was resized. 200 000
+  still sprites with 300 births and 300 deaths a second: spatial 10.0 → 6.9 ms, pre-render 8.8 → 0.6. No API change.
 
 In v0.24.0 (since v0.23.0):
 

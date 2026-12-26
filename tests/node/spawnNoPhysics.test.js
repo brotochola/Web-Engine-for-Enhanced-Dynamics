@@ -20,7 +20,7 @@ test('a RigidBody type spawns in a scene without physics', { concurrency: false 
   GameObject.nextTick = null;
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(1);
-  resetFreeList(top, links, 1, 1);
+  resetFreeList(top, links, 1);
   const instance = { _hasComponents: { RigidBody: true } };
   Crate.startIndex = 0;
   Crate.poolSize = 1;

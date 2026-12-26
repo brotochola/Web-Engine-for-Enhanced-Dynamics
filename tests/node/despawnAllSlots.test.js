@@ -164,13 +164,13 @@ test('an onDespawned that calls another class\'s despawnAll: both leave the acti
   assert.equal(GameObject.getPoolStats(Turret).available, POOL);
 });
 
-test('pushFreeSet: the slots on top of what is free, interleaved, both list widths', () => {
+test('pushFreeSet: the slots on top of what is free, in a fresh list\'s order, both list widths', () => {
   for (const wide of [false, true]) {
     const n = 20;
     const start = 100;
     const top = new Int32Array(wide ? 4 : 2);
     const links = wide ? new Uint32Array(n) : new Uint16Array(n);
-    resetFreeList(top, links, n, 8);
+    resetFreeList(top, links, n);
     const fresh = Array.from({ length: n }, () => popFreeIndex(top, links, start));
     assert.equal(popFreeIndex(top, links, start), -1);
     pushFreeSet(top, links, new Set(fresh), n, start);
@@ -182,6 +182,6 @@ test('pushFreeSet: the slots on top of what is free, interleaved, both list widt
     assert.equal(getFreeListCount(top), 4);
     const got = [];
     for (let i = popFreeIndex(top, links, start); i >= 0; i = popFreeIndex(top, links, start)) got.push(i);
-    assert.deepEqual(got, [103, 108, 100, 107]);
+    assert.deepEqual(got, [108, 103, 100, 107]);
   }
 });

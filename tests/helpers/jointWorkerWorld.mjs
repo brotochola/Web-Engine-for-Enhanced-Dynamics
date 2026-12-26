@@ -53,7 +53,7 @@ export function bootJointWorker(n, maxJoints, { physics = {}, onLoad = null } = 
   Joint.initializeArrays(data, maxJoints, n);
   const free = new SharedArrayBuffer(maxJoints * 2);
   const top = new SharedArrayBuffer(8);
-  resetFreeList(new Int32Array(top), new Uint16Array(free), maxJoints, 1);
+  resetFreeList(new Int32Array(top), new Uint16Array(free), maxJoints);
   Joint.initialize(maxJoints);
   Joint.initializeFreeList(free, top);
   const w = bootPhysicsBodies(

@@ -335,7 +335,7 @@ function jointSetup(entityCount, maxJoints) {
   Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(maxJoints, entityCount)), maxJoints, entityCount);
   const freeList = new Uint16Array(new SharedArrayBuffer(maxJoints * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, maxJoints, 1);
+  resetFreeList(freeListTop, freeList, maxJoints);
   Joint.initialize(maxJoints);
   Joint.initializeFreeList(freeList.buffer, freeListTop.buffer);
   for (let i = 0; i < entityCount; i++) {

@@ -197,19 +197,12 @@ export class SharedAtomicPool {
     }
 
     /**
-     * Reset the free list to full with interleaved ordering
-     * Used by despawnAll() to efficiently reset the pool
-     *
-     * INTERLEAVED SPAWNING: Scatter indices to reduce multi-core cache contention
-     * Sequential [0,1,2,3...] causes workers to access adjacent memory, thrashing L3 cache
-     * Interleaved [0,8,16,24...,1,9,17,25...] spreads access across cache lines
+     * Reset the free list to full, in a fresh pool's order (atomicFreeList.js chainLinks). Used by despawnAll().
      *
      * NOT thread-safe: only call while no other thread spawns/despawns.
-     *
-     * @param {number} [interleaveFactor=8] - Stride between consecutive spawns
      */
-    static resetFreeListInterleaved(interleaveFactor = 8) {
+    static resetFreeList() {
         if (!this.freeList || !this.freeListTop || this.maxCount === 0) return;
-        this._resetSlots(this.freeListTop, this.freeList, this.maxCount, interleaveFactor);
+        this._resetSlots(this.freeListTop, this.freeList, this.maxCount);
     }
 }

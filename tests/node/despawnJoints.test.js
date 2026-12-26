@@ -24,7 +24,7 @@ function setup() {
   Joint.initializeArrays(new SharedArrayBuffer(Joint.getBufferSize(MAX_JOINTS, N)), MAX_JOINTS, N);
   const freeList = new Uint16Array(new SharedArrayBuffer(MAX_JOINTS * 2));
   const freeListTop = new Int32Array(new SharedArrayBuffer(8));
-  resetFreeList(freeListTop, freeList, MAX_JOINTS, 1);
+  resetFreeList(freeListTop, freeList, MAX_JOINTS);
   Joint.initialize(MAX_JOINTS);
   Joint.initializeFreeList(freeList.buffer, freeListTop.buffer);
   for (let i = 0; i < N; i++) {

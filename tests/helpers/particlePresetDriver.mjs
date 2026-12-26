@@ -71,7 +71,7 @@ BulletComponent.initializeArrays(new SharedArrayBuffer(BulletComponent.getBuffer
 BulletComponent.bulletCount = BULLETS;
 const bulletFreeList = new Uint16Array(new SharedArrayBuffer(BULLETS * 2));
 const bulletTop = new Int32Array(new SharedArrayBuffer(8));
-resetFreeList(bulletTop, bulletFreeList, BULLETS, 1);
+resetFreeList(bulletTop, bulletFreeList, BULLETS);
 BulletPool.initialize(BULLETS);
 BulletPool.initializeFreeList(bulletFreeList.buffer, bulletTop.buffer);
 // DX-GPUBULLETS: the driver frees its bullets as the misc worker does, each end told in a table of ends.

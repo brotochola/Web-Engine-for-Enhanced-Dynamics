@@ -69,10 +69,10 @@ test('_takeFreeIndices takes only the free wanted indices and keeps the order of
   const start = 100;
   const top = new Int32Array(new SharedArrayBuffer(16));
   const links = new Uint16Array(new SharedArrayBuffer(count * 2));
-  resetEntity(top, links, count, 1);
+  resetEntity(top, links, count);
   const order = [];
   for (let i = popEntity(top, links, start); i >= 0; i = popEntity(top, links, start)) order.push(i);
-  resetEntity(top, links, count, 1);
+  resetEntity(top, links, count);
   const busy = popEntity(top, links, start); // in use: not free, cannot be taken
   const C = { startIndex: start, poolSize: count, freeList: links, freeListTop: top };
 
@@ -147,7 +147,7 @@ test('spawn skips onSpawned for a hot restore and runs it otherwise', () => {
   const pooled = [0, 1].map((index) => ({ index, _hasComponents: {}, onSpawned: () => calls++ }));
   const top = new Int32Array(new SharedArrayBuffer(16));
   const links = new Uint16Array(new SharedArrayBuffer(N * 2));
-  resetEntity(top, links, N, 1);
+  resetEntity(top, links, N);
   Object.assign(Hot, { startIndex: 0, poolSize: N, entityType: 0, freeList: links, freeListTop: top, instances: pooled, _componentClassMap: {} });
   const prev = { nextTick: GameObject.nextTick, force: GameObject.forceProcessOnLogicWorker };
   GameObject.nextTick = null;
@@ -229,7 +229,7 @@ test('a hot restore spawns a pinned class right here; a normal spawn hands it to
   const pooled = [0, 1].map((index) => ({ index, _hasComponents: {} }));
   const top = new Int32Array(new SharedArrayBuffer(16));
   const links = new Uint16Array(new SharedArrayBuffer(N * 2));
-  resetEntity(top, links, N, 1);
+  resetEntity(top, links, N);
   Object.assign(Pinned, { startIndex: 0, poolSize: N, entityType: 0, freeList: links, freeListTop: top, instances: pooled, _componentClassMap: {} });
   const sent = [];
   const prev = { nextTick: GameObject.nextTick, force: GameObject.forceProcessOnLogicWorker, self: globalThis.self };

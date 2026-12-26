@@ -363,7 +363,7 @@ function initializeDecorationBuffers(scene) {
     'decorationFreeListTop',
     maxDecorations
   );
-  resetFreeList(freeListTop, freeList, maxDecorations, 1);
+  resetFreeList(freeListTop, freeList, maxDecorations);
 
   DecorationPool.initialize(maxDecorations);
   DecorationPool.initializeFreeList(buffers.decorationFreeList, buffers.decorationFreeListTop);
@@ -441,7 +441,7 @@ function initializeBulletBuffers(scene) {
     'bulletFreeListTop',
     maxBullets
   );
-  resetFreeList(freeListTop, freeList, maxBullets, 1);
+  resetFreeList(freeListTop, freeList, maxBullets);
 
   // DX-GPUBULLETS: the GPU draws every live bullet from its emit, so bullets have an active list and no visible one.
   const BulletSlot = PoolSlotArray(maxBullets);
@@ -1237,7 +1237,7 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
       'jointFreeListTop',
       maxJoints
     );
-    resetFreeList(freeListTop, freeList, maxJoints, 1);
+    resetFreeList(freeListTop, freeList, maxJoints);
 
     Joint.initialize(maxJoints);
     Joint.initializeFreeList(buffers.jointFreeList, buffers.jointFreeListTop);
@@ -1260,7 +1260,7 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
       'colliderFixtureFreeListTop',
       maxFixturePoolSize
     );
-    resetFreeList(freeListTop, freeList, maxFixturePoolSize, 1);
+    resetFreeList(freeListTop, freeList, maxFixturePoolSize);
 
     ColliderFixture.initialize(maxFixturePoolSize);
     ColliderFixture.initializeFreeList(
@@ -1353,8 +1353,7 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
     const freeList = new IdArray(freeListBuffer);
     const freeListTop = new Int32Array(freeListTopBuffer);
 
-    // Interleaved ordering scatters concurrent spawns across cache lines
-    resetEntity(freeListTop, freeList, poolSize, 8);
+    resetEntity(freeListTop, freeList, poolSize);
 
     const EntityClass = registration.class;
     EntityClass.freeList = freeList;

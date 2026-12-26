@@ -63,7 +63,7 @@ test('spawn starts a sprite animation at the default speed, a reused slot too', 
   class Walker extends GameObject {}
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint16Array(2);
-  resetFreeList(top, links, 2, 1);
+  resetFreeList(top, links, 2);
   Walker.startIndex = 0;
   Walker.poolSize = 2;
   Walker.entityType = 0;

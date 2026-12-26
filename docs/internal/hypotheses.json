@@ -33750,6 +33750,45 @@
       ],
       "statusText": "Filed 2026-12-24 from E-720: the ecosystem demo's plants cannot declare isStatic until it is done.",
       "next": "Bin the changed ones alone: E-720's counts per 64 ids (staticScenery.js stillBlocks) say where to look. The largest half extent and z of the grid need care when one leaves. Owner: pre-render in slowMoversStressScene ?static=1&churn=300, then the demo."
+    },
+    {
+      "date": "2026-12-25",
+      "refs": [],
+      "records": [
+        "R-3090"
+      ],
+      "result": "Ecosystem demo (20 000 + 200 000): pre-render 6.26 -> 4.44 ms (-29 %), spatial 4.21 -> 2.74 (-35 %), logic 5.48 -> 4.15 (-24 %), its p95 -29 %; balls pre-render -32 %; full pools (BunnyMark, Predator crowd=2.5) no difference. GitHub: the small demo's pre-render -34/-35 %, its logic +9/+11 % (even ticks: E-723).",
+      "kind": "speed",
+      "area": "memory",
+      "status": "kept",
+      "id": "E-722",
+      "title": "A pool hands out its ids 8 apart, so while it is mostly empty 2 of the 16 values on each cache line are in use, and every pass over the living reads the whole line",
+      "aliases": [
+        "interleaved free list",
+        "interleaveFactor",
+        "consecutive ids",
+        "ids 8 apart"
+      ],
+      "statusText": "Filed 2026-12-25 from the ecosystem demo's pre-render profile: 13 000 animals and a few thousand plants on screen, spread over most of their columns' lines.",
+      "next": "Nothing pending. What even ticks cost is E-723."
+    },
+    {
+      "date": "2026-12-25",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "kind": "speed",
+      "area": "logic",
+      "status": "open",
+      "id": "E-723",
+      "title": "Ticks spread evenly over a tickInterval cost logic more on average than ticks bunched on some of its frames: +22 to +32 % in the small ecosystem demo",
+      "aliases": [
+        "bunched ticks",
+        "tick groups",
+        "tickInterval phases"
+      ],
+      "statusText": "Filed 2026-12-25 from E-722 (ids one after another), whose test of ids 9 apart showed it. An idea, not started.",
+      "next": "First why: what a frame with few ticks of a type pays besides them (cold code and columns, the buckets' walk, the neighbours read). Then whether a type can tick in larger groups on fewer frames, the types staggered against each other, without raising the p95 of a logic frame. Owner: logic's mean and p95 in the ecosystem demo, ?animals=8000&plants=80000&logic=2&spatial=1."
     }
   ],
   "records": [
@@ -62540,6 +62579,18 @@
       "text": "**answered: BunnyMark and Predator cost what they did, with E-717, N-725, E-720 and E-721 in.** 2026-12-25, the owner's PC, installed Chrome headed on the GTX 1650, `--src --full-rev --pool`, 10 s + 10 s, 4 pairs, main 64b53e85 (before the four) against 718e190a (all in). Neither scene has a static type; Predator's Boid, Civilian and MySoldier have a tickInterval.\n\n| ms, step - wait | BunnyMark `?bunnies=400000` | Predator | Predator `?crowd=5` |\n| --- | --- | --- | --- |\n| logic | 4.935 -> 4.986 | 0.787 -> 0.710 | 4.317 -> 4.366 |\n| spatial | none | 4.203 -> 3.773 | the battles differ |\n| physics | none | 2.490 -> 2.001 | the battles differ |\n| pre-render | 3.956 -> 3.990 | 2.506 -> 2.188 | 9.180 -> 9.199 (paired -2.4 %, 1/4 worse) |\n| renderer | 2.223 -> 2.244 | 2.321 -> 2.002 | 6.681 -> 6.865 (paired +4.0 %, 3/4 worse, cv 9 %) |\n\nUnder the 6 ms floor all but crowd=5's pre-render and renderer: not judged, no difference seen. Plain Predator read 7 to 17 % better in 3 of 4 pairs on every worker but the lighting's, the untouched ones too: the machine, not a gain.\n\n**Awake bodies at crowd=5, looked into.** The first sitting read about 41 000 in 4 of 4 runs of the old code and 24 188, 40 947, 17 527 and 17 855 in the new one's, from one save. Six more pairs, the pools swapped, 8 s + 2 s: old 40 741, 40 691, 40 812, 40 637, 40 701, **17 438**; new 41 014, 40 883, 40 891, 40 561, 41 034, 40 612. In all, low in 1 of 10 old runs and 3 of 10 new ones: the old code does it too, and that is N-674's drift from the save (here it has two outcomes, 41 000 or 17 500), not the change; who ticks on which frame is held by tickBucketParity.test.js. The renderer in those six pairs: +2.7, +7.0, -5.6, -4.6, -5.4, -0.1 %: its +4.0 % was noise, and no file it runs was changed.",
       "commits": [
         "718e190a"
+      ]
+    },
+    {
+      "id": "R-3090",
+      "date": "2026-12-25",
+      "time": "19:50",
+      "timeFrom": "recorded",
+      "title": "E-722 kept: pools hand out ids one after another: the ecosystem demo's pre-render -29 %, spatial -35 %, logic -24 %; balls, Predator and boids cheaper; full pools the same; the small ecosystem demo's logic +9/+11 % on GitHub, from even ticks",
+      "verdict": "kept",
+      "text": "**kept: free lists hand out slots one after another (30eba58e).** 2026-12-25, against main a9cf5f1b, and the ecosystem demo's branch 548d5588 with and without the change. The owner's PC: installed Chrome headed on the GTX 1650, `--src --pool --full-rev`, ABAB from worktrees, detailed stats off. GitHub: 8 Linux and 8 ARM VMs a scene, 4 threads each, nothing drawn.\n\n**The form.** atomicFreeList.js `chainLinks` links each slot to the one before it. Entity pools were chained 8 apart since 2025, meant to keep the spawns of two workers off one line; no measurement of it was found for entities, and for particles and bullets, handed out in order, the sharing costs next to nothing (E-437, R-2152); decorations, bullets, joints and fixtures were already handed out in order (decorations went 8 apart only after a despawnAll). The parameter is gone. A freed slot is the next one taken, so a pool that turns over stays packed up to its peak.\n\n**Two effects.** (1) A line holds 16 values of 4 bytes: 8 apart leaves 2 of them living until an eighth of the pool is taken, 4 until two eighths. (2) A `tickInterval`'s phase is the id modulo the interval: ids 8 apart use 5 of 10 phases (double ticks on one frame, almost none on the next); ids one after another use them all.\n\nStep - wait, mean ms, the owner's PC:\n\n| scene, how full the pool is | logic | spatial | pre-render | pairs |\n| --- | --- | --- | --- | --- |\n| ecosystem demo, 20 000 animals, 200 000 plants | 5.48 -> 4.15 (-24 %); slowest worker's p95 10.98 -> 7.76 | 4.21 -> 2.74 (-35 %) | 6.26 -> 4.44 (-29 %) | 2, 0/2 worse |\n| ecosystem demo, 8 000 and 80 000, 2 logic, 1 spatial | 2.96 -> 2.90; p95 6.10 -> 5.42 (-11 %) | 2.15 -> 1.92 (-11 %) | 4.12 -> 2.99 (-27 %) | 3 |\n| balls, 45 % | 0.51 -> 0.40 (-21 %) | 0.95 -> 0.73 (-23 %) | 0.62 -> 0.42 (-32 %) | 4, 0/4 |\n| Predator, 60 to 67 % | 1.13 -> 0.96 (-15 %) | 5.00 -> 4.70 (-6 %) | 2.64 -> 2.41 (-9 %) | 4, 0/4 |\n| lpcBlast, 4 000 characters, a blast every 150 ms, 50 % | 1.97 -> 1.55 (-21 %) | 0.36 -> 0.29 | 1.03 -> 0.88 (1/4 worse) | 4, one pair exaggerates (-41 %) |\n| spawnStorm | 3.51 -> 2.92 (-17 %) | 0.18 -> 0.15 | 0.36 -> 0.33 | 4, 0/4 |\n| Predator `?crowd=2.5`, full | 1.99 -> 1.89 | 8.34 -> 8.03 (1/4 worse) | 5.28 -> 5.06 | 4, no difference |\n| BunnyMark 400 000, full | 5.60 -> 5.50 | none | 4.41 -> 4.30 | 4, no difference |\n| lpcCrowd 100 000, full | +5 % in one sitting, -23 % (0/6 worse) in a longer one | same | 8.80 -> 8.48 | 4 and 6; noise, no loss, no gain claimed |\n\nThe ecosystem demo's CPU a frame in the browser: 40.8 -> 31.3 ms. Most of these workers are under the 6 ms floor; the ecosystem demo's pre-render and slowest logic worker are the ones that decided. spawnStorm printed FAIL (load): its survivors stand off the camera on other frames (in view 1 531 -> 1 439 by a simulation), and BODY_COUNT is read in the middle of a logic tick.\n\n**GitHub** (Linux / ARM, B against A): Predator logic -18 / -13 %, spatial -12 / -6, pre-render -18 / -11, physics -9 / -13; boids logic -42 / -34, spatial -10 / -7, physics -17 / -20; balls logic -14 / -24, pre-render -13 / -10, physics -2 / -1; lpcCrowd logic -10 / -2, pre-render -1 / 0; BunnyMark, predatorCrowd and littleCity within their limits. The small ecosystem demo: pre-render 2.65 -> 1.79 ms (-34 %) and 2.15 -> 1.36 (-35 %), spatial -10 / -8 %, and **logic 2.81 -> 3.03 (+8.8 %) and 2.53 -> 2.79 (+10.6 %), 8 of 8 machines on both**.\n\n**That loss, taken apart.** The same demo with ids 9 apart (all the phases in use, the gaps still there) against 8 apart: logic +22 % (Linux) and +32 % (ARM), 8/8 each; on the owner's PC +31 % with the same p95. So the even ticks cost it, and the closed gaps give back all of it on the owner's PC and over half of it on GitHub. Bunched ticks were an accident of the ids: `tickInterval` staggers on purpose. Kept: the worker's 0.2 ms more against 0.8 ms less of pre-render, and lower peaks where they were measured (the owner's PC; GitHub's summary has no p95). What bunching could give on purpose is E-723.\n\n**Suites.** 5 429 node tests; hotReload.test.js and cpuClock.test.js failed with three parts of the suite side by side on a loaded PC and passed 12 of 12 alone. 272 demo tests. GitHub: Linux, ARM and Windows without a failure. atomicFreeList.test.js holds the new order: 160 ids of a pool of 1 024 fill 10 lines, both list widths.",
+      "commits": [
+        "30eba58e"
       ]
     }
   ],

@@ -16,7 +16,7 @@ export function bindDecorationPool(entities) {
   D.decorationCount = n;
   const links = new Uint16Array(new SharedArrayBuffer(n * 2));
   const top = new SharedArrayBuffer(8);
-  resetFreeList(new Int32Array(top), links, n, 1);
+  resetFreeList(new Int32Array(top), links, n);
   DecorationPool.reset();
   DecorationPool.initialize(n);
   DecorationPool.initializeFreeList(links.buffer, top);

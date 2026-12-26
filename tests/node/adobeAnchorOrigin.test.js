@@ -62,7 +62,7 @@ async function spawnHero() {
   await quietly(() => lw.createGameObjectInstances());
   Hero.freeListTop = new Int32Array(new SharedArrayBuffer(8));
   Hero.freeList = new (EntityIdArray())(N);
-  resetFreeList(Hero.freeListTop, Hero.freeList, N, 1);
+  resetFreeList(Hero.freeListTop, Hero.freeList, N);
   return Hero.spawn({});
 }
 
