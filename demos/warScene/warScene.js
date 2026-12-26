@@ -19,10 +19,11 @@ import { Fog } from './fog.js';
 import { Hud, PAGES } from './hud.js';
 import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } from './map.js';
 import { RINGS, Ring } from './marks.js';
+import { MISSIONS, Mission, clock, isOpen, keep, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
@@ -41,11 +42,14 @@ const IMG = '/demos/warScene/img/';
 const SPEEDS = [0.5, 1, 1.5, 2, 3];
 const LEVEL_NAMES = ['Easy', 'Normal', 'Hard'];
 const ARMIES = [500, 2000, 5000, 10000, 20000, 50000];
-const MAPS = [[1, 'Small map'], [2, 'Large map'], [3, 'Huge map']];
+const MAPS = [[1, 'Small'], [2, 'Large'], [3, 'Huge']];
 /** What each side starts with: [food, wood, gold, oil]. */
 const PURSE = [800, 700, 500, 100];
 /** The misty field's, for its fires and fireflies, but the carpet of mist: the engine holds sixteen layers. */
 const { mistCarpet: _carpet, ...air } = mistLayers(0);
+
+/** How near a base is looked at first: less on a small screen. */
+const nearZoom = () => Math.max(0.75, Math.min(1.25, 1.25 * Math.min(innerWidth / 1280, innerHeight / 720) ** 0.7));
 
 const sound = (files, channel, volume, low = 0.92, high = 1.08) => ({ src: files, channel, volume, pitch: [low, high] });
 const own = (name) => `/demos/warScene/sounds/${name}.mp3`;
@@ -201,10 +205,13 @@ export class WarScene extends Scene {
   _raf = 0;
   _won = false;
   _why = '';
+  _word = '';
   _picks = { side: SIDE, level: LEVEL, army: ARMY_SIZE, size: SIZE, fog: FOG ? 1 : 0 };
 
   /** What the next click does: { build }, { power }, or null. */
   holding = null;
+  /** The mission that is played (missions.js), or null. */
+  mission = null;
 
   create() {
     forgetGrid();
@@ -235,7 +242,9 @@ export class WarScene extends Scene {
     this._raf = requestAnimationFrame(this.frame);
     this.controls.view.zoom = this.controls.want.zoom = 0.8;
     this.controls.look(WORLD_W / 2, WORLD_H / 2);
-    if (MODE === 'base' || MODE === 'battle') this.start(MODE === 'battle');
+    const mission = MISSIONS.find((m) => m.key === MISSION);
+    if (mission && SIZE === 1) this.startMission(mission);
+    else if (MODE === 'base' || MODE === 'battle') this.start(MODE === 'battle');
     else if (BENCH) this.bench = new Bench(this);
     else this.showTitle();
   }
@@ -259,6 +268,7 @@ export class WarScene extends Scene {
       head.reset();
     }
     this.holding = null;
+    this.mission = null;
     this._alarm = 0;
     this._solids = -1;
     War.round[0]++;
@@ -275,60 +285,97 @@ export class WarScene extends Scene {
       this.start(battle);
       return;
     }
+    this.openAgain({ mode: battle ? 'battle' : 'base', side: SIDE_NAMES[side], level, size, grass: grassFor(size), ...(battle ? { army } : {}) });
+  }
+
+  openAgain(asked) {
     const url = new URL(location.href);
-    const asked = { scene: 'WarScene', mode: battle ? 'battle' : 'base', side: SIDE_NAMES[side], level, size, grass: grassFor(size), ...(battle ? { army } : {}) };
+    if (url.searchParams.has('scene')) url.searchParams.set('scene', 'WarScene');
+    for (const key of ['mode', 'mission', 'army']) url.searchParams.delete(key);
     for (const [key, value] of Object.entries(asked)) url.searchParams.set(key, value);
     location.href = url.href;
   }
 
+  /** Mission `spec` (missions.js) begins. */
+  startMission(spec) {
+    if (SIZE !== 1) {
+      this.openAgain({ mission: spec.key, size: 1, grass: grassFor(1) });
+      return;
+    }
+    this.prepare(BLUE, false, 1);
+    fillRiver(true);
+    this.controls.view.zoom = this.controls.want.zoom = nearZoom();
+    this.controls.look(STARTS[BLUE].x + 90, STARTS[BLUE].y + 20);
+    this.mission = new Mission(this, spec);
+    this.mission.begin();
+    if (BOT) this.rivals.push(new Rival(this.head, LEVEL));
+    this.launch(spec.bare === true);
+    this.hud.say(spec.name);
+  }
+
   /** `battle`: two armies and no bases; `forever`: with nobody dying (bench.js). */
   start(battle, forever = false) {
-    this.reset();
-    this._began++;
     const { side, level, army } = this._picks;
-    this.head = this.heads[side];
-    this.hud.dress(side);
-    War.battle[0] = battle ? 1 : 0;
-    Fog.mine[0] = side;
-    Fog.seen.fill(0);
-    Fog.on[0] = battle ? 0 : this._picks.fog;
-    this.hud.fog.reset();
+    this.prepare(side, battle, battle ? 0 : this._picks.fog);
     this.rivals = [new Rival(this.heads[1 - side], level)];
     if (BOT || forever) this.rivals.push(new Rival(this.head, 1));
     fillRiver(!battle);
     if (battle) this.drawUp(army, forever ? 240 : 560, forever ? 1000 : 1);
     else this.settle();
+    this.launch(battle);
+    this.hud.say(battle ? 'Leave none of them standing.' : 'Harvest, build, and bring their base down.');
+  }
+
+  /** The field cleared for a new war of `side`'s. */
+  prepare(side, battle, fog) {
+    this.reset();
+    this._began++;
+    this.head = this.heads[side];
+    this.hud.dress(side);
+    War.battle[0] = battle ? 1 : 0;
+    Fog.mine[0] = side;
+    Fog.seen.fill(0);
+    Fog.on[0] = fog;
+    this.hud.fog.reset();
+    this.rivals = [];
+  }
+
+  /** It runs; `bare`: with no base to show in the bar. */
+  launch(bare) {
     War.phase[0] = PHASE.PLAYING;
     War.solids.add(1);
-    this.hud.run(true, battle);
+    this.hud.run(true, bare);
     this.hud.closeScreen();
     this.setSpeed(1);
     this._last = 0;
     this._startedAt = performance.now();
+    this._overAt = 0;
     if (this._halted) this.go();
-    this.hud.say(battle ? 'Leave none of them standing.' : 'Harvest, build, and bring their base down.');
   }
 
   /** Each side's headquarters, its first workers and a squad. */
   settle() {
-    for (const head of this.heads) {
-      const { x, y } = STARTS[head.side];
-      head.raise(building('hq'), x, y, -1, 1);
-      PURSE.forEach((n, good) => War.stock.store(RICH ? 30000 : n, head.side * GOODS.length + good));
-      const to = head.side === BLUE ? 1 : -1;
-      const Soldier = head.side === BLUE ? BlueSoldier : RedSoldier;
-      const goods = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2];
-      goods.forEach((good, k) => {
-        const px = x + (k - 5.5) * 17;
-        const node = nearestNode(good, px, y + 100, 2200, 2);
-        Soldier.spawn({ x: px, y: y + 84, side: head.side, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
-      });
-      for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, side: head.side, kind: 1, facing: to > 0 ? 0 : Math.PI });
-      Vehicle.spawn({ x: x + 250 * to, y: y - 50 * to, side: head.side, vehicle: 0, facing: to > 0 ? -0.6 : 2.5 });
-    }
+    for (const { side } of this.heads) this.settleOne(side);
     const home = STARTS[this.head.side];
-    this.controls.view.zoom = this.controls.want.zoom = 1.25;
+    this.controls.view.zoom = this.controls.want.zoom = nearZoom();
     this.controls.look(home.x + 90, home.y + 20);
+  }
+
+  settleOne(side) {
+    const head = this.heads[side];
+    const { x, y } = STARTS[side];
+    head.raise(building('hq'), x, y, -1, 1);
+    if (!this.mission) PURSE.forEach((n, good) => War.stock.store(RICH ? 30000 : n, head.side * GOODS.length + good));
+    const to = head.side === BLUE ? 1 : -1;
+    const Soldier = head.side === BLUE ? BlueSoldier : RedSoldier;
+    const goods = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2];
+    goods.forEach((good, k) => {
+      const px = x + (k - 5.5) * 17;
+      const node = nearestNode(good, px, y + 100, 2200, 2);
+      Soldier.spawn({ x: px, y: y + 84, side: head.side, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
+    });
+    for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, side: head.side, kind: 1, facing: to > 0 ? 0 : Math.PI });
+    Vehicle.spawn({ x: x + 250 * to, y: y - 50 * to, side: head.side, vehicle: 0, facing: to > 0 ? -0.6 : 2.5 });
   }
 
   /** Two armies face to face, `gap` px from the middle, each with `health` times its own. */
@@ -405,6 +452,7 @@ export class WarScene extends Scene {
         }
       }
       for (const rival of this.rivals) rival.update(gone);
+      if (this.mission) this.follow(gone);
       if (now - this._judgedAt > 600) {
         this._judgedAt = now;
         this.judge();
@@ -416,7 +464,7 @@ export class WarScene extends Scene {
     hud.update(head, this.holding, SPEEDS[this._speed]);
     hud.showChosen(controls.units, controls.building, controls.mode);
     hud.showGroups(controls.groups);
-    hud.draw({ units: controls.units, building: controls.building, box: controls.box, hover: controls.hover, side: head.side });
+    hud.draw({ units: controls.units, building: controls.building, box: controls.box, hover: controls.hover, side: head.side, places: this.mission?.places() ?? [] });
     if (now - this._mapAt > 160) {
       this._mapAt = now;
       hud.drawMap(head.side);
@@ -431,11 +479,29 @@ export class WarScene extends Scene {
     if (alarm === this._alarm) return;
     this._alarm = alarm;
     const { x, y } = this.controls.alarmPlace();
-    if (now - this._alarmAt < 9000 || Camera.isOnScreen(x, y, 60) || War.battle[0] === 1) return;
+    if (now - this._alarmAt < 9000 || this.mission?.spec.bare || Camera.isOnScreen(x, y, 60) || War.battle[0] === 1) return;
     this._alarmAt = now;
     this.hud.ping(x, y);
     SoundManager.play('alarm');
     this.hud.say(this.head.bases.some((b) => (b.x - x) ** 2 + (b.y - y) ** 2 < 500 ** 2) ? 'Our base is under attack (Space)' : 'Our people are under attack (Space)', true);
+  }
+
+  /** The mission goes on: what was done, what is next, and its end. */
+  follow(ms) {
+    const { mission, hud } = this;
+    const what = mission.update(ms);
+    if (what === 'step') SoundManager.play('ready');
+    if (what === 'won' || what === 'lost') this.end(what === 'won', what === 'won' ? mission.spec.won : mission.why);
+    hud.showGoals(mission.spec.name, mission.list(), mission.places());
+    hud.point(mission.point);
+  }
+
+  end(won, word) {
+    this._won = won;
+    this._word = word;
+    this._overAt = performance.now();
+    SoundManager.play(won ? 'won' : 'lost');
+    this.hud.say(word, !won);
   }
 
   /** Whether it is over. */
@@ -444,6 +510,7 @@ export class WarScene extends Scene {
       if (performance.now() - this._overAt > 2600) this.showEnd();
       return;
     }
+    if (this.mission) return;
     if (performance.now() - this._startedAt < 4000) return;
     const lives = [0, 1].map((side) => {
       if (War.battle[0] === 0) return this.heads[side].bases.length > 0;
@@ -451,10 +518,8 @@ export class WarScene extends Scene {
       return Vehicle.getAllActive().some((i) => Unit.side[i] === side);
     });
     if (lives[0] && lives[1]) return;
-    this._won = lives[this.head.side];
-    this._overAt = performance.now();
-    SoundManager.play(this._won ? 'won' : 'lost');
-    this.hud.say(this._won ? 'The field is ours.' : 'We have lost.', !this._won);
+    const won = lives[this.head.side];
+    this.end(won, won ? 'The field is ours.' : 'We have lost.');
   }
 
   /** The navigation knows of what came and went, at most twice a second. */
@@ -583,10 +648,10 @@ export class WarScene extends Scene {
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
     const page = PAGES.findIndex((p) => p.key === name);
     if (page >= 0) {
-      if (War.battle[0] === 0) hud.open(page);
+      if (!hud.bare) hud.open(page);
       return true;
     }
-    const thing = War.battle[0] === 0 ? hud.thingAt(name) : undefined;
+    const thing = hud.bare ? undefined : hud.thingAt(name);
     if (thing) {
       if (!event.repeat || thing.train !== undefined) this.want(thing, false, event.shiftKey);
       return true;
@@ -645,32 +710,92 @@ export class WarScene extends Scene {
     return row;
   }
 
-  showTitle() {
+  /** A screen of the title: what it holds under the picture. */
+  titleScreen(parts) {
     this.hud.run(false);
     this.hud.root.classList.toggle('red', this._picks.side === RED);
-    const war = el('button', 'rh-go', 'War<small>Harvest, build a base, and take theirs</small>');
-    war.addEventListener('click', () => this.begin(false));
-    const battle = el('button', 'rh-go', 'Battle<small>Two armies and nothing else</small>');
-    battle.addEventListener('click', () => this.begin(true));
+    this.hud.openScreen([el('h1', '', 'RED HARVEST'), ...parts], true);
+  }
+
+  /** A button of the title: `does` when it is clicked. */
+  button(what, does, kind = '') {
+    const button = el('button', kind, what);
+    button.addEventListener('click', () => {
+      SoundManager.play('select');
+      does();
+    });
+    return button;
+  }
+
+  showTitle() {
+    const won = MISSIONS.filter((m) => kept().done[m.key] !== undefined).length;
     const row = el('div', 'rh-row');
-    row.append(war, battle);
-    const picks = el('div', 'rh-row');
-    picks.append(
-      this.picker([BLUE, RED], 'side', (v) => (v === BLUE ? 'Blue' : 'Red'), (v) => SIDE_NAMES[v]),
-      this.picker([0, 1, 2], 'level', (v) => LEVEL_NAMES[v]),
-      this.picker(MAPS.map(([size]) => size), 'size', (v) => MAPS.find(([size]) => size === v)[1]),
-      this.picker(ARMIES, 'army', (v) => `${v.toLocaleString('en-US')}<small>a side, in the battle</small>`),
+    row.append(
+      this.button(`Campaign<small>${won === 0 ? 'Five missions; the first one teaches you' : `${won} of ${MISSIONS.length} missions won`}</small>`, () => this.showCampaign(), 'rh-go'),
+      this.button('Skirmish<small>Harvest, build a base, and take theirs</small>', () => this.showPicks(false), 'rh-go'),
+      this.button('Battle<small>Two armies, up to 50,000 a side</small>', () => this.showPicks(true), 'rh-go'),
     );
-    this.hud.openScreen([
-      el('h1', '', 'RED HARVEST'),
+    const more = el('div', 'rh-row');
+    more.append(this.button('How to play', () => this.titleScreen([WarScene.keysTable(), this.button('Back', () => this.showTitle())])));
+    this.titleScreen([row, more]);
+  }
+
+  showCampaign() {
+    const { done } = kept();
+    const list = el('div', 'rh-missions');
+    MISSIONS.forEach((spec, k) => {
+      const open = isOpen(k, done);
+      const time = done[spec.key];
+      const card = this.button(
+        `<b>${k + 1}</b><span>${spec.name}<small>${open ? spec.about : 'Win the one before'}</small></span><i>${time !== undefined ? `&#10003; ${clock(time * 1000)}` : ''}</i>`,
+        () => this.showBrief(spec), `rh-mission${time !== undefined ? ' done' : ''}`,
+      );
+      card.disabled = !open;
+      list.append(card);
+    });
+    this.titleScreen([el('h2', '', 'Campaign'), list, this.button('Back', () => this.showTitle())]);
+  }
+
+  /** What a mission is about, before it. */
+  showBrief(spec) {
+    const row = el('div', 'rh-row');
+    row.append(this.button('To the front', () => this.startMission(spec), 'rh-go'), this.button('Back', () => this.showCampaign()));
+    this.titleScreen([
+      el('h2', '', `${MISSIONS.indexOf(spec) + 1}. ${spec.name}`),
+      ...spec.brief.map((text) => el('p', '', text)),
       row,
-      picks,
-      el('p', '', 'Drag a box to select, right click to send them. A and a click: attack on the way. Ctrl and a number makes a group. The wheel zooms, the edges and the arrows move the view.'),
-    ], true);
+    ]);
+  }
+
+  /** What a skirmish or a battle is to be like. */
+  showPicks(battle) {
+    const line = (name, picker) => {
+      const box = el('div', 'rh-line', `<span>${name}</span>`);
+      box.append(picker);
+      return box;
+    };
+    const picks = el('div', 'rh-lines');
+    picks.append(
+      line('You are', this.picker([BLUE, RED], 'side', (v) => (v === BLUE ? 'Blue' : 'Red'), (v) => SIDE_NAMES[v])),
+      ...(battle
+        ? [line('Soldiers a side', this.picker(ARMIES, 'army', (v) => v.toLocaleString('en-US')))]
+        : [
+          line('They play', this.picker([0, 1, 2], 'level', (v) => LEVEL_NAMES[v])),
+          line('Map', this.picker(MAPS.map(([size]) => size), 'size', (v) => MAPS.find(([size]) => size === v)[1])),
+          line('Fog of war', this.picker([1, 0], 'fog', (v) => (v === 1 ? 'On' : 'Off'))),
+        ]),
+    );
+    const row = el('div', 'rh-row');
+    row.append(this.button('Start', () => this.begin(battle), 'rh-go'), this.button('Back', () => this.showTitle()));
+    this.titleScreen([el('h2', '', battle ? 'Battle' : 'Skirmish'), picks, row]);
   }
 
   static keysTable() {
-    const keys = [
+    const fingers = matchMedia('(pointer: coarse)').matches;
+    const keys = fingers ? [
+      ['Tap', 'select; with somebody selected: go, attack, harvest or get in'], ['Drag', 'moves the view'], ['Hold, then drag', 'draws a box: whoever is in it is selected'],
+      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
+    ] : [
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
       ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
@@ -698,13 +823,28 @@ export class WarScene extends Scene {
     War.phase[0] = PHASE.OVER;
     this._overAt = 0;
     const { side } = this.head;
+    const { mission } = this;
     const rows = [['Soldiers lost', War.lostMen], ['Tanks lost', War.lostSteel], ...(War.battle[0] === 1 ? [] : [['Buildings lost', War.lostBase]])]
       .map(([what, box]) => [what, box.load(side), box.load(1 - side)]);
-    if (War.battle[0] === 0) GOODS.forEach((good, k) => rows.push([`${good[0].toUpperCase()}${good.slice(1)} brought in`, War.earned.load(side * GOODS.length + k), War.earned.load((1 - side) * GOODS.length + k)]));
+    if (!this.hud.bare) GOODS.forEach((good, k) => rows.push([`${good[0].toUpperCase()}${good.slice(1)} brought in`, War.earned.load(side * GOODS.length + k), War.earned.load((1 - side) * GOODS.length + k)]));
     const table = el('div', 'rh-table', `<span></span><span>Us</span><span>Them</span>${rows.map((row) => row.map((v) => `<span>${typeof v === 'number' ? v.toLocaleString('en-US') : v}</span>`).join('')).join('')}`);
-    const again = el('button', 'rh-go', 'Again');
-    again.addEventListener('click', () => this.again());
-    this.hud.openScreen([el('h2', '', this._won ? 'Victory' : 'Defeat'), table, again]);
+    const row = el('div', 'rh-row');
+    const parts = [el('h2', '', this._won ? 'Victory' : 'Defeat')];
+    if (mission) {
+      const { spec } = mission;
+      parts.push(el('p', '', this._word));
+      if (this._won) {
+        const s = mission.field.ms / 1000;
+        const first = kept().done[spec.key] === undefined;
+        const best = keep(spec.key, s);
+        parts.push(el('p', 'rh-time', `${clock(s * 1000)}${best && !first ? ': your best time' : ''}`));
+        const next = MISSIONS[MISSIONS.indexOf(spec) + 1];
+        if (next) row.append(this.button(`Next: ${next.name}`, () => { this.again(); this.showBrief(next); }, 'rh-go'));
+      }
+      row.append(this.button(this._won ? 'Play it again' : 'Try again', () => this.startMission(spec), this._won ? '' : 'rh-go'));
+      row.append(this.button('Campaign', () => { this.again(); this.showCampaign(); }));
+    } else row.append(this.button('Again', () => this.again(), 'rh-go'));
+    this.hud.openScreen([...parts, table, row]);
   }
 
   again() {

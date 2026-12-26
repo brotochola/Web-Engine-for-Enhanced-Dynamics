@@ -4,7 +4,8 @@ A real-time war on the pampas: red against blue, a base each, or two armies of u
 first Red Alert, with the fields of [Cops & Crops](../survivorsScene/README.md) to harvest and the
 [APC](../apcScene/apcScene.js) as its tanks.
 
-`npm run dev`, then `/demos/?scene=WarScene`.
+`npm run dev`, then `/demos/warScene/`, a page of its own with nothing but the game, or `/demos/?scene=WarScene`, with the
+engine's debug bar.
 
 | | |
 |---|---|
@@ -12,6 +13,7 @@ first Red Alert, with the fields of [Cops & Crops](../survivorsScene/README.md) 
 | Order | right: go, attack, harvest, or where a building sends its own; on the map too |
 | Attack-move | A, then a click (or Ctrl and the right button): go there, and fight whoever is on the way |
 | Stop, hold | S, H |
+| Carry | soldiers selected, the right button on an APC: they get in, twelve in each; U, or the button, lets them out |
 | Groups | Ctrl or Alt and 1 to 9 makes one, Shift adds to it, the number takes it, twice goes there |
 | The bar | Q W E R its pages, Z X C V B N M its things; right click cancels; Shift, five at a time |
 | Find | F the whole army, I the next idle worker, Space the last alarm, Home the base |
@@ -20,17 +22,33 @@ first Red Alert, with the fields of [Cops & Crops](../survivorsScene/README.md) 
 
 By touch: a tap selects or sends, a drag moves the view, a held finger draws a box, two zoom.
 
+## The ways to play
+
+- **Campaign** (`missions.js`): five missions, each open once the one before it is won; the best time of each is kept in the
+  browser. *First Harvest* teaches to select, to move, to build and to fight. *Hold the Bridge* is seven minutes of waves. *Behind
+  Their Lines* has two APCs, twenty-four soldiers and no base. In *Before the Titans* there are ten minutes to break two
+  factories. *Red Harvest* is their whole base. `?mission=harvest`, `bridge`, `raid`, `titans` or `red` starts one.
+- **Skirmish:** a base each, on a small, large or huge map, with the fog of war or without it.
+- **Battle:** two armies and nothing else.
+
 ## What there is
 
 - **Goods:** food from the crops (a mown patch grows back in a minute or so), wood from the trees, gold from the rocks, oil from
   pumps on the seeps.
 - **People:** workers, riflemen, machine gunners, grenadiers, bazookas and flamethrowers, by the squad.
 - **Tanks:** one hull under five turrets: the APC, a light and a heavy tank, the titan (two guns, and it mends itself) and the
-  rocket launcher. They drive over whoever is in the way.
+  rocket launcher. They drive over whoever is in the way. The APC carries twelve soldiers; when it burns, some of them get out.
+- **Rank:** who lives through half a minute of fighting hits harder, and after a minute and a half harder still, and mends. The
+  gold stripes tell.
 - **Buildings:** headquarters, power plant, barracks, depot, oil pump, factory, radar, lab, guard tower, gun bunker and coil
   tower. Without enough power everything takes twice as long and the coils go out.
+- **The river** (`river.js`): between the two bases, with a bridge and two fords, where people wade more slowly. Nobody crosses
+  it anywhere else; in a battle it is low, and everybody wades it.
+- **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. The scouts' cells say who
+  sees what, so it costs next to nothing. The radar sees a third of the land, and a launcher needs somebody to see its target.
 - **The sky:** napalm, an air strike and the Big One, once the radar or the lab stands.
 - **The rival** plays by the same rules with the same money (`rival.js`); the level changes how fast it works.
+  Its waves come by the bridge and by the fords, and now and then an APC full of soldiers goes round to the workers.
 
 ## Who is near: the neighbours do it
 
@@ -68,6 +86,8 @@ work alone), 26 December 2026, ms a frame, with each soldier one picture (below)
 | 100 000 | 71 | 23, 35 | 6.9 | 15.5 |
 | 200 000 | 156 | 65, 90 | 12.3 | 10.4 |
 
+The light has been on every other frame since (`lighting.updateInterval: 2`): with 20 000, the renderer's 14.8 ms are 8.8 (one run).
+
 `?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953), the same day. Near is a zoom of
 1; far, the farthest the view goes. Frames a second and the renderer's ms, with the soldiers still in pieces and with each one
 picture (one run of each):
@@ -100,10 +120,10 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 
 ## The page's parameters
 
-`?mode=base` or `?mode=battle` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
+`?mode=base`, `?mode=battle` or `?mission=bridge` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
 and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
 `?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
-`?grass=26000` · `?shadows=0` · `?backend=webgpu`. They are read in `params.js`.
+`?grass=26000` · `?shadows=0` · `?fog=0` · `?backend=webgpu`. They are read in `params.js`.
 
 ## Where things are
 
@@ -118,14 +138,18 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
 | `nav.js` | the way there |
 | `commander.js`, `rival.js` | a side's head, and the machine's |
 | `controls.js`, `hud.js`, `marks.js` | the player's hands, the page's side, the rings |
+| `river.js`, `fog.js` | the water and its crossings; who sees what |
+| `missions.js` | the campaign, as data, and what runs a mission |
+| `index.html`, `play.js` | the game's own page |
 | `director.js` | what grows back, the scouts' posts, and what falls from the sky |
 | `bench.js` | how many this machine bears |
 
-`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the numbers, the formations and the files.
+`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the missions' steps, the formations and
+the files.
 
 ## Art and sound
 
 The APC is the owner's (Facundo Saiegh's), painted in two colours; the other turrets were drawn over it by a script. The people come from
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
-maps and flattened by `tools/flatten_lpc.py`. The buildings, the gold and the title were drawn by Gemini. `sounds/` was made with a script. The farm, the crops, the
+maps and flattened by `tools/flatten_lpc.py`. The buildings, the gold and the title were drawn by Gemini; the bridge and the water, by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.

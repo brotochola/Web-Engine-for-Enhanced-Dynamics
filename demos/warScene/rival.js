@@ -39,6 +39,9 @@ export class Rival {
     this.head = commander;
     this.level = LEVELS[level];
     commander.pace = this.level.pace;
+    /** A mission's (missions.js): it only sends whoever is idle at the enemy; and whether it builds. */
+    this.horde = false;
+    this.builds = true;
     this.reset();
   }
 
@@ -71,8 +74,14 @@ export class Rival {
       this.fight();
       return;
     }
+    if (this.horde) {
+      const idle = muster(this.head.side, (i) => isFighter(i) && Unit.order[i] === ORDER.GUARD && Unit.target[i] < 0);
+      const goal = idle.length > 0 ? this.prey(idle) : null;
+      if (goal) command(idle, ORDER.HUNT, goal.x, goal.y);
+      return;
+    }
     this.work();
-    this.build();
+    if (this.builds) this.build();
     this.train();
     this.drop();
     this.fight();

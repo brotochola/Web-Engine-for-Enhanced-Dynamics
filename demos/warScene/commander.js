@@ -293,6 +293,7 @@ export class Commander {
     return true;
   }
 
+  /** Building `b` goes up at (x, y); `ready`: it stands already. Returns it, or false. */
   raise(b, x, y, node = -1, ready = 0) {
     const it = BUILDINGS[b];
     const entity = Building.spawn({ x, y, side: this.side, building: b, node, ready });
@@ -309,7 +310,7 @@ export class Commander {
       Nodes.backMs[k] = 0;
     }
     War.solids.add(1);
-    return true;
+    return entity;
   }
 
   /** Power `k` on (x, y). */

@@ -2,6 +2,7 @@
 //
 //   ?mode=base|battle  starts at once: a war with bases, or a battle of two armies with none
 //   ?mode=bench        how many this machine bears: battles of more and more, and a table (bench.js); up to ?army= a side
+//   ?mission=<key>     starts that mission of the campaign (missions.js)
 //   ?side=blue|red     whom you play
 //   ?army=<n>          soldiers a side in the battle (default 5 000, at most 100 000)
 //   ?size=<s>          the world, times this as wide and as deep (1 to 4; default 1, more for more than 16 000 soldiers)
@@ -21,6 +22,7 @@ export { BACKEND, FLOOR_Y, HEIGHT_Y, SHADOWS, numberParam } from '../survivorsSc
 const param = (name) => globalThis.WEED?.params?.get(name) ?? null;
 
 export const MODE = param('mode');
+export const MISSION = param('mission');
 export const BENCH = MODE === 'bench';
 export const MOST_ARMY = 100000;
 export const ARMY = Math.round(numberParam('army', BENCH ? 20000 : 5000, 10, MOST_ARMY));

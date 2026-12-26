@@ -12,6 +12,7 @@ const { FIELDS, GOLD_SPOTS, OIL_SPOTS, POOLS, STARTS, layOut } = await import('.
 const { ARMORS, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, OIL, SOLDIERS, VEHICLES, VERSUS, WOOD } = await import('../warScene/units.js');
 const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
+const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
 const { MOST_NODES } = await import('../warScene/war.js');
 const { WORLD_H, WORLD_W } = await import('../warScene/params.js');
 const { TRAINED, slots } = await import('../warScene/commander.js');
@@ -83,6 +84,45 @@ test('the kinds are numbered one after another, and each weapon hurts every skin
   // The bazooka is for tanks and the rifle for people.
   assert.ok(VERSUS[2][2] > VERSUS[2][0]);
   assert.ok(VERSUS[0][0] > VERSUS[0][2]);
+});
+
+test('the missions open one after another, and say what to do', () => {
+  assert.equal(new Set(MISSIONS.map((m) => m.key)).size, MISSIONS.length);
+  for (const { key, name, about, brief, won, steps } of MISSIONS) {
+    assert.ok(name && about && won && brief.length > 0, key);
+    for (const goals of steps) {
+      assert.ok(goals.some((goal) => !goal.keeps), `${key}: a step with nothing to do`);
+      for (const { text, point } of goals) {
+        assert.ok(text, key);
+        if (point) assert.ok((BUILDINGS[point.build] ?? TRAINED[point.train]) !== undefined, `${key}: ${text}`);
+      }
+    }
+  }
+  assert.deepEqual(MISSIONS.map((_, k) => isOpen(k, {})), [true, false, false, false, false]);
+  assert.deepEqual(MISSIONS.map((_, k) => isOpen(k, { harvest: 170, bridge: 420 })), [true, true, true, false, false]);
+  assert.equal(clock(61200), '1:02');
+});
+
+test('a mission goes from step to step, and ends once', () => {
+  const heads = [{ bases: [1] }, { bases: [] }];
+  const done = [false, false];
+  let started = 0;
+  const mission = new Mission({ heads }, {
+    begin() {},
+    steps: [[{ text: 'a', done: () => done[0] }], [{ text: 'b', start: () => started++, done: () => done[1] }, { text: 'c', keeps: true, done: () => true }]],
+  });
+  mission.begin();
+  assert.equal(mission.update(5000), '');
+  done[0] = true;
+  assert.equal(mission.update(16), 'step');
+  assert.equal(started, 1);
+  assert.deepEqual(mission.list().map((goal) => goal.done), [true, false, true]);
+  done[1] = true;
+  assert.equal(mission.update(16), 'won');
+  assert.equal(mission.update(16), '');
+  const lost = new Mission({ heads: [{ bases: [] }, { bases: [] }] }, { begin() {}, steps: [[{ text: 'a', done: () => false }]] });
+  assert.equal(lost.update(5000), 'lost');
+  assert.equal(lost.update(16), '');
 });
 
 test('a formation has a place for each, none on another', () => {

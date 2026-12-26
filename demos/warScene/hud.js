@@ -36,7 +36,7 @@ const PAGES = [
 export const THING_KEYS = ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.'];
 
 const CSS = `
-.rh { --team: #4c86ff; --deep: #16264a; position: fixed; inset: var(--bar, 0px) 0 0 0; z-index: 40; pointer-events: none; user-select: none; -webkit-user-select: none; overflow: hidden;
+.rh { --team: #4c86ff; --deep: #16264a; --side: 15.4em; position: fixed; inset: var(--bar, 0px) 0 0 0; z-index: 40; pointer-events: none; user-select: none; -webkit-user-select: none; overflow: hidden;
   font-family: 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; color: #e9eef2; text-shadow: 0 .07em 0 #06090d; line-height: 1.15; }
 .rh.red { --team: #ff5140; --deep: #4a1614; }
 .rh [hidden] { display: none !important; }
@@ -48,7 +48,7 @@ const CSS = `
 .rh-good img { width: 1.35em; height: 1.35em; image-rendering: pixelated; } .rh-good.short { color: #ff8a7a; animation: rh-blink .25s 4 alternate; }
 .rh-info { min-width: 0; padding-left: .6em; font-size: 1em; color: #b9c4cd; }
 @keyframes rh-blink { to { background: #7a1c14; } }
-.rh-side { position: absolute; right: 0; top: 0; bottom: 0; width: 15.4em; pointer-events: auto; display: flex; flex-direction: column; background: linear-gradient(90deg, #0a0e13, #20272f .35em, #171d24 60%, #10151a); border-left: .15em solid var(--team); box-sizing: border-box; padding: .5em .5em .5em .6em; gap: .4em; }
+.rh-side { position: absolute; right: 0; top: 0; bottom: 0; width: var(--side); pointer-events: auto; display: flex; flex-direction: column; background: linear-gradient(90deg, #0a0e13, #20272f .35em, #171d24 60%, #10151a); border-left: .15em solid var(--team); box-sizing: border-box; padding: .5em .5em .5em .6em; gap: .4em; }
 .rh-map { position: relative; border: .15em solid #0a0e13; box-shadow: 0 0 0 .08em #46525d; line-height: 0; } .rh-map canvas { width: 100%; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
 .rh-power { height: .8em; background: #0a0e13; border-radius: .15em; position: relative; overflow: hidden; } .rh-power i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#a8f08a, #3f9a2c); }
 .rh-power u { position: absolute; top: 0; bottom: 0; width: .16em; background: #fff; } .rh-power.dark i { background: linear-gradient(#ff9a70, #c2301c); }
@@ -56,7 +56,7 @@ const CSS = `
 .rh-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .2em; } .rh .rh-tabs button { padding: .4em 0 .35em; font-size: .92em; position: relative; }
 .rh .rh-tabs button.on { background: linear-gradient(var(--team), var(--deep)); box-shadow: inset 0 .1em 0 #ffffff50; } .rh-tabs u { text-decoration-color: #ffffff80; text-underline-offset: .12em; }
 .rh-tabs button.news::after { content: ''; position: absolute; right: .25em; top: .25em; width: .5em; height: .5em; border-radius: 50%; background: #ffd24a; }
-.rh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .28em; align-content: start; overflow-y: auto; flex: 1; scrollbar-width: thin; }
+.rh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .28em; align-content: start; grid-auto-rows: calc((var(--side) - 1.6em) * .375); overflow-y: auto; flex: 1; scrollbar-width: thin; }
 .rh .rh-thing { position: relative; padding: 0; aspect-ratio: 112 / 84; overflow: hidden; background: #0d1218; border-radius: .15em; }
 .rh-thing .pic { position: absolute; inset: 0; background-size: ${CAMEOS * 100}% 100%; }
 .rh-thing .name { position: absolute; left: 0; right: 0; bottom: 0; font-size: .78em; background: #06090dc4; padding: .12em .1em .14em; text-align: center; white-space: nowrap; }
@@ -65,22 +65,32 @@ const CSS = `
 @keyframes rh-ready { to { color: #fff; } }
 .rh .rh-thing.off .pic { filter: grayscale(1) brightness(.45); } .rh .rh-thing.poor .pic { filter: brightness(.6) saturate(.6); } .rh .rh-thing.on { box-shadow: 0 0 0 .15em #ffd24a; }
 .rh-sky { display: grid; grid-template-columns: repeat(3, 1fr); gap: .28em; }
-.rh-tip { position: absolute; right: 15.8em; width: 17em; background: #10161cf5; border: .1em solid var(--team); border-radius: .25em; padding: .5em .65em .6em; font-size: 1em; font-weight: 600; } .rh-tip b { font-size: 1.15em; } .rh-tip .cost { display: flex; gap: .7em; margin: .3em 0; font-variant-numeric: tabular-nums; }
+.rh-tip { position: absolute; right: calc(var(--side) + .4em); width: 17em; background: #10161cf5; border: .1em solid var(--team); border-radius: .25em; padding: .5em .65em .6em; font-size: 1em; font-weight: 600; } .rh-tip b { font-size: 1.15em; } .rh-tip .cost { display: flex; gap: .7em; margin: .3em 0; font-variant-numeric: tabular-nums; }
 .rh-tip .cost span { display: flex; align-items: center; gap: .2em; } .rh-tip .cost img { width: 1.1em; height: 1.1em; image-rendering: pixelated; } .rh-tip .no { color: #ff8a7a; }
 .rh-chosen { position: absolute; left: .5em; bottom: .5em; display: flex; gap: .3em; align-items: flex-end; } .rh .rh-chip { position: relative; width: 4.6em; padding: 0; aspect-ratio: 112/84; overflow: hidden; border-radius: .15em; } .rh-chip b { position: absolute; right: .2em; bottom: .05em; font-size: 1.2em; }
 .rh-chip i { position: absolute; left: 0; bottom: 0; height: .22em; background: #7dff6a; }
 .rh-orders { display: grid; grid-template-columns: repeat(4, auto); gap: .2em; } .rh .rh-orders button { font-size: .92em; padding: .4em .6em; } .rh .rh-orders button.on { background: linear-gradient(#d8621c, #7a2f08); }
 .rh-groups { position: absolute; left: 50%; top: .5em; transform: translateX(-50%); display: flex; gap: .2em; } .rh .rh-groups button { padding: .2em .5em; font-size: .92em; } .rh-groups small { display: block; color: #aab6c0; font-size: .8em; }
-.rh-say { position: absolute; left: 0; right: 15.4em; top: 15%; text-align: center; font-size: 1.5em; opacity: 0; transition: opacity .3s; } .rh-say.bad { color: #ff9a8a; }
+
+.rh-goals { position: absolute; left: .5em; top: 3.1em; max-width: 22em; background: #10161cd9; border-left: .22em solid #ffd24a; border-radius: .15em; padding: .45em .8em .5em .65em; font-size: 1.02em; display: grid; gap: .32em; }
+.rh-goals b { color: #ffd24a; font-size: .84em; letter-spacing: .02em; } .rh-goals div { display: grid; grid-template-columns: 1.15em 1fr; font-weight: 600; } .rh-goals div::before { content: ''; width: .5em; height: .5em; margin-top: .3em; border: .1em solid #ffd24a; border-radius: .1em; box-sizing: content-box; }
+.rh-goals .done { color: #92a19a; } .rh-goals .done::before { background: #7dff6a; border-color: #7dff6a; } .rh-goals .keeps::before { border-color: #92a19a; border-radius: 50%; } .rh-goals em { font-style: normal; font-weight: 700; color: #ffd24a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rh-goals.new { animation: rh-new .9s; } @keyframes rh-new { from { background: #8a5a10; transform: translateX(-1.5em); } }
+.rh button[data-point] { z-index: 2; animation: rh-point .7s infinite alternate; } @keyframes rh-point { from { box-shadow: 0 0 0 .1em #ffd24a; } to { box-shadow: 0 0 0 .22em #ffd24a, 0 0 1.4em .3em #ffd24ab0; } }
+.rh-say { position: absolute; left: calc(50% - var(--side) / 2.8); transform: translateX(-50%); top: 19%; max-width: 22em; text-align: center; font-size: 1.4em; opacity: 0; transition: opacity .3s; background: #0a0e13b8; border-radius: .2em; padding: .3em .8em .36em; } .rh-say.bad { color: #ff9a8a; }
 .rh-ghost { position: absolute; left: 0; top: 0; opacity: .72; } .rh-ghost.bad { opacity: .45; filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4); }
 .rh-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: .9em; padding: 1.4em; box-sizing: border-box; background: #080c12cc; overflow: auto; }
 .rh-screen.splash { background: #14100c url(${IMG}splash.webp) 50% 0 / cover no-repeat; justify-content: flex-end; } .rh-screen.splash::before { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(#0b0a0800, #0b0a08ee 55%); pointer-events: none; }
 .rh-screen.splash > * { position: relative; } .rh-screen.splash h1 { position: absolute; left: -99em; } .rh-screen h2 { margin: 0; font-size: 2.4em; } .rh-screen p { margin: 0; font-size: 1.06em; font-weight: 600; text-align: center; max-width: 50em; color: #d7dde2; }
 .rh-row { display: flex; gap: .6em; flex-wrap: wrap; justify-content: center; align-items: stretch; } .rh-row small { display: block; font-size: .66em; font-weight: 600; opacity: .85; }
 .rh .rh-go { font-size: 1.35em; padding: .5em 1.2em; background: linear-gradient(#e0702a, #8a3208); box-shadow: inset 0 .08em 0 #ffb47a; } .rh .rh-pick.on { background: linear-gradient(var(--team), var(--deep)); } .rh .rh-pick.blue.on { --team: #4c86ff; --deep: #16264a; } .rh .rh-pick.red.on { --team: #ff5140; --deep: #4a1614; }
+
+.rh-missions { display: grid; gap: .35em; width: min(34em, 94%); } .rh .rh-mission { display: grid; grid-template-columns: 1.5em 1fr auto; gap: .7em; align-items: center; text-align: left; padding: .42em .9em; } .rh-mission b { font-size: 1.5em; color: #ffd24a; text-align: center; } .rh-mission span { font-size: 1.12em; } .rh-mission small { display: block; font-size: .8em; font-weight: 600; color: #b9c4cd; } .rh-mission i { font-style: normal; color: #a8f08a; font-variant-numeric: tabular-nums; } .rh .rh-mission:disabled { filter: brightness(.6) saturate(.3); cursor: default; }
+.rh-lines { display: grid; gap: .45em; } .rh-line { display: grid; grid-template-columns: 9em auto; gap: .9em; align-items: center; font-size: 1.05em; } .rh-line > span { text-align: right; color: #d7dde2; } .rh-line .rh-row { justify-content: flex-start; flex-wrap: nowrap; } .rh-time { color: #ffd24a !important; font-size: 1.3em !important; }
 .rh-table { display: grid; grid-template-columns: auto auto auto; gap: .25em 1.8em; font-size: 1.15em; font-variant-numeric: tabular-nums; } .rh-table span:not(:nth-child(3n+1)) { text-align: right; }
 .rh-keys { display: grid; grid-template-columns: auto auto; gap: .2em 1.2em; font-size: 1em; font-weight: 600; text-align: left; } .rh-keys b { color: #ffd24a; text-align: right; }
-@media (max-aspect-ratio: 4/5) { .rh-side { width: 12em; } .rh-tip { right: 12.4em; } .rh-say { right: 12em; } .rh-groups { top: 3.4em; } }
+@media (pointer: coarse) { .rh-thing .key, .rh-orders small { display: none; } }
+@media (max-aspect-ratio: 4/5) { .rh { --side: 12em; } .rh-top { flex-wrap: wrap; max-width: calc(100% - var(--side) - 1em); } .rh .rh-tabs button { font-size: .74em; } .rh-groups { top: 3.4em; } .rh-goals { max-width: 15em; top: 5.4em; } }
 `;
 
 const goodPicture = (good) => `${IMG}good_${GOODS[good]}.png`;
@@ -162,10 +172,14 @@ export class Hud {
     this.chips.style.position = 'static';
     this.chosen.append(this.chips, this.orders);
     this.groups = el('div', 'rh-groups');
+    this.goalBox = el('div', 'rh-goals');
     this.sayBox = el('div', 'rh-say');
     this.screen = el('div', 'rh-screen');
-    this.root.append(this.over, this.ghost, this.top, this.groups, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
-    this.screen.hidden = this.tip.hidden = this.ghost.hidden = true;
+    this.root.append(this.over, this.ghost, this.top, this.groups, this.goalBox, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
+    this.screen.hidden = this.tip.hidden = this.ghost.hidden = this.goalBox.hidden = true;
+    /** No base to show in the bar: a battle, or a mission without one. */
+    this.bare = false;
+    this.places = [];
     document.body.append(this.root);
     this.shown = new Map();
     this.marks = [];
@@ -206,11 +220,43 @@ export class Hud {
     this.shown.clear();
   }
 
-  run(on, battle = false) {
+  run(on, bare = false) {
+    this.bare = bare;
     for (const part of [this.top, this.bar, this.chosen, this.groups]) part.hidden = !on;
     if (!on) this.ghost.hidden = this.tip.hidden = true;
-    for (const part of [...this.goods, this.powerLine, this.power, this.tabs, this.grid, this.sky]) part.hidden = battle;
-    this.bar.style.bottom = battle ? 'auto' : '0';
+    this.goalBox.hidden = true;
+    this.places = [];
+    this.point(null);
+    for (const part of [...this.goods, this.powerLine, this.power, this.tabs, this.grid, this.sky]) part.hidden = bare;
+    this.bar.style.bottom = bare ? 'auto' : '0';
+  }
+
+  /** A mission's goals (missions.js Mission.list), and where they are. */
+  showGoals(name, goals, places) {
+    this.places = places;
+    this.goalBox.hidden = false;
+    const texts = goals.map((goal) => goal.text).join('|');
+    this.set('goals', `${texts}|${goals.map((goal) => `${goal.count}${goal.done}`).join('|')}`, () => {
+      this.goalBox.replaceChildren(el('b', '', name), ...goals.map((goal) => el('div', `${goal.keeps ? 'keeps' : goal.done ? 'done' : ''}`, `<span>${goal.text}${goal.count ? ` <em>${goal.count}</em>` : ''}</span>`)));
+    });
+    this.set('goalTexts', texts, () => {
+      this.goalBox.classList.remove('new');
+      void this.goalBox.offsetWidth;
+      this.goalBox.classList.add('new');
+    });
+  }
+
+  /** Shows where to click: `thing` { build } or { train } of the bar, or its page while another is open; null for nowhere. */
+  point(thing) {
+    let to = null;
+    if (thing) {
+      const page = PAGES.findIndex((p) => p.things.some((t) => t.build === thing.build && t.train === thing.train));
+      to = page === this.page ? this.things[page].find((t) => t.thing.build === thing.build && t.thing.train === thing.train).button : this.tabButtons[page];
+    }
+    if (to === this.pointed) return;
+    this.pointed?.removeAttribute('data-point');
+    to?.setAttribute('data-point', '');
+    this.pointed = to;
   }
 
   set(key, value, write) {
@@ -270,13 +316,13 @@ export class Hud {
     let steel = 0;
     for (const i of ROLL.vehicles.getAllActive()) if (Unit.side[i] === side) steel++;
     this.set('info', battle
-      ? `${number(men)} men, ${steel} tanks <span style="color:#ff9a8a">against ${number(ARMY[1 - side].activeCount)}, ${ROLL.vehicles.activeCount - steel}</span>`
-      : `${number(men)} men, ${steel} tanks`, (v) => { this.info.innerHTML = v; });
+      ? `${number(men)} men, ${steel} ${steel === 1 ? 'tank' : 'tanks'} <span style="color:#ff9a8a">against ${number(ARMY[1 - side].activeCount)}, ${ROLL.vehicles.activeCount - steel}</span>`
+      : `${number(men)} men, ${steel} ${steel === 1 ? 'tank' : 'tanks'}`, (v) => { this.info.innerHTML = v; });
     this.set('speed', speed, (v) => { this.speed.textContent = `${v}x`; });
     const bar = document.querySelector('.debug-ui-header')?.offsetHeight ?? 0;
     this.set('bar', bar, (v) => this.root.style.setProperty('--bar', `${v}px`));
     this.topPx = bar;
-    if (battle) return;
+    if (this.bare) return;
     for (let good = 0; good < GOODS.length; good++) this.set(`good${good}`, head.stock(good), (v) => { this.goods[good].lastChild.textContent = number(v); });
     const made = War.power[side * 2];
     const taken = War.power[side * 2 + 1];
@@ -410,7 +456,7 @@ export class Hud {
   }
 
   /** `scene`: { units, building, box, hover, side } */
-  draw({ units, building, box, hover, side }) {
+  draw({ units, building, box, hover, side, places }) {
     const context = this.over.getContext('2d');
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, this.over.width, this.over.height);
@@ -481,6 +527,7 @@ export class Hud {
       context.stroke();
       context.globalAlpha = 1;
     }
+    for (const at of places) this.drawPlace(context, at, now);
     if (box) {
       const x = Math.min(box.x0, box.x1);
       const y = Math.min(box.y0, box.y1);
@@ -490,6 +537,54 @@ export class Hud {
       context.fillRect(x, y, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
       context.strokeRect(x, y, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
     }
+  }
+
+  /** Where a goal is: an arrow over it, or at the edge of the view towards it. */
+  drawPlace(context, { x, y }, now) {
+    const at = this.place(x, y);
+    const em = this.em;
+    const right = innerWidth - (this.bare ? 2 : 17.4) * em;
+    const [left, top, bottom] = [2 * em, (this.topPx ?? 0) + 2.6 * em, innerHeight - 2.6 * em];
+    const inside = at.x > left && at.x < right && at.y > top && at.y < bottom;
+    const swing = Math.sin(now * 0.006);
+    let angle = Math.PI / 2;
+    let px = at.x;
+    let py = at.y - 34 - 6 * swing;
+    if (inside) {
+      const r = 24 * Math.max(0.6, at.zoom) * (1 + ((now * 0.0011) % 1) * 0.9);
+      context.globalAlpha = 1 - ((now * 0.0011) % 1);
+      context.strokeStyle = '#ffd24a';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.ellipse(at.x, at.y, r, r * 0.7, 0, 0, 7);
+      context.stroke();
+      context.globalAlpha = 1;
+    } else {
+      const cx = (left + right) / 2;
+      const cy = (top + bottom) / 2;
+      const dx = at.x - cx;
+      const dy = at.y - cy;
+      const k = Math.min(Math.abs((right - left) / 2 / (dx || 1e-6)), Math.abs((bottom - top) / 2 / (dy || 1e-6)));
+      angle = Math.atan2(dy, dx);
+      px = cx + dx * k + Math.cos(angle) * 5 * swing;
+      py = cy + dy * k + Math.sin(angle) * 5 * swing;
+    }
+    context.save();
+    context.translate(px, py);
+    context.rotate(angle);
+    context.scale(em / 16, em / 16);
+    context.beginPath();
+    context.moveTo(15, 0);
+    context.lineTo(-7, -13);
+    context.lineTo(-2, 0);
+    context.lineTo(-7, 13);
+    context.closePath();
+    context.lineWidth = 5;
+    context.strokeStyle = '#05080c';
+    context.stroke();
+    context.fillStyle = '#ffd24a';
+    context.fill();
+    context.restore();
   }
 
   drawCorners(context, i, zoom) {
@@ -598,6 +693,12 @@ export class Hud {
         context.fillRect(Transform.x[i] * scale - w / 2, Transform.y[i] * scale - w * 0.35, w, w * 0.7);
       }
     }
+    for (const { x, y } of this.places) {
+      context.fillStyle = now % 700 < 420 ? '#ffd24a' : '#7a5a10';
+      context.beginPath();
+      context.arc(x * scale, y * scale, 3, 0, 7);
+      context.fill();
+    }
     context.strokeStyle = '#ffffff';
     context.lineWidth = 1;
     context.strokeRect(Camera.minX * scale + 0.5, Camera.minY * scale + 0.5, (Camera.maxX - Camera.minX) * scale, (Camera.maxY - Camera.minY) * scale);
@@ -617,12 +718,12 @@ export class Hud {
 
   // ---- words ----
 
-  say(text, bad = false) {
+  say(text, bad = false, ms = 2200) {
     this.sayBox.textContent = text;
     this.sayBox.classList.toggle('bad', bad);
     this.sayBox.style.opacity = 1;
     clearTimeout(this.sayUntil);
-    this.sayUntil = setTimeout(() => { this.sayBox.style.opacity = 0; }, 2200);
+    this.sayUntil = setTimeout(() => { this.sayBox.style.opacity = 0; }, ms);
   }
 
   openScreen(parts, splash = false) {

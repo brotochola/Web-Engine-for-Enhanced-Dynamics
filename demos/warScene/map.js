@@ -281,6 +281,9 @@ export function solidThings() {
   return [...Tree.getAllActive(), ...Prop.getAllActive(), ...Deposit.getAllActive(), ...Bank.getAllActive()];
 }
 
+/** The trees, the rocks and what else stands on the land as it begins: [{ x, y }]. */
+export const landThings = () => (plan ? [...plan.trees, ...plan.props] : []);
+
 /** Spawns the land (on the page, as the scene starts). */
 export function buildMap() {
   plan = layOut();

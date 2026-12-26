@@ -662,7 +662,7 @@ export class Controls {
         return;
       }
       // On a screen with no right button, a tap does what it would do.
-      if (event.pointerType === 'touch' && this.units.length > 0 && this.at(at.x, at.y, game.head.side) < 0) {
+      if (event.pointerType === 'touch' && this.units.length > 0 && (this.at(at.x, at.y, game.head.side) < 0 || this.sense(at.x, at.y).does === 'board')) {
         this.smart(at.x, at.y);
         return;
       }
