@@ -160,7 +160,7 @@ export const BANKS = BLOCKS.length;
 
 /** What wading leaves: a ring that opens; and a tank's spray. */
 export const RIPPLE = ParticleEmitter.define({
-  texture: 'ripple', layer: 'bridges', flat: true, speed: { min: 0, max: 3 }, lifespan: { min: 420, max: 760 }, scale: { from: 0.12, to: { min: 0.5, max: 0.8 } },
+  texture: 'ripple', layer: 'blood', flat: true, speed: { min: 0, max: 3 }, lifespan: { min: 420, max: 760 }, scale: { from: 0.12, to: { min: 0.5, max: 0.8 } },
   tint: 0xe8f4f0, alpha: { from: 0.75, to: 0 },
 });
 export const SPLASH = ParticleEmitter.define({
