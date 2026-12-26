@@ -5,6 +5,11 @@ empties it.
 
 In the next release (since v0.24.0):
 
+- **The nearest enemy, however far, without a list of everybody on the way** (E-724). `static neighborAggregates` takes a
+  `reach` in `nearest`: `nearest: { ofType: Enemy, reach: 180 }`. The spatial workers then search that type alone, square by
+  square, and not the entity's neighbour list, so no `visualRange` and no `spatial.maxNeighbors` has to cover it. 20 000
+  soldiers that each look 180 px, a refresh every 8 frames: about +1 ms of the spatial worker's frame, where a list that long
+  costs +26. Without `reach`, `nearest` is as before.
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
   again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start

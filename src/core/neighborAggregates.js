@@ -29,7 +29,8 @@ const EMPTY_I32 = new Int32Array(0);
  *
  * Every aggregate is over the entity's neighbour list as published (Grid.getNeighbor), with the positions the spatial
  * worker searched with (each collider's centre, float32) on the frame it published the list: as old as the list.
- * Neighbours closer than 1 px have no direction and push nothing.
+ * Neighbours closer than 1 px have no direction and push nothing. The nearest with a `reach` of their own are not the
+ * list's: they are searched among everybody of their type (src/workers/nearestSearch.js), as often as the lists.
  */
 export class NeighborAggregates {
   /**

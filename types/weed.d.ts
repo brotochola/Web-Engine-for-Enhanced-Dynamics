@@ -984,11 +984,19 @@ export interface NeighborAggregatesConfig {
     velocity?: boolean;
     ofType?: typeof GameObject;
   };
-  /** The `count` nearest neighbours, nearest first: NeighborAggregates.nearestIndex/DistanceSq/Count. */
+  /**
+   * The `count` nearest, nearest first: NeighborAggregates.nearestIndex/DistanceSq/Count. Of the neighbour list, or, with a
+   * `reach`, of everybody within it.
+   */
   nearest?: {
     /** 1 to 16; default 1. */
     count?: number;
     ofType?: typeof GameObject;
+    /**
+     * How far it looks (px, centre to centre), apart from the neighbour list: no visualRange needed, no maxNeighbors in the
+     * way, and in a crowd a small part of what so long a list costs. Give it an ofType: only that type is searched.
+     */
+    reach?: number;
   };
 }
 

@@ -59,6 +59,7 @@ import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.js';
 import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
+import { NearestSearch } from './nearestSearch.js';
 import { bindStillPoints } from './stillPoints.js';
 import { staticBlocks } from '../core/staticScenery.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
@@ -270,6 +271,19 @@ class SpatialWorker extends AbstractWorker {
     // E-199: per entity, its type's neighbour-aggregate config (0: none; an empty array when no type asks), read where
     // a row is cleared, so its aggregates' counts go to 0 with it.
     this._aggClassOf = new Uint8Array(0);
+    /** E-724: the types whose nearest have a reach of their own (nearestSearch.js); null when none asks. */
+    this._nearest = null;
+    /** What its frame reads, the same object each time. */
+    this._nearestWorld = {
+      owned: new Uint16Array(0),
+      ownedCount: 0,
+      classOf: new Uint8Array(0),
+      active: new Uint8Array(0),
+      colliderActive: new Uint8Array(0),
+      life: new Uint16Array(0),
+      poses: new Float32Array(0),
+      interval: 1,
+    };
     /** E-199: RigidBody's velocities for the cohesion average: AGG_VELOCITY_* (pending until box2dReady binds them). */
     this._aggVelocityState = AGG_VELOCITY_PENDING;
 
@@ -584,6 +598,10 @@ class SpatialWorker extends AbstractWorker {
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
+    const aggregates = data.gridMetadata.aggregates;
+    this._nearest = aggregates && aggregates.classes.some((c) => c.nearReach > 0)
+      ? new NearestSearch(aggregates, this.globalEntityCount, Grid.gridWidth * Grid.cellSize, Grid.gridHeight * Grid.cellSize)
+      : null;
     this._aggVelocityState = wasmPub.velocity ? AGG_VELOCITY_PENDING : AGG_VELOCITY_UNAVAILABLE;
     this._neighborCandidateData = this._wasmPub.cand;
     this._candidateCountOf = new (EntityIdArray())(this.globalEntityCount);
@@ -814,6 +832,7 @@ class SpatialWorker extends AbstractWorker {
     // that code then deopted at its first property read every frame something was published, never replaced (Predator:
     // 391 times in 8 s).
     this._flushWasmPublish();
+    if (this._nearest !== null) this._searchNearest();
     if (detail) {
       this.neighborSearchTimeThisFrame = performance.now() - startTime;
     }
@@ -2743,7 +2762,22 @@ class SpatialWorker extends AbstractWorker {
     const A = NeighborAggregates;
     if (A.separationCount.length !== 0) A.separationCount[entityA] = 0;
     if (A.cohesionCount.length !== 0) A.cohesionCount[entityA] = 0;
-    if (A.nearestCount.length !== 0) A.nearestCount[entityA] = 0;
+    // With a reach of its own the nearest row is not the list's (E-724): it stands without one.
+    if (A.nearestCount.length !== 0 && (this._nearest === null || !this._nearest.has(classOf[entityA]))) A.nearestCount[entityA] = 0;
+  }
+
+  /** E-724: the nearest rows of the owned entities whose type gave them a reach (nearestSearch.js). */
+  _searchNearest() {
+    const world = this._nearestWorld;
+    world.owned = this._ownedEntityList;
+    world.ownedCount = this._ownedEntityCount;
+    world.classOf = this._aggClassOf;
+    world.active = Transform.active;
+    world.colliderActive = Collider.active;
+    world.life = this._slotLife;
+    world.poses = this.entityPosData;
+    world.interval = this._neighborTickInterval;
+    this._nearest.run(world, NeighborAggregates);
   }
 
   /**

@@ -47,7 +47,7 @@ const ANY_SPAN = 0xffffffff;
 const KEYS = ['separation', 'cohesion', 'nearest'];
 const SEPARATION_KEYS = ['radius', 'floor', 'falloff', 'ofType'];
 const COHESION_KEYS = ['minDistance', 'velocity', 'ofType'];
-const NEAREST_KEYS = ['count', 'ofType'];
+const NEAREST_KEYS = ['count', 'ofType', 'reach'];
 
 function fail(className, text) {
   throw new Error(`WeedJS: ${className}.neighborAggregates: ${text}`);
@@ -103,6 +103,7 @@ function resolveOne(reg, cfg, byClass, physics) {
   let coh = [ANY_LO, 0];
   let near = [ANY_LO, 0];
   let nearK = 0;
+  let nearReach = 0;
   if (cfg.separation !== undefined) {
     const s = cfg.separation;
     checkKeys(className, 'separation', s, SEPARATION_KEYS);
@@ -136,11 +137,17 @@ function resolveOne(reg, cfg, byClass, physics) {
     checkKeys(className, 'nearest', n, NEAREST_KEYS);
     const count = n.count === undefined ? 1 : n.count;
     if (!Number.isInteger(count) || count < 1 || count > NEAREST_MAX) fail(className, `nearest.count must be a whole number from 1 to ${NEAREST_MAX}`);
-    flags |= AGG_F_NEAREST;
+    // E-724: with a reach they are searched apart (src/workers/nearestSearch.js), and the publish leaves the row alone.
+    if (n.reach === undefined) {
+      flags |= AGG_F_NEAREST;
+    } else {
+      nearReach = distanceOption(className, 'nearest.reach', n.reach, 0);
+      if (!(nearReach > 0)) fail(className, 'nearest.reach must be over 0');
+    }
     nearK = count;
     near = typeRange(className, 'nearest', n.ofType, byClass);
   }
-  if (flags === 0) return null;
+  if (flags === 0 && nearReach === 0) return null;
   return {
     name: className,
     startIndex: reg.startIndex | 0,
@@ -157,6 +164,7 @@ function resolveOne(reg, cfg, byClass, physics) {
     nearLo: near[0],
     nearSpan: near[1],
     nearK,
+    nearReach,
   };
 }
 
