@@ -4,7 +4,7 @@
 // Only what stands on a plot writes its numbers, or, on a bare one, the Rain that goes over it (plant.js). Who eats, dies or
 // leaves its dung there adds to its organic matter from any worker: two at the same instant may count as one.
 
-import { CELL, FERTILE, HEIGHT, Land, SEA, WARM, WET, WORLD } from './land.js';
+import { CELL, FERTILE, FRESH, HEIGHT, Land, ROCK as BARE, SEA, WARM, WET, WORLD } from './land.js';
 import { PLANT_GENES } from './genes.js';
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH, ROCK, litter, rot } from './nutrients.js';
 import { LAND_SIDE, SEED } from './params.js';
@@ -28,6 +28,8 @@ export class Soil extends SharedResource {
     seedYears: { type: Float32Array, length: PLOTS }, // it can still wait
     seedGenes: { type: Uint8Array, length: PLOTS * PLANT_GENES },
     seedLine: { type: Uint16Array, length: PLOTS }, // its generation
+    toWater: { type: Uint8Array, length: PLOTS }, // the way to the nearest fresh water, over land: 1 to 8 of ROUND; 9, here; 0, none
+    waterFar: { type: Uint8Array, length: PLOTS }, // and how many plots off it is, to 255
     look: { type: Uint8Array, length: PLOTS * 4 }, // what the ground's shader reads (groundView.js)
   };
 }
@@ -52,17 +54,24 @@ export function near(plot, far, rng) {
   return col < 0 || row < 0 || col >= PLOT_SIDE || row >= PLOT_SIDE ? -1 : row * PLOT_SIDE + col;
 }
 
-const cellOf = (plot) => ((Math.floor(plot / PLOT_SIDE) * LAND_SIDE + (plot % PLOT_SIDE)) * PLOT_CELLS) * 4;
+/** Where the bytes of a plot's land begin (land.js). */
+export const cellOf = (plot) => ((Math.floor(plot / PLOT_SIDE) * LAND_SIDE + (plot % PLOT_SIDE)) * PLOT_CELLS) * 4;
 /** 0 to 1: what the land there is like, whatever is done to its soil. */
 export const richness = (plot) => Land.cells[cellOf(plot) + FERTILE] / 255;
 export const wetOf = (plot) => Land.cells[cellOf(plot) + WET] / 255;
 export const warmOf = (plot) => Land.cells[cellOf(plot) + WARM] / 255;
 /** Whether anything can grow there: dry land, and not bare rock or sand. */
 export const grows = (plot) => Land.cells[cellOf(plot) + FERTILE] > 14;
-/** Whether it is by the water. */
+/** Whether there is fresh water on it. */
+export const freshAt = (plot) => Land.cells[cellOf(plot) + WET] === FRESH;
+/** Whether it is by the water: the sea's, or a river's. */
 export function shore(plot) {
   const height = Land.cells[cellOf(plot) + HEIGHT];
-  return height >= SEA && height < SEA + 5;
+  if (height < SEA || height >= BARE || freshAt(plot)) return false;
+  if (height < SEA + 5) return true;
+  const col = plot % PLOT_SIDE;
+  return (col > 0 && freshAt(plot - 1)) || (col < PLOT_SIDE - 1 && freshAt(plot + 1)) || (plot >= PLOT_SIDE && freshAt(plot - PLOT_SIDE)) ||
+    (plot < PLOTS - PLOT_SIDE && freshAt(plot + PLOT_SIDE));
 }
 /** Whether that species can have that plot: most want land, and some the water's edge. */
 export const has = (species, plot) => (species.shore === true ? shore(plot) : grows(plot));
@@ -168,4 +177,55 @@ export function soilMaker(ground, seed = SEED, { nitrogen = 1, phosphorus = 1, p
       }
     }
   };
+}
+
+/** The eight plots round one, as columns and rows from it. */
+const ROUND = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+/** What Soil.toWater says of a plot with water, or by it. */
+export const HERE = 9;
+
+/** Finds the way to fresh water from everywhere (on the page, once the land is made). Returns whether there is any. */
+export function findWater() {
+  const { toWater, waterFar } = Soil;
+  const { cells } = Land;
+  toWater.fill(0);
+  waterFar.fill(255);
+  let edge = [];
+  for (let plot = 0; plot < PLOTS; plot++) {
+    if (!freshAt(plot) || cells[cellOf(plot) + HEIGHT] < SEA) continue;
+    toWater[plot] = HERE;
+    waterFar[plot] = 0;
+    edge.push(plot);
+  }
+  const any = edge.length > 0;
+  for (let far = 1; edge.length > 0; far++) {
+    const next = [];
+    for (const plot of edge) {
+      const col = plot % PLOT_SIDE;
+      for (let k = 0; k < 8; k++) {
+        const c = col + ROUND[k][0];
+        const to = plot + ROUND[k][1] * PLOT_SIDE + ROUND[k][0];
+        if (c < 0 || c >= PLOT_SIDE || to < 0 || to >= PLOTS || toWater[to] !== 0) continue;
+        const height = cells[cellOf(to) + HEIGHT];
+        if (height < SEA || height >= BARE) continue;
+        // Back the way it was reached.
+        toWater[to] = ((k + 4) % 8) + 1;
+        waterFar[to] = Math.min(254, far);
+        next.push(to);
+      }
+    }
+    edge = next;
+  }
+  return any;
+}
+
+/** The plot some steps nearer to the water, or -1 when none can be reached. */
+export function towardsWater(plot, steps) {
+  for (let k = 0; k < steps; k++) {
+    const way = Soil.toWater[plot];
+    if (way === 0) return -1;
+    if (way === HERE) return plot;
+    plot += ROUND[way - 1][1] * PLOT_SIDE + ROUND[way - 1][0];
+  }
+  return plot;
 }

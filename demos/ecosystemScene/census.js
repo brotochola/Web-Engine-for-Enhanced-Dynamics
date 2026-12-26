@@ -18,6 +18,7 @@ export class Census extends SharedResource {
     aged: counter(), // died old
     killed: counter(), // by who eats meat
     bodies: counter(), // of those dead that still lie there (they hold their places in the pool)
+    came: counter(), // of a species that was gone, plants and animals
     dropped: counter(), // seeds the animals left in their dung
   };
 }

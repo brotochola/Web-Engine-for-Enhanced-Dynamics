@@ -368,13 +368,58 @@ def tree(g, seed=2, W=112, H=112, stands=34, stout=5.4, spread=32, wide=0.62, hi
     return img
 
 
+def bare(g, seed, W, H, stands, stout, spread, foot_up=6, trunks=1):
+    """The same tree with no leaves: they are on the ground. With more than one trunk, a bush."""
+    img = np.zeros((H, W, 4), np.uint8)
+    foot = (W // 2, H - foot_up)
+    yy, xx = np.mgrid[0:H, 0:W]
+    rng = np.random.default_rng(seed)
+    reach = 6 + spread * g ** 0.85
+    around = np.sqrt(((xx - foot[0] - 2) / (reach * 0.95)) ** 2 + ((yy - foot[1]) / (2 + reach * 0.17)) ** 2)
+    img[around < 0.75] = (30, 24, 34, 60)
+    for r in FALLEN:
+        img[(around < 1) & (rng.random((H, W)) > 0.93 + 0.05 * around)] = (*r, 255)
+    trunk = 8 + stands * g ** 0.8
+    wood = np.zeros((H, W), np.uint8)
+
+    def limb(x, y, a, long, thick, left):
+        tx, ty = x + np.cos(a) * long, y - np.sin(a) * long
+        cv2.line(wood, (round(x), round(y)), (round(tx), round(ty)), 255, max(1, round(thick)))
+        if left == 0 or long < 2.5:
+            return
+        many = 3 if left > 2 else 2
+        for k in range(many):
+            turn = (k - (many - 1) / 2) * rng.uniform(0.6, 0.95) + rng.uniform(-0.16, 0.16)
+            # Up again, little by little.
+            b = a + turn
+            limb(tx, ty, b + (np.pi / 2 - b) * 0.12, long * rng.uniform(0.62, 0.8), thick * 0.58, left - 1)
+
+    if trunks == 1:
+        limb(foot[0], foot[1] - 1, np.pi / 2 + 0.05, trunk * 1.05, (1.4 + stout * g) * 1.5, 0)
+        for k, a in enumerate(np.linspace(0.5, np.pi - 0.5, 5)):
+            limb(foot[0], foot[1] - trunk * (0.86 + 0.14 * (k % 2)), a, reach * 0.52, (1.4 + stout * g) * 0.75, 3)
+    else:
+        for a in np.linspace(0.45, np.pi - 0.45, trunks):
+            limb(foot[0] + np.cos(a) * reach * 0.2, foot[1], a, reach * 0.55, 1 + 1.2 * g, 2)
+    mask = wood > 0
+    if trunks == 1:
+        one.outlined(img, mask, (40, 28, 34))
+    one.put(img, mask, BARK)
+    one.put(img, mask & ~np.roll(mask, 1, 1), BARK_LIGHT)
+    one.put(img, mask & ~np.roll(mask, -1, 1) & np.roll(mask, 1, 1), BARK_DARK)
+    return img
+
+
+FALLEN = ((186, 118, 44), (206, 152, 60), (150, 84, 44))
+# Light and yellow: each tree has its own colour over it.
+FALL = ((184, 128, 52), (220, 164, 66), (240, 194, 92), (252, 222, 134))
 OAK = ((38, 74, 46), (66, 104, 48), (100, 136, 48), (134, 164, 58))
 ORANGE = ((24, 72, 48), (36, 104, 52), (62, 138, 52), (110, 172, 62))
 HEATHER = ((52, 72, 60), (78, 102, 66), (108, 130, 74), (140, 158, 88))
 
 
-def oak(g):
-    return tree(g, 8, 150, 128, 32, 9, 42, 0.78, 0.46, 12, OAK)
+def oak(g, tones=OAK):
+    return tree(g, 8, 150, 128, 32, 9, 42, 0.78, 0.46, 12, tones)
 
 
 def orange(g):
@@ -559,6 +604,14 @@ for k in range(STAGES):
     frames[f'lavender{k}'] = (lavender(g), (26, 38))
     frames[f'heather{k}'] = (berry(g, 11, HEATHER)[:, :], (30, 40))
     frames[f'mushroom{k}'] = (mushroom(g), (24, 28))
+for k in range(STAGES // 2):
+    g = (2 * k + 1) / (STAGES - 1)
+    frames[f'appleFall{k}'] = (tree(g, tones=FALL), (56, 106))
+    frames[f'oakFall{k}'] = (oak(g, FALL), (75, 122))
+    frames[f'berryFall{k}'] = (berry(g, tones=FALL), (30, 40))
+    frames[f'appleBare{k}'] = (bare(g, 3, 112, 112, 34, 5.4, 32), (56, 106))
+    frames[f'oakBare{k}'] = (bare(g, 12, 150, 128, 32, 9, 42), (75, 122))
+    frames[f'berryBare{k}'] = (bare(g, 5, 60, 46, 0, 0, 17, 6, 7), (30, 40))
 for n in range(1, 7):
     frames[f'mushroomWith{n}'] = (mushroom(1, n), (24, 28))
 for k in range(STAGES):

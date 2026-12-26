@@ -45,7 +45,12 @@ export class Settler extends GameObject {
       this.near = homeOf(Start.plants.reduce((sum, many) => sum + many, 0));
     }
     const from = performance.now();
-    while (this.patches.length > 0 && performance.now() - from < WORKS) this.plant(this.patches.pop());
+    while (this.patches.length > 0 && performance.now() - from < WORKS) {
+      const one = this.patches.pop();
+      const { tried = 0 } = one;
+      const left = one.many - patch(one, this.home, this.near);
+      if (left > 0 && tried < AGAIN) this.patches.unshift({ ...one, many: left, homely: false, tried: tried + 1 });
+    }
     Start.settled[0] = 1 - this.patches.length / (this.all + 1);
     if (this.patches.length > 0) return;
     Start.settled[0] = 1;
@@ -53,23 +58,23 @@ export class Settler extends GameObject {
     FAUNA.forEach(({ starts }, species) => release({ ...starts, species, usual: starts.many, many: Start.animals[species] }, this.home));
     this.despawn();
   }
+}
 
-  /** A patch of `many` of a species, of one line. */
-  plant({ species, many, homely, tried = 0 }) {
-    const { x, y, genes } = place(species, homely, this.home, this.near);
-    const much = Clock.mutation[0] * 0.5 * Math.min(1, Start.variety[0]);
-    let left = many;
-    for (let tries = many * 12; left > 0 && tries > 0; tries--) {
-      const a = rng() * Math.PI * 2;
-      const d = Math.sqrt(rng()) * REACH;
-      const plot = plotAt(x + Math.cos(a) * d, y + Math.sin(a) * d);
-      if (plot < 0 || !has(FLORA[species], plot)) continue;
-      next.set(genes);
-      mutate(next, much, rng);
-      if (plantAt(plot, species, rng() * 0.9)) left--;
-    }
-    if (left > 0 && tried < AGAIN) this.patches.unshift({ species, many: left, homely: false, tried: tried + 1 });
+/** A patch of `many` of a species, of one line, `homely` within `near` px of `home`. Returns how many found room. */
+export function patch({ species, many, homely }, home, near) {
+  const { x, y, genes } = place(species, homely, home, near);
+  const much = Clock.mutation[0] * 0.5 * Math.min(1, Start.variety[0]);
+  let left = many;
+  for (let tries = many * 12; left > 0 && tries > 0; tries--) {
+    const a = rng() * Math.PI * 2;
+    const d = Math.sqrt(rng()) * REACH;
+    const plot = plotAt(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    if (plot < 0 || !has(FLORA[species], plot)) continue;
+    next.set(genes);
+    mutate(next, much, rng);
+    if (plantAt(plot, species, rng() * 0.9)) left--;
   }
+  return many - left;
 }
 
 /** All there are to be, in any order. */

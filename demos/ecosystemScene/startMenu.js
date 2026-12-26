@@ -319,6 +319,8 @@ export class StartMenu {
   /** Makes the land for good, and begins. */
   async start() {
     Object.values(this.timers).forEach(clearTimeout);
+    // What it is made of is settled: nothing here answers from now on.
+    this.root.inert = true;
     this.go.disabled = true;
     await this.finish(this.world, (done) => { this.go.textContent = `${Math.round(done * 100)} %`; });
     if (this.home === null || !walkable(...this.home)) this.home = this.nice();

@@ -12,9 +12,10 @@
 
 import { Census } from './census.js';
 import { Clock, yearsIn } from './clock.js';
-import { MOST_FRUITS, PICTURES, SCALE, SHAPES, SIZES, STAGES, blend, fruitColour, fruitPicture, leafColour } from './flora.js';
+import { FALLS, MOST_FRUITS, PICTURES, SCALE, SHAPES, SIZES, STAGES, blend, fruitColour, fruitPicture, leafColour } from './flora.js';
 import { Genomes, apart, cross } from './genes.js';
 import { FLORA } from './herbarium.js';
+import { walkable } from './land.js';
 import { FIXING_SOURS, K, N, NUMBERS, P, PH, age as ageSoil, freeP, take } from './nutrients.js';
 import { Start } from './options.js';
 import { MAX_PLANTS, PLANTS_EVERY } from './params.js';
@@ -22,7 +23,7 @@ import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
   PLOTS, Soil, castShade, dim, dropSeed, feed, grows, has, leavePlot, near, plantOn, plotX, plotY, recycle, shore, standOn, takePlot, warmOf, wetOf,
 } from './soil.js';
-import { GENES, bodyOf, mutate } from './species.js';
+import { GENES, along, bodyOf, mutate } from './species.js';
 
 const { GameObject, Component, SharedResource, Decoration, SpriteRenderer, SpriteSheetRegistry, Transform, rng } = WEED;
 
@@ -35,6 +36,9 @@ const UNRIPE = 0x9ccf4e;
 const DRY = 0xb89058;
 const PALE = 0xe9dc8a;
 const ASLEEP = 0xc08a4a;
+/** With this much warmth to spare the leaves turn, once the summer is past its middle; and with this much, they are gone. */
+const TURNS = 0.24;
+const BARE = 0.08;
 
 /** Each plant's fruits: the ids of their decorations, a row a plant. */
 export class Fruits extends SharedResource {
@@ -57,6 +61,7 @@ export class PlantState extends Component {
     stage: Uint8Array, // the picture it wears, plus 1
     look: Uint8Array, // the one its fruits wear, plus 1
     faded: Uint8Array, // how pale and how asleep it looks
+    leaves: Uint8Array, // 0: green; 1: they turn; 2: it has none (of those that shed them)
     // What of the soil is in it, and goes back to it:
     holdsN: Float32Array,
     holdsP: Float32Array,
@@ -91,6 +96,7 @@ export class PlantState extends Component {
     keeps: Float32Array,
     shade: Float32Array,
     shape: Uint8Array, // of its fruit's picture
+    luxury: Float32Array, // 0 to 1: how much of what is good to have it has
     leafTint: Uint32Array,
     fruitTint: Uint32Array,
   };
@@ -110,6 +116,16 @@ let pictures = null;
 function lookUp() {
   const id = (name) => SpriteSheetRegistry.getTextureId(`flora_${name}`);
   pictures = Array.from({ length: SHAPES }, (_, shape) => Array.from({ length: SIZES }, (_, s) => id(`fruit${shape}${s}`)));
+}
+
+/** What a plant is the better for in any place, and has to be paid for in sugar: and the same for one that asks for little. */
+const GOOD = ['stands', 'phStands', 'shade', 'keeps', 'old', 'vigour'];
+const LACKS = ['adult', 'needsN', 'needsP', 'needsK'];
+function luxuryOf(traits, has) {
+  let sum = 0;
+  for (const trait of GOOD) sum += along(traits[trait], has[trait]);
+  for (const trait of LACKS) sum += 1 - along(traits[trait], has[trait]);
+  return sum / (GOOD.length + LACKS.length);
 }
 
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -132,9 +148,10 @@ export class Plant extends GameObject {
     S.line[i] = line;
     S.age[i] = age * body.old;
     S.life[i] = Math.min(1, 0.05 + S.age[i] / body.adult);
-    S.dies[i] = S.grown[i] = S.ripe[i] = S.hangs[i] = S.taken[i] = S.stage[i] = S.look[i] = S.faded[i] = 0;
+    S.dies[i] = S.grown[i] = S.ripe[i] = S.hangs[i] = S.taken[i] = S.stage[i] = S.look[i] = S.faded[i] = S.leaves[i] = 0;
     S.holdsN[i] = S.holdsP[i] = S.holdsK[i] = 0;
     S.hasN[i] = S.hasP[i] = S.hasK[i] = S.hasPh[i] = S.hasWarm[i] = S.hasWet[i] = S.hasLight[i] = 1;
+    S.luxury[i] = luxuryOf(FLORA[species].traits, body);
     S.fruits[i] = Math.min(MOST_FRUITS, Math.max(1, Math.round(body.fruits)));
     S.shape[i] = fruitPicture(body, FLORA[species]);
     S.leafTint[i] = leafColour(body);
@@ -161,6 +178,8 @@ export class Plant extends GameObject {
     const years = yearsIn((this.pace * TICK_EVERY) / 60);
     const warmer = Clock.warmer[0];
     const growth = Start.growth[0];
+    // From the middle of the summer on, the days get shorter.
+    const waning = Clock.year[0] % 1 > 0.35;
     for (let k = 0; k < count; k++) {
       const i = list[k];
       const at = plot[i] * NUMBERS;
@@ -203,7 +222,7 @@ export class Plant extends GameObject {
       hasN[i] = Math.min(1, fixes[i] + ground[at + N] / S.needsN[i]);
       hasP[i] = Math.min(1, (ground[at + P] * freeP(ground[at + PH])) / S.needsP[i]);
       hasK[i] = Math.min(1, ground[at + K] / S.needsK[i]);
-      const made = growth * S.vigour[i] * size[i] * (0.25 + 0.75 * life[i]) * hasWarm[i] * hasWet[i] * hasPh[i] * hasLight[i] * (0.15 + 0.85 * hasN[i]);
+      const made = growth * (1 + R.luxury * (0.5 - S.luxury[i])) * S.vigour[i] * size[i] * (0.25 + 0.75 * life[i]) * hasWarm[i] * hasWet[i] * hasPh[i] * hasLight[i] * (0.15 + 0.85 * hasN[i]);
       const costs = R.living * size[i] * (0.3 + 0.7 * life[i]) * (0.1 + 0.9 * awake);
       const left = made * (1 - R.poison * poison[i] - R.fixing * fixes[i]) - costs;
       const wants = R.takesN * made * years;
@@ -221,6 +240,7 @@ export class Plant extends GameObject {
         if (hangs[i] > 0) fall(i, hangs[i]);
         continue;
       }
+      if (card.sheds !== undefined) turn(i, warmth - S.frost[i], waning);
       fade(i, awake);
       const { blooms = 0.92 } = card;
       if (life[i] < Math.min(HOLDS_UP, blooms) && hangs[i] > 0) fall(i, hangs[i]);
@@ -229,38 +249,66 @@ export class Plant extends GameObject {
         continue;
       }
 
-      if (hangs[i] === 0) {
-        // No more flowers than it has time to ripen, nor than its phosphorus is for.
-        const n = Math.round(S.fruits[i] * hasP[i]);
-        if (n > 0 && age[i] < S.old[i] - 0.2 && rng() < years * R.flowers) flower(i, n, at);
-        else wear(i);
-      } else if (grown[i] < 1) {
-        const each = R.fruit * S.fruitSize[i] * (0.5 + R.sweetness * S.sweet[i]) * hangs[i];
-        grown[i] = Math.min(1, grown[i] + Math.min((left * years * (0.25 + 0.75 * hasK[i])) / each, years * 5));
-        dress(i);
-      } else {
-        ripe[i] += years / R.ripens;
-        if (ripe[i] > 1 + R.hangs / R.ripens && rng() < years * R.falls) fall(i, 1);
-        else dress(i);
-      }
+      // On a wide land, or in a short year, much goes by between two ticks: it takes it by parts.
+      const parts = Math.min(8, Math.ceil(years / 0.04));
+      for (let part = 0; part < parts; part++) bear(i, at, left, years / parts);
     }
+  }
+}
+
+/** Its flowers and its fruits, for so many years; `left` is the sugar it has for them, a year. */
+function bear(i, at, left, years) {
+  const S = PlantState;
+  const { age, grown, ripe, hangs, hasP, hasK } = S;
+  if (hangs[i] === 0) {
+    // No more flowers than it has time to ripen, nor than its phosphorus is for.
+    const n = Math.round(S.fruits[i] * hasP[i]);
+    if (n > 0 && age[i] < S.old[i] - 0.2 && rng() < years * R.flowers) flower(i, n, at);
+    else wear(i);
+  } else if (grown[i] < 1) {
+    const each = R.fruit * S.fruitSize[i] * (0.5 + R.sweetness * S.sweet[i]) * hangs[i];
+    grown[i] = Math.min(1, grown[i] + Math.min((left * years * (0.25 + 0.75 * hasK[i])) / each, years * 5));
+    dress(i);
+  } else {
+    ripe[i] += years / R.ripens;
+    if (ripe[i] > 1 + R.hangs / R.ripens && rng() < years * R.falls) fall(i, 1);
+    else dress(i);
   }
 }
 
 /** The plant's picture: how grown it is, or with the caps of the fruits it has. */
 function wear(i) {
-  const { species, life, grown, hangs, stage, full } = PlantState;
+  const { species, life, grown, hangs, stage, full, leaves } = PlantState;
   let now = Math.max(0, Math.min(STAGES - 1, Math.floor(life[i] * STAGES)));
   // A mushroom is its stems from the first.
   if (hangs[i] > 0 && (grown[i] >= BLOOM || FLORA[species[i]].rots) && now > STAGES - 3) now = STAGES + (hangs[i] - 1) * 2 + (sizeOf(grown[i], full[i]) > 1 ? 1 : 0);
+  if (leaves[i] > 0) now = FALLS + ((leaves[i] - 1) * STAGES) / 2 + (Math.min(now, STAGES - 1) >> 1);
   if (stage[i] === now + 1) return;
   stage[i] = now + 1;
   SpriteRenderer.setSprite(i, PICTURES[species[i]][now]);
 }
 
+/** Its leaves turn as the cold comes, and fall; and the spring gives it others. `spare`: how much warmer it is than it needs. */
+function turn(i, spare, waning) {
+  const { leaves } = PlantState;
+  const now = spare < BARE ? 2 : waning && spare < TURNS ? 1 : 0;
+  if (now === leaves[i]) return;
+  leaves[i] = now;
+  PlantState.faded[i] = 255;
+  wear(i);
+}
+
 /** Short of nitrogen its leaves are pale, and in the cold they are brown. */
 function fade(i, awake) {
-  const { faded, hasN, leafTint } = PlantState;
+  const { faded, hasN, leafTint, leaves } = PlantState;
+  if (leaves[i] > 0) {
+    // Each its own colour, of those of its kind; and its bare wood, the wood's.
+    if (faded[i] !== 255) return;
+    faded[i] = 254;
+    const [a, b] = FLORA[PlantState.species[i]].sheds;
+    SpriteRenderer.setTint(i, leaves[i] === 2 ? 0xffffff : blend(a, b, (Math.imul(i, 0x9e3779b1) >>> 16) / 65536));
+    return;
+  }
   const pale = Math.round((1 - hasN[i]) * 4);
   const asleep = Math.round((1 - awake) * 4);
   const now = pale + asleep * 5;
@@ -484,11 +532,19 @@ function sprout(plot, warmth) {
     Soil.seedYears[plot] -= 0.4;
     return;
   }
+  if (!walkable(plotX(plot), plotY(plot))) {
+    // Its plot is dry, but not just there.
+    Soil.seed[plot] = 0;
+    return;
+  }
   if (!takePlot(plot)) return;
-  const line = Soil.seedLine[plot];
+  if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, line: Soil.seedLine[plot] }) < 0) {
+    // No room for more plants: it waits.
+    leavePlot(plot);
+    return;
+  }
   Soil.seed[plot] = 0;
-  if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, line }) < 0) leavePlot(plot);
-  else Census.sprouted.add(1);
+  Census.sprouted.add(1);
 }
 
 /** 0 to 1: how well a plant of that body does on a plot at that warmth, but for what the soil feeds it. */
@@ -502,7 +558,7 @@ export function suits(of, plot, warmth) {
 
 /** The genome is in `next`: a plant of it on a plot that is free, `age` of its life along. Whether there was room. */
 export function plantAt(plot, species, age) {
-  if (!takePlot(plot)) return false;
+  if (!walkable(plotX(plot), plotY(plot)) || !takePlot(plot)) return false;
   if (Plant.spawnIndex({ x: plotX(plot), y: plotY(plot), plot, species, age }) >= 0) return true;
   leavePlot(plot);
   return false;

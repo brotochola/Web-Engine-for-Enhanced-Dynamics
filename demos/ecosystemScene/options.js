@@ -16,6 +16,8 @@ export class Start extends SharedResource {
     growth: { type: Float32Array, length: 1 }, // the sugar that the leaves make, of what they would
     spread: { type: Uint8Array, length: 1 }, // 1: the animals start all over the land, and not round one place
     cost: { type: Float32Array, length: 1 }, // what living costs the animals, of what it would
+    visitors: { type: Float32Array, length: 1 }, // the years after which a species that is gone comes again; 0, never
+    thirst: { type: Float32Array, length: 1 }, // 1: the animals have to drink; 0, as in a land with no fresh water, not
     settled: { type: Float32Array, length: 1 }, // 0 to 1: how much of the land the Settler has gone over
   };
 }
@@ -40,6 +42,7 @@ export const GROUPS = [
       { key: 'water', name: 'Sea level', least: -0.3, most: 0.3, step: 0.01, at: 0, say: (v) => more(Math.round(v * 100)), redo: 'land' },
       { key: 'continents', name: 'Continents', least: 0.3, most: 2.5, step: 0.05, at: 1, say: percent, redo: 'land' },
       { key: 'heights', name: 'Mountains', least: 0, most: 2.5, step: 0.05, at: 1, say: percent, redo: 'land' },
+      { key: 'rivers', name: 'Rivers', least: 0, most: 3, step: 0.05, at: 1, say: (v) => (v === 0 ? 'none' : percent(v)), redo: 'land' },
       { key: 'warmth', name: 'Warmth', least: -0.4, most: 0.4, step: 0.02, at: 0, say: (v) => more(Math.round(v * 45), '°'), redo: 'land' },
       { key: 'rain', name: 'Rain', least: -0.4, most: 0.4, step: 0.02, at: 0, say: (v) => more(Math.round(v * 200), ' %'), redo: 'land' },
     ],
@@ -63,7 +66,7 @@ export const GROUPS = [
   },
   {
     name: 'Time and genes', options: [
-      { key: 'year', name: 'A year lasts', least: 10, most: 300, step: 5, at: 60, say: time },
+      { key: 'year', name: 'A year lasts', least: 20, most: 300, step: 5, at: 60, say: time },
       { key: 'begins', name: 'It begins in', least: 0, most: 3, step: 1, at: 0, say: (v) => ['spring', 'summer', 'autumn', 'winter'][v] },
       { key: 'seasons', name: 'Seasons', least: 0, most: 1, step: 0.05, at: 0.6, say: percent },
       { key: 'mutation', name: 'Mutation', least: 0, most: 1, step: 0.05, at: 0.2, say: percent },
@@ -74,6 +77,7 @@ export const GROUPS = [
     name: 'Rules', options: [
       { key: 'spread', name: 'Animals start', least: 0, most: 1, step: 1, at: 0, say: (v) => (v === 0 ? 'round the pin' : 'all over') },
       { key: 'growth', name: 'Plants grow', least: 0.4, most: 2.5, step: 0.05, at: 1, say: percent },
+      { key: 'visitors', name: 'The lost return', least: 0, most: 30, step: 1, at: 4, say: (v) => (v === 0 ? 'never' : `in ${v} years`) },
       { key: 'cost', name: 'Living costs', least: 0.3, most: 2.5, step: 0.05, at: 1, say: percent },
     ],
   },
@@ -105,7 +109,7 @@ export const PRESETS = [
   { name: 'Usual', set: {} },
   { name: 'Paradise', set: { warmth: 0.06, rain: 0.12, nitrogen: 1.8, phosphorus: 1.8, potassium: 1.8, organic: 2, seasons: 0.2, growth: 1.3 } },
   { name: 'Ice age', set: { warmth: -0.24, seasons: 0.8, heights: 1.3 } },
-  { name: 'Drought', set: { rain: -0.26, warmth: 0.1, organic: 0.4, nitrogen: 0.7 } },
+  { name: 'Drought', set: { rain: -0.26, rivers: 0.6, warmth: 0.1, organic: 0.4, nitrogen: 0.7 } },
   { name: 'Islands', set: { continents: 0.45, water: 0.06, heights: 0.7 } },
   { name: 'No hunters', set: HUNTERS },
   { name: 'Two of each', set: { ...animals(2), mutation: 0.4 } },
@@ -114,7 +118,7 @@ export const PRESETS = [
     // Spent ground, one tree, some weeds and a handful of animals: whether it comes to anything.
     name: 'One tree', set: {
       ...plants(0), ...animals(0), 'apple-trees': 1, grass: 60, clover: 40, thistles: 20, rabbits: 6, thrushes: 4,
-      nitrogen: 0.15, phosphorus: 0.2, potassium: 0.2, organic: 0.05,
+      nitrogen: 0.15, phosphorus: 0.2, potassium: 0.2, organic: 0.05, visitors: 0,
     },
   },
   { name: 'Surprise', any: true },
@@ -147,8 +151,8 @@ export function urlOf(world, home, side = LAND_SIDE) {
   const put = (key, value, usual) => (value === usual ? url.searchParams.delete(key) : url.searchParams.set(key, value));
   put('seed', world.seed, 7);
   put('land', side, 1024);
-  // How many there are of the plants goes with the land's size, so on another one they start from its own.
-  for (const { key, at, many } of OPTIONS) put(key, side !== LAND_SIDE && many === 'plants' ? at : world[key], at);
+  // How many there are of the plants goes with the land's size: on another one, those nobody chose start from its own.
+  for (const { key, at } of OPTIONS) put(key, world[key], at);
   put('from', home === null || side !== LAND_SIDE ? null : home.map(Math.round).join(), null);
   return url.href;
 }
@@ -157,5 +161,5 @@ export function urlOf(world, home, side = LAND_SIDE) {
 export function writeStart(world) {
   FLORA.forEach((card, k) => { Start.plants[k] = world[keyOf(card)]; });
   FAUNA.forEach((card, k) => { Start.animals[k] = world[keyOf(card)]; });
-  for (const key of ['variety', 'growth', 'cost', 'spread']) Start[key][0] = world[key];
+  for (const key of ['variety', 'growth', 'cost', 'spread', 'visitors']) Start[key][0] = world[key];
 }
