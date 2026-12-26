@@ -38,6 +38,7 @@ export const PLANT_RULES = tuned('plant', {
   spreads: 3, // the plots its seeds go
   carried: 0.05, // the share of them that the wind takes much farther
   far: 45, // up to so many plots
+  tires: 0.93, // of the seeds that sprout among their own kind on all sides, how many are lost
   sprouts: 30, // how fast a seed sprouts once it can: times a year
 });
 
@@ -59,14 +60,15 @@ export const ANIMAL_RULES = tuned('animal', {
   wormy: 0.03, // how much there has to be for it to dig there at all, and
   turns: 0.45, // how much of that is gone for it
   strikes: 420, // off who it bites
+  feeds: 1.5, // how much more it gets of leaves and fruit than the sugar there is in them: the way from one to the next is most of its time
   mouthful: 8, // of what it would get of a plant, for one of a kilo, what is not worth going for
-  thirst: 1.7, // times a year that one of them has to fill up with water, if what it eats has none
+  thirst: 1.15, // times a year that one of them has to fill up with water, if what it eats has none
   drinks: 2.4, // how fast it does, times a second
   thirsty: 0.4, // it goes to drink when it has less than this
   parched: 3, // how much dearer living is with no water left
   juice: 0.5, // of its water, what a kilo gets of a kilo's worth of leaves
   spare: 0.5, // it looks for a mate from this share of the energy it can hold
-  rest: 0.2, // years between two litters
+  rest: 0.085, // between two litters, of its life: who lives long breeds seldom
   young: 0.14, // what one weighs when it is born, of what it will
   milk: 900, // a year that its mother gives a young one of a kilo, and
   weaned: 0.45, // how grown it is when she stops, and

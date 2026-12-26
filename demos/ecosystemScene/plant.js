@@ -21,7 +21,7 @@ import { Start } from './options.js';
 import { MAX_PLANTS, PLANTS_EVERY } from './params.js';
 import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
-  PLOTS, Soil, castShade, dim, dropSeed, feed, has, leavePlot, lives, near, placeOf, plantOn, plotX, plotY, recycle, standOn, takePlot, warmOf, wetOf,
+  PLOTS, Soil, castShade, dim, dropSeed, feed, has, leavePlot, lives, near, placeOf, plantOn, plotX, plotY, recycle, standOn, takePlot, tiredOf, warmOf, wetOf,
 } from './soil.js';
 import { GENES, along, bodyOf, mutate } from './species.js';
 
@@ -168,6 +168,7 @@ export class Plant extends GameObject {
 
   static onDespawned(i) {
     shed(i, PlantState.hangs[i]);
+    Soil.was[PlantState.plot[i]] = PlantState.species[i] + 1;
     leavePlot(PlantState.plot[i]);
   }
 
@@ -537,6 +538,11 @@ function sprout(plot, warmth) {
   if (suits(body, plot, warmth) < 0.22) {
     // Not a place for it: most of those that try are lost.
     Soil.seedYears[plot] -= 0.4;
+    return;
+  }
+  // Those of its own round it left the soil full of what lives on them: most of its seeds are lost there, and others' are not.
+  if (rng() < tiredOf(plot, species, PlantState.species) * R.tires) {
+    Soil.seed[plot] = 0;
     return;
   }
   if (!roots(species, plot)) {

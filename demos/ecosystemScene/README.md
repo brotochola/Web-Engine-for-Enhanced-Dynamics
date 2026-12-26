@@ -36,6 +36,9 @@ it lives, how it has changed since the start, what it eats and what it dies of.
   is ice. So one side of it can go its own way.
 - **It goes round.** What a plant took goes back with what falls from it and with its body. Beans and clover bring nitrogen from
   the air, pay for it in sugar, and sour their soil; pines sour it too. Trees shade the plots round them.
+- **The soil gets tired** of who was there: most seeds that sprout among many of their own, or where one of theirs has just died, are
+  lost. So nobody covers the land, and there is always some room for the rare ones. Without it, grass had nearly all of it in
+  fifteen years.
 - **Fruits** have a colour, a shape, a size and a sweetness of their own. Ripe, they fall and rot, and their seeds lie on the plots
   nearby, or far if the wind takes them. A seed sleeps until nothing stands there and the weather is right for it, for some
   years.
@@ -51,7 +54,7 @@ it lives, how it has changed since the start, what it eats and what it dies of.
 - **Sheep** have a gut for grass and stay in a flock. **Deer** get to the lowest leaves of the trees. **Boars** eat anything, dig
   up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate. With nothing else in
   sight, thrushes, boars and bears look for worms and grubs where something is rotting in the ground.
-- **Goats** climb the bare rock, where no wolf follows, and live off what is tough: stonecrop and junipers grow there and nowhere else.
+- **Goats** climb the bare rock, where no wolf follows, run to it when one comes, and live off what is tough: stonecrop and junipers grow there and nowhere else.
   **Ducks** swim on any fresh water, among the water lilies, out of reach of all but the hawks. **Mice** live fast, on seeds. **Fish** never
   leave the water; pondweed feeds them, and they feed the bears and the hawks.
 - **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
@@ -79,6 +82,8 @@ it lives, how it has changed since the start, what it eats and what it dies of.
   Without it, they starve side by side in a land that is full. Of those who like company, the hungry go along.
 - **The lost return** (`newcomers.js`): a species that is gone comes again after some years, a few of them, from over the sea or as
   seeds. The menu says how long it takes, or never.
+- **Who lives long breeds seldom**: the rest between two litters goes with how long one lives. A bear that bred as often as a rabbit would
+  be the only one left.
 - **Young** are born small and live off their mother's milk, by her side, until they are weaned.
 - **Dung** gives back to the soil, wherever the animal is by then, what the plants took from it, and some of the seeds it ate. A
   dead one lies until it is eaten or rots, and what was in it goes to the soil too.
