@@ -21,7 +21,7 @@ const REACH = 11 * PLOT;
 /** The first patches are this near the best place, px. */
 const HOME = 1100;
 const HOMELY = FLORA.length * 2;
-const PLANTS_A_FRAME = 1500;
+const PLANTS_A_FRAME = 2500;
 /** Settles the land over some frames, on a worker. `x`, `y`: the best place. */
 export class Settler extends GameObject {
   static components = [];

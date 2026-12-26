@@ -32,11 +32,16 @@ animal, a plant or a plot is. `demos/onePlantScene` shows one of its plants from
   starving, they leave less, and may kill it. They keep with their own and near where they were born, and run from foxes for as
   long as their wind lasts.
 - **Sheep** have a gut for grass and stay in a flock. **Deer** get to the lowest leaves of the trees. **Boars** eat anything, dig
-  up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate, and with nothing else in
-  sight they look for worms, as boars do, where something is rotting in the ground.
+  up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate. With nothing else in
+  sight, thrushes, boars and bears look for worms and grubs where something is rotting in the ground.
 - **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
   together they bring down what none could alone. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
-  With nobody in sight, foxes and wolves follow a trail: whoever is hunted leaves a scent on each plot it crosses, and it fades.
+  Those who hunt leave each other alone.
+- **What keeps a species from being hunted to the last**: flocks close ranks round their young, so that it takes a bigger hunter,
+  or more of them; one that is left alone lies low, and is hard to see; and who hunts goes for what it knows how to hunt, which
+  is what there is more of.
+- **Far off** (`calls.js`), one that looks for a mate hears the nearest that does too, and one that hunts smells its prey. The few
+  that there are of a species in a wide land would never meet otherwise.
 - **What is tough** (grass, needles, thorns, wax) feeds only the guts that are made for it: that is what keeps so many who eat
   leaves from living off the same plants.
 - **Mushrooms** make their sugar out of what is dead on their plot and the eight round it, not out of light. It rots sooner for

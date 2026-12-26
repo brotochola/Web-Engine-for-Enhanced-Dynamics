@@ -103,7 +103,7 @@ export const grass = {
   bears: null,
   seeds: 6,
   blooms: 0.5,
-  share: 0.6,
+  share: 1.3,
   tough: 0.45,
   traits: {
     warm:        [0.52, 0.3, 0.8],
@@ -184,7 +184,7 @@ export const clover = {
   flower: 0.55,
   seeds: 6,
   blooms: 0.55,
-  share: 0.14,
+  share: 0.22,
   tough: 0.05,
   traits: {
     warm:        [0.5, 0.3, 0.76],

@@ -11,11 +11,12 @@ import { bodyOf } from './species.js';
 /**
  * Times are in years, speeds in px a second. Besides the traits, what no gene changes:
  *
- *   eats     how much good it gets of leaves, fruit and meat; `fibre`, whether its gut is made for what is tough; `reaches`, that
- *            it gets to the lowest leaves of the trees; `seeds`, that it pecks them off anything that has them; `grubs`, how
- *            good it is at finding worms and the like where there is something rotting in the ground
+ *   eats     how much good it gets of leaves (over 1, for who chews them twice), fruit and meat; `fibre`, whether its gut is made
+ *            for what is tough; `reaches`, that it gets to the lowest leaves of the trees; `seeds`, that it pecks them off
+ *            anything that has them; `grubs`, how good it is at finding worms and the like where something is rotting
  *   diet     that, in words
  *   hunts    it kills to eat, and those smaller than it run from it. One that eats meat and does not hunt finds it
+ *   guards   they close ranks: to hunt one among its own takes a bigger one, or more of them
  *   flies    over water and rock, out of everybody's reach until it comes down
  *   sleeps   the winter through
  *   kilos    real ones for each of its weight: a year here is a minute, and there would not be plants enough, nor time to get to
@@ -69,7 +70,7 @@ export const fox = {
   diet: 'meat, and some fruit',
   hunts: true,
   kilos: 1,
-  starts: { many: 8, together: 2, from: 500, to: 2400 },
+  starts: { many: 6, together: 2, from: 500, to: 2400 },
   traits: {
     weight:      [6, 3.6, 10],
     speed:       [42, 31, 58],
@@ -104,8 +105,9 @@ const like = (card, { traits, ...rest }) => ({ ...card, ...rest, traits: { ...ca
 /** Sheep: a gut for grass and a coat for any winter. They are never far from each other. */
 export const sheep = like(rabbit, {
   name: 'Sheep', many: 'Sheep', picture: 'sheep', kilos: 11, diet: 'grass, and any low leaves',
-  eats: { leaves: 1, fruit: 0.7, meat: 0, fibre: 0.95 },
-  starts: { many: 45, together: 15, from: 0, to: 2000 },
+  eats: { leaves: 1.3, fruit: 0.7, meat: 0, fibre: 0.95 },
+  guards: true,
+  starts: { many: 50, together: 10, from: 0, to: 2400 },
   traits: {
     weight: [4.6, 2.8, 7.5], speed: [40, 29, 54], sprint: [2.2, 1.6, 3], wind: [3, 1.6, 5.5], sight: [104, 70, 130], digests: [0.66, 0.48, 0.82],
     coat: [0.85, 0.3, 1], adult: [0.6, 0.4, 1], old: [6, 4, 10], litter: [1.6, 1, 3.4], gives: [0.4, 0.22, 0.6], spares: [0.2, 0, 0.5],
@@ -118,6 +120,7 @@ export const sheep = like(rabbit, {
 export const deer = like(rabbit, {
   name: 'Deer', many: 'Deer', picture: 'deer', kilos: 11, diet: 'leaves, off the trees too, and fruit',
   eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.6, reaches: true },
+  guards: true,
   starts: { many: 30, together: 6, from: 200, to: 2600 },
   traits: {
     weight: [6.2, 3.8, 10], speed: [46, 34, 62], sprint: [3, 2.2, 3.8], wind: [4, 2.2, 7], sight: [122, 84, 130], digests: [0.62, 0.45, 0.8],
@@ -130,12 +133,13 @@ export const deer = like(rabbit, {
 /** A boar: it eats whatever there is, digs up plants whole, and does not run from everybody. */
 export const boar = like(rabbit, {
   name: 'Boar', many: 'Boars', picture: 'boar', kilos: 12, diet: 'anything, also dead',
-  eats: { leaves: 0.8, fruit: 1, meat: 0.6, fibre: 0.45, grubs: 0.7 },
-  starts: { many: 16, together: 4, from: 300, to: 2800 },
+  eats: { leaves: 1, fruit: 1, meat: 0.8, fibre: 0.5, grubs: 1 },
+  guards: true,
+  starts: { many: 24, together: 6, from: 300, to: 2800 },
   traits: {
-    weight: [6.6, 4, 11], speed: [38, 28, 52], sprint: [2.7, 1.9, 3.5], wind: [2.8, 1.4, 5], sight: [92, 60, 126], bite: [1.2, 0.8, 1.7], digests: [0.6, 0.44, 0.78],
-    resists: [0.5, 0.1, 1], coat: [0.55, 0.15, 0.95], adult: [0.6, 0.4, 1], old: [7, 4.5, 12], litter: [3.6, 1.6, 6.6], spares: [0.04, 0, 0.4],
-    minds: [0.3, 0, 1], bold: [0.75, 0.3, 1], fear: [0.4, 0.05, 0.9], social: [0.5, 0, 1], home: [0.25, 0, 0.9],
+    weight: [6.6, 4, 11], speed: [38, 28, 52], sprint: [2.7, 1.9, 3.5], wind: [2.8, 1.4, 5], sight: [92, 60, 126], bite: [1.2, 0.8, 1.7], digests: [0.7, 0.5, 0.86],
+    resists: [0.5, 0.1, 1], coat: [0.55, 0.15, 0.95], adult: [0.6, 0.4, 1], old: [7, 4.5, 12], litter: [3.6, 1.6, 6.6], spares: [0.1, 0, 0.45],
+    minds: [0.3, 0, 1], bold: [0.75, 0.3, 1], fear: [0.4, 0.05, 0.9], social: [0.75, 0.1, 1], home: [0.25, 0, 0.9],
     coatHue: [0.06, 0.02, 0.1], coatStrong: [0.28, 0.05, 0.6], coatLight: [0.4, 0.18, 0.8],
   },
 });
@@ -144,7 +148,7 @@ export const boar = like(rabbit, {
 export const wolf = like(fox, {
   name: 'Wolf', many: 'Wolves', picture: 'wolf', kilos: 5, diet: 'meat',
   eats: { leaves: 0, fruit: 0.2, meat: 1 },
-  starts: { many: 6, together: 3, from: 1200, to: 3200 },
+  starts: { many: 9, together: 3, from: 800, to: 2800 },
   traits: {
     weight: [8, 5, 13], speed: [46, 34, 62], sprint: [3.4, 2.5, 4.3], wind: [5, 3, 8.5], coat: [0.75, 0.25, 1], adult: [1, 0.6, 1.6], old: [7, 4.5, 12],
     litter: [3, 1.4, 5.6], hungry: [0.58, 0.32, 0.88], bold: [0.6, 0.25, 1], fear: [0.05, 0, 0.5], social: [0.9, 0.3, 1], home: [0.2, 0, 0.8],
@@ -154,9 +158,9 @@ export const wolf = like(fox, {
 
 /** A bear: berries, roots, mushrooms, and whoever is slow. It fills up in the autumn and sleeps till spring. */
 export const bear = like(fox, {
-  name: 'Bear', many: 'Bears', picture: 'bear', kilos: 13, diet: 'fruit, leaves and meat',
-  eats: { leaves: 0.6, fruit: 1, meat: 1, fibre: 0.2 }, sleeps: true,
-  starts: { many: 4, together: 2, from: 1000, to: 3400 },
+  name: 'Bear', many: 'Bears', picture: 'bear', kilos: 13, diet: 'fruit, leaves, grubs and meat',
+  eats: { leaves: 0.7, fruit: 1, meat: 1, fibre: 0.25, grubs: 0.7 }, sleeps: true,
+  starts: { many: 6, together: 3, from: 1000, to: 3400 },
   traits: {
     weight: [12, 7.5, 19], speed: [36, 27, 50], sprint: [3.2, 2.3, 4.2], wind: [2.2, 1.2, 4], sight: [110, 74, 130], bite: [1.2, 0.8, 1.7], resists: [0.45, 0.1, 0.95],
     digests: [0.66, 0.48, 0.82], coat: [0.85, 0.35, 1], adult: [1.5, 0.9, 2.4], old: [14, 9, 24], litter: [1.8, 1, 3.4], hungry: [0.8, 0.5, 0.95],
@@ -168,7 +172,7 @@ export const bear = like(fox, {
 /** A thrush: it goes from tree to tree, and over the water, with the seeds of what it ate. Its colours are free to go anywhere. */
 export const thrush = like(rabbit, {
   name: 'Thrush', many: 'Thrushes', picture: 'thrush', kilos: 0.13, diet: 'fruit, seeds and worms',
-  eats: { leaves: 0, fruit: 0.4, meat: 0, seeds: true, grubs: 1 }, flies: true,
+  eats: { leaves: 0, fruit: 0.4, meat: 0, seeds: true, grubs: 0.4 }, flies: true,
   starts: { many: 90, together: 6, from: 0, to: 3000 },
   traits: {
     weight: [0.7, 0.42, 1.2], speed: [84, 60, 116], sprint: [1.7, 1.2, 2.3], wind: [5, 2.5, 9], sight: [126, 90, 130], coat: [0.6, 0.15, 0.95],

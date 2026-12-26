@@ -251,6 +251,24 @@ test('a mushroom makes what is dead round it rot sooner, and nothing is lost', (
   assert.equal(ground[(plot + 2) * NUMBERS + N], 0, 'two plots off is too far');
 });
 
+test('one that calls is heard by the nearest squares first, from as far as it is asked, and not by those it does not suit', async () => {
+  const { Calls, call, heard } = await import('../ecosystemScene/calls.js');
+  const { Transform } = WEED;
+  bind(Calls);
+  const was = [Transform.x, Transform.y, Transform.active];
+  [Transform.x, Transform.y] = [Float32Array.of(5000, 6200, 9000), Float32Array.of(5000, 5000, 5000)];
+  Transform.active = Uint8Array.of(1, 1, 1);
+  for (const i of [0, 1, 2]) call(i, 3, Transform.x[i], Transform.y[i], true);
+  const from = (rings, fits) => heard(Calls.courts, 3, 5000, 5000, rings, fits);
+  assert.equal(from(7, (j) => j !== 0), 1);
+  assert.equal(from(1, (j) => j !== 0), -1, 'too far');
+  assert.equal(from(9, (j) => j === 2), 2);
+  assert.equal(heard(Calls.courts, 4, 5000, 5000, 9, () => true), -1, 'of another species');
+  Transform.active[1] = 0;
+  assert.equal(from(9, (j) => j !== 0), 2, 'one that is gone');
+  [Transform.x, Transform.y, Transform.active] = was;
+});
+
 test('there is a picture for all that an animal does, every way it faces', () => {
   const { animations } = JSON.parse(readFileSync(new URL('../ecosystemScene/img/fauna.json', import.meta.url)));
   for (const { picture, sleeps } of FAUNA) {

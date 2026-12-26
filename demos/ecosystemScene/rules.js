@@ -42,9 +42,10 @@ export const PLANT_RULES = tuned('plant', {
 
 /** Energy: a thousand is the sugar that a full-grown plant makes in a year. */
 export const ANIMAL_RULES = tuned('animal', {
-  living: 145, // a year, for one of a kilo; it goes with the 3/4 power of the weight
-  walking: 1.2, // a year, for each px a second it goes at; it goes with the weight as well
+  living: 70, // a year, for one of a kilo; it goes with the 3/4 power of the weight
+  walking: 0.5, // a year, for each px a second it goes at; it goes with the weight as well
   running: 1.5, // how much dearer running is, for the same px
+  flying: 3.5, // and flying
   holds: 160, // that a kilo can hold
   flesh: 125, // in a kilo of body
   thrift: 0.5, // of what living costs, what it costs one with next to no energy left
@@ -53,14 +54,16 @@ export const ANIMAL_RULES = tuned('animal', {
   // By the second, with a year of a minute (in a shorter one all of it goes faster, Clock.haste):
   chews: 90, // of leaves or fruit, for one of a kilo
   tears: 190, // of flesh
-  grubs: 13, // of worms, where there is a lot dead in the ground, and
+  grubs: 26, // of worms and grubs, where there is a lot dead in the ground, and
+  wormy: 0.03, // how much there has to be for it to dig there at all, and
   turns: 0.45, // how much of that is gone for it
   strikes: 420, // off who it bites
-  spare: 0.56, // it looks for a mate from this share of the energy it can hold
+  spare: 0.5, // it looks for a mate from this share of the energy it can hold
   rest: 0.2, // years between two litters
   young: 0.14, // what one weighs when it is born, of what it will
   milk: 900, // a year that its mother gives a young one of a kilo, and
-  weaned: 0.45, // how grown it is when she stops
+  weaned: 0.45, // how grown it is when she stops, and
+  hunts: 0.75, // if it has to hunt to eat
   full: 0.97, // it eats until this share of what it can hold
   dungs: 9, // times a year
   dung: 0.4, // of what the soil had that is in it, what goes in each
