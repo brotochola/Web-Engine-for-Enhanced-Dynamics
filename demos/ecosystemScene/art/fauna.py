@@ -558,6 +558,51 @@ def dead_mouse():
     return p.img
 
 
+def fish(pose, view):
+    """Seen from above, through the water: `pose` moves its tail."""
+    p = Picture()
+    gx, gy = FOOT
+    k = pose if isinstance(pose, int) else 0
+    wag = np.sin(k * np.pi / 2) * 2.2
+    fin = (108, 104, 110)
+    if view == 'Side':
+        y = gy - 5
+        p.point(gx - 10.5, y + 3 + wag * 0.6, 3, 6, 0, fin)
+        p.ball(gx - 9.4, y + wag * 0.4, 3.4, 2.4, wag * 6, (fin, MID, DARK), line=False)
+        p.point(gx - 0.5, y - 2.4, 5, 3.2, -2, fin)
+        p.ball(gx, y, 8.6, 3.7, 0)
+        p.ball(gx - 1, y + 1.3, 6.4, 1.8, 0, (LIGHT, WHITE, LIGHT), line=False)
+        p.ball(gx + 1.2, y + 1.6, 2.2, 1.1, 24, (fin, fin, DARK), line=False)
+        p.dot(gx + 5.4, y - 0.8)
+        for x in (-4, -1, 2):
+            p.dot(gx + x, y - 1.2, DARK)
+    else:
+        y = gy - 7
+        s = 1 if view == 'Down' else -1
+        p.ball(gx + wag * 0.8, y - s * 8, 1.6, 3, wag * 8, (fin, fin, DARK))
+        for side in (-1, 1):
+            p.ball(gx + side * 3.8, y + s * 1.6, 2.4, 1.2, side * s * 34, (fin, fin, DARK))
+        p.ball(gx, y, 3.3, 7)
+        p.ball(gx, y, 1.1, 5.4, 0, (DARK, MID, DARK), line=False)
+        for side in (-1, 1):
+            p.dot(gx + side * 1.8, y + s * 4.6)
+    # The water over it.
+    p.img[..., 3] = (p.img[..., 3] * 0.74).astype(np.uint8)
+    return p.img
+
+
+def dead_fish():
+    """Belly up."""
+    p = Picture()
+    gx, gy = FOOT
+    y = gy - 4
+    p.point(gx - 10.5, y + 3, 3, 6, 0, (108, 104, 110))
+    p.ball(gx, y, 8.6, 3.4)
+    p.ball(gx, y - 1.2, 7, 1.9, 0, (WHITE, WHITE, LIGHT), line=False)
+    shut(p, gx + 4.4, y + 0.8)
+    return p.img
+
+
 def shut(p, x, y):
     """An eye that is closed."""
     for dx in (0, 1, 2):
@@ -671,7 +716,7 @@ def dead_thrush():
 
 
 VIEWS = ('Side', 'Down', 'Up')
-ALL = {'rabbit': lambda pose, view: rabbit_side(pose) if view == 'Side' else rabbit_front(pose, view == 'Up'), 'thrush': thrush, 'duck': duck, 'hawk': hawk, 'mouse': mouse}
+ALL = {'rabbit': lambda pose, view: rabbit_side(pose) if view == 'Side' else rabbit_front(pose, view == 'Up'), 'thrush': thrush, 'duck': duck, 'hawk': hawk, 'mouse': mouse, 'fish': fish}
 for name, shape in BEASTS.items():
     ALL[name] = lambda pose, view, shape=shape: beast(pose, view, **shape)
 
@@ -683,7 +728,7 @@ for name, picture in ALL.items():
         frames[f'{name}Eat{view}-1'] = (picture('still', view), FOOT)
         for k in range(4):
             frames[f'{name}Go{view}-{k}'] = (picture(k, view), FOOT)
-    lies = {'rabbit': dead_rabbit, 'thrush': dead_thrush, 'duck': dead_duck, 'hawk': dead_hawk, 'mouse': dead_mouse}.get(name) or (lambda: dead_beast(**BEASTS[name]))
+    lies = {'rabbit': dead_rabbit, 'thrush': dead_thrush, 'duck': dead_duck, 'hawk': dead_hawk, 'mouse': dead_mouse, 'fish': dead_fish}.get(name) or (lambda: dead_beast(**BEASTS[name]))
     frames[f'{name}Dead'] = (lies(), FOOT)
 for view in VIEWS:
     for k in range(4):

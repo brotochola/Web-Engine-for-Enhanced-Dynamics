@@ -52,7 +52,8 @@ it lives, how it has changed since the start, what it eats and what it dies of.
   up plants whole and strike back. **Thrushes** fly over water and rock with the seeds of what they ate. With nothing else in
   sight, thrushes, boars and bears look for worms and grubs where something is rotting in the ground.
 - **Goats** climb the bare rock, where no wolf follows, and live off what is tough: stonecrop and junipers grow there and nowhere else.
-  **Ducks** swim on any fresh water, among the water lilies, out of reach of all but the hawks. **Mice** live fast, on seeds.
+  **Ducks** swim on any fresh water, among the water lilies, out of reach of all but the hawks. **Mice** live fast, on seeds. **Fish** never
+  leave the water; pondweed feeds them, and they feed the bears and the hawks.
 - **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
   together they bring down what none could alone. **Hawks** hunt what is small from the air, and being a hawk is dear. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
   Those who hunt leave each other alone.
@@ -67,6 +68,8 @@ it lives, how it has changed since the start, what it eats and what it dies of.
   that hardly breed with each other, the panel tells.
 - **Far off** (`calls.js`), one that looks for a mate hears the nearest that does too, and one that hunts smells its prey. The few
   that there are of a species in a wide land would never meet otherwise.
+- **To each its own**: those who eat leaves are each better at some plants: sheep at grass, rabbits at herbs, deer at trees, goats at what
+  grows on the rock. When all of them ate the same, the best at it was soon alone.
 - **What is tough** (grass, needles, thorns, wax) feeds only the guts that are made for it: that is what keeps so many who eat
   leaves from living off the same plants.
 - **Mushrooms** make their sugar out of what is dead on their plot and the eight round it, not out of light. It rots sooner for

@@ -1,12 +1,12 @@
 // settle.js: who is there at the start (options.js), and where: patches of plants all over the land, each of one species and one
 // line that has been there for a time, some of each round the best place; and the animals near it.
 
-import { Animal, nextAnimal } from './animal.js';
+import { Animal, comesTo, nextAnimal } from './animal.js';
 import { Clock } from './clock.js';
 import { FAUNA } from './fauna.js';
 import { ANIMAL_GENES } from './genes.js';
 import { FLORA } from './herbarium.js';
-import { WORLD, fertility, walkable } from './land.js';
+import { WORLD, fertility } from './land.js';
 import { Start } from './options.js';
 import { next, plantAt, suits } from './plant.js';
 import { GENE_RULES } from './rules.js';
@@ -112,7 +112,7 @@ function release({ species, many, usual, together, from, to }, [hx, hy]) {
     }
     const px = x + (rng() - 0.5) * together * 14;
     const py = y + (rng() - 0.5) * together * 14;
-    if (!walkable(px, py)) {
+    if (!comesTo(species, px, py)) {
       // A whole group may have fallen in the water.
       if (made % together === 0) continue;
       x += (rng() - 0.5) * 40;

@@ -427,7 +427,6 @@ export function seedOf(i, out) {
 
 // What animals ask of the cards of the plants they see, thousands of times a frame: by species, in plain numbers.
 const TALL = Uint8Array.from(FLORA, ({ tall }) => (tall === true ? 1 : 0));
-const TOUGH = Float32Array.from(FLORA, ({ tough }) => tough);
 const FRUITS = Uint8Array.from(FLORA, ({ bears }) => (bears === 'fruit' ? 1 : 0));
 const TOXIC = Float32Array.from(FLORA, ({ toxic = R.tastes }) => toxic);
 
@@ -441,8 +440,8 @@ export function outOfReach(j, { reaches = false }) {
   if (PlantState.life[j] < 0.3 || TALL[PlantState.species[j]] === 0) return 0;
   return reaches ? 0.7 : 1;
 }
-/** How much of the good of its leaves gets to one with a gut like that: some are for few. */
-export const digestible = (j, { fibre = 0 }) => 1 - TOUGH[PlantState.species[j]] * (1 - fibre);
+/** How much of the good of its leaves gets to one that eats like that (fauna.js): some are for few. */
+export const digestible = (j, { gets }) => gets[PlantState.species[j]];
 /** Whether it has a ripe fruit for the taking, or for who eats `seeds`, a head of them. */
 export function offers(j, { seeds = false }) {
   const { species, hangs, taken, ripe, dies } = PlantState;

@@ -578,6 +578,25 @@ def lily(g):
     return img
 
 
+def pondweed(g):
+    """Long soft leaves under the water, all one way."""
+    img = np.zeros((40, 60, 4), np.uint8)
+    foot = (30, 32)
+    yy, xx = np.mgrid[0:40, 0:60]
+    rng = np.random.default_rng(4)
+    for k in range(3 + round(10 * g)):
+        x0, y0 = foot[0] + rng.uniform(-15, 15) * (0.3 + 0.7 * g), foot[1] - rng.uniform(0, 9) * g
+        long, sway = (5 + 17 * g) * rng.uniform(0.7, 1.1), rng.uniform(0.6, 1.2)
+        t = np.linspace(0, 1, 26)
+        px, py = x0 + np.sin(t * 5 + k) * 2.4 * sway * t + t * long * 0.42, y0 - t * long * 0.8
+        mask = np.zeros(img.shape[:2], bool)
+        for a, b, w in zip(px, py, t):
+            mask |= (np.abs(xx - a) <= 1.5 * (1 - w * 0.7)) & (np.abs(yy - b) <= 0.8)
+        one.put(img, mask, (30, 88, 78) if k % 3 == 0 else (44, 112, 84) if k % 3 == 1 else (66, 134, 88))
+    img[..., 3] = (img[..., 3] * 0.8).astype(np.uint8)
+    return img
+
+
 def lotus():
     """Its flower, open on the water, in greys."""
     img = np.zeros((15, 19, 4), np.uint8)
@@ -662,6 +681,7 @@ for k in range(STAGES):
     frames[f'heather{k}'] = (berry(g, 11, HEATHER)[:, :], (30, 40))
     frames[f'juniper{k}'] = (berry(g, 23, JUNIPER), (30, 40))
     frames[f'lily{k}'] = (lily(g), (36, 24))
+    frames[f'pondweed{k}'] = (pondweed(g), (30, 32))
     frames[f'stonecrop{k}'] = (cushion(g), (26, 25))
     frames[f'mushroom{k}'] = (mushroom(g), (24, 28))
 for k in range(STAGES // 2):

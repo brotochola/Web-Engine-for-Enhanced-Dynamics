@@ -5,6 +5,7 @@
 // eyes, teeth, gut, coat) costs it more to keep: nobody is good at everything for nothing.
 
 import { ANIMAL_GENES, colour } from './genes.js';
+import { FLORA } from './herbarium.js';
 import { SIGHT } from './params.js';
 import { along, bodyOf } from './species.js';
 
@@ -12,7 +13,8 @@ import { along, bodyOf } from './species.js';
  * Times are in years, speeds in px a second. Besides the traits, what no gene changes:
  *
  *   eats     how much good it gets of leaves (over 1, for who chews them twice), fruit and meat; `fibre`, whether its gut is made
- *            for what is tough; `reaches`, that it gets to the lowest leaves of the trees; `seeds`, that it pecks them off
+ *            for what is tough; `best`, how much more or less it gets of the leaves of each sort of plant (herbarium.js): what
+ *            keeps those who eat leaves from living off the same ones; `reaches`, that it gets to the lowest leaves of the trees; `seeds`, that it pecks them off
  *            anything that has them; `grubs`, how good it is at finding worms and the like where something is rotting
  *   diet     that, in words
  *   hunts    it kills to eat, and those smaller than it run from it. One that eats meat and does not hunt finds it
@@ -20,7 +22,9 @@ import { along, bodyOf } from './species.js';
  *   roots    (in eats) whole plants, dug up: it leaves nothing of them
  *   flies    over water and rock, out of everybody's reach until it comes down
  *   climbs   on the bare rock too, and swims, on any fresh water: neither who hunts it nor its rivals follow it there
+ *   wet      it swims, and does not leave the water
  *   dear     how much more being alive costs it than another of its weight
+ *   keen     how much better than the rest it finds who hides
  *   drawn    how big, of its picture
  *   sleeps   the winter through
  *   kilos    real ones for each of its weight: a year here is a minute, and there would not be plants enough, nor time to get to
@@ -32,8 +36,8 @@ export const rabbit = {
   many: 'Rabbits',
   picture: 'rabbit',
   genes: ANIMAL_GENES,
-  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.35 },
-  diet: 'leaves and fruit',
+  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.4, best: { grass: 0.95, herb: 1.15, wood: 0.4 } },
+  diet: 'herbs, grass and fruit',
   kilos: 1,
   starts: { many: 160, together: 8, from: 0, to: 2200 },
   traits: {
@@ -111,7 +115,7 @@ const like = (card, { traits, ...rest }) => ({ ...card, ...rest, traits: { ...ca
 /** Sheep: a gut for grass and a coat for any winter. They are never far from each other. */
 export const sheep = like(rabbit, {
   name: 'Sheep', many: 'Sheep', picture: 'sheep', kilos: 11, diet: 'grass, and any low leaves',
-  eats: { leaves: 1.3, fruit: 0.7, meat: 0, fibre: 0.95 },
+  eats: { leaves: 1.3, fruit: 0.7, meat: 0, fibre: 0.95, best: { grass: 1.1, herb: 0.85, wood: 0.35 } },
   guards: true,
   starts: { many: 50, together: 10, from: 0, to: 2400 },
   traits: {
@@ -125,7 +129,7 @@ export const sheep = like(rabbit, {
 /** Deer: they get to the leaves of the trees, and to their acorns, and leave the grass to others. */
 export const deer = like(rabbit, {
   name: 'Deer', many: 'Deer', picture: 'deer', kilos: 11, diet: 'leaves, off the trees too, and fruit',
-  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.6, reaches: true },
+  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.7, best: { grass: 0.5, herb: 1, wood: 1.4 }, reaches: true },
   guards: true,
   starts: { many: 30, together: 6, from: 200, to: 2600 },
   traits: {
@@ -139,7 +143,7 @@ export const deer = like(rabbit, {
 /** A boar: it eats whatever there is, digs up plants whole, and does not run from everybody. */
 export const boar = like(rabbit, {
   name: 'Boar', many: 'Boars', picture: 'boar', kilos: 12, diet: 'anything, also dead',
-  eats: { leaves: 1, fruit: 1, meat: 0.8, fibre: 0.5, grubs: 1, roots: true },
+  eats: { leaves: 1, fruit: 1, meat: 0.8, fibre: 0.5, best: { grass: 0.7, wood: 0.6 }, grubs: 1, roots: true },
   guards: true,
   starts: { many: 24, together: 6, from: 300, to: 2800 },
   traits: {
@@ -190,7 +194,7 @@ export const thrush = like(rabbit, {
 /** A goat: it goes where the wolves do not, on the bare rock, and what grows there is enough for it. */
 export const goat = like(sheep, {
   name: 'Goat', many: 'Goats', picture: 'goat', kilos: 10, diet: 'anything with leaves, on the rocks too',
-  eats: { leaves: 1.1, fruit: 0.7, meat: 0, fibre: 0.9 }, climbs: true,
+  eats: { leaves: 1, fruit: 0.7, meat: 0, fibre: 0.9, best: { grass: 0.55, herb: 0.7, wood: 1.05, rock: 1.6 } }, climbs: true,
   starts: { many: 24, together: 6, from: 0, to: 3000 },
   traits: {
     weight: [4.8, 3, 8], speed: [42, 31, 57], sprint: [2.6, 1.9, 3.4], wind: [3, 1.6, 5.5], digests: [0.66, 0.48, 0.82], resists: [0.45, 0.1, 0.95], coat: [0.8, 0.3, 1],
@@ -202,7 +206,7 @@ export const goat = like(sheep, {
 /** A duck: it swims where nobody follows, and walks badly. */
 export const duck = like(rabbit, {
   name: 'Duck', many: 'Ducks', picture: 'duck', kilos: 0.7, diet: 'water plants, seeds and grubs',
-  eats: { leaves: 0.8, fruit: 0.8, meat: 0, fibre: 0.3, seeds: true, grubs: 0.8 }, swims: true,
+  eats: { leaves: 0.9, fruit: 0.8, meat: 0, fibre: 0.4, best: { grass: 0.5, herb: 0.6, wood: 0.1, water: 1.6 }, seeds: true, grubs: 0.8 }, swims: true, guards: true,
   starts: { many: 40, together: 8, from: 0, to: 2600 },
   traits: {
     weight: [1.3, 0.8, 2.1], speed: [38, 28, 52], sprint: [2, 1.5, 2.8], wind: [2, 1, 4], sight: [112, 74, 130], digests: [0.6, 0.42, 0.78], coat: [0.75, 0.25, 1],
@@ -214,7 +218,7 @@ export const duck = like(rabbit, {
 /** A hawk: all that is small and out in the open is food from up there. */
 export const hawk = like(fox, {
   name: 'Hawk', many: 'Hawks', picture: 'hawk', kilos: 0.75, diet: 'mice, birds and rabbits',
-  eats: { leaves: 0, fruit: 0, meat: 1.1 }, flies: true, dear: 2.4,
+  eats: { leaves: 0, fruit: 0, meat: 1.1 }, flies: true, dear: 1.7, keen: 3,
   starts: { many: 8, together: 2, from: 400, to: 3000 },
   traits: {
     weight: [1.4, 0.9, 2.3], speed: [92, 68, 124], sprint: [2.1, 1.5, 2.8], wind: [4.5, 2.4, 8], sight: [130, 100, 130], bite: [1.4, 0.9, 2], digests: [0.74, 0.56, 0.88], coat: [0.65, 0.2, 1],
@@ -235,8 +239,25 @@ export const mouse = like(rabbit, {
   },
 });
 
+/** A fish: it never leaves the water, whoever comes to it. */
+export const fish = like(rabbit, {
+  name: 'Fish', many: 'Fish', picture: 'fish', drawn: 0.85, kilos: 0.6, diet: 'water plants and grubs',
+  eats: { leaves: 1.1, fruit: 0.3, meat: 0, fibre: 0.3, best: { grass: 0, herb: 0, wood: 0, rock: 0, water: 1.4 }, grubs: 0.8 }, swims: true, wet: true,
+  starts: { many: 200, together: 10, from: 0, to: 6000 },
+  traits: {
+    weight: [0.9, 0.5, 1.6], speed: [34, 24, 48], sprint: [3, 2.1, 4], wind: [1.4, 0.7, 3], sight: [96, 62, 130], digests: [0.6, 0.42, 0.78], coat: [0.95, 0.6, 1],
+    adult: [0.35, 0.22, 0.6], old: [3, 2, 5], litter: [5, 2.2, 7.8], spares: [0.3, 0, 0.6], fear: [0.85, 0.3, 1], social: [0.85, 0.1, 1], home: [0.2, 0, 0.9],
+    coatHue: [0.55, 0.3, 1.1], coatStrong: [0.3, 0, 0.9], coatLight: [0.62, 0.25, 0.95], moults: [0, 0, 0],
+  },
+});
+
 /** Their places here are what `species` is in the animals' columns: new ones go last. */
-export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush, goat, duck, hawk, mouse];
+export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush, goat, duck, hawk, mouse, fish];
+// How much of the good of each plant's leaves gets to each of them, by the plant's species.
+for (const { eats } of FAUNA) {
+  const { fibre = 0, best = {} } = eats;
+  eats.gets = Float32Array.from(FLORA, ({ tough, sort }) => (1 - tough * (1 - fibre)) * (best[sort] ?? 1));
+}
 
 /** The colour of a species, as it is with every gene in the middle. */
 export const typicalTint = ({ traits: { coatHue, coatStrong, coatLight } }) => colour(coatHue[0], coatStrong[0], Math.min(0.97, coatLight[0] + 0.06));

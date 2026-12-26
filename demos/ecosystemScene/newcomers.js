@@ -1,7 +1,7 @@
 // newcomers.js: no land is the only one there is. A species that lived here and is gone comes again after some years, a few of
 // them: the animals from over the sea, by the shore or by air; the plants as seeds of who knows where, on good ground for them.
 
-import { Animal, AnimalState, nextAnimal } from './animal.js';
+import { Animal, AnimalState, comesTo, nextAnimal } from './animal.js';
 import { Census } from './census.js';
 import { Clock } from './clock.js';
 import { FAUNA } from './fauna.js';
@@ -67,12 +67,12 @@ function beach(x, y) {
 function land(species) {
   const genes = typical(new Uint8Array(ANIMAL_GENES));
   for (let g = 0; g < Math.round((GENE_RULES.drift / 3) * Start.variety[0]); g++) mutate(genes, 0.3, rng);
-  const { flies, hunts } = FAUNA[species];
+  const { flies, hunts, wet } = FAUNA[species];
   let place = null;
   for (let tries = 0; tries < 3000 && place === null; tries++) {
     const x = 60 + rng() * (WORLD - 120);
     const y = 60 + rng() * (WORLD - 120);
-    if (flies === true ? walkable(x, y) : beach(x, y)) place = [x, y];
+    if (flies === true || wet === true ? comesTo(species, x, y) : beach(x, y)) place = [x, y];
   }
   if (place === null) return 0;
   let came = 0;
@@ -80,7 +80,7 @@ function land(species) {
   for (let tries = 0; tries < 60 && came < many; tries++) {
     const x = place[0] + (rng() - 0.5) * 150;
     const y = place[1] + (rng() - 0.5) * 150;
-    if (!walkable(x, y)) continue;
+    if (!comesTo(species, x, y)) continue;
     nextAnimal.set(genes);
     mutate(nextAnimal, Clock.mutation[0] * 0.5, rng);
     if (Animal.spawnIndex({ x, y, species, age: 0.2 + rng() * 0.2 }) < 0) break;
