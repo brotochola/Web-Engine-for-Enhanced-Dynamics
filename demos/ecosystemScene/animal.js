@@ -92,6 +92,7 @@ const HIDES = 0.16;
 
 export class AnimalState extends Component {
   static ARRAY_SCHEMA = {
+    seat: Int32Array, // as a plant's (plant.js)
     species: Uint8Array, // of FAUNA
     line: Uint16Array, // its generation
     tag: Float32Array, // of this one: another in its row has another
@@ -215,6 +216,7 @@ const far2 = (dx, dy) => dx * dx + dy * dy;
 
 export class Animal extends GameObject {
   static components = [SpriteRenderer, Collider, AnimalState];
+  static serializable = true;
   static tickInterval = TICK_EVERY;
   /** The frames' dtRatio, smoothed (each logic worker its own). */
   static pace = 1.01;
@@ -225,6 +227,7 @@ export class Animal extends GameObject {
     Genomes.animals.set(nextAnimal, (i - this.startIndex) * ANIMAL_GENES);
     animalBody(species, nextAnimal, 0, body);
     for (const key of FROM_BODY) S[key][i] = body[key];
+    S.seat[i] = i;
     S.species[i] = species;
     S.line[i] = line;
     S.tag[i] = rng();

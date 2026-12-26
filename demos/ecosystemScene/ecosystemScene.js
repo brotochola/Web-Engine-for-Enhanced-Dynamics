@@ -7,6 +7,7 @@ import { Animal } from './animal.js';
 import { Calls } from './calls.js';
 import { Census, Web } from './census.js';
 import { Clock, Sky } from './clock.js';
+import { comeBack } from './comeBack.js';
 import { dragView } from './dragView.js';
 import { MOST_FRUITS } from './flora.js';
 import { Genomes, fixedNumbers } from './genes.js';
@@ -17,6 +18,7 @@ import { Newcomers } from './newcomers.js';
 import { Start, fromUrl, homeFromUrl, writeStart } from './options.js';
 import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, MENU, SEED, SPATIAL_WORKERS } from './params.js';
 import { Fruits, Plant, Rain } from './plant.js';
+import { CAST, leave, newSlot, noteOf, save } from './saves.js';
 import { Settler, greenest } from './settle.js';
 import { PLOTS, PLOT_SIDE, Soil, findWater, grows, makeSoil, soilMaker } from './soil.js';
 import { StartMenu } from './startMenu.js';
@@ -89,6 +91,9 @@ export class EcosystemScene extends Scene {
   _flight = null;
   /** Whether the land has fresh water, once `finish` knows. */
   _watered = null;
+  /** The id this world is saved by, once it was, and what the last save tells of it (saves.js). */
+  _slot = null;
+  note = null;
 
   create() {
     this._ground = new GroundView();
@@ -165,29 +170,53 @@ export class EcosystemScene extends Scene {
     Clock.seasons[0] = world.seasons;
     Clock.mutation[0] = world.mutation;
     Clock.year[0] = world.begins / 4;
-    Sky.spawn();
     Settler.spawn({ x, y });
+    this.turn();
+    this._hud = this.panel();
+    this._flight = flight([x, y], MENU && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 0);
+  }
+
+  /** What makes the year go round, the rain fall, the animals walk and the lost return: nobody that a save has to keep. */
+  turn() {
+    Sky.spawn();
     Newcomers.spawn();
     for (let k = 0; k < LOGIC_WORKERS; k++) {
       Rain.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
       Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
     }
-    this._hud = new Hud(this._ground);
-    this._flight = flight([x, y], MENU && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 0);
   }
 
-  /** The land and its soil come with a save, and not their pictures; nor who lived there, but when the scene is reloaded as it was. */
-  onLoadGame(payload) {
-    Layer.get('land').updateTexture('land', Land.cells);
-    this._ground.show(null);
-    if (payload?.allEntitiesRestored === true) {
-      this._hud = new Hud(this._ground);
+  panel(kept) {
+    return new Hud(this._ground, () => this.save(), kept);
+  }
+
+  /** Puts this world away, over what was last kept of it. */
+  async save() {
+    this._slot ??= newSlot();
+    return save(this, this._slot);
+  }
+
+  /** What a save has to keep besides the land, its soil and who lives there. */
+  onSaveGame() {
+    this.note = noteOf();
+    return { slot: this._slot, note: this.note, panel: this._hud?.keeps() ?? null };
+  }
+
+  onLoadGame({ custom, allEntitiesRestored = false }) {
+    if (!allEntitiesRestored && (custom?.note?.cast !== CAST || custom.note.side !== LAND_SIDE)) {
+      // Of a page that had other species, or of another land than this address's.
+      leave();
       return;
     }
-    // Life starts again, on the soil as the old one left it.
-    for (let plot = 0; plot < PLOTS; plot++) Soil.who.store(0, plot);
-    const world = fromUrl();
-    this.begin(world, homeFromUrl() ?? greenest(fixedNumbers(world.seed)));
+    // The land and its soil came with it, but not their pictures.
+    Layer.get('land').updateTexture('land', Land.cells);
+    this._ground.show(null);
+    comeBack();
+    // The view is where it was: the free camera goes on from there, and not from where `create` turned it on.
+    Camera.setFreeTarget(Camera.centerX, Camera.centerY);
+    if (!allEntitiesRestored) this.turn();
+    this._slot = custom?.slot ?? null;
+    this._hud = this.panel(custom?.panel);
   }
 
   update() {

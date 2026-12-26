@@ -47,6 +47,7 @@ export class Fruits extends SharedResource {
 
 export class PlantState extends Component {
   static ARRAY_SCHEMA = {
+    seat: Int32Array, // its place in its pool: a save gives it another, and this says which one it had (comeBack.js)
     species: Uint8Array, // of FLORA
     plot: Int32Array,
     line: Uint16Array, // its generation
@@ -59,7 +60,7 @@ export class PlantState extends Component {
     taken: Uint8Array, // of them, those somebody ate since its last tick
     full: Float32Array, // the size of the fruits it has now, by their potassium
     stage: Uint8Array, // the picture it wears, plus 1
-    look: Uint8Array, // the one its fruits wear, plus 1
+    look: Uint8Array, // the one its fruits wear, plus 1; 0 with any on it: they are to be hung yet
     faded: Uint8Array, // how pale and how asleep it looks
     leaves: Uint8Array, // 0: green; 1: they turn; 2: it has none (of those that shed them)
     // What of the soil is in it, and goes back to it:
@@ -134,6 +135,7 @@ const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export class Plant extends GameObject {
   static components = [SpriteRenderer, PlantState];
   static isStatic = true;
+  static serializable = true;
   static tickInterval = TICK_EVERY;
   /** The frames' dtRatio, smoothed (each logic worker its own). */
   static pace = 1.01;
@@ -144,6 +146,7 @@ export class Plant extends GameObject {
     Genomes.plants.set(next, (i - this.startIndex) * GENES);
     bodyOf(FLORA[species], next, 0, body);
     for (const trait of FROM_CARD) S[trait][i] = body[trait];
+    S.seat[i] = i;
     S.species[i] = species;
     S.plot[i] = plot;
     S.place[i] = placeOf(plot);
@@ -196,6 +199,7 @@ export class Plant extends GameObject {
         hasLight[i] = Math.min(1, recycle(plot[i], Math.min(0.5, R.recycles * life[i] * years)) / R.litter);
       } else hasLight[i] = 1 - (Soil.shade[plot[i]] / 255) * (1 - S.shade[i]);
       dim(plot[i]);
+      if (hangs[i] > 0 && S.look[i] === 0) hangAgain(i);
       if (taken[i] > 0) {
         shed(i, Math.min(taken[i], hangs[i]));
         taken[i] = 0;
@@ -328,29 +332,41 @@ function sizeOf(grown, full) {
 
 const rowOf = (i) => (i - Plant.startIndex) * MOST_FRUITS;
 
+/** Hangs n flowers on plant i, where its card says they go. Returns how many: fewer, if their pool is full. */
+function hang(i, n) {
+  const { species, size, fruitTint } = PlantState;
+  const { hang: places, bears, flower: big = 1, blossom = 'flower' } = FLORA[species[i]];
+  if (bears === null) return n;
+  const row = rowOf(i);
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const s = size[i] * SCALE;
+  // In front of the leaves of its plant, whose picture sorts by its lower edge: the taller, the farther under its foot.
+  const front = (4 - 0.17 * Math.min(...places.map(([, up]) => up))) * s;
+  for (let k = 0; k < n; k++) {
+    const [dx, dy] = places[k];
+    const id = Decoration.spawn({
+      x: x + dx * s, y: y + dy * s, texture: `flora_${blossom}`, scaleX: s * big, scaleY: s * big, anchorX: 0.5, anchorY: 0.1, sortOffsetY: front - dy * s,
+      tint: bears === 'flower' ? fruitTint[i] : blend(0xffffff, fruitTint[i], 0.35),
+    });
+    if (id < 0) return k;
+    Fruits.ids[row + k] = id;
+  }
+  return n;
+}
+
+/** The flowers and fruits it had when it was saved, which come without their decorations. */
+function hangAgain(i) {
+  const { hangs, look } = PlantState;
+  hangs[i] = hang(i, hangs[i]);
+  look[i] = 1;
+  if (hangs[i] > 0) dress(i);
+}
+
 /** n flowers open, and it takes from its plot, at `at`, what their fruits will need. */
 function flower(i, n, at) {
-  const { species, hangs, grown, ripe, look, size, holdsN, holdsP, holdsK, hasK, fruitSize, full, fruitTint } = PlantState;
-  const { hang, bears, flower: big = 1, blossom = 'flower' } = FLORA[species[i]];
-  let got = n;
-  if (bears !== null) {
-    const row = rowOf(i);
-    const x = Transform.x[i];
-    const y = Transform.y[i];
-    const s = size[i] * SCALE;
-    // In front of the leaves of its plant, whose picture sorts by its lower edge: the taller, the farther under its foot.
-    const front = (4 - 0.17 * Math.min(...hang.map(([, up]) => up))) * s;
-    for (got = 0; got < n; got++) {
-      const [dx, dy] = hang[got];
-      const id = Decoration.spawn({
-        x: x + dx * s, y: y + dy * s, texture: `flora_${blossom}`, scaleX: s * big, scaleY: s * big, anchorX: 0.5, anchorY: 0.1, sortOffsetY: front - dy * s,
-        tint: bears === 'flower' ? fruitTint[i] : blend(0xffffff, fruitTint[i], 0.35),
-      });
-      // The pool is full: it has those it got.
-      if (id < 0) break;
-      Fruits.ids[row + got] = id;
-    }
-  }
+  const { hangs, grown, ripe, look, holdsN, holdsP, holdsK, hasK, fruitSize, full } = PlantState;
+  const got = hang(i, n);
   holdsN[i] += take(Soil.ground, at, N, FRUIT_TAKES[0] * got);
   holdsP[i] += take(Soil.ground, at, P, FRUIT_TAKES[1] * got);
   holdsK[i] += take(Soil.ground, at, K, FRUIT_TAKES[2] * got);
@@ -385,8 +401,8 @@ function dress(i) {
 
 /** n of its fruits are no more on it, the last ones first. */
 function shed(i, n) {
-  const { species, hangs } = PlantState;
-  const drawn = FLORA[species[i]].bears !== null;
+  const { species, hangs, look } = PlantState;
+  const drawn = FLORA[species[i]].bears !== null && look[i] !== 0;
   const row = rowOf(i);
   for (let k = 0; k < n; k++) {
     hangs[i]--;

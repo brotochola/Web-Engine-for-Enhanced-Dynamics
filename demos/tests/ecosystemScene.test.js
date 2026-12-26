@@ -536,3 +536,56 @@ test('the rivers are the same whether the land was seen in a sketch before or no
   assert.ok(wet(cells({ rivers: 2.5 })) > wet(whole));
   assert.equal(wet(cells({ rivers: 0 })), 0);
 });
+
+test('after a save everybody has their own genes in their new place, their plot, and whom they had in mind', async () => {
+  const { Animal, AnimalState } = await import('../ecosystemScene/animal.js');
+  const { Calls } = await import('../ecosystemScene/calls.js');
+  const { comeBack } = await import('../ecosystemScene/comeBack.js');
+  const { Plant, PlantState } = PL;
+  for (const Class of [S.Soil, Calls, G.Genomes]) bind(Class);
+  // Plants in places 0 to 9 and animals in 10 to 19. In each place there is somebody now who sat in another, `from`.
+  const was = [Plant, Animal].map((Class) => [Class, Object.getOwnPropertyDescriptors(Class)]);
+  const from = [3, 0, 7, 1, 15, 10, 11, 19];
+  const places = [[0, 1, 2, 3], [10, 11, 12, 13]];
+  [Plant.startIndex, Plant.endIndex, Animal.startIndex, Animal.endIndex] = [0, 10, 10, 20];
+  [Plant.getAllActive, Animal.getAllActive] = places.map((all) => () => Int32Array.from(all));
+  const { plants, animals, seeds } = G.Genomes;
+  for (let row = 0; row < 10; row++) {
+    plants.fill(row, row * G.PLANT_GENES, (row + 1) * G.PLANT_GENES);
+    animals.fill(row + 10, row * G.ANIMAL_GENES, (row + 1) * G.ANIMAL_GENES);
+    seeds.fill(row + 100, row * G.PLANT_GENES, (row + 1) * G.PLANT_GENES);
+  }
+  for (const State of [PlantState, AnimalState]) State.seat = new Int32Array(20);
+  places.flat().forEach((i, k) => { (i < 10 ? PlantState : AnimalState).seat[i] = from[k]; });
+  PlantState.plot = Int32Array.from({ length: 20 }, (_, i) => 100 + i);
+  PlantState.look = new Uint8Array(20).fill(3);
+  [AnimalState.mother, AnimalState.foe, AnimalState.food] = [0, 1, 2].map(() => new Int32Array(20).fill(-1));
+  // The one now in 10 was the child of the one that sat in 19, was struck by one that is gone, and goes for the plant that sat in 7.
+  [AnimalState.mother[10], AnimalState.foe[10], AnimalState.food[10]] = [19, 14, 7];
+  S.standOn(500, 8);
+  Calls.is[4] = 12;
+
+  comeBack();
+  places[0].forEach((i, k) => {
+    assert.equal(plants[i * G.PLANT_GENES + 5], from[k], `the genes of plant ${i}`);
+    assert.equal(S.plantOn(100 + i), i);
+  });
+  places[1].forEach((i, k) => {
+    assert.equal(animals[(i - 10) * G.ANIMAL_GENES + 5], from[k + 4], `the genes of animal ${i}`);
+    assert.equal(seeds[(i - 10) * G.PLANT_GENES + 5], from[k + 4] + 90, `the seeds of animal ${i}`);
+  });
+  assert.deepEqual([AnimalState.mother[10], AnimalState.foe[10], AnimalState.food[10], AnimalState.food[11]], [13, -1, 2, -1]);
+  assert.equal(S.plantOn(500), -1, 'nobody is where nobody stands');
+  assert.equal(Calls.is[4], 0);
+  assert.equal(PlantState.look[2], 0, 'its fruits are to be hung');
+  assert.deepEqual([...PlantState.seat.subarray(0, 4)], [0, 1, 2, 3], 'ready for the next save');
+  for (const [Class, { startIndex, endIndex }] of was) {
+    delete Class.getAllActive;
+    for (const [key, own] of Object.entries({ startIndex, endIndex })) if (own) Object.defineProperty(Class, key, own); else delete Class[key];
+  }
+});
+
+test('a save has all that lives, and not those that only make the world go round', () => {
+  const saved = EcosystemScene.entities.filter(([Class]) => Class.serializable === true).map(([Class]) => Class.name);
+  assert.deepEqual(saved.sort(), ['Animal', 'Plant']);
+});

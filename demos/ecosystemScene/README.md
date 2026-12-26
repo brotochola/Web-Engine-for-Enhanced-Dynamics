@@ -17,6 +17,10 @@ emptier, for the engine holds 1 048 575 entities a scene.
 The panel tells the news: who is gone, who is back, what has come to be different in a species. A click on a species there shows where
 it lives, how it has changed since the start, what it eats and what it dies of.
 
+`Save` keeps the world in this browser: the land, the soil and its seeds, every plant with its fruits, every animal with its genes, the
+year and what the panel knows. The page's address opens it then where it was left, and so does the menu, which has all that were
+saved. `Download` there makes a file of one, for another browser or another address of the page.
+
 ## The rules
 
 - **A species is a card** (`herbarium.js` for the plants, `fauna.js` for the animals): for each trait, the typical value and the least
@@ -110,6 +114,11 @@ each species' own is in its card. How many there are at the start, the land's si
   From far they are not drawn.
 - **`Rain`** goes over every plot as often as a plant would: on the bare ones it lets what lies there rot, and a seed that can
   sprout does. One is pinned to each logic worker, with a share of the plots.
+- **A save** (`saves.js`) is the engine's: `Plant` and `Animal` are `static serializable`, and the shared memory goes whole. It gives
+  everybody another place in their pool, so what goes by that place (the genomes, who stands on a plot, one's mother) is put right
+  before the first frame (`comeBack.js`), and each plant hangs its fruits again. A world of the usual size takes some 20 MB, and
+  the world stands still for about a second. It fits only a land of its own size, and a page with the same species. The widest land cannot be saved: a copy of it does not
+  fit in the page's memory.
 - **The counts** (`census.js`) are mailboxes any worker adds to.
 
 ## Art

@@ -19,6 +19,7 @@ export class Start extends SharedResource {
     visitors: { type: Float32Array, length: 1 }, // the years after which a species that is gone comes again; 0, never
     thirst: { type: Float32Array, length: 1 }, // 1: the animals have to drink; 0, as in a land with no fresh water, not
     settled: { type: Float32Array, length: 1 }, // 0 to 1: how much of the land the Settler has gone over
+    due: { type: Float64Array, length: FAUNA.length + FLORA.length }, // the year a species that is gone comes again (newcomers.js); 0, it is here
   };
 }
 

@@ -29,27 +29,25 @@ export class Newcomers extends GameObject {
 
   onSpawned() {
     this.next = Clock.year[0] + LOOKS;
-    /** The year each is due, by its place in FAUNA and then in FLORA; 0, it is here. */
-    this.due = new Float64Array(FAUNA.length + FLORA.length);
   }
 
   tick() {
     const year = Clock.year[0];
-    const { visitors: [after], settled: [settled] } = Start;
+    const { visitors: [after], settled: [settled], due } = Start;
     if (settled < 1 || year < this.next) return;
     this.next = year + LOOKS;
-    const here = new Int32Array(this.due.length);
+    const here = new Int32Array(due.length);
     for (const i of Animal.getAllActive()) if (AnimalState.dead[i] === 0) here[AnimalState.species[i]]++;
     for (const i of Plant.getAllActive()) here[FAUNA.length + PlantState.species[i]]++;
     for (let k = 0; k < here.length; k++) {
       const plant = k - FAUNA.length;
       const lived = plant < 0 ? Start.animals[k] : Start.plants[plant];
       // The last one cannot go on by itself either, but a plant can.
-      if (after === 0 || lived === 0 || here[k] > (plant < 0 ? 1 : 0)) this.due[k] = 0;
-      else if (this.due[k] === 0) this.due[k] = year + after * (0.7 + rng() * 0.6);
+      if (after === 0 || lived === 0 || here[k] > (plant < 0 ? 1 : 0)) due[k] = 0;
+      else if (due[k] === 0) due[k] = year + after * (0.7 + rng() * 0.6);
       // A seed that came in the cold would be the last again.
-      else if (year >= this.due[k] && (plant < 0 || year % 1 < 0.3)) {
-        this.due[k] = 0;
+      else if (year >= due[k] && (plant < 0 || year % 1 < 0.3)) {
+        due[k] = 0;
         const came = plant < 0 ? land(k) : patch({ species: plant, many: SEEDS, homely: false }, [0, 0], 0);
         if (came > 0) Census.came.add(came);
       }
