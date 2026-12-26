@@ -1,7 +1,7 @@
 // fog.js: the fog of war. What a side has never seen is dark, what it has seen before is dim and shows no enemy that moves, and
 // round its own people it is clear. The director counts it a few times a second on the scouts' cells (scouts.js: soldiers and
-// tanks mark where they are anyway), each enemy hides itself by it as it thinks, and the page draws it over the field and the
-// map: a picture of a pixel a cell, blurred, so its edge is soft at any zoom.
+// tanks mark where they are anyway), each enemy hides itself by it as it thinks, and the page paints it, a pixel a cell, for the
+// map and for a layer of the engine's over the world (shaders/fog.frag), which softens it at any zoom and never trails the view.
 
 import { CELLS, COLUMNS, ROWS, SCOUT_CELL, Watch, cellOf } from './scouts.js';
 import { BUILDINGS } from './buildings.js';
@@ -9,7 +9,7 @@ import { WORLD_H, WORLD_W } from './params.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING } from './units.js';
 
-const { Camera, SharedResource, SpriteRenderer, Transform } = WEED;
+const { Camera, Layer, SharedResource, SpriteRenderer, Transform } = WEED;
 
 const DARK = 0;
 const DIM = 1;
@@ -25,8 +25,24 @@ export class Fog extends SharedResource {
     /** 1: there is fog. And whose eyes the page looks through. */
     on: { type: Uint8Array, length: 1 },
     mine: { type: Uint8Array, length: 1 },
+    /** The layer's picture, rgba: how dark each cell is. */
+    shade: { type: Uint8Array, length: CELLS * 4 },
   };
 }
+
+const SHADERS = '/demos/warScene/shaders/';
+export const fogLayers = {
+  fog: {
+    zIndex: 5.2, // over the world, its lights and its fires
+    shader: {
+      fragment: { webgl: `${SHADERS}fog.frag`, webgpu: `${SHADERS}fog.wgsl` },
+      cache: false,
+      worldRect: { width: WORLD_W, height: WORLD_H },
+      textures: [{ name: 'shade', format: 'rgba8unorm', size: { width: COLUMNS, height: ROWS } }],
+      uniforms: { uCell: { value: SCOUT_CELL, type: 'f32' } },
+    },
+  },
+};
 
 /** Whether `side` sees (x, y) now. */
 export const sees = (side, x, y) => Fog.on[0] === 0 || Fog.seen[side * CELLS + cellOf(x, y)] === CLEAR;
@@ -84,7 +100,7 @@ export function lookRound(marks, most) {
 
 const SHADES = [1, 0.5, 0];
 
-/** The page's picture of it. */
+/** The page's picture of it, for the map and for the layer. */
 export class FogPicture {
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -100,6 +116,13 @@ export class FogPicture {
   reset() {
     this.shade.fill(1);
     this.at = 0;
+    if (Fog.on[0] === 0) this.show();
+  }
+
+  /** The layer shows what there is, or nothing. */
+  show() {
+    if (Fog.on[0] === 0) Fog.shade.fill(0);
+    Layer.get('fog').updateTexture('shade', Fog.shade);
   }
 
   /** Eases to what is seen now, and blurs it. A few dozen times a second. */
@@ -123,19 +146,11 @@ export class FogPicture {
         image.data[p] = 9;
         image.data[p + 1] = 12;
         image.data[p + 2] = 17;
-        image.data[p + 3] = (soft[here + c] * 0.5 + (soft[up + c] + soft[down + c]) * 0.25) * 255;
+        image.data[p + 3] = Fog.shade[p] = (soft[here + c] * 0.5 + (soft[up + c] + soft[down + c]) * 0.25) * 255;
       }
     }
     this.context.putImageData(image, 0, 0);
-  }
-
-  /** Over the whole of a w x h picture of the view. */
-  draw(context, w, h) {
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
-    const x = Camera.minX / SCOUT_CELL;
-    const y = Camera.minY / SCOUT_CELL;
-    context.drawImage(this.canvas, x, y, (Camera.maxX - Camera.minX) / SCOUT_CELL, (Camera.maxY - Camera.minY) / SCOUT_CELL, 0, 0, w, h);
+    this.show();
   }
 
   drawMap(context, w, h) {

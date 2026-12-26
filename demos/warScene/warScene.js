@@ -1,7 +1,7 @@
 // warScene.js: Red Harvest, a real-time war on the pampas: red against blue, thousands a side, with bases, fields to harvest
 // and eight-wheeled tanks. See README.md.
 
-import { bigBlastLayers, bigBlastTextures } from '../bigBlastScene/bigBlast.js';
+import { bigBlastLayers, bigBlastTextures, blastInto } from '../bigBlastScene/bigBlast.js';
 import { goreLayers } from '../lpcBlastScene/gore.js';
 import { mistLayers, mistTextures } from '../mistyFieldScene/mist.js';
 import { Crops, MAX_DECORATIONS } from '../survivorsScene/crops.js';
@@ -15,10 +15,10 @@ import { BUILDINGS, POWERS, building } from './buildings.js';
 import { Commander, slots } from './commander.js';
 import { Controls } from './controls.js';
 import { Director } from './director.js';
-import { Fog } from './fog.js';
+import { Fog, fogLayers } from './fog.js';
 import { Hud, PAGES } from './hud.js';
 import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } from './map.js';
-import { RINGS, Ring } from './marks.js';
+import { BARS, Bar, RINGS, Ring, SIGNS, Sign, markLayers, markTextures } from './marks.js';
 import { MISSIONS, Mission, clock, isOpen, keep, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
@@ -45,8 +45,14 @@ const ARMIES = [500, 2000, 5000, 10000, 20000, 50000];
 const MAPS = [[1, 'Small'], [2, 'Large'], [3, 'Huge']];
 /** What each side starts with: [food, wood, gold, oil]. */
 const PURSE = [800, 700, 500, 100];
-/** The misty field's, for its fires and fireflies, but the carpet of mist: the engine holds sixteen layers. */
+/**
+ * The misty field's, for its fires and fireflies, but the carpet of mist; and the blasts' fire and smoke in two of them, drawn
+ * alike: the engine holds sixteen layers.
+ */
 const { mistCarpet: _carpet, ...air } = mistLayers(0);
+blastInto({ fire: 'sparks', smoke: 'vapour' });
+const blasts = bigBlastLayers(48000);
+for (const name of ['sparks', 'vapour']) air[name].maxParticlesPerThread += blasts[name].maxParticlesPerThread;
 
 /** How near a base is looked at first: less on a small screen. */
 const nearZoom = () => Math.max(0.75, Math.min(1.25, 1.25 * Math.min(innerWidth / 1280, innerHeight / 720) ** 0.7));
@@ -90,9 +96,11 @@ export class WarScene extends Scene {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
       ...riverLayers,
       ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: 65536 }),
-      ...bigBlastLayers(48000),
+      ...blasts,
       ...air,
       ...effectLayers,
+      ...fogLayers,
+      ...markLayers,
     },
     lighting: {
       enabled: true,
@@ -140,6 +148,8 @@ export class WarScene extends Scene {
     [BlueScout, SCOUTS],
     [RedScout, SCOUTS],
     [Ring, RINGS],
+    [Bar, BARS],
+    [Sign, SIGNS],
   ];
 
   static assets = {
@@ -158,8 +168,7 @@ export class WarScene extends Scene {
       gold: `${IMG}gold.png`,
       bridge: `${IMG}bridge.png`,
       ripple: `${IMG}ripple.png`,
-      ring_man: `${IMG}ring_man.png`,
-      ring_steel: `${IMG}ring_steel.png`,
+      ...markTextures,
       ...Object.fromEntries(BUILDINGS.flatMap(({ key }) => SIDE_NAMES.map((side) => [`${key}_${side}`, `${IMG}${key}_${side}.png`]))),
     },
     LpcCharacters: armyAssets,
@@ -258,7 +267,8 @@ export class WarScene extends Scene {
   reset() {
     this.controls.clear();
     this.controls.reset();
-    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Shot, Fire, Ring]) Class.despawnAll();
+    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    this.hud?.marks.reset();
     if (this._began > 0) restock();
     for (const box of [War.stock, War.earned]) for (let k = 0; k < 2 * GOODS.length; k++) box.store(0, k);
     for (const box of [War.lostMen, War.lostSteel, War.lostBase, War.alarm]) for (let k = 0; k < 2; k++) box.store(0, k);

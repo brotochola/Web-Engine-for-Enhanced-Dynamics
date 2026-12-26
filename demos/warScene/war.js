@@ -28,6 +28,8 @@ export class War extends SharedResource {
     /** Soldiers and vehicles each side lost. */
     /** Who is inside each vehicle of the pool. */
     seats: { type: Int32Array, length: MOST_VEHICLES, atomic: true },
+    /** What the page has its eyes on (marks.js): the soldier under the pointer, whether few are selected, the building, whose side. */
+    eyes: { type: Int32Array, length: 4 },
     lostMen: { type: Int32Array, length: 2, atomic: true },
     lostSteel: { type: Int32Array, length: 2, atomic: true },
     lostBase: { type: Int32Array, length: 2, atomic: true },

@@ -1,6 +1,7 @@
 // hud.js: what the page draws over the war: the goods, the side bar (the map, what can be built and trained, the sky's powers),
-// what is selected, and the screens that stop the game; and, on a canvas over the field, the health bars, the selection's box
-// and the marks of the orders. Everything is sized in em and the root's font follows the window, so it fits any screen.
+// what is selected, the selection's box, and the screens that stop the game. All of it is HTML; what belongs to the world (the
+// health bars, the marks of the orders) is the engine's (marks.js). Everything is sized in em and the root's font follows the
+// window, so it fits any screen.
 
 import { el } from '../survivorsScene/hud.js';
 import { ROLL } from './aim.js';
@@ -10,6 +11,7 @@ import { TRAINED } from './commander.js';
 import { carries } from './controls.js';
 import { Fog, FogPicture, shown } from './fog.js';
 import { drawLand } from './map.js';
+import { Marks } from './marks.js';
 import { SIDE_NAMES, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { Unit } from './unit.js';
@@ -40,7 +42,9 @@ const CSS = `
   font-family: 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; color: #e9eef2; text-shadow: 0 .07em 0 #06090d; line-height: 1.15; }
 .rh.red { --team: #ff5140; --deep: #4a1614; }
 .rh [hidden] { display: none !important; }
-.rh canvas.over { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.rh-box { position: absolute; left: 0; top: 0; border: 1.5px solid #8dff7a; background: #8dff7a1c; }
+.rh-far { position: absolute; left: 0; top: 0; width: 1.5em; height: 1.7em; margin: -.85em 0 0 -.75em; background: #05080c; clip-path: polygon(100% 50%, 0 0, 26% 50%, 0 100%); }
+.rh-far::before { content: ''; position: absolute; inset: 0; background: #ffd24a; clip-path: polygon(88% 50%, 12% 14%, 34% 50%, 12% 86%); }
 .rh button { font: inherit; color: inherit; text-shadow: inherit; cursor: pointer; pointer-events: auto; background: linear-gradient(#39424c, #232a32); border: .1em solid #0a0e13; box-shadow: inset 0 .1em 0 #5a6672; border-radius: .2em; padding: .45em .8em; touch-action: manipulation; }
 .rh button:hover { filter: brightness(1.2); } .rh button:focus-visible { outline: .12em solid #ffd24a; }
 .rh-top { position: absolute; left: .5em; top: .5em; display: flex; gap: .35em; align-items: stretch; font-variant-numeric: tabular-nums; }
@@ -95,22 +99,6 @@ const CSS = `
 
 const goodPicture = (good) => `${IMG}good_${GOODS[good]}.png`;
 
-/** Gold stripes: one that has fought a lot. */
-function chevrons(context, x, y, rank, size) {
-  for (let k = 0; k < rank; k++) {
-    const up = y - k * 4 * size;
-    for (const [color, wide] of [['#05080c', 4 * size], ['#ffd24a', 2 * size]]) {
-      context.strokeStyle = color;
-      context.lineWidth = wide;
-      context.beginPath();
-      context.moveTo(x - 4 * size, up);
-      context.lineTo(x, up - 3.5 * size);
-      context.lineTo(x + 4 * size, up);
-      context.stroke();
-    }
-  }
-}
-
 export class Hud {
   /** `act`: what its buttons do (warScene.js). */
   constructor(act) {
@@ -119,7 +107,9 @@ export class Hud {
     this.page = 0;
     this.root = el('div', 'rh');
     this.root.append(el('style', '', CSS));
-    this.over = el('canvas', 'over');
+    this.box = el('div', 'rh-box');
+    this.box.hidden = true;
+    this.far = [];
     this.ghost = el('img', 'rh-ghost');
     // The goods and the clock.
     this.top = el('div', 'rh-top');
@@ -175,14 +165,14 @@ export class Hud {
     this.goalBox = el('div', 'rh-goals');
     this.sayBox = el('div', 'rh-say');
     this.screen = el('div', 'rh-screen');
-    this.root.append(this.over, this.ghost, this.top, this.groups, this.goalBox, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
+    this.root.append(this.box, this.ghost, this.top, this.groups, this.goalBox, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
     this.screen.hidden = this.tip.hidden = this.ghost.hidden = this.goalBox.hidden = true;
     /** No base to show in the bar: a battle, or a mission without one. */
     this.bare = false;
     this.places = [];
     document.body.append(this.root);
     this.shown = new Map();
-    this.marks = [];
+    this.marks = new Marks();
     this.pings = [];
     this.fog = new FogPicture();
     this.fogAt = 0;
@@ -195,10 +185,6 @@ export class Hud {
       const scale = Math.max(0.62, Math.min(3, Math.min(innerWidth / BASE_W, innerHeight / BASE_H)));
       this.em = 16 * scale;
       this.root.style.fontSize = `${this.em}px`;
-      const dense = Math.min(2, devicePixelRatio || 1);
-      this.dense = dense;
-      this.over.width = Math.round(innerWidth * dense);
-      this.over.height = Math.round(innerHeight * dense);
     };
     addEventListener('resize', this.fit);
     this.fit();
@@ -320,8 +306,10 @@ export class Hud {
       : `${number(men)} men, ${steel} ${steel === 1 ? 'tank' : 'tanks'}`, (v) => { this.info.innerHTML = v; });
     this.set('speed', speed, (v) => { this.speed.textContent = `${v}x`; });
     const bar = document.querySelector('.debug-ui-header')?.offsetHeight ?? 0;
-    this.set('bar', bar, (v) => this.root.style.setProperty('--bar', `${v}px`));
-    this.topPx = bar;
+    this.set('bar', bar, (v) => {
+      this.root.style.setProperty('--bar', `${v}px`);
+      this.topPx = v;
+    });
     if (this.bare) return;
     for (let good = 0; good < GOODS.length; good++) this.set(`good${good}`, head.stock(good), (v) => { this.goods[good].lastChild.textContent = number(v); });
     const made = War.power[side * 2];
@@ -451,176 +439,47 @@ export class Hud {
 
   /** A mark where an order went: 'go', 'hunt', 'attack' or 'gather'. */
   mark(x, y, kind) {
-    this.marks.push({ x, y, kind, at: performance.now() });
-    if (this.marks.length > 12) this.marks.shift();
+    this.marks.ping(x, y, kind);
   }
 
-  /** `scene`: { units, building, box, hover, side } */
+  /** `scene`: { units, building, box, hover, side, places } */
   draw({ units, building, box, hover, side, places }) {
-    const context = this.over.getContext('2d');
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, this.over.width, this.over.height);
-    context.setTransform(this.dense, 0, 0, this.dense, 0, -(this.topPx ?? 0) * this.dense);
-    const zoom = this.place(0, 0).zoom;
     const now = performance.now();
-    if (Fog.on[0] === 1) {
-      if (now - this.fogAt > 33) {
-        this.fog.update(now - this.fogAt);
-        this.fogAt = now;
-      }
-      this.fog.draw(context, innerWidth, innerHeight);
+    if (Fog.on[0] === 1 && now - this.fogAt > 33) {
+      this.fog.update(now - this.fogAt);
+      this.fogAt = now;
     }
-    const known = (i) => Unit.side[i] === side || shown(Transform.x[i], Transform.y[i]);
-    const bar = (i, wide, up) => {
-      const at = this.place(Transform.x[i], Transform.y[i]);
-      if (at.x < -60 || at.y < -60 || at.x > innerWidth + 60 || at.y > innerHeight + 160) return;
-      const w = wide * zoom;
-      const share = Math.max(0, Unit.health[i] / Unit.full[i]);
-      const x = Math.round(at.x - w / 2);
-      const y = Math.round(at.y - up * zoom);
-      const h = Math.max(3, Math.min(6, 4 * zoom));
-      context.fillStyle = '#05080cd0';
-      context.fillRect(x - 1, y - 1, w + 2, h + 2);
-      context.fillStyle = share > 0.6 ? '#6fe85a' : share > 0.3 ? '#ffd23a' : '#ff4a3a';
-      context.fillRect(x, y, w * share, h);
-      // Its rank, and who is inside.
-      const rank = Unit.rank[i];
-      if (rank > 0 && zoom > 0.5) chevrons(context, x + w + 6, y + h, rank, Math.min(1.5, Math.max(0.8, zoom)));
-      const inside = Unit.kind[i] >= FIRST_VEHICLE && Unit.kind[i] < FIRST_BUILDING ? seated(i) : 0;
-      for (let k = 0; k < inside; k++) {
-        context.fillStyle = '#05080cd0';
-        context.fillRect(x + (k % 12) * 5 - 1, y - 7, 5, 5);
-        context.fillStyle = '#7fd0ff';
-        context.fillRect(x + (k % 12) * 5, y - 6, 3, 3);
-      }
-    };
-    const barOf = (i) => {
-      const kind = Unit.kind[i];
-      if (kind >= FIRST_BUILDING) {
-        const b = BUILDINGS[kind - FIRST_BUILDING];
-        bar(i, Math.max(50, b.wide * 0.8), (b.size[1] - b.rise) * b.scale + 8);
-      } else if (kind >= FIRST_VEHICLE) bar(i, 46, 56);
-      else bar(i, 16, 36);
-    };
-    for (const i of ROLL.vehicles.getAllActive()) if (Unit.alive[i] === 1 && (Unit.chosen[i] === 1 || Unit.health[i] < Unit.full[i] || Unit.rank[i] > 0) && known(i)) barOf(i);
-    for (const i of ROLL.buildings.getAllActive()) if (Unit.alive[i] === 1 && (i === building || Unit.health[i] < Unit.full[i]) && known(i)) barOf(i);
-    if (units.length <= 90) for (const i of units) if (Unit.alive[i] === 1 && Unit.kind[i] < FIRST_VEHICLE) barOf(i);
-    if (hover >= 0 && Unit.alive[hover] === 1 && Unit.kind[hover] < FIRST_VEHICLE) barOf(hover);
-    if (building >= 0 && Unit.alive[building] === 1) this.drawCorners(context, building, zoom, side);
-    context.lineWidth = 2;
-    for (let k = this.marks.length - 1; k >= 0; k--) {
-      const mark = this.marks[k];
-      const age = (now - mark.at) / 520;
-      if (age >= 1) {
-        this.marks.splice(k, 1);
-        continue;
-      }
-      const at = this.place(mark.x, mark.y);
-      const r = (26 - 20 * age) * Math.max(0.7, zoom);
-      context.strokeStyle = { go: '#8dff7a', hunt: '#ff9a3a', attack: '#ff4a3a', gather: '#ffe06a' }[mark.kind];
-      context.globalAlpha = 1 - age * age;
-      context.beginPath();
-      context.ellipse(at.x, at.y, r, r * 0.72, 0, 0, 7);
-      context.stroke();
-      context.beginPath();
-      context.ellipse(at.x, at.y, r * 0.4, r * 0.29, 0, 0, 7);
-      context.stroke();
-      context.globalAlpha = 1;
+    this.marks.update({ units, building, hover, side, places });
+    while (this.far.length < places.length) {
+      const arrow = el('div', 'rh-far');
+      this.far.push(arrow);
+      this.root.prepend(arrow);
     }
-    for (const at of places) this.drawPlace(context, at, now);
-    if (box) {
-      const x = Math.min(box.x0, box.x1);
-      const y = Math.min(box.y0, box.y1);
-      context.fillStyle = '#8dff7a1c';
-      context.strokeStyle = '#8dff7a';
-      context.lineWidth = 1.5;
-      context.fillRect(x, y, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
-      context.strokeRect(x, y, Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0));
-    }
+    this.far.forEach((arrow, k) => this.pointFar(arrow, places[k], now));
+    this.box.hidden = !box;
+    if (!box) return;
+    this.box.style.transform = `translate(${Math.min(box.x0, box.x1)}px, ${Math.min(box.y0, box.y1) - (this.topPx ?? 0)}px)`;
+    this.box.style.width = `${Math.abs(box.x1 - box.x0)}px`;
+    this.box.style.height = `${Math.abs(box.y1 - box.y0)}px`;
   }
 
-  /** Where a goal is: an arrow over it, or at the edge of the view towards it. */
-  drawPlace(context, { x, y }, now) {
-    const at = this.place(x, y);
-    const em = this.em;
+  /** A goal out of the view: an arrow at the edge, towards it. */
+  pointFar(arrow, place, now) {
+    const at = place ? this.place(place.x, place.y) : null;
+    const { em } = this;
     const right = innerWidth - (this.bare ? 2 : 17.4) * em;
     const [left, top, bottom] = [2 * em, (this.topPx ?? 0) + 2.6 * em, innerHeight - 2.6 * em];
-    const inside = at.x > left && at.x < right && at.y > top && at.y < bottom;
+    // In the view it has its own over it (marks.js).
+    arrow.hidden = at === null || (at.x > left && at.x < right && at.y > top && at.y < bottom);
+    if (arrow.hidden) return;
     const swing = Math.sin(now * 0.006);
-    let angle = Math.PI / 2;
-    let px = at.x;
-    let py = at.y - 34 - 6 * swing;
-    if (inside) {
-      const r = 24 * Math.max(0.6, at.zoom) * (1 + ((now * 0.0011) % 1) * 0.9);
-      context.globalAlpha = 1 - ((now * 0.0011) % 1);
-      context.strokeStyle = '#ffd24a';
-      context.lineWidth = 3;
-      context.beginPath();
-      context.ellipse(at.x, at.y, r, r * 0.7, 0, 0, 7);
-      context.stroke();
-      context.globalAlpha = 1;
-    } else {
-      const cx = (left + right) / 2;
-      const cy = (top + bottom) / 2;
-      const dx = at.x - cx;
-      const dy = at.y - cy;
-      const k = Math.min(Math.abs((right - left) / 2 / (dx || 1e-6)), Math.abs((bottom - top) / 2 / (dy || 1e-6)));
-      angle = Math.atan2(dy, dx);
-      px = cx + dx * k + Math.cos(angle) * 5 * swing;
-      py = cy + dy * k + Math.sin(angle) * 5 * swing;
-    }
-    context.save();
-    context.translate(px, py);
-    context.rotate(angle);
-    context.scale(em / 16, em / 16);
-    context.beginPath();
-    context.moveTo(15, 0);
-    context.lineTo(-7, -13);
-    context.lineTo(-2, 0);
-    context.lineTo(-7, 13);
-    context.closePath();
-    context.lineWidth = 5;
-    context.strokeStyle = '#05080c';
-    context.stroke();
-    context.fillStyle = '#ffd24a';
-    context.fill();
-    context.restore();
-  }
-
-  drawCorners(context, i, zoom) {
-    const b = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
-    const at = this.place(Transform.x[i], Transform.y[i]);
-    const w = b.wide * 0.56 * zoom;
-    const h = b.deep * 0.72 * zoom;
-    const n = 12;
-    context.strokeStyle = '#ffffff';
-    context.lineWidth = 2;
-    context.beginPath();
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const x = at.x + sx * w;
-      const y = at.y + sy * h;
-      context.moveTo(x - sx * n, y);
-      context.lineTo(x, y);
-      context.lineTo(x, y - sy * n);
-    }
-    context.stroke();
-    if (!['hq', 'barracks', 'factory'].includes(b.key)) return;
-    const to = this.place(BaseState.rallyX[i], BaseState.rallyY[i]);
-    context.setLineDash([7, 6]);
-    context.strokeStyle = '#ffffffb0';
-    context.beginPath();
-    context.moveTo(at.x, at.y + h);
-    context.lineTo(to.x, to.y);
-    context.stroke();
-    context.setLineDash([]);
-    context.fillStyle = this.side === 0 ? '#4c86ff' : '#ff5140';
-    context.beginPath();
-    context.moveTo(to.x, to.y);
-    context.lineTo(to.x, to.y - 24);
-    context.lineTo(to.x + 16, to.y - 18);
-    context.lineTo(to.x, to.y - 12);
-    context.fill();
-    context.stroke();
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    const dx = at.x - cx;
+    const dy = at.y - cy;
+    const k = Math.min(Math.abs((right - left) / 2 / (dx || 1e-6)), Math.abs((bottom - top) / 2 / (dy || 1e-6)));
+    const angle = Math.atan2(dy, dx);
+    arrow.style.transform = `translate(${cx + dx * k + Math.cos(angle) * 5 * swing}px, ${cy + dy * k + Math.sin(angle) * 5 * swing - (this.topPx ?? 0)}px) rotate(${angle}rad)`;
   }
 
   /** The picture of building `b` where it would stand; -1 hides it. */

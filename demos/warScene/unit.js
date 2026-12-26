@@ -66,6 +66,8 @@ export class Unit extends Component {
     kickY: Float32Array,
     cause: Uint8Array,
     flashMs: Float32Array,
+    /** 1: it has a health bar over it (marks.js). */
+    bars: Uint8Array,
     /** How far from its middle it is hit, px. */
     radius: Float32Array,
   };
