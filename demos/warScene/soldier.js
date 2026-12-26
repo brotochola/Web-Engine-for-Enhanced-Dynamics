@@ -13,6 +13,7 @@ import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot } from './arms.js';
 import { BLUE, RED, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { Building } from './base.js';
 import { isFree, wayTo } from './nav.js';
+import { RIPPLE, wetAt } from './river.js';
 import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, isEnemy, listen } from './unit.js';
 import { ARM, ARMOR, FOOD, GOLD, GOODS, SOLDIERS, WOOD, WORKER } from './units.js';
@@ -67,6 +68,8 @@ const DYING_MS = 1500;
 const GRAVITY = 720;
 const GIB_KICK = 330;
 /** The share of the dead that come apart, by CAUSE; how many a frame on each worker. */
+/** Of its pace, in water. */
+const WADES = 0.62;
 const TORN = [0.08, 0, 0, 0.3, 1];
 const GIBS_PER_FRAME = 7;
 const LOAD = 30;
@@ -95,6 +98,7 @@ export class Man extends Component {
     /** A worker's: 0 to the node, 1 at it, 2 to a depot; the node it holds; the depot; what it carries. */
     phase: Uint8Array,
     node: Int32Array,
+    wet: Uint8Array, // it wades
     depot: Int32Array,
     load: Uint8Array,
     good: Uint8Array,
@@ -174,7 +178,7 @@ class Soldier extends GameObject {
     const s = ms * 0.001;
     const go = playing();
     gibs = 0;
-    const { act, sinceMs, fights, vx, vy, wayX, wayY, coolMs } = Man;
+    const { act, wet, sinceMs, fights, vx, vy, wayX, wayY, coolMs } = Man;
     const { alive, flashMs, health, kickX, kickY, kind, ask, done } = Unit;
     const { x: X, y: Y } = Transform;
     const { separationX, separationY, separationCount } = NeighborAggregates;
@@ -235,7 +239,7 @@ class Soldier extends GameObject {
       }
       let pace = 0;
       if (walks) {
-        pace = SPEEDS[kind[i]];
+        pace = SPEEDS[kind[i]] * (wet[i] === 1 ? WADES : 1);
         const round = separationCount[i];
         if (round > ROOM) pace *= round >= FULL ? 0.3 : 1 - (0.7 * (round - ROOM)) / (FULL - ROOM);
       }
@@ -299,6 +303,13 @@ function think(i, ms) {
   const kind = Unit.kind[i];
   const x = Transform.x[i];
   const y = Transform.y[i];
+/** Through the water it goes slower, and leaves rings. */
+function wade(i, x, y) {
+  const wet = wetAt(x, y) > 0 ? 1 : 0;
+  Man.wet[i] = wet;
+  if (wet === 1 && rng() < (Man.wayX[i] !== 0 || Man.wayY[i] !== 0 ? 0.55 : 0.1) && watched(x, y)) ParticleEmitter.emitPreset(RIPPLE, x, y, 0, 1);
+}
+
   const side = Unit.side[i];
   mark(side, x, y);
   veil(i, side, x, y);
@@ -307,6 +318,7 @@ function think(i, ms) {
     return;
   }
   const order = Unit.order[i];
+  wade(i, x, y);
   const { weapon } = SOLDIERS[kind];
   let target = Unit.target[i];
   if (!weapon || order === ORDER.MOVE) target = -1;

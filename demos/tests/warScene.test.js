@@ -11,6 +11,7 @@ import { decodeLpc } from '../../src/core/lpcFile.js';
 const { FIELDS, GOLD_SPOTS, OIL_SPOTS, POOLS, STARTS, layOut } = await import('../warScene/map.js');
 const { ARMORS, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, OIL, SOLDIERS, VEHICLES, VERSUS, WOOD } = await import('../warScene/units.js');
 const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
+const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MOST_NODES } = await import('../warScene/war.js');
 const { WORLD_H, WORLD_W } = await import('../warScene/params.js');
 const { TRAINED, slots } = await import('../warScene/commander.js');
@@ -44,6 +45,23 @@ test('nothing solid stands where the bases begin, and every field has its plant'
     for (const thing of [...trees, ...props]) assert.ok((thing.x - x) ** 2 + (thing.y - y) ** 2 > 240 ** 2, `${thing.x}, ${thing.y}`);
   }
   for (const { plant } of FIELDS) assert.ok(PLANTS[plant], plant);
+});
+
+test('the river is the same turned round, lies between the bases, and has nothing in it', () => {
+  for (let y = 100; y < WORLD_H - 100; y += 170) {
+    let wet = 0;
+    for (let x = 100; x < WORLD_W - 100; x += 40) {
+      if (byRiver(x, y)) wet++;
+      // On the very edge a line of points is not the same to the last px.
+      if (byRiver(x, y, -4)) assert.ok(byRiver(WORLD_W - x, WORLD_H - y), `${x}, ${y}`);
+    }
+    assert.ok(wet > 0, `a gap at ${y}`);
+  }
+  assert.ok(onBlueBank(STARTS[0].x, STARTS[0].y) && !onBlueBank(STARTS[1].x, STARTS[1].y));
+  assert.ok(CROSSINGS.length >= 3 && CROSSINGS.every(({ x, y }) => CROSSINGS.some((c) => Math.abs(c.x - (WORLD_W - x)) + Math.abs(c.y - (WORLD_H - y)) < 60)));
+  assert.ok(byRiver(CROSSINGS[0].x, CROSSINGS[0].y) && !byRiver(CROSSINGS[0].x + BRIDGE.long / 2, CROSSINGS[0].y));
+  const { nodes, trees, props } = layOut();
+  for (const thing of [...nodes, ...trees, ...props]) assert.ok(!byRiver(thing.x, thing.y), `${thing.x}, ${thing.y}`);
 });
 
 test('whatever is needed can be built, with no circle', () => {

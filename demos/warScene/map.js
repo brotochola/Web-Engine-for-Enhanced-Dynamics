@@ -6,6 +6,7 @@ import { OBJECTS, OBJECT_SCALE } from '../img/objetos/index.js';
 import { CROP, Crops, PLANTS } from '../survivorsScene/crops.js';
 import { Prop, Tree, seeded } from '../survivorsScene/farm.js';
 import { TREE_KINDS } from '../survivorsScene/treeKinds.js';
+import { BRIDGE, BRIDGES, Bank, Bridge, byRiver, digRiver, fords, onBlueBank, riverLine } from './river.js';
 import { FIRST_H, FIRST_W, FLOOR_Y, MOST_PLANTS, SEED, SIZE, TREES, TUFTS, WORLD_H, WORLD_W } from './params.js';
 import { MOST_NODES, Nodes } from './war.js';
 import { FOOD, GOLD, OIL, WOOD } from './units.js';
@@ -22,7 +23,7 @@ const low = (places) => places.map(([x, y, ...rest]) => [x, y + DOWN, ...rest]);
 const HOME = [860, 3960 + DOWN];
 export const STARTS = Object.freeze([HOME, turned(...HOME)].map(([x, y]) => Object.freeze({ x, y })));
 
-/** Blue's half: what grows there, its middle, width and depth, px. The middle field is everyone's. */
+/** Blue's half: what grows there, its middle, width and depth, px. The last is by the bridge, for whoever holds it. */
 const HALF_FIELDS = [
   { plant: 'corn', x: 1530, y: 4270, w: 560, h: 330 },
   { plant: 'wheat', x: 560, y: 3390, w: 540, h: 300 },
@@ -31,6 +32,7 @@ const HALF_FIELDS = [
   { plant: 'dryCorn', x: 560, y: 2440, w: 480, h: 330 },
   { plant: 'corn', x: 1650, y: 2660, w: 560, h: 300 },
 ].map((f) => ({ ...f, y: f.y + DOWN }));
+HALF_FIELDS.push({ plant: 'wheat', x: WORLD_W / 2 - 600, y: WORLD_H / 2 - 60, w: 420, h: 300 });
 
 const HALF_GOLD = low([[1330, 3660], [330, 3860], [2360, 3060], [1050, 1800], [3050, 3420]]);
 const HALF_OIL = low([[1130, 4480], [380, 4420], [2130, 3960], [900, 2830], [2900, 2800]]);
@@ -48,7 +50,7 @@ function settleBeyond() {
       const x = 300 + random() * (WORLD_W - 600);
       const y = 300 + random() * (WORLD_H - 600);
       // Below the line from corner to corner, and out of the first world's own.
-      if (x / WORLD_W + 1 - y / WORLD_H > 0.96 || (x < FIRST_W * 0.56 && y > DOWN + 1500)) continue;
+      if (x / WORLD_W + 1 - y / WORLD_H > 0.96 || byRiver(x, y, room * 0.8) || !onBlueBank(x, y) || (x < FIRST_W * 0.56 && y > DOWN + 1500)) continue;
       if (taken.some((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < (t.room + room) ** 2)) continue;
       taken.push({ x, y, room });
       return [Math.round(x), Math.round(y)];
@@ -74,7 +76,6 @@ export const FIELDS = Object.freeze([
     const [x, y] = turned(f.x, f.y);
     return { ...f, x, y };
   }),
-  { plant: 'wheat', x: WORLD_W / 2, y: WORLD_H / 2, w: 760, h: 380 },
 ]);
 const inField = (x, y, margin = 0) => FIELDS.some((f) => Math.abs(x - f.x) < f.w / 2 + margin && Math.abs(y - f.y) < f.h / 2 + margin);
 
@@ -83,15 +84,20 @@ export const OIL_SPOTS = Object.freeze([...HALF_OIL, ...HALF_OIL.map((p) => turn
 
 /** The roads: from base to base, and out to the far fields. */
 const ROADS = (() => {
-  const way = low([[860, 4090], [1230, 3950], [1700, 3880], [2300, 3420], [2500, 2700], [2640, 2780]]);
-  // On to the middle, with a bend or two when it is far.
+  const way = low([[860, 4090], [1230, 3950], [1700, 3880], [2300, 3420], [2500, 2820]]);
+  // On to the bridge, with a bend or two when it is far, and straight over it.
   const [fromX, fromY] = way[way.length - 1];
+  const [toX, toY] = [WORLD_W / 2 - 330, WORLD_H / 2 + 60];
   for (let k = 1; k < SIZE * 2 - 1; k++) {
     const t = k / (SIZE * 2 - 1);
-    way.push([fromX + (WORLD_W / 2 - fromX) * t, fromY + (WORLD_H / 2 - fromY) * t + (k % 2 ? 170 : -170)]);
+    way.push([fromX + (toX - fromX) * t, fromY + (toY - fromY) * t + (k % 2 ? 170 : -170)]);
   }
+  way.push([toX, toY], [WORLD_W / 2 - 170, WORLD_H / 2]);
+  // And a track to the ford down the river.
+  const [ford] = fords();
+  const track = [[2300, 3420 + DOWN], ...(SIZE === 1 ? [[2700, 3640], [3150, 3620]] : []), [ford.x - 260, ford.y + 40], [ford.x + 240, ford.y - 20]];
   const side = low([[860, 3860], [900, 3300], [1000, 2600], [760, 2000]]);
-  return [[...way, ...way.map((p) => turned(...p)).reverse()], side, side.map((p) => turned(...p))];
+  return [[...way, ...way.map((p) => turned(...p)).reverse()], side, side.map((p) => turned(...p)), track, track.map((p) => turned(...p))];
 })();
 
 const LARGER = SIZE ** 2;
@@ -117,7 +123,7 @@ export function layOut(random = seeded(SEED)) {
   const litter = [];
   const taken = [];
   const take = (x, y, r) => taken.push({ x, y, r });
-  const free = (x, y, r) => taken.every((t) => (t.x - x) ** 2 + ((t.y - y) / FLOOR_Y) ** 2 > (t.r + r) ** 2);
+  const free = (x, y, r) => !byRiver(x, y, r + 14) && taken.every((t) => (t.x - x) ** 2 + ((t.y - y) / FLOOR_Y) ** 2 > (t.r + r) ** 2);
   const onRoad = (x, y, r) => ROADS.some((road) => offRoad(road, x, y) < r);
   /** Puts a thing on both halves. */
   const both = (x, y, put) => {
@@ -192,7 +198,10 @@ export function layOut(random = seeded(SEED)) {
   scatter(26 * LARGER, 10, (x, y) => litter.push({ name: RUBBISH[Math.floor(random() * RUBBISH.length)], x, y, flipped: random() < 0.5 }));
   // The woods round the world: nobody fells those.
   const edge = [];
-  const rim = (x, y) => edge.push({ kind: Math.floor(random() * TREE_KINDS.length), x, y, flipped: random() < 0.5 ? 1 : 0, scale: 0.74 + random() * 0.3 });
+  const rim = (x, y) => {
+    const one = { kind: Math.floor(random() * TREE_KINDS.length), x, y, flipped: random() < 0.5 ? 1 : 0, scale: 0.74 + random() * 0.3 };
+    if (!byRiver(x, y, 14)) edge.push(one);
+  };
   for (let x = 40; x < WORLD_W; x += 96) {
     rim(x + random() * 40, 44 + random() * 44);
     rim(x + random() * 40, WORLD_H - 8 - random() * 26);
@@ -269,12 +278,14 @@ function plantFields(random) {
 let plan = null;
 /** Everything solid that is not a building, for the navigation. */
 export function solidThings() {
-  return [...Tree.getAllActive(), ...Prop.getAllActive(), ...Deposit.getAllActive()];
+  return [...Tree.getAllActive(), ...Prop.getAllActive(), ...Deposit.getAllActive(), ...Bank.getAllActive()];
 }
 
 /** Spawns the land (on the page, as the scene starts). */
 export function buildMap() {
   plan = layOut();
+  digRiver();
+  for (const at of BRIDGES) Bridge.spawn(at);
   for (const config of plan.props) Prop.spawn(config);
   for (const { name, x, y, flipped } of plan.litter) {
     const object = OBJECTS[name];
@@ -341,7 +352,7 @@ function sowGrass() {
   for (let k = 0, tries = 0; k < TUFTS && tries < TUFTS * 3; tries++) {
     const x = random() * WORLD_W;
     const y = random() * WORLD_H;
-    if (inField(x, y, 4)) continue;
+    if (inField(x, y, 4) || byRiver(x, y, 6)) continue;
     const thick = Math.sin(x * 0.0041 + 1.3) * Math.sin(y * 0.0053 + 0.4) + Math.sin((x + y) * 0.0021);
     if (random() > 0.5 + thick * 0.42) continue;
     if (STARTS.some((s) => (x - s.x) ** 2 + ((y - s.y) / FLOOR_Y) ** 2 < 270 ** 2) && random() < 0.9) continue;
@@ -400,6 +411,10 @@ function groundStrokes() {
       }
     }
   }
+  // Trodden ground where all have to pass.
+  for (const { x, y } of BRIDGES) {
+    for (const to of [-1, 1]) for (let n = 0; n < 46; n++) stroke(SOFT, x + to * (BRIDGE.long / 2 + random() * 130), y + (random() - 0.5) * 190, 60 + random() * 70, 40 + random() * 40, random() < 0.5 ? 0x7c6440 : 0x5e4a2e, 0.34);
+  }
   for (const [x, y] of OIL_SPOTS) {
     for (let n = 0; n < 10; n++) stroke(SOFT, x + (random() - 0.5) * 70, y + (random() - 0.5) * 40, 50 + random() * 50, 30 + random() * 26, 0x14110e, 0.55);
     for (let n = 0; n < 5; n++) stroke(DISC, x + (random() - 0.5) * 62, y + (random() - 0.5) * 34, 14 + random() * 20, 8 + random() * 11, 0x0b0a0c, 0.9);
@@ -429,6 +444,13 @@ export function drawLand(context, scale) {
   context.fillStyle = '#4d5a30';
   context.fillRect(0, 0, WORLD_W * scale, WORLD_H * scale);
   context.lineCap = context.lineJoin = 'round';
+  context.strokeStyle = '#3f7f8c';
+  context.lineWidth = Math.max(2.5, 170 * scale);
+  context.beginPath();
+  for (const [x, y] of riverLine()) context.lineTo(x * scale, y * scale);
+  context.stroke();
+  context.fillStyle = '#a39a68';
+  for (const { x, y } of fords()) context.fillRect(x * scale - 5, y * scale - 4, 10, 8);
   context.strokeStyle = '#7c6440';
   context.lineWidth = Math.max(1.5, 60 * scale);
   for (const road of ROADS) {

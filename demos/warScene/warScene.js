@@ -26,6 +26,7 @@ import {
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
+import { BANKS, BRIDGES, Bank, Bridge, RiverBed, fillRiver, riverLayers } from './river.js';
 import { SCOUTS, Watch, postScouts } from './scouts.js';
 import { BlueScout, BlueSoldier, RedScout, RedSoldier, armyAssets } from './soldier.js';
 import { ORDER, Unit } from './unit.js';
@@ -43,6 +44,8 @@ const ARMIES = [500, 2000, 5000, 10000, 20000, 50000];
 const MAPS = [[1, 'Small map'], [2, 'Large map'], [3, 'Huge map']];
 /** What each side starts with: [food, wood, gold, oil]. */
 const PURSE = [800, 700, 500, 100];
+/** The misty field's, for its fires and fireflies, but the carpet of mist: the engine holds sixteen layers. */
+const { mistCarpet: _carpet, ...air } = mistLayers(0);
 
 const sound = (files, channel, volume, low = 0.92, high = 1.08) => ({ src: files, channel, volume, pitch: [low, high] });
 const own = (name) => `/demos/warScene/sounds/${name}.mp3`;
@@ -81,9 +84,10 @@ export class WarScene extends Scene {
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
+      ...riverLayers,
       ...goreLayers({ zIndex: 3.3, maxParticlesPerThread: 65536 }),
       ...bigBlastLayers(48000),
-      ...mistLayers(0),
+      ...air,
       ...effectLayers,
     },
     lighting: {
@@ -111,7 +115,7 @@ export class WarScene extends Scene {
     },
   };
 
-  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [Crops, Crops.schema]];
+  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Crops, Crops.schema]];
 
   static entities = [
     [Director, 1],
@@ -122,6 +126,8 @@ export class WarScene extends Scene {
     [Fire, 420],
     [Prop, POOLS.props],
     [Deposit, POOLS.deposits],
+    [Bank, BANKS],
+    [Bridge, BRIDGES.length],
     [Tree, POOLS.trees],
     [BlueSoldier, MEN_POOL],
     [RedSoldier, MEN_POOL],
@@ -144,6 +150,8 @@ export class WarScene extends Scene {
       blood: '/demos/img/blood.png',
       smoke: '/demos/img/smoke.png',
       gold: `${IMG}gold.png`,
+      bridge: `${IMG}bridge.png`,
+      ripple: `${IMG}ripple.png`,
       ring_man: `${IMG}ring_man.png`,
       ring_steel: `${IMG}ring_steel.png`,
       ...Object.fromEntries(BUILDINGS.flatMap(({ key }) => SIDE_NAMES.map((side) => [`${key}_${side}`, `${IMG}${key}_${side}.png`]))),
@@ -285,6 +293,7 @@ export class WarScene extends Scene {
     this.hud.fog.reset();
     this.rivals = [new Rival(this.heads[1 - side], level)];
     if (BOT || forever) this.rivals.push(new Rival(this.head, 1));
+    fillRiver(!battle);
     if (battle) this.drawUp(army, forever ? 240 : 560, forever ? 1000 : 1);
     else this.settle();
     War.phase[0] = PHASE.PLAYING;

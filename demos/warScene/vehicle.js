@@ -7,6 +7,7 @@ import { ROLL, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { isFree, wayTo } from './nav.js';
+import { SPLASH, wetAt } from './river.js';
 import { mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
@@ -38,6 +39,9 @@ export class Wheels extends Component {
     heading: Float32Array, // rad, where the hull points
     aim: Float32Array, // rad, where the turret does
     speed: Float32Array, // px/s now
+    wet: Uint8Array, // it wades
+    /** Counted up to let everybody out: who is inside sees it change. */
+    opens: Uint8Array,
     rolls: Float32Array, // the wheels' animation speed, as last set
     wayX: Float32Array,
     wayY: Float32Array,
@@ -155,6 +159,8 @@ function think(i) {
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   const { weapon } = is;
   const order = Unit.order[i];
+  Wheels.wet[i] = wetAt(x, y) > 0 ? 1 : 0;
+  if (Wheels.wet[i] === 1 && Wheels.speed[i] > 8 && watched(x, y)) ParticleEmitter.emitPreset(SPLASH, x, y, 0, 5);
   let target = Unit.target[i];
   const sight = weapon.range + (order === ORDER.GUARD || order === ORDER.HUNT ? 50 : 0);
   if (order === ORDER.ATTACK) {
@@ -260,7 +266,7 @@ function drive(i, s) {
     heading += off > turn ? turn : off < -turn ? -turn : off;
     Wheels.heading[i] = near0(heading);
     // It brakes for a sharp turn.
-    wants = is.speed * Math.max(0.12, Math.cos(Math.min(Math.abs(off), 1.5)));
+    wants = is.speed * (Wheels.wet[i] === 1 ? 0.68 : 1) * Math.max(0.12, Math.cos(Math.min(Math.abs(off), 1.5)));
     DirectionalSprite.setFacing(i, heading);
   }
   const speed = Wheels.speed[i] + (wants - Wheels.speed[i]) * Math.min(1, (wants > Wheels.speed[i] ? 2.6 : 7) * s);

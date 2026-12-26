@@ -6,6 +6,7 @@ import { flatten } from '../survivorsScene/crops.js';
 import { Building, BaseState } from './base.js';
 import { BUILDINGS, NEAR_BASE, POWERS, building } from './buildings.js';
 import { freeNear, isFree } from './nav.js';
+import { wetAt } from './river.js';
 import { CELL, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { ORDER, Unit, tell } from './unit.js';
@@ -269,7 +270,14 @@ export class Commander {
     if (!this.bases.some((base) => (base.x - x) ** 2 + (base.y - y) ** 2 < reach * reach)) return { ok: false, x, y, node, why: 'Too far from the base' };
     // Its floor, and a way round it.
     for (let dy = -it.deep / 2 - 26; dy <= it.deep / 2 + 34; dy += 15) {
-      for (let dx = -it.wide / 2 - 26; dx <= it.wide / 2 + 26; dx += 15) if (!isFree(x + dx, y + dy)) return { ok: false, x, y, node, why: 'Something is in the way' };
+      for (let dx = -it.wide / 2 - 26; dx <= it.wide / 2 + 26; dx += 15) if (!isFree(x + dx, y + dy) || wetAt(x + dx, y + dy) > 0) return { ok: false, x, y, node, why: 'Something is in the way' };
+    }
+    // Where the harvest is brought in, and where squads come out, stays open: a door shut in starves a base.
+    for (const base of this.bases) {
+      const its = BUILDINGS[base.b];
+      if (!its.depot && its.key !== 'barracks' && its.key !== 'factory') continue;
+      const gap = y - it.deep / 2 - (base.y + its.deep / 2);
+      if (gap > -its.deep && gap < 64 && Math.abs(base.x - x) < (its.wide + it.wide) / 2 + 4) return { ok: false, x, y, node, why: 'It would shut a door' };
     }
     for (const put of this.put) if (Math.abs(put.x - x) < (put.wide + it.wide) / 2 + 26 && Math.abs(put.y - y) < (put.deep + it.deep) / 2 + 30) return { ok: false, x, y, node, why: 'Something is in the way' };
     return { ok: true, x, y, node, why: '' };
