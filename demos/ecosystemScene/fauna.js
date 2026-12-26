@@ -218,11 +218,11 @@ export const duck = like(rabbit, {
 /** A hawk: all that is small and out in the open is food from up there. */
 export const hawk = like(fox, {
   name: 'Hawk', many: 'Hawks', picture: 'hawk', kilos: 0.75, diet: 'mice, birds and rabbits',
-  eats: { leaves: 0, fruit: 0, meat: 1.1 }, flies: true, dear: 1.7, keen: 3,
+  eats: { leaves: 0, fruit: 0, meat: 1.1 }, flies: true, dear: 2.3, keen: 3,
   starts: { many: 8, together: 2, from: 400, to: 3000 },
   traits: {
     weight: [1.4, 0.9, 2.3], speed: [92, 68, 124], sprint: [2.1, 1.5, 2.8], wind: [4.5, 2.4, 8], sight: [130, 100, 130], bite: [1.4, 0.9, 2], digests: [0.74, 0.56, 0.88], coat: [0.65, 0.2, 1],
-    adult: [1.1, 0.7, 1.7], old: [6, 4, 10], litter: [1.5, 1, 3], hungry: [0.62, 0.35, 0.9], bold: [0.5, 0.2, 0.9], fear: [0, 0, 0.3], social: [0.05, 0, 0.5], home: [0.35, 0, 0.9],
+    adult: [1.4, 0.9, 2.1], old: [6, 4, 10], litter: [1.4, 1, 2.8], hungry: [0.62, 0.35, 0.9], bold: [0.5, 0.2, 0.9], fear: [0, 0, 0.3], social: [0.05, 0, 0.5], home: [0.35, 0, 0.9],
     coatHue: [0.07, 0.02, 0.13], coatStrong: [0.45, 0.05, 0.8], coatLight: [0.55, 0.2, 0.95],
   },
 });
@@ -243,10 +243,10 @@ export const mouse = like(rabbit, {
 export const fish = like(rabbit, {
   name: 'Fish', many: 'Fish', picture: 'fish', drawn: 0.85, kilos: 0.6, diet: 'water plants and grubs',
   eats: { leaves: 1.1, fruit: 0.3, meat: 0, fibre: 0.3, best: { grass: 0, herb: 0, wood: 0, rock: 0, water: 1.4 }, grubs: 0.8 }, swims: true, wet: true,
-  starts: { many: 200, together: 10, from: 0, to: 6000 },
+  starts: { many: 200, together: 10, from: 0, to: Infinity },
   traits: {
     weight: [0.9, 0.5, 1.6], speed: [34, 24, 48], sprint: [3, 2.1, 4], wind: [1.4, 0.7, 3], sight: [96, 62, 130], digests: [0.6, 0.42, 0.78], coat: [0.95, 0.6, 1],
-    adult: [0.35, 0.22, 0.6], old: [3, 2, 5], litter: [5, 2.2, 7.8], spares: [0.3, 0, 0.6], fear: [0.85, 0.3, 1], social: [0.85, 0.1, 1], home: [0.2, 0, 0.9],
+    adult: [0.5, 0.32, 0.8], old: [3.4, 2.2, 5.6], litter: [3, 1.4, 6], spares: [0.5, 0.15, 0.75], fear: [0.85, 0.3, 1], social: [0.85, 0.1, 1], home: [0.2, 0, 0.9],
     coatHue: [0.55, 0.3, 1.1], coatStrong: [0.3, 0, 0.9], coatLight: [0.62, 0.25, 0.95], moults: [0, 0, 0],
   },
 });
