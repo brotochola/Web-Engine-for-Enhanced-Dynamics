@@ -16,7 +16,7 @@ import { look } from './lookCloser.js';
 import { kindsOf } from './kinds.js';
 import { MiniMap } from './miniMap.js';
 import { OPTIONS, Start } from './options.js';
-import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
+import { canvasOf, icon, portrayed, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
 
 const { Camera } = WEED;
@@ -38,6 +38,8 @@ const LINE_W = 66;
 const LINE_H = 14;
 /** px a side of the picture by each name. */
 const ICON = 17;
+/** And of its portraits. */
+const PORTRAIT = 56;
 
 const CSS = `
 .eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:286px;box-sizing:border-box;padding:11px 14px;border-radius:8px;color:#efefef;
@@ -68,7 +70,9 @@ const CSS = `
 .eco-hud .grew{margin:3px 0 8px ${ICON + 7}px;font-size:12px;white-space:normal}
 .eco-hud .grew .long{display:block;color:#b4b4b4}
 .eco-hud .grew .long b{color:#efefef}
-.eco-hud .mini{display:block;width:100%;margin:2px 0 6px;border-radius:5px;cursor:crosshair}
+.eco-hud .mini{display:block;width:100%;max-width:254px;margin:2px 0 6px;border-radius:5px;cursor:crosshair}
+.eco-hud .then{display:flex;gap:18px;margin:0 0 6px}
+.eco-hud .then span{display:grid;justify-items:center;gap:2px;color:#b4b4b4}
 .eco-hud .grew button{margin-top:5px}
 .eco-hud .news p{display:grid;grid-template-columns:${ICON}px 1fr;gap:7px;align-items:start;justify-content:start;font-size:12px;white-space:normal;color:#efefef}
 .eco-hud .news p+p{margin-top:3px;color:#b4b4b4}
@@ -101,6 +105,8 @@ const CONTROLS = Object.entries({ yearSeconds: 'year', seasons: 'seasons', mutat
 
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 const whole = (v) => Math.round(v).toLocaleString('en-US');
+/** Three numbers of 0 to 255 as one colour. */
+const packed = (tint) => tint.reduce((all, c) => all * 256 + Math.round(c), 0);
 const plain = (v) => String(+v.toFixed(v < 10 ? 1 : 0));
 /** The two kinds of a species, by where they live. */
 const apartIn = ({ sides: [a, b] }) => (a === b ? 'they live together, and' : `those of the ${a} and those of the ${b}`);
@@ -200,10 +206,33 @@ export class Hud {
   /** Kind k's picture on a canvas, the animals in the colour that they have come to. */
   async paint(canvas, k) {
     const { sheet, frame, tint } = PICTURES[k];
-    const mean = KINDS[k].animal && this.now?.[k].n > 0 ? this.now[k].tint.reduce((all, c) => all * 256 + Math.round(c), 0) : tint;
+    const mean = KINDS[k].animal && this.now?.[k].n > 0 ? packed(this.now[k].tint) : tint;
     const picture = tinted(await sheetOf(sheet), frame, mean);
     canvas.getContext('2d').clearRect(0, 0, ICON, ICON);
     icon(canvas, picture, ICON);
+  }
+
+  /** The mean one of kind k at the start and now, side by side, each in its colour and as big as it was next to the other. */
+  portraits(k) {
+    const { animal } = KINDS[k];
+    const { sheet, frame } = PICTURES[k];
+    const both = [this.began[k], this.now[k]];
+    const sizes = both.map(({ traits }) => (animal ? Math.cbrt(traits.weight) : traits.size));
+    const row = make('div', 'then');
+    both.forEach((mean, n) => {
+      const side = Math.round((PORTRAIT * sizes[n]) / Math.max(...sizes));
+      const canvas = canvasOf('', PORTRAIT, PORTRAIT);
+      const box = make('span', '', ['At first', 'Now'][n]);
+      box.prepend(canvas);
+      row.append(box);
+      sheetOf(sheet).then((all) => {
+        const g = canvas.getContext('2d');
+        // On the same ground.
+        g.translate((PORTRAIT - side) / 2, PORTRAIT - side);
+        portrayed(canvas, tinted(all, frame, packed(mean.tint)), side);
+      });
+    });
+    return row;
   }
 
   news() {
@@ -251,6 +280,7 @@ export class Hud {
     }
     if (now.n === 0) this.grew.append('There are none left.');
     else if (this.began?.[k].n > 0) {
+      this.grew.append(this.portraits(k));
       this.row(this.grew, 'Generation').textContent = plain(now.line);
       const { kinds } = this.told[k];
       if (kinds !== null && kinds !== 'maybe') this.row(this.grew, 'Kinds that do not breed').textContent = '2';
@@ -293,14 +323,14 @@ export class Hud {
       if (now.n > 0 && began.n === 0) [this.began[k], told.colour] = [now, now.tint];
       if (counts[k] < 30 || began.n === 0) return;
       const [most] = changes(k, began, now);
-      if (most.much > NEWSWORTHY * (animal ? 1 : 2) * ((told.traits[most.name] ?? 0) + 1)) {
-        told.traits[most.name] = Math.floor(most.much / (NEWSWORTHY * (animal ? 1 : 2)));
-        this.say(k, `${card.many} ${most.words}: ${most.is}, and at first ${most.was}.`);
+      if (most.was !== most.is && most.much > NEWSWORTHY * (animal ? 1 : 3) * ((told.traits[most.name] ?? 0) + 1)) {
+        told.traits[most.name] = Math.floor(most.much / (NEWSWORTHY * (animal ? 1 : 3)));
+        this.say(k, `${card.many}: ${most.words}, ${most.is} (${most.was} at first).`);
       }
       const off = Math.sqrt(now.tint.reduce((sum, c, n) => sum + (c - told.colour[n]) ** 2, 0));
       if (animal && off > SHADE) {
         const light = ([r, g, b]) => r + g + b;
-        this.say(k, `${card.many} have turned ${light(now.tint) < light(told.colour) - 20 ? 'darker' : light(now.tint) > light(told.colour) + 20 ? 'lighter' : 'another colour'}.`);
+        this.say(k, `${card.many}: ${light(now.tint) < light(told.colour) - 20 ? 'darker' : light(now.tint) > light(told.colour) + 20 ? 'lighter' : 'of another colour'} than they were.`);
         told.colour = now.tint;
       }
       if (!animal) return;
@@ -308,7 +338,7 @@ export class Hud {
       // One look may be wrong of a species that is about to split: it is news at the second.
       const kinds = kindsOf(k);
       if (kinds !== null && told.kinds === 'maybe') {
-        this.say(k, `${card.many} are two kinds now: ${apartIn(kinds)} no longer breed with each other.`);
+        this.say(k, `${card.many}: two kinds now, for ${apartIn(kinds)} no longer breed with each other.`);
         told.kinds = kinds;
       } else if (kinds !== null) told.kinds ??= 'maybe';
       else if (told.kinds !== null) told.kinds = null;

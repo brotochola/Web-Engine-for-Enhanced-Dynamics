@@ -416,9 +416,9 @@ test('of what has changed in a species, the panel tells the most of it first', (
   const usual = { traits: Object.fromEntries(Object.keys(traits).map((t) => [t, card.traits[t][0]])) };
   const now = { traits: { ...usual.traits, weight: card.traits.weight[2], coat: card.traits.coat[0] - 0.05 } };
   const [first, second, third] = CH.changes(0, usual, now);
-  assert.equal(first.words, 'are bigger');
+  assert.equal(first.words, 'bigger');
   assert.equal(first.is, '3.6 kg');
-  assert.equal(second.words, 'have thinner coats');
+  assert.equal(second.words, 'thinner coats');
   assert.equal(third.much, 0);
   // Every species has all the traits that are told of it.
   for (const { card: { name, traits: has }, traits: told } of CH.KINDS) for (const t in told) assert.ok(has[t], `${name}: ${t}`);

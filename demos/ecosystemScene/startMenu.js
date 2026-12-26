@@ -333,7 +333,8 @@ export class StartMenu {
   /** Who walks along the top: one of each. */
   async gather() {
     const sheet = await sheetOf('fauna');
-    this.walkers = FAUNA.map((card, k) => ({
+    // But for the fish.
+    this.walkers = FAUNA.filter(({ wet }) => wet !== true).map((card, k) => ({
       key: keyOf(card),
       frames: [0, 1, 2, 3].map((n) => tinted(sheet, `${card.picture}GoSide-${n}`, typicalTint(card))),
       x: ((k * 5) % FAUNA.length) * (PARADE_W / FAUNA.length) + 30,
