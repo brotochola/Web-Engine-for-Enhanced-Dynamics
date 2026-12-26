@@ -10,6 +10,7 @@
 //   share     how much of the land it has at the start, to the others'
 //   tall      a tree: it shades the plots round it, and grown, its leaves are out of reach but for the lowest
 //   sheds     its leaves, where the winter is cold: the two colours between which they turn before
+//   sort      'grass', 'herb', 'wood', 'water' or 'rock': each animal is better at some
 //   tough     0 to 1: how much of its leaves is fibre, thorns or wax, that only some guts are made for (fauna.js)
 //   shore     it lives by the water and nowhere else; `floats`, on fresh water; `rocky`, on the bare rock, under the snow
 //   sours     pH a year that it takes off its soil, grown
@@ -19,6 +20,7 @@
 /** Times are in years. Climates and tastes go from 0 to 1, and hues round the wheel (0 is red, 0.33 green, 0.67 blue). */
 export const eggplant = {
   name: 'Eggplant',
+  sort: 'herb',
   many: 'Eggplants',
   picture: 'eggplant',
   bears: 'fruit',
@@ -60,6 +62,7 @@ export const eggplant = {
 /** A bean: smaller and quicker, with long pods. The bacteria in its roots take nitrogen from the air, and it pays them in sugar. */
 export const bean = {
   name: 'Bean',
+  sort: 'herb',
   many: 'Beans',
   picture: 'bean',
   bears: 'fruit',
@@ -99,6 +102,7 @@ export const bean = {
 /** Grass: asks for little, stands the cold, and comes back when it is bitten. Its seeds fall from their heads: no fruit. */
 export const grass = {
   name: 'Grass',
+  sort: 'grass',
   many: 'Grass',
   picture: 'grass',
   bears: null,
@@ -138,6 +142,7 @@ export const grass = {
 /** An apple tree: years to grow and many to live, out of the reach of who grazes, with sweet fruit every year. */
 export const apple = {
   name: 'Apple tree',
+  sort: 'wood',
   many: 'Apple trees',
   picture: 'apple',
   sheds: [0xffe9a0, 0xf08a50],
@@ -179,6 +184,7 @@ export const apple = {
 /** Clover: low, and it lives where there is little nitrogen, for it takes its own from the air. Who comes after it finds more. */
 export const clover = {
   name: 'Clover',
+  sort: 'herb',
   many: 'Clover',
   picture: 'clover',
   bears: 'flower',
@@ -220,6 +226,7 @@ export const clover = {
 /** A thistle: thorns and bitter leaves, that hardly anyone eats. It does well where the rest were eaten, and on poor soil. */
 export const thistle = {
   name: 'Thistle',
+  sort: 'herb',
   many: 'Thistles',
   picture: 'thistle',
   bears: 'flower',
@@ -260,6 +267,7 @@ export const thistle = {
 /** A fern: it wants rain, a sour soil and somebody else's shade. */
 export const fern = {
   name: 'Fern',
+  sort: 'herb',
   many: 'Ferns',
   picture: 'fern',
   bears: null,
@@ -298,6 +306,7 @@ export const fern = {
 /** Wild flowers: quick to come where the ground is bare, and quick to go. The colour is in their genes. */
 export const wildflower = {
   name: 'Wild flower',
+  sort: 'herb',
   many: 'Wild flowers',
   picture: 'wildflower',
   bears: 'flower',
@@ -339,6 +348,7 @@ export const wildflower = {
 /** Reeds: by the water, and nowhere else. */
 export const reed = {
   name: 'Reed',
+  sort: 'grass',
   many: 'Reeds',
   picture: 'reed',
   bears: null,
@@ -378,6 +388,7 @@ export const reed = {
 /** A pine: for the cold and the heights. What falls from it sours the soil, and few can live beside it. */
 export const pine = {
   name: 'Pine',
+  sort: 'wood',
   many: 'Pines',
   picture: 'pine',
   bears: null,
@@ -418,6 +429,7 @@ export const pine = {
 /** A berry bush: a sour soil, and small fruit that everybody likes. */
 export const berry = {
   name: 'Berry bush',
+  sort: 'wood',
   many: 'Berry bushes',
   picture: 'berry',
   sheds: [0xf0a060, 0xd85a48],
@@ -461,7 +473,7 @@ const like = (card, { traits, ...rest }) => ({ ...card, sheds: undefined, ...res
 
 /** An oak: slow, and it outlives everybody. Its acorns are what boars and deer live on in the autumn. */
 export const oak = like(apple, {
-  name: 'Oak', many: 'Oaks', picture: 'oak', sheds: [0xf0b868, 0xd07848], hang: [[-30, -62], [26, -70], [4, -50], [-12, -88], [42, -60], [-44, -66]],
+  name: 'Oak', sort: 'wood', many: 'Oaks', picture: 'oak', sheds: [0xf0b868, 0xd07848], hang: [[-30, -62], [26, -70], [4, -50], [-12, -88], [42, -60], [-44, -66]],
   flower: 0.6, seeds: 1, share: 0.06, tough: 0.55, unripe: 0x8fae58,
   traits: {
     warm: [0.46, 0.28, 0.7], wet: [0.54, 0.32, 0.8], stands: [0.26, 0.16, 0.4], vigour: [1.05, 0.75, 1.35],
@@ -474,7 +486,7 @@ export const oak = like(apple, {
 
 /** An orange tree: heat, rain, and the sweetest fruit there is; a cold winter kills it. */
 export const orange = like(apple, {
-  name: 'Orange tree', many: 'Orange trees', picture: 'orange', hang: [[-18, -46], [14, -54], [0, -34], [-5, -66], [24, -42], [-25, -58]],
+  name: 'Orange tree', sort: 'wood', many: 'Orange trees', picture: 'orange', hang: [[-18, -46], [14, -54], [0, -34], [-5, -66], [24, -42], [-25, -58]],
   seeds: 3, share: 0.05, tough: 0.4,
   traits: {
     warm: [0.8, 0.58, 1], wet: [0.56, 0.32, 0.8], adult: [2.2, 1.4, 3.8], old: [20, 12, 34], leafHue: [0.3, 0.2, 0.42],
@@ -485,7 +497,7 @@ export const orange = like(apple, {
 
 /** A palm: on the warm beaches, where hardly anything else stands. */
 export const palm = like(apple, {
-  name: 'Palm', many: 'Palms', picture: 'palm', hang: [[7, -76], [15, -75], [11, -70], [3, -72], [18, -70], [11, -78]],
+  name: 'Palm', sort: 'wood', many: 'Palms', picture: 'palm', hang: [[7, -76], [15, -75], [11, -70], [3, -72], [18, -70], [11, -78]],
   shore: true, seeds: 2, share: 0.05, tough: 0.8, unripe: 0x7fa84a,
   traits: {
     warm: [0.8, 0.55, 1], wet: [0.6, 0.25, 0.95], stands: [0.3, 0.2, 0.46], vigour: [0.95, 0.7, 1.25], adult: [2.6, 1.6, 4.4], old: [30, 18, 50],
@@ -497,7 +509,7 @@ export const palm = like(apple, {
 
 /** A cactus: where it is hot and it does not rain. It asks for nothing, grows very slowly, and has sweet fruit behind its spines. */
 export const cactus = like(eggplant, {
-  name: 'Cactus', many: 'Cacti', picture: 'cactus', hang: [[0, -56], [-14, -41], [14, -34], [-4, -55], [4, -55], [-11, -41]],
+  name: 'Cactus', sort: 'wood', many: 'Cacti', picture: 'cactus', hang: [[0, -56], [-14, -41], [14, -34], [-4, -55], [4, -55], [-11, -41]],
   flower: 0.8, seeds: 4, share: 0.025, tough: 0.95,
   traits: {
     warm: [0.82, 0.55, 1], wet: [0.16, 0, 0.4], stands: [0.26, 0.17, 0.4], vigour: [0.5, 0.34, 0.75], adult: [2.4, 1.5, 4], old: [22, 12, 40],
@@ -510,7 +522,7 @@ export const cactus = like(eggplant, {
 
 /** A sunflower: all the sun it can get and a rich soil, for one big head of seeds that the birds are after. */
 export const sunflower = like(wildflower, {
-  name: 'Sunflower', many: 'Sunflowers', picture: 'sunflower', hang: [[0, -58], [-9, -46], [10, -42], [-6, -33], [8, -29], [0, -22]],
+  name: 'Sunflower', sort: 'herb', many: 'Sunflowers', picture: 'sunflower', hang: [[0, -58], [-9, -46], [10, -42], [-6, -33], [8, -29], [0, -22]],
   flower: 1, blossom: 'sun', seeds: 24, blooms: 0.92, share: 0.06, tough: 0.2,
   traits: {
     warm: [0.66, 0.44, 0.92], wet: [0.46, 0.24, 0.74], vigour: [1.15, 0.8, 1.5], adult: [0.3, 0.2, 0.5], old: [0.9, 0.6, 1.5], poison: [0.12, 0, 0.5],
@@ -521,7 +533,7 @@ export const sunflower = like(wildflower, {
 
 /** Maize: tall and quick, and the hungriest for nitrogen of all. It does best where beans or clover were. */
 export const maize = like(bean, {
-  name: 'Maize', many: 'Maize', picture: 'maize', hang: [[-6, -32], [6, -39], [-5, -44], [7, -26], [0, -36], [-2, -22]],
+  name: 'Maize', sort: 'grass', many: 'Maize', picture: 'maize', hang: [[-6, -32], [6, -39], [-5, -44], [7, -26], [0, -36], [-2, -22]],
   shape: 4, seeds: 22, share: 0.06, tough: 0.3, unripe: 0xc8d878,
   traits: {
     warm: [0.72, 0.5, 0.96], wet: [0.54, 0.32, 0.8], vigour: [1.25, 0.9, 1.6], adult: [0.32, 0.22, 0.5], old: [0.9, 0.6, 1.5], leafHue: [0.24, 0.15, 0.36], poison: [0.05, 0, 0.4],
@@ -532,7 +544,7 @@ export const maize = like(bean, {
 
 /** A pumpkin: it creeps, with one or two fruits as big as itself, that take a lot of potassium. */
 export const pumpkin = like(eggplant, {
-  name: 'Pumpkin', many: 'Pumpkins', picture: 'pumpkin', hang: [[-13, -11], [12, -12], [0, -9], [-21, -8], [20, -8], [-4, -18]],
+  name: 'Pumpkin', sort: 'herb', many: 'Pumpkins', picture: 'pumpkin', hang: [[-13, -11], [12, -12], [0, -9], [-21, -8], [20, -8], [-4, -18]],
   shape: 3, seeds: 22, share: 0.05, tough: 0.25,
   traits: {
     warm: [0.66, 0.44, 0.9], wet: [0.58, 0.34, 0.84], vigour: [1.15, 0.8, 1.5], leafHue: [0.25, 0.16, 0.38], poison: [0.15, 0, 0.7], fruits: [1.6, 1, 4],
@@ -543,7 +555,7 @@ export const pumpkin = like(eggplant, {
 
 /** Strawberries: low, at the edge of the woods, and gone as soon as they are red. */
 export const strawberry = like(berry, {
-  name: 'Strawberry', many: 'Strawberries', picture: 'strawberry', hang: [[-10, -10], [9, -11], [0, -7], [-15, -7], [14, -7], [-2, -14]],
+  name: 'Strawberry', sort: 'herb', many: 'Strawberries', picture: 'strawberry', hang: [[-10, -10], [9, -11], [0, -7], [-15, -7], [14, -7], [-2, -14]],
   flower: 0.7, seeds: 12, share: 0.06, tough: 0.05,
   traits: {
     warm: [0.5, 0.3, 0.74], wet: [0.6, 0.38, 0.86], adult: [0.24, 0.15, 0.42], old: [2.2, 1.3, 4], leafHue: [0.27, 0.18, 0.4], poison: [0.06, 0, 0.5], fruits: [4, 2, 7.4],
@@ -554,7 +566,7 @@ export const strawberry = like(berry, {
 
 /** Lavender: poor, dry, limy ground, where the rest are pale. */
 export const lavender = like(thistle, {
-  name: 'Lavender', many: 'Lavender', picture: 'lavender', hang: [[-3, -37], [6, -35], [-11, -32], [13, -29], [-18, -26], [19, -23]],
+  name: 'Lavender', sort: 'herb', many: 'Lavender', picture: 'lavender', hang: [[-3, -37], [6, -35], [-11, -32], [13, -29], [-18, -26], [19, -23]],
   flower: 1, blossom: 'spike', seeds: 6, share: 0.06, tough: 0.5,
   traits: {
     warm: [0.66, 0.42, 0.92], wet: [0.28, 0.08, 0.54], stands: [0.24, 0.16, 0.38], vigour: [0.75, 0.52, 1.02], adult: [0.4, 0.25, 0.7], old: [4.5, 2.6, 8], size: [1, 0.72, 1.3],
@@ -565,7 +577,7 @@ export const lavender = like(thistle, {
 
 /** Heather: it covers the sour, cold ground that nobody wants. */
 export const heather = like(berry, {
-  name: 'Heather', many: 'Heather', picture: 'heather', bears: 'flower', hang: [[-11, -18], [10, -21], [0, -12], [-3, -27], [17, -12], [-18, -11]],
+  name: 'Heather', sort: 'wood', many: 'Heather', picture: 'heather', bears: 'flower', hang: [[-11, -18], [10, -21], [0, -12], [-3, -27], [17, -12], [-18, -11]],
   flower: 0.8, blossom: 'spike', seeds: 6, share: 0.06, tough: 0.6,
   traits: {
     warm: [0.34, 0.14, 0.58], wet: [0.6, 0.36, 0.86], vigour: [0.75, 0.52, 1.02], adult: [0.6, 0.38, 1], old: [8, 4.5, 14], size: [0.85, 0.62, 1.15], leafHue: [0.26, 0.16, 0.4], poison: [0.3, 0.05, 0.8],
@@ -579,7 +591,7 @@ export const heather = like(berry, {
  * sooner for it and feeds whoever grows there. Its caps are its fruit, and some of the prettiest are not to be eaten.
  */
 export const mushroom = like(strawberry, {
-  name: 'Mushroom', many: 'Mushrooms', picture: 'mushroom', hang: [[1, -22], [-9, -17], [10, -16], [-16, -11], [17, -10], [4, -11]],
+  name: 'Mushroom', sort: 'herb', many: 'Mushrooms', picture: 'mushroom', hang: [[1, -22], [-9, -17], [10, -16], [-16, -11], [17, -10], [4, -11]],
   blossom: 'fruit50', shape: 5, rots: true, toxic: 1, seeds: 16, share: 0.08, tough: 0, unripe: 0xe8dcc4,
   traits: {
     warm: [0.5, 0.28, 0.76], wet: [0.72, 0.5, 0.96], stands: [0.24, 0.16, 0.38], vigour: [1, 0.7, 1.35], adult: [0.1, 0.06, 0.2], old: [0.9, 0.5, 1.7],
@@ -592,7 +604,7 @@ export const mushroom = like(strawberry, {
 
 /** A water lily: its roots in the mud and its leaves on the water, where there is all the light and nobody else. */
 export const lily = like(heather, {
-  name: 'Water lily', many: 'Water lilies', picture: 'lily', hang: [[-3, -9], [13, -3], [-15, -4], [8, -13], [-9, 4], [19, 5]],
+  name: 'Water lily', sort: 'water', many: 'Water lilies', picture: 'lily', hang: [[-3, -9], [13, -3], [-15, -4], [8, -13], [-9, 4], [19, 5]],
   flower: 1, blossom: 'lotus', floats: true, seeds: 8, share: 0.07, tough: 0.1,
   traits: {
     warm: [0.62, 0.4, 0.88], wet: [1, 0.96, 1], stands: [0.24, 0.16, 0.38], vigour: [0.9, 0.62, 1.2], adult: [0.4, 0.26, 0.7], old: [4, 2.4, 7], size: [1, 0.72, 1.3], leafHue: [0.27, 0.17, 0.4],
@@ -601,9 +613,18 @@ export const lily = like(heather, {
   },
 });
 
+/** Pondweed: it lives under the water, in less light, and it is what the fish live on. */
+export const pondweed = like(lily, {
+  name: 'Pondweed', many: 'Pondweed', picture: 'pondweed', bears: null, seeds: 6, blooms: 0.6, share: 0.1, tough: 0.05,
+  traits: {
+    warm: [0.5, 0.28, 0.8], stands: [0.3, 0.2, 0.46], vigour: [0.8, 0.55, 1.08], adult: [0.18, 0.11, 0.3], old: [2, 1.2, 3.6], leafHue: [0.33, 0.22, 0.45], poison: [0.03, 0, 0.4],
+    needsN: [0.14, 0.07, 0.28], needsP: [0.1, 0.05, 0.22], needsK: [0.1, 0.05, 0.22], frost: [0.16, 0.04, 0.3], shade: [0.6, 0.3, 0.9],
+  },
+});
+
 /** Stonecrop: fat leaves that keep their water, on bare rock, with next to no soil. */
 export const stonecrop = like(heather, {
-  name: 'Stonecrop', many: 'Stonecrop', picture: 'stonecrop', hang: [[-7, -9], [8, -10], [0, -13], [-14, -5], [15, -6], [2, -5]],
+  name: 'Stonecrop', sort: 'rock', many: 'Stonecrop', picture: 'stonecrop', hang: [[-7, -9], [8, -10], [0, -13], [-14, -5], [15, -6], [2, -5]],
   flower: 0.75, blossom: 'flower', rocky: true, seeds: 9, share: 0.05, tough: 0.35,
   traits: {
     warm: [0.42, 0.2, 0.7], wet: [0.45, 0.15, 0.8], stands: [0.34, 0.22, 0.5], vigour: [0.7, 0.5, 0.95], adult: [0.35, 0.22, 0.6], old: [5, 3, 9], size: [0.9, 0.65, 1.2], leafHue: [0.33, 0.2, 0.5],
@@ -614,7 +635,7 @@ export const stonecrop = like(heather, {
 
 /** Juniper: a bush of needles that holds on to the stone, where no tree does. Its berries are what birds cross a range for. */
 export const juniper = like(berry, {
-  name: 'Juniper', many: 'Junipers', picture: 'juniper', rocky: true, seeds: 8, share: 0.05, tough: 0.7, unripe: 0x9fb58a,
+  name: 'Juniper', sort: 'wood', many: 'Junipers', picture: 'juniper', rocky: true, seeds: 8, share: 0.05, tough: 0.7, unripe: 0x9fb58a,
   traits: {
     warm: [0.36, 0.16, 0.62], wet: [0.5, 0.22, 0.82], stands: [0.34, 0.22, 0.5], vigour: [0.72, 0.5, 0.98], adult: [0.8, 0.5, 1.3], old: [11, 6, 18], size: [0.95, 0.7, 1.25], leafHue: [0.36, 0.24, 0.5],
     poison: [0.35, 0.05, 0.85], fruits: [4, 1.8, 6.4], fruitSize: [0.62, 0.5, 0.85], fruitHue: [0.62, 0.42, 0.82], fruitStrong: [0.4, 0.1, 0.8], fruitLight: [0.5, 0.3, 0.75], sweet: [0.3, 0, 0.8],
@@ -626,5 +647,5 @@ export const juniper = like(berry, {
 export const FLORA = [
   eggplant, bean, grass, apple, clover, thistle, fern, wildflower, reed, pine, berry,
   oak, orange, palm, cactus, sunflower, maize, pumpkin, strawberry, lavender, heather, mushroom,
-  lily, stonecrop, juniper,
+  lily, stonecrop, juniper, pondweed,
 ];

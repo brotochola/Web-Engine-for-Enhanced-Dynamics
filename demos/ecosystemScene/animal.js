@@ -21,7 +21,7 @@ import { FAUNA, animalBody } from './fauna.js';
 import { SCALE, blend } from './flora.js';
 import { ANIMAL_GENES, Genomes, PLANT_GENES, apart, cross } from './genes.js';
 import { FLORA } from './herbarium.js';
-import { SNOW, WORLD, climbable, swimmable, walkable } from './land.js';
+import { SNOW, WORLD, climbable, swimmable, underWater, walkable } from './land.js';
 import { NUMBERS, litter, rot } from './nutrients.js';
 import { Start } from './options.js';
 import { MAX_ANIMALS } from './params.js';
@@ -198,10 +198,13 @@ const flags = (key) => Uint8Array.from(FAUNA, (card) => (card[key] === true ? 1 
 const HUNTS = flags('hunts');
 const SWIMS = flags('swims');
 /** Where each may go. */
-const GOES_ON = FAUNA.map(({ flies, climbs, swims }) => (flies === true ? inTheAir : climbs === true ? climbable : swims === true ? swimmable : walkable));
+const GOES_ON = FAUNA.map(({ flies, climbs, swims, wet }) => (wet === true ? underWater : flies === true ? inTheAir : climbs === true ? climbable : swims === true ? swimmable : walkable));
+/** Whether one of that species can be put down at (x, y): on land, but for those who cannot live on it. */
+export const comesTo = (species, x, y) => (WET[species] === 1 ? underWater(x, y) : walkable(x, y));
 /** And whether it gets to who is in each of soil.js's places. */
 const GETS_TO = Uint8Array.from(FAUNA.flatMap(({ flies, climbs, swims }) => [1, flies === true || swims === true ? 1 : 0, flies === true || climbs === true ? 1 : 0]));
 const FLIES = flags('flies');
+const WET = flags('wet');
 const GUARDS = flags('guards');
 const WEIGHS = Float32Array.from(FAUNA, ({ traits }) => traits.weight[0]);
 
@@ -334,7 +337,7 @@ export class Animal extends GameObject {
       if (S.moves[i] > 0) {
         S.moves[i] = far2(S.homeX[i] - x, S.homeY[i] - y) < ARRIVED * ARRIVED ? 0 : Math.max(0, S.moves[i] - years);
         // It did not get there: here will do.
-        if (S.moves[i] === 0 && footing(x, y)) {
+        if (S.moves[i] === 0 && footing(i, x, y)) {
           S.homeX[i] = x;
           S.homeY[i] = y;
         }
@@ -432,7 +435,7 @@ export class Animal extends GameObject {
         wish = Math.atan2(dy, dx);
         stride = Math.min(stride * 1.3, Math.max(0, d - radius[mother] - 22));
         does[i] = FOLLOWS;
-      } else if (eats[i] === 1 && card.eats.grubs > 0 && plot >= 0 && walkable(x, y) && litter(Soil.ground, plot * NUMBERS) > R.wormy) {
+      } else if (eats[i] === 1 && card.eats.grubs > 0 && plot >= 0 && (goes === inTheAir ? walkable : goes)(x, y) && litter(Soil.ground, plot * NUMBERS) > R.wormy) {
         // Nothing in sight, but there may be something in the ground.
         const rich = Math.min(1, litter(Soil.ground, plot * NUMBERS) * 8);
         rot(Soil.ground, plot * NUMBERS, Math.min(0.5, R.turns * h));
@@ -537,7 +540,7 @@ function moveOut(i, x, y) {
     const d = MOVES_FROM + rng() * (MOVES_TO - MOVES_FROM);
     const hx = x + Math.cos(a) * d;
     const hy = y + Math.sin(a) * d;
-    if (!inTheAir(hx, hy) || !walkable(hx, hy) || !canWalk(i, x, y, hx, hy)) continue;
+    if (!footing(i, hx, hy) || !canWalk(i, x, y, hx, hy)) continue;
     const far = Soil.waterFar[plotAt(hx, hy)];
     // Not out of reach of the water.
     const good = plenty(hx, hy, FAUNA[species[i]]) * (Start.thirst[0] === 0 || far < 22 ? 1 : far < 45 ? 0.5 : 0.15);
@@ -555,11 +558,12 @@ function goWith(i, j) {
   const { homeX, homeY, moves } = AnimalState;
   homeX[i] = homeX[j] + (rng() - 0.5) * 160;
   homeY[i] = homeY[j] + (rng() - 0.5) * 160;
-  if (!footing(homeX[i], homeY[i])) [homeX[i], homeY[i]] = [homeX[j], homeY[j]];
+  if (!footing(i, homeX[i], homeY[i])) [homeX[i], homeY[i]] = [homeX[j], homeY[j]];
   moves[i] = R.moving;
 }
 
-const footing = (x, y) => inTheAir(x, y) && walkable(x, y);
+/** Whether i can live round (x, y). */
+const footing = (i, x, y) => inTheAir(x, y) && comesTo(AnimalState.species[i], x, y);
 
 /** Whether i gets from (x, y) to (tx, ty): over water or rock only if it flies, but a short way, which it goes round. */
 function canWalk(i, x, y, tx, ty) {
@@ -597,6 +601,7 @@ function lookRound(i, x, y, rows, row, end, card) {
   const sees = sight[i] * sight[i] * 1.2;
   const meat = card.eats.meat > 0;
   const hunts = card.hunts === true;
+  const { keen = 1 } = card;
   const dares = most(i);
   const had = food[i];
   let near = Infinity;
@@ -638,7 +643,7 @@ function lookRound(i, x, y, rows, row, end, card) {
       }
       const aloft = FLIES[theirs] === 1 && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
       // Those who hunt leave each other alone, alive. And one with none of its own round it lies low.
-      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * Math.min(1, HIDES * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
+      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * Math.min(1, HIDES * keen * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
     }
     if (feeds <= 0) continue;
     // What it chose before is worth more, and much more if it runs: it does not waver. And each has its own whims, so a group that sees the same
@@ -958,6 +963,7 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can) {
   const plants = Plant.startIndex;
   const plantsEnd = Plant.endIndex;
   const flies = FLIES[species[i]];
+  const wet = WET[species[i]];
   const mine = radius[i] + GAP;
   const toX = x + wx;
   const toY = y + wy;
@@ -966,8 +972,8 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can) {
   for (let n = 1; n <= end; n++) {
     const j = rows[row + n];
     if ((j >= plants && j < plantsEnd) || active[j] === 0 || dead[j] === 1) continue;
-    // Who flies is over the rest.
-    if (FLIES[species[j]] !== flies) continue;
+    // Who flies is over the rest, and who is under the water, under them.
+    if (FLIES[species[j]] !== flies || WET[species[j]] !== wet) continue;
     const near = mine + radius[j];
     let dx = x - X[j];
     let dy = y - Y[j];
@@ -1044,7 +1050,7 @@ function pose(i, vx, vy, bites) {
   const dx = moves ? vx : Math.cos(a);
   const dy = moves ? vy : Math.sin(a);
   const view = Math.abs(dx) > Math.abs(dy) * 0.8 ? 0 : dy > 0 ? 1 : 2;
-  const act = SWIMS[species[i]] === 1 && afloat(i) ? 3 : moves ? 2 : bites ? 1 : 0;
+  const act = SWIMS[species[i]] === 1 && WET[species[i]] === 0 && afloat(i) ? 3 : moves ? 2 : bites ? 1 : 0;
   const now = act * 3 + view + (view === 0 && dx < 0 ? 12 : 0) + (runs[i] === 1 ? 24 : 0);
   if (AnimalState.pose[i] === now + 1) return;
   AnimalState.pose[i] = now + 1;

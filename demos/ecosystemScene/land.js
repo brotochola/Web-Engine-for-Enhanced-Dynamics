@@ -46,8 +46,9 @@ export const SNOW = 0.17;
 
 /** Whether one that climbs can: there, or on the rock. */
 export const climbable = (x, y) => Land.cells[cellAt(x, y) * 4] >= ROCK || walkable(x, y);
-/** Whether one that swims can: there, or on any fresh water. */
-export const swimmable = (x, y) => Land.cells[cellAt(x, y) * 4 + WET] === FRESH || walkable(x, y);
+/** Whether there is fresh water there; and whether one that swims can be there: on it, or on land. */
+export const underWater = (x, y) => Land.cells[cellAt(x, y) * 4 + WET] === FRESH;
+export const swimmable = (x, y) => underWater(x, y) || walkable(x, y);
 
 /** Whether an animal can stand at (x, y): neither water nor rock. A river can be crossed where it is shallow, or when it is ice. */
 export function walkable(x, y) {
