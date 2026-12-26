@@ -15,7 +15,8 @@ engine's debug bar.
 | Stop, hold | S, H |
 | Carry | soldiers selected, the right button on an APC: they get in, twelve in each; U, or the button, lets them out |
 | Groups | Ctrl or Alt and 1 to 9 makes one, Shift adds to it, the number takes it, twice goes there |
-| The bar | Q W E R its pages, Z X C V B N M its things; right click cancels; Shift, five at a time |
+| The bar | Q W E R its pages, Z X C V B N M its things; right click cancels; Shift, five at a time; ∞ (or Ctrl), one after another with no end |
+| Build | click it, then where it goes: anywhere there is floor for it. A wall is drawn with a drag, and the right button lets go of it. Del takes the selected one down |
 | Find | F the whole army, I the next idle worker, Space the last alarm, Home the base |
 | The view | the edges, the arrows, the middle button or the map; the wheel zooms to the pointer |
 | Pace | + and -, Esc or P to pause |
@@ -28,28 +29,39 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   browser. *First Harvest* teaches to select, to move, to build and to fight. *Hold the Bridge* is seven minutes of waves. *Behind
   Their Lines* has two APCs, twenty-four soldiers and no base. In *Before the Titans* there are ten minutes to break two
   factories. *Red Harvest* is their whole base. `?mission=harvest`, `bridge`, `raid`, `titans` or `red` starts one.
-- **Skirmish:** a base each, on a small, large or huge map, with the fog of war or without it.
+- **Skirmish:** a base each, on a small, large or huge map, with the fog of war or without it. The rival's level, how long it
+  attacks nobody at first and how much one starts with are picked before (`levels.js`).
 - **Battle:** two armies and nothing else.
 
 ## What there is
 
 - **Goods:** food from the crops (a mown patch grows back in a minute or so), wood from the trees, gold from the rocks, oil from
   pumps on the seeps.
-- **People:** workers, riflemen, machine gunners, grenadiers, bazookas and flamethrowers, by the squad.
+- **People:** workers, riflemen, machine gunners, grenadiers, bazookas and flamethrowers, by the squad. Medics heal the wounded
+  round them now and then, mechanics mend tanks and engineers buildings and walls: they go to whoever is hurt near their place,
+  and do not walk up to the enemy. The workers have nothing to shoot with, but hit with the tool in their hands.
 - **Tanks:** one hull under five turrets: the APC, a light and a heavy tank, the titan (two guns, and it mends itself) and the
   rocket launcher. They drive over whoever is in the way. The APC carries twelve soldiers; when it burns, some of them get out.
 - **Rank:** who lives through half a minute of fighting hits harder, and after a minute and a half harder still, and mends. The
   gold stripes tell.
 - **Buildings:** headquarters, power plant, barracks, depot, oil pump, factory, radar, lab, guard tower, gun bunker and coil
-  tower. Without enough power everything takes twice as long and the coils go out.
+  tower. Without enough power everything takes twice as long and the coils go out. Each barracks and each factory makes its own
+  at the same time, from one queue. The grass, the trees and the rocks where something is built go away.
+- **Walls** (`walls.js`): wooden ones, and concrete ones seven times as hard, a piece every 32 px. They stop whoever walks and
+  every bullet, but whoever stands at one shoots over it: soldiers go up to their own wall to fire, and so do the towers from
+  farther back. An army that finds no way round breaks through.
 - **The river** (`river.js`): between the two bases, with a bridge and two fords, where people wade more slowly. Nobody crosses
   it anywhere else; in a battle it is low, and everybody wades it.
 - **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. The scouts' cells say who
   sees what, so it costs next to nothing. The radar sees a third of the land, and a launcher needs somebody to see its target.
 - **Night:** a day lasts twelve minutes. By night the bases light their lamps and the tanks their headlights.
 - **The sky:** napalm, an air strike and the Big One, once the radar or the lab stands.
-- **The rival** plays by the same rules with the same money (`rival.js`); the level changes how fast it works.
-  Its waves come by the bridge and by the fords, and now and then an APC full of soldiers goes round to the workers.
+- **The rival** plays by the same rules with the same money (`rival.js`). Its waves come by the bridge and by the fords, and now
+  and then an APC full of soldiers goes round to the workers.
+- **Five levels** (`levels.js`). *Easy*: it is slow, keeps a few dozen soldiers and two tanks, sends eight after ten minutes of
+  truce and a few more each three minutes, throws no bombs, and hits half as hard. *Normal*: the same, larger, after five
+  minutes. In *Hard*, *Super hard* and *Mega hard* it trains all it can and sends them all. In the campaign the level changes how
+  many of them there are, the player's purse and the clock.
 
 ## Who is near: the neighbours do it
 
@@ -132,7 +144,7 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 ## The page's parameters
 
 `?mode=base`, `?mode=battle` or `?mission=bridge` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
-and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
+and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `?truce=5` minutes · `?purse=0` to `3` ·
 `?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
 `?grass=26000` · `?shadows=0` · `?fog=0` · `?backend=webgpu`. They are read in `params.js`.
 
@@ -147,22 +159,24 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
 | `scouts.js`, `aim.js` | who is near, and whom to fight |
 | `arms.js` | the weapons, the blasts and the fires |
 | `nav.js` | the way there |
-| `commander.js`, `rival.js` | a side's head, and the machine's |
+| `commander.js`, `rival.js`, `levels.js` | a side's head, the machine's, and how hard it is |
+| `walls.js` | the walls |
 | `controls.js`, `hud.js` | the player's hands, and the page's side, in HTML |
-| `marks.js` | the rings, the health bars, the goals and the orders' marks, as sprites |
+| `marks.js` | the rings, the health bars, the goals, the orders' marks and what is about to be built, as sprites |
 | `river.js`, `fog.js` | the water and its crossings; who sees what |
 | `missions.js` | the campaign, as data, and what runs a mission |
 | `index.html`, `play.js` | the game's own page |
 | `director.js` | what grows back, the scouts' posts, and what falls from the sky |
 | `bench.js` | how many this machine bears |
 
-`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the missions' steps, the formations and
-the files.
+`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the levels, the queues, the walls' lines, the missions' steps, the
+formations and the files.
 
 ## Art and sound
 
 The APC is the owner's (Facundo Saiegh's), painted in two colours; the other turrets were drawn over it by a script. The people come from
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
-maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe in their hands (LPC's; the files
-credit them). The buildings, the gold and the title were drawn by Gemini; the bridge and the water, by scripts. `sounds/` was made with a script. The farm, the crops, the
+maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe and the menders' hammer in
+their hands (LPC's; the files credit them). The buildings, the gold and the title were drawn by Gemini; the bridge, the water and
+the walls (`tools/walls.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.
