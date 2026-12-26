@@ -56,7 +56,7 @@ it lives, how it has changed since the start, what it eats and what it dies of.
   sight, thrushes, boars and bears look for worms and grubs where something is rotting in the ground.
 - **Goats** climb the bare rock, where no wolf follows, run to it when one comes, and live off what is tough: stonecrop and junipers grow there and nowhere else.
   **Ducks** swim on any fresh water, among the water lilies, out of reach of all but the hawks. **Mice** live fast, on seeds. **Fish** never
-  leave the water; pondweed feeds them, and they feed the bears and the hawks.
+  leave the water; pondweed feeds them, and they feed the bears, that catch them where it is shallow, and the hawks.
 - **Foxes** eat rabbits, alive or dead, and fruit if there is nothing better. **Wolves** go for what one of them runs after, and
   together they bring down what none could alone. **Hawks** hunt what is small from the air, and being a hawk is dear. **Bears** eat fruit, leaves and whoever is slow, and sleep the winter through.
   Those who hunt leave each other alone.

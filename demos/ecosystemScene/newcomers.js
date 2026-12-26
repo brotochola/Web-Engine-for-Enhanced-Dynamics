@@ -47,7 +47,8 @@ export class Newcomers extends GameObject {
       // The last one cannot go on by itself either, but a plant can.
       if (after === 0 || lived === 0 || here[k] > (plant < 0 ? 1 : 0)) this.due[k] = 0;
       else if (this.due[k] === 0) this.due[k] = year + after * (0.7 + rng() * 0.6);
-      else if (year >= this.due[k]) {
+      // A seed that came in the cold would be the last again.
+      else if (year >= this.due[k] && (plant < 0 || year % 1 < 0.3)) {
         this.due[k] = 0;
         const came = plant < 0 ? land(k) : patch({ species: plant, many: SEEDS, homely: false }, [0, 0], 0);
         if (came > 0) Census.came.add(came);

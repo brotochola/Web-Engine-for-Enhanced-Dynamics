@@ -118,13 +118,18 @@ export function landMaker(cells, side, seed = SEED, { water = 0, continents = 1,
   };
   const rainOf = (up) => 0.5 + rains + at(wet) + (1 - smooth(0, 0.12, up)) * 0.12;
   const upOf = (height) => clamp01((height - SEA) / (255 - SEA));
-  const fresh = riversOf(side, (c, r) => {
-    go(c, r);
-    return heightOf(c, r);
-  }, (c, r) => {
-    go(c, r);
-    return clamp01(rainOf(upOf(heightOf(c, r))));
-  }, rivers, fixedNumbers(seed * 5 + 6));
+  const riversKey = [side, seed, continents, water, heights, rains, rivers].join();
+  if (lastRivers.key !== riversKey) {
+    const fresh = riversOf(side, (c, r) => {
+      go(c, r);
+      return heightOf(c, r);
+    }, (c, r) => {
+      go(c, r);
+      return clamp01(rainOf(upOf(heightOf(c, r))));
+    }, rivers, fixedNumbers(seed * 5 + 6));
+    lastRivers = { key: riversKey, fresh };
+  }
+  const { fresh } = lastRivers;
   /** 0 to 1: how near its cell is to the fresh water. */
   const damp = (c, r) => {
     const n = fresh.side;
@@ -175,6 +180,8 @@ export function landMaker(cells, side, seed = SEED, { water = 0, continents = 1,
 
 /** The last wide noise there was: moving the sea or the climate does not change it. */
 let last = { key: '', wide: null };
+/** And the last rivers: the warmth does not change them, nor does making for good what was seen in a sketch. */
+let lastRivers = { key: '', fresh: null };
 
 /** The wide noise on the coarse grid, a point past the land's edge on the far sides. */
 function coarseNoise(side, seed, feature) {

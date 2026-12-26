@@ -2,7 +2,7 @@
 // mean colour, what it eats and what it dies of.
 
 import { Animal, AnimalState } from './animal.js';
-import { AGE, ENDS, FOODS, HUNGER, Web } from './census.js';
+import { AGE, ENDS, FOODS, HUNGER, THIRST, Web } from './census.js';
 import { FAUNA } from './fauna.js';
 import { FLORA } from './herbarium.js';
 import { Plant, PlantState } from './plant.js';
@@ -57,7 +57,7 @@ export const KINDS = [
   ...FLORA.map((card, species) => ({ card, species, traits: PLANT_TRAITS, state: PlantState, animal: false })),
 ];
 
-/** Plants are so many that one in this many tells. */
+/** There are so many that one in this many tells. */
 const enough = (many) => Math.max(1, Math.floor(many / 20_000));
 
 /** The mean of every trait and colour of each kind, now: { n, traits: {name: value}, tint: [r, g, b], line }. */
@@ -71,7 +71,14 @@ export function means() {
     for (const t in traits) sum.traits[t] += state[t][i];
     for (let c = 0; c < 3; c++) sum.tint[c] += ((tint >> (16 - 8 * c)) & 255) ** 2;
   };
-  for (const i of Animal.getAllActive()) if (AnimalState.dead[i] === 0) add(AnimalState.species[i], i, AnimalState.tint[i]);
+  const animals = Animal.getAllActive();
+  const each = enough(animals.length);
+  // Of the few, all: a sample could miss them.
+  const some = new Int32Array(FAUNA.length);
+  for (const i of animals) {
+    const species = AnimalState.species[i];
+    if (AnimalState.dead[i] === 0 && (some[species]++ < 200 || some[species] % each === 0)) add(species, i, AnimalState.tint[i]);
+  }
   const plants = Plant.getAllActive();
   for (let k = 0, step = enough(plants.length); k < plants.length; k += step) {
     const i = plants[k];
@@ -116,7 +123,7 @@ function mostly(now, off, row, wide, name) {
 /** What animal species k eats, and what it dies of, from one `webNow` to another: [name, words], but for what there is nothing of. */
 export function livesOff(k, before, now) {
   const food = (f) => (f === FOODS - 1 ? 'worms and grubs' : small(f < FAUNA.length ? FAUNA[f] : FLORA[f - FAUNA.length]));
-  const end = (e) => (e === HUNGER ? 'hunger' : e === AGE ? 'old age' : small(FAUNA[e]));
+  const end = (e) => (e === HUNGER ? 'hunger' : e === THIRST ? 'thirst' : e === AGE ? 'old age' : small(FAUNA[e]));
   return [['Eats', mostly(now.fed, before.fed, k, FOODS, food)], ['Dies of', mostly(now.fell, before.fell, k, ENDS, end)]].filter(([, words]) => words !== '');
 }
 
