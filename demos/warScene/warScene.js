@@ -109,7 +109,7 @@ export class WarScene extends Scene {
       shadows: SHADOWS,
       unshaded: true,
       particleLights: true,
-      // The light on every other frame: half its cost; and at 1, a renderer slower than the logic never moves the shadows on.
+      // The light on every other frame: half its cost.
       updateInterval: 2,
       maxFlashes: 96,
       maxShadowCastingLights: 0,
