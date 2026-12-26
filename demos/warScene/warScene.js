@@ -815,7 +815,15 @@ export class WarScene extends Scene {
       this.again();
     });
     const row = el('div', 'rh-row');
-    row.append(resume, quit);
+    row.append(resume);
+    const { mission } = this;
+    if (mission) {
+      row.append(this.button('Start over', () => {
+        this.go();
+        this.startMission(mission.spec);
+      }));
+    }
+    row.append(quit);
     this.hud.openScreen([el('h2', '', 'Paused'), WarScene.keysTable(), row]);
   }
 

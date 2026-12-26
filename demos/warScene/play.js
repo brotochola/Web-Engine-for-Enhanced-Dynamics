@@ -13,8 +13,10 @@ function fail(text) {
 }
 
 try {
-  const engine = params.get('src') === '1' || (local && params.get('src') !== '0') ? '../../src/index.js' : '../../dist/weed.prod.bundle.esm.min.js';
-  const { default: WEED } = await import(new URL(engine, import.meta.url).href);
+  const source = new URL('../../src/index.js', import.meta.url).href;
+  const bundle = new URL('../../dist/weed.prod.bundle.esm.min.js', import.meta.url).href;
+  const wants = params.get('src') === '1' || (local && params.get('src') !== '0') ? source : bundle;
+  const { default: WEED } = await import(wants).catch(() => import(source));
   const game = new WEED.GameEngine({ autoResize: true, debug: false, isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href });
   window.game = game;
   await game.loadScene(new URL('./warScene.js', import.meta.url).href, {
