@@ -3,7 +3,7 @@
 // see it: a colour a plot.
 
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
-import { PLOTS, Soil, grows, shore, wetOf } from './soil.js';
+import { PLOTS, Soil, grows, shore, warmOf, wetOf } from './soil.js';
 
 const { Layer } = WEED;
 
@@ -22,6 +22,11 @@ export const VIEWS = [
   { name: 'Organic', full: 'Organic matter', color: [225, 190, 90], of: (g, at) => (g[at + OLD_N] + g[at + OLD_P] + g[at + OLD_K]) / 0.6 },
   { name: 'pH', full: 'pH', sour: [226, 84, 62], color: [66, 150, 200], of: (g, at) => (g[at + PH] - 4.7) / 3.6 },
 ];
+/** And of the land, for the start menu: how warm it is, and how much it rains. */
+export const CLIMATE = {
+  warmth: { sour: [70, 130, 220], color: [230, 90, 50], of: (g, at) => warmOf(at / NUMBERS) },
+  rain: { sour: [214, 176, 96], color: [44, 120, 190], of: (g, at) => wetOf(at / NUMBERS) },
+};
 /** The colours of a view's scale, from none to most. */
 export const scaleOf = ({ sour, color }) => (sour ? [sour, MIDDLE, color] : [DARK, color]);
 

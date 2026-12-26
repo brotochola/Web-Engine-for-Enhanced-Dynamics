@@ -5,15 +5,15 @@
 import { Animal, AnimalState } from './animal.js';
 import { Census } from './census.js';
 import { Clock, SEASONS, seasonNow } from './clock.js';
-import { FAUNA } from './fauna.js';
-import { STAGES } from './flora.js';
-import { colour } from './genes.js';
+import { placeOf } from './dragView.js';
+import { FAUNA, typicalTint } from './fauna.js';
+import { portrait } from './flora.js';
 import { VIEWS, scaleOf } from './groundView.js';
-import { look } from './lookCloser.js';
-import { Plant, PlantState } from './plant.js';
 import { FLORA } from './herbarium.js';
-
-const { Camera } = WEED;
+import { look } from './lookCloser.js';
+import { OPTIONS } from './options.js';
+import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
+import { Plant, PlantState } from './plant.js';
 
 const EVERY_MS = 1000;
 /** Rates are over this many looks. */
@@ -46,8 +46,6 @@ const CSS = `
 .eco-hud details+details{margin-top:6px}
 .eco-hud .kind.gone{opacity:.45}
 .eco-hud .kind span{overflow:hidden;text-overflow:ellipsis}
-.eco-hud .kind canvas{width:${LINE_W}px;height:${LINE_H}px}
-.eco-hud .kind canvas.icon{width:${ICON}px;height:${ICON}px;image-rendering:pixelated}
 .eco-hud .kind b{font-weight:500;color:#efefef;text-align:right;font-variant-numeric:tabular-nums}
 .eco-hud .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;font-size:12px}
 .eco-hud .pair p{gap:4px}
@@ -61,14 +59,11 @@ const CSS = `
 @media (max-width:699px){.eco-hud{left:0;right:0;top:auto;bottom:0;width:auto;max-height:42vh;border-radius:12px 12px 0 0}}
 `;
 
-/** Whoever is counted, and its picture: the sheet, the frame, and what is typical of its colour. */
+/** Whoever is counted, and its picture. */
 const KINDS = [
-  ...FAUNA.map(({ many, picture, traits }) => ({ name: many, sheet: 'fauna', frame: `${picture}StillSide`, tint: typicalColour(traits) })),
-  ...FLORA.map(({ many, picture }) => ({ name: many, sheet: 'flora', frame: `${picture}${picture === 'mushroom' ? 'With3' : STAGES - 1}`, tint: 0xffffff })),
+  ...FAUNA.map((card) => ({ name: card.many, sheet: 'fauna', frame: `${card.picture}StillSide`, tint: typicalTint(card) })),
+  ...FLORA.map((card) => ({ name: card.many, sheet: 'flora', frame: portrait(card), tint: 0xffffff })),
 ];
-function typicalColour({ coatHue, coatStrong, coatLight }) {
-  return colour(coatHue[0], coatStrong[0], coatLight[0]);
-}
 const LINE = '#9fc46a';
 
 /** What the census counts, as so many a year. */
@@ -77,14 +72,10 @@ const RATES = {
   Plants: { sprouted: 'Sprout', eaten: 'Eaten up', withered: 'Wither', frozen: 'Freeze', old: 'Die of age' },
 };
 
-const CONTROLS = [
-  { key: 'yearSeconds', name: 'A year lasts', least: 10, most: 300, step: 5, at: 60, say: (v) => (v < 60 ? `${v} s` : `${+(v / 60).toFixed(1)} min`) },
-  { key: 'seasons', name: 'Seasons', at: 0.6 },
-  { key: 'mutation', name: 'Mutation', at: 0.2 },
-];
+/** What can be changed while it goes on: these of the start's options, each by its column of Clock. */
+const CONTROLS = Object.entries({ yearSeconds: 'year', seasons: 'seasons', mutation: 'mutation' }).map(([column, key]) => ({ ...OPTIONS.find((o) => o.key === key), column }));
 
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
-const percent = (v) => `${Math.round(v * 100)} %`;
 const whole = (v) => Math.round(v).toLocaleString('en-US');
 const rgb = (c) => `rgb(${c})`;
 
@@ -121,20 +112,28 @@ export class Hud {
     fold.addEventListener('click', () => {
       fold.textContent = this.root.classList.toggle('shut') ? 'Show' : 'Hide';
     });
-    header.append(this.date, fold);
+    // Another world: it takes two, for this one is lost.
+    const again = make('button', '', 'New world');
+    again.type = 'button';
+    again.addEventListener('click', () => {
+      if (again.textContent !== 'New world') {
+        const url = new URL(location.href);
+        url.searchParams.delete('menu');
+        history.replaceState(null, '', url);
+        location.reload();
+        return;
+      }
+      again.textContent = 'Leave this one?';
+      setTimeout(() => { again.textContent = 'New world'; }, 3000);
+    });
+    const buttons = make('div', 'views');
+    buttons.append(again, fold);
+    header.append(this.date, buttons);
     return header;
   }
 
   kinds() {
     const section = make('section');
-    const ratio = Math.min(3, devicePixelRatio || 1);
-    const canvasOf = (className, w, h) => {
-      const canvas = make('canvas', className);
-      canvas.width = w * ratio;
-      canvas.height = h * ratio;
-      canvas.getContext('2d').scale(ratio, ratio);
-      return canvas;
-    };
     const groups = [['Animals', FAUNA.length], ['Plants', FLORA.length]].map(([title, many]) => {
       const group = make('details');
       const sum = make('summary', '', title);
@@ -146,28 +145,20 @@ export class Hud {
     this.groups = groups;
     this.lines = KINDS.map(({ name }, k) => {
       const row = make('div', 'kind');
-      const icon = canvasOf('icon', ICON, ICON);
+      const picture = canvasOf('', ICON, ICON);
       const canvas = canvasOf('', LINE_W, LINE_H);
       const count = make('b');
-      row.append(icon, make('span', '', name), canvas, count);
+      row.append(picture, make('span', '', name), canvas, count);
       groups[k < FAUNA.length ? 0 : 1].group.append(row);
-      return { canvas, count, row, icon };
+      return { canvas, count, row, picture };
     });
     this.draw();
     return section;
   }
 
-  /** The pictures by the names, off the scene's own sheets. */
-  async draw() {
-    for (const sheet of ['fauna', 'flora']) {
-      const at = new URL(`./img/${sheet}`, import.meta.url).href;
-      const image = new Image();
-      image.src = `${at}.png`;
-      const [{ frames }] = await Promise.all([fetch(`${at}.json`).then((r) => r.json()), image.decode()]);
-      KINDS.forEach((kind, k) => {
-        if (kind.sheet === sheet) icon(this.lines[k].icon.getContext('2d'), image, frames[kind.frame] ?? frames[`${kind.frame}-0`], kind.tint);
-      });
-    }
+  /** The pictures by the names. */
+  draw() {
+    KINDS.forEach(async ({ sheet, frame, tint }, k) => icon(this.lines[k].picture, tinted(await sheetOf(sheet), frame, tint), ICON));
   }
 
   row(into, name) {
@@ -235,13 +226,13 @@ export class Hud {
 
   controls() {
     const section = make('section');
-    for (const { key, name, least = 0, most = 1, step = 0.01, at, say = percent } of CONTROLS) {
+    for (const { column, name, least, most, step, say } of CONTROLS) {
+      const at = +Clock[column][0].toFixed(3);
       const label = make('label');
       const input = Object.assign(make('input'), { type: 'range', min: least, max: most, step, value: at });
       const value = make('b', '', say(at));
-      Clock[key][0] = at;
       input.addEventListener('input', () => {
-        Clock[key][0] = +input.value;
+        Clock[column][0] = +input.value;
         value.textContent = say(+input.value);
       });
       label.append(make('span', '', name), input, value);
@@ -250,12 +241,8 @@ export class Hud {
     return section;
   }
 
-  choose({ clientX, clientY }) {
-    const scale = (Camera.canvasWidth || innerWidth) / innerWidth;
-    this.chosen = look.at(
-      Camera.centerX + ((clientX - innerWidth / 2) * scale) / Camera.zoom,
-      Camera.centerY + ((clientY - innerHeight / 2) * scale) / Camera.zoom,
-    );
+  choose(event) {
+    this.chosen = look.at(...placeOf(event));
     this.tell();
     this.about.parentElement.scrollIntoView({ block: 'nearest' });
   }
@@ -333,19 +320,4 @@ function line(g, points, k) {
   g.beginPath();
   points.forEach((p, n) => g.lineTo((n / (points.length - 1)) * (LINE_W - 2) + 1, LINE_H - 2 - (p[k] / most) * (LINE_H - 4)));
   g.stroke();
-}
-
-/** A frame of a sheet, as big as it goes in the icon, tinted. */
-function icon(g, image, { frame: { x, y, w, h } }, tint) {
-  const fits = Math.min(1, ICON / Math.max(w, h));
-  const [dw, dh] = [w * fits, h * fits];
-  const at = [(ICON - dw) / 2, ICON - dh, dw, dh];
-  g.imageSmoothingEnabled = fits < 1;
-  g.drawImage(image, x, y, w, h, ...at);
-  g.globalCompositeOperation = 'multiply';
-  g.fillStyle = `#${tint.toString(16).padStart(6, '0')}`;
-  g.fillRect(...at);
-  g.globalCompositeOperation = 'destination-in';
-  g.drawImage(image, x, y, w, h, ...at);
-  g.globalCompositeOperation = 'source-over';
 }

@@ -1,6 +1,7 @@
-// Ecosystem: a land made with Perlin noise, and the plants and animals that live on it. Only to look at: drag, WASD or the
-// arrows move the view, the wheel or a pinch zooms, and a click tells how an animal, a plant or a plot is. README.md has
-// the rules; params.js and rules.js, what the URL can change.
+// Ecosystem: a land made with Perlin noise, and the plants and animals that live on it. It opens on a menu with all that a world
+// can start from (startMenu.js), and then it is only to look at: drag, WASD or the arrows move the view, the wheel or a pinch
+// zooms, and a click tells how an animal, a plant or a plot is. README.md has the rules; params.js and rules.js, what the URL
+// can change.
 
 import { Animal } from './animal.js';
 import { Calls } from './calls.js';
@@ -8,14 +9,16 @@ import { Census } from './census.js';
 import { Clock, Sky } from './clock.js';
 import { dragView } from './dragView.js';
 import { MOST_FRUITS } from './flora.js';
-import { Genomes } from './genes.js';
+import { Genomes, fixedNumbers } from './genes.js';
 import { GroundView } from './groundView.js';
 import { Hud } from './hud.js';
 import { Land, WORLD, makeLand } from './land.js';
-import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, SEED, SPATIAL_WORKERS } from './params.js';
+import { Start, fromUrl, homeFromUrl, writeStart } from './options.js';
+import { LAND_SIDE, LISTS_EVERY, LOGIC_WORKERS, MAX_ANIMALS, MAX_PLANTS, MENU, SEED, SPATIAL_WORKERS } from './params.js';
 import { Fruits, Plant, Rain } from './plant.js';
 import { Settler, greenest } from './settle.js';
-import { PLOT_SIDE, Soil, makeSoil } from './soil.js';
+import { PLOTS, PLOT_SIDE, Soil, grows, makeSoil } from './soil.js';
+import { StartMenu } from './startMenu.js';
 import { Walk } from './walk.js';
 
 const { Scene, Camera, Layer } = WEED;
@@ -64,7 +67,7 @@ export class EcosystemScene extends Scene {
     spritesheets: Object.fromEntries(['flora', 'fauna'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
   };
 
-  static sharedResources = [Land, Soil, Clock, Census, Calls, Genomes, Fruits].map((Class) => [Class, Class.schema]);
+  static sharedResources = [Land, Soil, Clock, Census, Calls, Genomes, Fruits, Start].map((Class) => [Class, Class.schema]);
 
   static entities = [
     [Plant, MAX_PLANTS],
@@ -77,43 +80,101 @@ export class EcosystemScene extends Scene {
 
   _stopListening = null;
   _hud = null;
+  _menu = null;
   _ground = null;
+  _flight = null;
 
   create() {
-    makeLand(Land.cells, LAND_SIDE);
-    makeSoil(Soil.ground);
-    Layer.get('land').updateTexture('land', Land.cells);
     this._ground = new GroundView();
-    this._hud = new Hud(this._ground);
-    this._ground.show(null);
     Camera.setFree(true, { maxZoom: MAX_ZOOM, panSpeed: 14, smoothing: 0.25 });
-    this._stopListening = dragView(MAX_ZOOM, 'button, .eco-hud, .debug-ui-header');
+    this._stopListening = dragView(MAX_ZOOM, 'button, .eco-hud, .eco-menu, .debug-ui-header');
+    this.remake(fromUrl(), 'land');
+    this._ground.show(null);
+  }
+
+  /** The land and its soil, or only the soil, as that world says (options.js). Returns on how many plots things can grow. */
+  remake(world, what) {
+    if (what === 'land') {
+      makeLand(Land.cells, LAND_SIDE, world.seed, world);
+      Layer.get('land').updateTexture('land', Land.cells);
+    }
+    makeSoil(Soil.ground, world.seed, world);
+    let plots = 0;
+    for (let plot = 0; plot < PLOTS; plot++) if (grows(plot)) plots++;
+    return plots;
   }
 
   createNewGame() {
-    const [x, y] = greenest(this.rng);
+    const best = (seed, fits) => greenest(fixedNumbers(seed), fits);
+    if (!MENU) {
+      const world = fromUrl();
+      this.begin(world, homeFromUrl() ?? best(world.seed));
+      return;
+    }
+    // All of the land that fits.
+    Camera.setZoom(Camera.minZoom);
+    Camera.centerOn(WORLD / 2, WORLD / 2);
+    this._menu = new StartMenu({
+      remake: (world, what) => this.remake(world, what), best, paint: (view) => this._ground.show(view),
+      start: (world, home) => {
+        this._menu = null;
+        this.begin(world, home);
+      },
+    });
+  }
+
+  /** Lets life loose on the land, round `home`. */
+  begin(world, [x, y]) {
+    writeStart(world);
+    Clock.yearSeconds[0] = world.year;
+    Clock.seasons[0] = world.seasons;
+    Clock.mutation[0] = world.mutation;
+    Clock.year[0] = world.begins / 4;
     Sky.spawn();
     Settler.spawn({ x, y });
     for (let k = 0; k < LOGIC_WORKERS; k++) {
       Rain.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
       Walk.spawn({ forceProcessOnLogicWorker: k, part: k, parts: LOGIC_WORKERS });
     }
-    Camera.setZoom(1);
-    Camera.centerOn(x, y);
+    this._hud = new Hud(this._ground);
+    this._flight = flight([x, y], MENU && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 0);
+  }
+
+  onLoadGame() {
+    this._hud = new Hud(this._ground);
   }
 
   update() {
     this._ground?.update();
     Layer.get('land').setUniform('uWarmer', Clock.warmer[0]);
     Layer.get('land').setUniform('uYear', Clock.year[0] % 1);
+    this._menu?.update();
     this._hud?.update();
+    if (this._flight?.() === true) this._flight = null;
   }
 
   async destroy() {
     this._stopListening?.();
     this._stopListening = null;
     this._hud?.remove();
-    this._hud = this._ground = null;
+    this._menu?.remove();
+    this._hud = this._menu = this._ground = null;
     await super.destroy();
   }
+}
+
+/** Takes the view from where it is down to a place, in so many ms: a function to call each frame, true when it is there. */
+function flight([x, y], ms) {
+  const [x0, y0, zoom0] = [Camera.centerX, Camera.centerY, Camera.zoom];
+  const from = performance.now();
+  return () => {
+    const t = ms === 0 ? 1 : Math.min(1, (performance.now() - from) / ms);
+    const eased = t * t * (3 - 2 * t);
+    const zoom = zoom0 * (1 / zoom0) ** eased;
+    // It closes in on the place as the land around it goes out of sight.
+    const left = (1 / zoom - 1) / (1 / zoom0 - 1 || 1);
+    Camera.setZoom(zoom);
+    Camera.centerOn(x + (x0 - x) * (ms === 0 ? 0 : left), y + (y0 - y) * (ms === 0 ? 0 : left));
+    return t === 1;
+  };
 }

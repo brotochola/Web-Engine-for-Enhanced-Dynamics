@@ -2,6 +2,18 @@
 
 const { Camera } = WEED;
 
+/** The place of the world under a pointer's event. */
+export function placeOf({ clientX, clientY }) {
+  const zoom = Camera.zoom * (innerWidth / (Camera.canvasWidth || innerWidth));
+  return [Camera.centerX + (clientX - innerWidth / 2) / zoom, Camera.centerY + (clientY - innerHeight / 2) / zoom];
+}
+
+/** And the px of the page where a place of the world is. */
+export function pageOf(x, y) {
+  const zoom = Camera.zoom * (innerWidth / (Camera.canvasWidth || innerWidth));
+  return [innerWidth / 2 + (x - Camera.centerX) * zoom, innerHeight / 2 + (y - Camera.centerY) * zoom];
+}
+
 /** Listens until the function it returns is called. What starts on an element of `notOn` (a selector) moves nothing. */
 export function dragView(maxZoom, notOn) {
   const touches = new Map();

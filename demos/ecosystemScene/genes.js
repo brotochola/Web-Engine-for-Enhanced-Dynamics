@@ -22,7 +22,7 @@ export class Genomes extends SharedResource {
 }
 
 /** Numbers from 0 to 1 that are the same on every thread and in every run: the tables come from them. */
-function fixedNumbers(seed) {
+export function fixedNumbers(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;

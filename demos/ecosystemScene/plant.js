@@ -16,6 +16,7 @@ import { MOST_FRUITS, PICTURES, SCALE, SHAPES, SIZES, STAGES, blend, fruitColour
 import { Genomes, apart, cross } from './genes.js';
 import { FLORA } from './herbarium.js';
 import { FIXING_SOURS, K, N, NUMBERS, P, PH, age as ageSoil, freeP, take } from './nutrients.js';
+import { Start } from './options.js';
 import { MAX_PLANTS } from './params.js';
 import { FRUIT_TAKES, GENE_RULES, PLANT_RULES as R } from './rules.js';
 import {
@@ -159,6 +160,7 @@ export class Plant extends GameObject {
     this.pace += (dtRatio - this.pace) * 0.05;
     const years = yearsIn((this.pace * TICK_EVERY) / 60);
     const warmer = Clock.warmer[0];
+    const growth = Start.growth[0];
     for (let k = 0; k < count; k++) {
       const i = list[k];
       const at = plot[i] * NUMBERS;
@@ -201,7 +203,7 @@ export class Plant extends GameObject {
       hasN[i] = Math.min(1, fixes[i] + ground[at + N] / S.needsN[i]);
       hasP[i] = Math.min(1, (ground[at + P] * freeP(ground[at + PH])) / S.needsP[i]);
       hasK[i] = Math.min(1, ground[at + K] / S.needsK[i]);
-      const made = S.vigour[i] * size[i] * (0.25 + 0.75 * life[i]) * hasWarm[i] * hasWet[i] * hasPh[i] * hasLight[i] * (0.15 + 0.85 * hasN[i]);
+      const made = growth * S.vigour[i] * size[i] * (0.25 + 0.75 * life[i]) * hasWarm[i] * hasWet[i] * hasPh[i] * hasLight[i] * (0.15 + 0.85 * hasN[i]);
       const costs = R.living * size[i] * (0.3 + 0.7 * life[i]) * (0.1 + 0.9 * awake);
       const left = made * (1 - R.poison * poison[i] - R.fixing * fixes[i]) - costs;
       const wants = R.takesN * made * years;
