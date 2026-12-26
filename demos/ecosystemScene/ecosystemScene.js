@@ -3,6 +3,7 @@
 // the rules; params.js and rules.js, what the URL can change.
 
 import { Animal } from './animal.js';
+import { Calls } from './calls.js';
 import { Census } from './census.js';
 import { Clock, Sky } from './clock.js';
 import { dragView } from './dragView.js';
@@ -63,7 +64,7 @@ export class EcosystemScene extends Scene {
     spritesheets: Object.fromEntries(['flora', 'fauna'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
   };
 
-  static sharedResources = [Land, Soil, Clock, Census, Genomes, Fruits].map((Class) => [Class, Class.schema]);
+  static sharedResources = [Land, Soil, Clock, Census, Calls, Genomes, Fruits].map((Class) => [Class, Class.schema]);
 
   static entities = [
     [Plant, MAX_PLANTS],
