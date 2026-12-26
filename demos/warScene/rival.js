@@ -6,6 +6,7 @@ import { BUILDINGS, POWERS, building } from './buildings.js';
 import { command, isFighter, muster } from './commander.js';
 import { carries } from './controls.js';
 import { FIELDS, GOLD_SPOTS, STARTS } from './map.js';
+import { viaNear } from './nav.js';
 import { WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { CROSSINGS } from './river.js';
@@ -15,6 +16,7 @@ import { Vehicle, Wheels, seated } from './vehicle.js';
 import { Nodes, War, nearestNode } from './war.js';
 
 const { Transform } = WEED;
+const _via = [0, 0];
 
 /** By level: how fast it builds and trains, the workers it wants, its first attack's size, and how much each next one grows. */
 const LEVELS = [
@@ -275,7 +277,8 @@ export class Rival {
         if (!goal) continue;
         const y = some.reduce((sum, i) => sum + Transform.y[i], 0) / some.length;
         const x = some.reduce((sum, i) => sum + Transform.x[i], 0) / some.length;
-        for (const i of some) tell(i, ORDER.HUNT, Transform.x[i] + goal.x - x, Transform.y[i] + (goal.y - y) * 0.8, goal.x, goal.y);
+        viaNear(goal.x, goal.y, _via);
+        for (const i of some) tell(i, ORDER.HUNT, Transform.x[i] + goal.x - x, Transform.y[i] + (goal.y - y) * 0.8, _via[0], _via[1]);
       }
       return;
     }

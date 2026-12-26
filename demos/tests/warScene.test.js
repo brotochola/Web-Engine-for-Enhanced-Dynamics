@@ -14,7 +14,9 @@ const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
 const { MOST_NODES } = await import('../warScene/war.js');
-const { WORLD_H, WORLD_W } = await import('../warScene/params.js');
+const { CELL, WORLD_H, WORLD_W } = await import('../warScene/params.js');
+const { COLUMNS, ROWS, forgetGrid, isFree, viaNear, wayTo } = await import('../warScene/nav.js');
+const { Unit } = await import('../warScene/unit.js');
 const { TRAINED, slots } = await import('../warScene/commander.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
@@ -132,6 +134,63 @@ test('a formation has a place for each, none on another', () => {
     const seen = new Set(spots.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
     assert.equal(seen.size, n);
   }
+});
+
+/** Runs `body` on a world whose cells `solid` says are blocked, with no flow field ready. */
+function onGrid(solid, body) {
+  const { NavGrid } = WEED;
+  const { getWalkabilityArray } = NavGrid;
+  const kept = [Unit.onField, Unit.round];
+  const cells = Uint8Array.from({ length: COLUMNS * ROWS }, (_, k) => (solid(k % COLUMNS, Math.floor(k / COLUMNS)) ? 0 : 1));
+  NavGrid.getWalkabilityArray = () => cells;
+  forgetGrid();
+  Unit.onField = new Uint8Array(4);
+  Unit.round = new Int8Array(4);
+  try {
+    body();
+  } finally {
+    NavGrid.getWalkabilityArray = getWalkabilityArray;
+    forgetGrid();
+    [Unit.onField, Unit.round] = kept;
+  }
+}
+
+test('with no field ready one walks round what is in the way, and out of what it stands in', () => {
+  onGrid((c, r) => c >= 40 && c < 46 && r >= 28 && r < 35, () => {
+    const out = [0, 0];
+    for (const [fromX, fromY] of [[900, 1000], [900, 920], [900, 1090], [42 * CELL, 30 * CELL]]) {
+      Unit.round.fill(0);
+      let [x, y] = [fromX, fromY];
+      let steps = 0;
+      let d = Infinity;
+      while (d > 12 && steps++ < 260) {
+        d = wayTo(1, x, y, 1900, 1000, 1900, 1000, out);
+        // As soldier.js's step: along what is solid, never into it.
+        const [tx, ty] = [x + out[0] * 9, y + out[1] * 9];
+        if (isFree(tx, ty) || !isFree(x, y)) [x, y] = [tx, ty];
+        else if (isFree(tx, y)) x = tx;
+        else if (isFree(x, ty)) y = ty;
+      }
+      assert.ok(d <= 12, `from ${fromX}, ${fromY}: ${d} px off after ${steps}`);
+    }
+  });
+});
+
+test('whoever goes near a place shares its field, unless something is between', () => {
+  onGrid((c) => c === 33, () => {
+    const via = (x, y) => {
+      const out = [0, 0];
+      viaNear(x, y, out);
+      return out.join();
+    };
+    assert.equal(via(520, 520), via(750, 760));
+    assert.notEqual(via(1040, 600), via(1150, 600));
+    assert.ok(Number(via(1150, 600).split(',')[0]) > 34 * CELL);
+  });
+});
+
+test('the layers fit in the sixteen of the engine, four of them its own', () => {
+  assert.ok(Object.keys(WarScene.config.layers).length + 4 <= 16);
 });
 
 test('every picture, sound and character the scene names is there', () => {

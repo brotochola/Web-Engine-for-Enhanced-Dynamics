@@ -12,7 +12,7 @@ import { ROLL, pick } from './aim.js';
 import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot } from './arms.js';
 import { BLUE, RED, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { Building } from './base.js';
-import { isFree, wayTo } from './nav.js';
+import { freeNear, isFree, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
@@ -54,13 +54,29 @@ export const armyAssets = Object.fromEntries(LOOKS.flatMap((kinds) => kinds.flat
 ]))));
 const CHARACTERS = Object.keys(armyAssets);
 
-/** How hard the separation pushes, px/s for a sum of 1/px, and the most px it moves one a frame. */
+/** How hard the separation pushes, px/s for a sum of 1/px; how fast one gives in to it, and takes to a new way, 1/s. */
 const PUSH_APART = 760;
-const MOST_PUSH = 2;
-const TAKES_TO = 8;
+const GIVES_IN = 4.5;
+const TAKES_TO = 5.5;
+/** And stops: nobody slides to where it aims from. */
+const STOPS = 16;
+/**
+ * Nobody is carried along by the crowd. A walker steps aside at most at this share of its pace, slows down behind somebody
+ * (to LEAST of it; by half at SLOWS px/s of push) and never walks backwards.
+ */
+const ASIDE = 0.42;
+const LEAST = 0.3;
+const SLOWS = 90;
+/** One that stands makes room only for who is on top of it: from STIRS px/s of push until SETTLES, at a slow step. In a fight, less. */
+const STIRS = 34;
+const STIRS_FIRING = 80;
+const SETTLES = 14;
+const SHUFFLES = 13;
 /** With more than ROOM touching it a walker slows down, as people do in a crowd. */
 const ROOM = 9;
 const FULL = 18;
+/** Turned this much past the diagonal, rad, it is drawn from another side. */
+const TURNS_PAST = 0.32;
 /** Ms from one thought to the next, by the war's clock: a fast screen or a slow one changes nothing. */
 const THINK_MS = 165;
 /** Near enough to its place; and how far it is pushed off it before it walks back. */
@@ -93,6 +109,9 @@ export class Man extends Component {
     vz: Float32Array,
     wayX: Float32Array, // where it wants to go, a unit vector; 0, 0 to stand
     wayY: Float32Array,
+    pushX: Float32Array, // px/s its neighbours push it at, smoothed
+    pushY: Float32Array,
+    stirs: Uint8Array, // it stands, and makes room
     coolMs: Float32Array,
     ms: Float32Array,
     size: Float32Array,
@@ -111,6 +130,8 @@ export class Man extends Component {
 
 let gibs = 0;
 const _way = new Float64Array(2);
+const _via = new Float64Array(2);
+const _spot = new Float64Array(2);
 
 function setPose(i, pose) {
   if (Man.pose[i] === pose) return;
@@ -139,7 +160,7 @@ class Soldier extends GameObject {
     Man.pose[i] = POSE.NONE;
     Man.sinceMs[i] = rng() * THINK_MS;
     Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = 0;
-    Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.ms[i] = 0;
+    Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.pushX[i] = Man.pushY[i] = Man.stirs[i] = Man.ms[i] = 0;
     Man.coolMs[i] = rng() * 500;
     Man.node[i] = Man.depot[i] = -1;
     Man.wasX[i] = Man.wasY[i] = 0;
@@ -147,6 +168,7 @@ class Soldier extends GameObject {
     Man.size[i] = size;
     LpcAnimComponent.setAsset(i, name, POSES[kind][1][0], { scaleX: size, scaleY: size });
     LpcAnimComponent.setFacingFrom(i, 'manual');
+    LpcAnimComponent.setTurnMargin(i, TURNS_PAST);
     LpcAnimComponent.setFacing(i, facing);
     LpcAnimComponent.tint[i] = 0xffffff;
     setPose(i, POSE.STAND);
@@ -182,12 +204,13 @@ class Soldier extends GameObject {
     const s = ms * 0.001;
     const go = playing();
     gibs = 0;
-    const { act, wet, sinceMs, fights, vx, vy, wayX, wayY, coolMs } = Man;
+    const { act, wet, sinceMs, fights, vx, vy, wayX, wayY, pushX, pushY, stirs, coolMs } = Man;
     const { alive, flashMs, health, kickX, kickY, kind, ask, done } = Unit;
     const { x: X, y: Y } = Transform;
     const { separationX, separationY, separationCount } = NeighborAggregates;
     const takes = Math.min(1, TAKES_TO * s);
-    const mostPush = MOST_PUSH / Math.max(s, 0.001);
+    const stops = Math.min(1, STOPS * s);
+    const gives = Math.min(1, GIVES_IN * s);
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (act[i] !== READY) {
@@ -225,31 +248,41 @@ class Soldier extends GameObject {
       }
       if (fights[i] === 1) attack(i, ms);
       else if (coolMs[i] > 0) coolMs[i] -= ms;
-      // Where it goes: its way, and off its neighbours.
-      let px = separationX[i] * PUSH_APART;
-      let py = separationY[i] * PUSH_APART;
-      const push = Math.sqrt(px * px + py * py);
+      // Where it goes: its way, and aside for its neighbours.
+      const px = (pushX[i] += (separationX[i] * PUSH_APART - pushX[i]) * gives);
+      const py = (pushY[i] += (separationY[i] * PUSH_APART - pushY[i]) * gives);
       const wx = wayX[i];
       const wy = wayY[i];
-      const walks = wx !== 0 || wy !== 0;
-      // One that stands puts up with being touched: a rank that fires does not jostle.
-      if (push < (walks ? 1 : 9)) px = py = 0;
-      else if (push > mostPush) {
-        px *= mostPush / push;
-        py *= mostPush / push;
-      }
-      if (!walks && px === 0 && py === 0 && vx[i] * vx[i] + vy[i] * vy[i] < 9) {
-        vx[i] = vy[i] = 0;
-        continue;
-      }
-      let pace = 0;
-      if (walks) {
-        pace = SPEEDS[kind[i]] * (wet[i] === 1 ? WADES : 1);
+      let toX = 0;
+      let toY = 0;
+      let eases = takes;
+      if (wx !== 0 || wy !== 0) {
+        const own = SPEEDS[kind[i]] * (wet[i] === 1 ? WADES : 1);
         const round = separationCount[i];
-        if (round > ROOM) pace *= round >= FULL ? 0.3 : 1 - (0.7 * (round - ROOM)) / (FULL - ROOM);
+        const along = px * wx + py * wy;
+        let pace = along < 0 ? own * Math.max(LEAST, SLOWS / (SLOWS - along)) : own * (1 + Math.min(0.12, along * 0.002));
+        if (round > ROOM) pace *= round >= FULL ? 0.4 : 1 - (0.6 * (round - ROOM)) / (FULL - ROOM);
+        const most = own * ASIDE;
+        let aside = py * wx - px * wy;
+        aside = aside > most ? most : aside < -most ? -most : aside;
+        toX = wx * pace - wy * aside;
+        toY = wy * pace + wx * aside;
+      } else {
+        eases = stops;
+        const push = Math.sqrt(px * px + py * py);
+        if (push > (fights[i] === 1 ? STIRS_FIRING : STIRS)) stirs[i] = 1;
+        else if (push < SETTLES) stirs[i] = 0;
+        if (stirs[i] === 1) {
+          const slow = push > SHUFFLES ? SHUFFLES / push : 1;
+          toX = px * slow;
+          toY = py * slow;
+        } else if (vx[i] * vx[i] + vy[i] * vy[i] < 9) {
+          vx[i] = vy[i] = 0;
+          continue;
+        }
       }
-      const nx = vx[i] + (wx * pace + px - vx[i]) * takes;
-      const ny = vy[i] + (wy * pace + py - vy[i]) * takes;
+      const nx = vx[i] + (toX - vx[i]) * eases;
+      const ny = vy[i] + (toY - vy[i]) * eases;
       vx[i] = nx;
       vy[i] = ny;
       step(i, X[i], Y[i], nx * s, ny * s);
@@ -275,12 +308,22 @@ function stand(i) {
   Man.wayY[i] = 0;
 }
 
-/** Sets off for (x, y), and says how far it is. */
+/** Sets off for (x, y), and says how far it is. It takes a turn in two or three thoughts. */
 function goTo(i, x, y, viaX, viaY, pose = POSE.GO) {
-  const d = wayTo(Transform.x[i], Transform.y[i], x, y, viaX, viaY, _way);
-  Man.wayX[i] = _way[0];
-  Man.wayY[i] = _way[1];
-  LpcAnimComponent.setFacing(i, Math.atan2(_way[1], _way[0]));
+  const d = wayTo(i, Transform.x[i], Transform.y[i], x, y, viaX, viaY, _way);
+  let [wx, wy] = _way;
+  const ox = Man.wayX[i];
+  const oy = Man.wayY[i];
+  if (d > 40 && ox * wx + oy * wy > 0.2) {
+    wx = wx * 0.6 + ox * 0.4;
+    wy = wy * 0.6 + oy * 0.4;
+    const w = Math.sqrt(wx * wx + wy * wy);
+    wx /= w;
+    wy /= w;
+  }
+  Man.wayX[i] = wx;
+  Man.wayY[i] = wy;
+  LpcAnimComponent.setFacing(i, Math.atan2(wy, wx));
   setPose(i, pose);
   return d;
 }
@@ -350,7 +393,8 @@ function think(i, ms) {
   }
   Unit.target[i] = target;
   if (target >= 0) {
-    if (gapTo(target, x, y) <= weapon.range) {
+    // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
+    if (gapTo(target, x, y) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0)) {
       Man.fights[i] = 1;
       stand(i);
       LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - y, Transform.x[target] - x));
@@ -358,10 +402,8 @@ function think(i, ms) {
       return;
     }
     Man.fights[i] = 0;
-    // Round what is in between by the order's own field: one for each target would keep the navigation busy for nothing. A
-    // guard has none, and takes that of the place the target is in.
-    const guards = order === ORDER.GUARD;
-    goTo(i, Transform.x[target], Transform.y[target], guards ? placeOf(Transform.x[target]) : Unit.viaX[i], guards ? placeOf(Transform.y[target]) : Unit.viaY[i]);
+    goNear(i, Transform.x[target], Transform.y[target]);
+    getsOn(i, x, y);
     return;
   }
   Man.fights[i] = 0;
@@ -370,21 +412,48 @@ function think(i, ms) {
   const dy = Unit.goalY[i] - y;
   const d2 = dx * dx + dy * dy;
   if (d2 < (walks ? THERE * THERE : OFF * OFF) || order === ORDER.HOLD) {
-    arrive(i);
+    if (isFree(x, y)) arrive(i);
+    else {
+      // Drawn up on a rock, or something was built over it.
+      freeNear(x, y, _spot, 6);
+      Unit.goalX[i] = _spot[0];
+      Unit.goalY[i] = _spot[1];
+      if (order === ORDER.HOLD) Unit.order[i] = ORDER.GUARD;
+    }
     return;
   }
   goTo(i, Unit.goalX[i], Unit.goalY[i], Unit.viaX[i], Unit.viaY[i], Man.load[i] > 0 ? POSE.CARRY : POSE.GO);
   // Somebody has its place, or the way is full: near enough is there.
-  const on = (x - Man.wasX[i]) ** 2 + (y - Man.wasY[i]) ** 2;
-  Man.wasX[i] = x;
-  Man.wasY[i] = y;
-  if (on > 9) Man.still[i] = 0;
-  else if (++Man.still[i] > 5 && d2 < 170 * 170) {
+  if (!getsOn(i, x, y) && Man.still[i] > 5 && d2 < 170 * 170) {
     Unit.goalX[i] = x;
     Unit.goalY[i] = y;
     arrive(i);
   }
 }
+
+/** Sets off for somebody or something at (x, y) that other people go to as well: by a field they share. */
+function goNear(i, x, y) {
+  viaNear(x, y, _via);
+  return goTo(i, x, y, _via[0], _via[1]);
+}
+
+/** Whether it moved since its last thought. One that does not for a while tries the field, and the other side. */
+function getsOn(i, x, y) {
+  const on = (x - Man.wasX[i]) ** 2 + (y - Man.wasY[i]) ** 2;
+  Man.wasX[i] = x;
+  Man.wasY[i] = y;
+  if (on > 9) {
+    Man.still[i] = 0;
+    return true;
+  }
+  if (++Man.still[i] % 9 === 0) {
+    Unit.onField[i] = 14;
+    Unit.round[i] = Unit.round[i] > 0 || (Unit.round[i] === 0 && rng() < 0.5) ? -6 : 6;
+  }
+  if (Man.still[i] > 200) Man.still[i] = 20;
+  return false;
+}
+
 /** On its way to the vehicle Unit.aim, and in, if there is room. */
 function board(i, x, y) {
   const car = Unit.aim[i];
@@ -399,7 +468,8 @@ function board(i, x, y) {
     return;
   }
   if (gapTo(car, x, y) > 16) {
-    goTo(i, Transform.x[car], Transform.y[car], placeOf(Transform.x[car]), placeOf(Transform.y[car]));
+    goNear(i, Transform.x[car], Transform.y[car]);
+    getsOn(i, x, y);
     return;
   }
   // Two that take the last seat at once: one gives it back.
@@ -449,9 +519,6 @@ function ride(i) {
   // A burning one lets go of few unhurt.
   if (!lives) hurt(i, Unit.full[i] * (0.5 + rng() * 2.6), ARM.SHELL, Math.cos(angle) * 160, Math.sin(angle) * 160, CAUSE.BLAST);
 }
-
-/** The middle of the 128 px a place is in: whoever goes near there shares a field. */
-const placeOf = (v) => Math.floor(v / 128) * 128 + 64;
 
 function arrive(i) {
   stand(i);

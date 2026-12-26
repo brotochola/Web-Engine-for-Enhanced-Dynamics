@@ -6,7 +6,7 @@ import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
-import { isFree, wayTo } from './nav.js';
+import { isFree, viaNear, wayTo } from './nav.js';
 import { SPLASH, wetAt } from './river.js';
 import { mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
@@ -32,6 +32,7 @@ const LEASH = 260;
 /** Px of way between two prints of its wheels. */
 const PRINT_PX = 13;
 const _way = new Float64Array(2);
+const _via = new Float64Array(2);
 const _near = new Int32Array(1024);
 
 export class Wheels extends Component {
@@ -208,8 +209,8 @@ function think(i) {
   // It fires on the move; it stops for a target only when it hunts, or was sent for it.
   let toX = Unit.goalX[i];
   let toY = Unit.goalY[i];
-  const viaX = Unit.viaX[i];
-  const viaY = Unit.viaY[i];
+  _via[0] = Unit.viaX[i];
+  _via[1] = Unit.viaY[i];
   let there = Wheels.wayX[i] === 0 && Wheels.wayY[i] === 0 ? 34 : 12;
   if (target >= 0 && order !== ORDER.MOVE) {
     const gap = gapTo(target, x, y);
@@ -222,6 +223,7 @@ function think(i) {
     if (!strays) {
       toX = Transform.x[target];
       toY = Transform.y[target];
+      viaNear(toX, toY, _via);
       there = 0;
     }
   }
@@ -231,7 +233,7 @@ function think(i) {
     arrive(i);
     return;
   }
-  wayTo(x, y, toX, toY, viaX, viaY, _way);
+  wayTo(i, x, y, toX, toY, _via[0], _via[1], _way, 13 * is.size);
   // Off the others of its side, the harder the nearer.
   let ox = 0;
   let oy = 0;
@@ -265,6 +267,11 @@ function think(i) {
     Unit.goalX[i] = x;
     Unit.goalY[i] = y;
     arrive(i);
+  } else if (Wheels.still[i] % 12 === 0) {
+    // Held by something for a second and a half: by the field, and round it by the other side.
+    Unit.onField[i] = 16;
+    Unit.round[i] = Unit.round[i] > 0 ? -8 : 8;
+    if (Wheels.still[i] > 200) Wheels.still[i] = 12;
   }
 }
 const tooNear = (target, x, y, weapon) => weapon.least !== undefined && gapTo(target, x, y) < weapon.least;

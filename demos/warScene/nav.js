@@ -1,7 +1,8 @@
 // nav.js: the way there. The engine's flow fields (NavGrid): one field an order, shared by everyone it was given to, worked
-// out on the misc worker; near the end, or with nothing in between, straight.
+// out on the misc worker; near the end, or with nothing in between, straight. Whatever is just ahead, one goes round.
 
 import { CELL, WORLD_H, WORLD_W } from './params.js';
+import { Unit } from './unit.js';
 
 const { NavGrid } = WEED;
 
@@ -31,7 +32,8 @@ export function isClear(x0, y0, x1, y1) {
   if (!cells) return true;
   const dx = x1 - x0;
   const dy = y1 - y0;
-  const steps = Math.ceil(Math.sqrt(dx * dx + dy * dy) / 30);
+  const steps = Math.ceil(Math.sqrt(dx * dx + dy * dy) / 24);
+  if (steps < 2) return true;
   const sx = dx / steps / CELL;
   const sy = dy / steps / CELL;
   let c = x0 / CELL;
@@ -44,27 +46,111 @@ export function isClear(x0, y0, x1, y1) {
   return true;
 }
 
+/** Thoughts one keeps to the field after its goal came in sight: at each trunk it passes it would change its mind. */
+const KEEPS = 4;
+/**
+ * How far ahead one looks where it treads, px, and by a field, which knows its next cells free; the turns it tries when
+ * something is there; how long it goes round by one side.
+ */
+const FEELS = 44;
+const FEELS_BY_FIELD = 22;
+const TURNS = [0.45, 0.9, 1.35, 1.8, 2.3];
+const MINDS = 5;
+
+/** Whether the next steps from (x, y) towards (dx, dy), a unit vector, are free, for one `wide` px to each side. */
+function opens(x, y, dx, dy, wide, far = FEELS) {
+  for (let r = 14; r <= far + wide; r += 14) if (!isFree(x + dx * r, y + dy * r)) return false;
+  if (wide === 0) return true;
+  const r = far * 0.6 + wide;
+  return isFree(x + dx * r - dy * wide, y + dy * r + dx * wide) && isFree(x + dx * r + dy * wide, y + dy * r - dx * wide);
+}
+
 const _flow = { x: 0, y: 0 };
-/** The way at once from (x, y) to (toX, toY), a unit vector into out[0], out[1]; by the field of (viaX, viaY) when it is far or hidden. */
-export function wayTo(x, y, toX, toY, viaX, viaY, out) {
+const _out = [0, 0];
+/**
+ * The way at once for unit `i` from (x, y) to (toX, toY), a unit vector into out[0], out[1]. Returns how far it is. By the field
+ * of (viaX, viaY) when the goal is far or hidden, until it is past that place; and round what is just ahead, always by the
+ * side it began with. `wide`: what it keeps free to each side, px.
+ */
+export function wayTo(i, x, y, toX, toY, viaX, viaY, out, wide = 0) {
   let dx = toX - x;
   let dy = toY - y;
   const d = Math.sqrt(dx * dx + dy * dy) || 1;
-  if (d > 40 && (d > STRAIGHT || !isClear(x, y, toX, toY))) {
-    NavGrid.requestVector(x, y, viaX, viaY, _flow);
-    const f = Math.sqrt(_flow.x * _flow.x + _flow.y * _flow.y);
-    // No field yet, or its very cell: straight on.
-    if (f > 0.05) {
-      out[0] = _flow.x / f;
-      out[1] = _flow.y / f;
+  dx /= d;
+  dy /= d;
+  const { onField, round } = Unit;
+  if (d <= STRAIGHT && (d < 26 || isClear(x, y, toX, toY))) {
+    if (onField[i] > 0) onField[i]--;
+  } else onField[i] = KEEPS;
+  let feels = FEELS;
+  if (onField[i] > 0) {
+    // The field leads to the order's place, not to each one's: whoever is there, or nearer to its own than that, finds the rest.
+    const ox = toX - viaX;
+    const oy = toY - viaY;
+    const off = Math.sqrt(ox * ox + oy * oy);
+    const vx = viaX - x;
+    const vy = viaY - y;
+    if (d > off * (off < 300 ? 1.3 : 1) && vx * vx + vy * vy > 50 * 50) {
+      NavGrid.requestVector(x, y, viaX, viaY, _flow);
+      const f = Math.sqrt(_flow.x * _flow.x + _flow.y * _flow.y);
+      // No field yet: straight on.
+      if (f > 0.05) {
+        dx = _flow.x / f;
+        dy = _flow.y / f;
+        feels = FEELS_BY_FIELD;
+      }
+    }
+  }
+  out[0] = dx;
+  out[1] = dy;
+  if (d < 26) return d;
+  if (!isFree(x, y)) {
+    // It stands in something: out of it first.
+    if (freeNear(x, y, _out, 5)) {
+      const ox = _out[0] - x;
+      const oy = _out[1] - y;
+      const o = Math.sqrt(ox * ox + oy * oy) || 1;
+      out[0] = ox / o;
+      out[1] = oy / o;
+    }
+    return d;
+  }
+  if (opens(x, y, dx, dy, wide, feels)) {
+    round[i] -= Math.sign(round[i]);
+    return d;
+  }
+  const first = round[i] !== 0 ? Math.sign(round[i]) : dx * (toY - y) - dy * (toX - x) >= 0 ? 1 : -1;
+  for (const turn of TURNS) {
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? first : -first;
+      // Round by the other side only if this one asks for a much greater turn.
+      if (k === 1 && round[i] !== 0 && turn < 1.8) continue;
+      const wx = dx * c - dy * s * side;
+      const wy = dy * c + dx * s * side;
+      if (!opens(x, y, wx, wy, wide)) continue;
+      out[0] = wx;
+      out[1] = wy;
+      round[i] = side * MINDS;
       return d;
     }
   }
-  dx /= d;
-  dy /= d;
-  out[0] = dx;
-  out[1] = dy;
   return d;
+}
+
+const COARSE = [256, 128];
+const middle = (v, cell) => Math.floor(v / cell) * cell + cell / 2;
+/**
+ * The place whose field leads near (x, y), into out[0], out[1]: the middle of the largest square it is in that has nothing
+ * between. Whoever goes near there shares it: the navigation holds a few dozen fields, and with one for each target it would
+ * throw away those that armies are walking by.
+ */
+export function viaNear(x, y, out) {
+  for (const cell of COARSE) {
+    if (freeNear(Math.min(WORLD_W - 40, middle(x, cell)), Math.min(WORLD_H - 40, middle(y, cell)), out, 2) && isClear(out[0], out[1], x, y)) return;
+  }
+  freeNear(x, y, out, 5);
 }
 
 /** The free place nearest to (x, y), into out[0], out[1]. */

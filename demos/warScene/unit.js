@@ -32,6 +32,9 @@ export class Unit extends Component {
   static ARRAY_SCHEMA = {
     /** 0 dead, 1 alive; 2 inside a vehicle: nobody sees it, hurts it or commands it. */
     alive: Uint8Array,
+    /** Its way (nav.js): thoughts left on its field, and the side it goes round things by (its sign), for how long. */
+    onField: Uint8Array,
+    round: Int8Array,
     /** Its rank (units.js, RANKS), and the seconds it has fought. */
     rank: Uint8Array,
     fought: Float32Array,
@@ -146,7 +149,7 @@ export function enlist(i, side, kind, armor, health, radius) {
   Unit.goalY[i] = Unit.viaY[i] = Transform.y[i];
   Unit.kickX[i] = Unit.kickY[i] = Unit.flashMs[i] = 0;
   Unit.cause[i] = CAUSE.SHOT;
-  Unit.rank[i] = Unit.fought[i] = 0;
+  Unit.rank[i] = Unit.fought[i] = Unit.onField[i] = Unit.round[i] = 0;
   Unit.done[i] = Unit.ask[i];
   Unit.alive[i] = 1;
 }
