@@ -33814,9 +33814,7 @@
     },
     {
       "date": "2026-12-26",
-      "refs": [
-        "src/workers/nearestSearch.js"
-      ],
+      "refs": [],
       "records": [
         "R-3093"
       ],
