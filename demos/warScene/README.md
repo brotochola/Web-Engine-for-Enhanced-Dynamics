@@ -68,17 +68,19 @@ work alone), 26 December 2026, ms a frame, with each soldier one picture (below)
 | 100 000 | 71 | 23, 35 | 6.9 | 15.5 |
 | 200 000 | 156 | 65, 90 | 12.3 | 10.4 |
 
-`?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953), the same day, with the soldiers
-still in pieces.
-Near is a zoom of 1; far, the farthest the view goes:
+`?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953), the same day. Near is a zoom of
+1; far, the farthest the view goes. Frames a second and the renderer's ms, with the soldiers still in pieces and with each one
+picture (one run of each):
 
-| Soldiers in all | Frames a second, near | far | Spatial (each of 2), near / far, ms | Logic (each of 3) | Renderer |
-|---|---|---|---|---|---|
-| 10 000 | 60 | 58 | 3.0 / 2.9 | 3.2 / 4.8 | 9.1 / 14.7 |
-| 20 000 | 60 | 39 | 4.5 / 4.9 | 4.3 / 7.4 | 9.8 / 22.2 |
-| 40 000 | 60 | 29 | 7.1 / 8.4 | 5.5 / 7.8 | 10.7 / 34.6 |
-| 60 000 | 58 | 21 | 10.9 / 11.5 | 7.5 / 9.2 | 13.0 / 47.7 |
-| 100 000 | 56 | 20 | 15.7 / 19.0 | 10.1 / 14.1 | 14.3 / 50.3 |
+| Soldiers in all | Near: fps, pieces → one | Renderer, ms | Far: fps, pieces → one | Renderer, ms |
+|---|---|---|---|---|
+| 10 000 | 60 → 60 | 9.1 → 7.2 | 58 → 60 | 14.7 → 10.2 |
+| 20 000 | 60 → 60 | 9.8 → 6.8 | 39 → 59 | 22.2 → 13.2 |
+| 40 000 | 60 → 60 | 10.7 → 6.9 | 29 → 46 | 34.6 → 18.2 |
+| 60 000 | 58 → 60 | 13.0 → 6.7 | 21 → 39 | 47.7 → 23.4 |
+| 100 000 | 56 → 60 | 14.3 → 7.7 | 20 → 39 | 50.3 → 23.3 |
+
+With 100 000, each of the 2 spatial workers takes 14.2 ms near and 16.6 far, and each of the 3 logic workers 9.7 and 12.9.
 
 From near the crowd is no trouble; from far the renderer was what ended first, with each soldier in its generator's pieces
 (head, chest, legs, gun: six to a dozen quads). Then `tools/flatten_lpc.py` made each frame one picture, and only the loose
