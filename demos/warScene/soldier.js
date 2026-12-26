@@ -453,6 +453,12 @@ function think(i, ms) {
     }
     return;
   }
+  // Pushed off a place that somebody else has too: where it is now is as good, and they stop pushing one another.
+  if (!walks && order === ORDER.GUARD && Man.stirs[i] === 1 && d2 < 70 * 70) {
+    Unit.goalX[i] = x;
+    Unit.goalY[i] = y;
+    return;
+  }
   goTo(i, Unit.goalX[i], Unit.goalY[i], Unit.viaX[i], Unit.viaY[i], Man.load[i] > 0 ? POSE.CARRY : POSE.GO);
   // Somebody has its place, or the way is full: near enough is there.
   if (!getsOn(i, x, y) && Man.still[i] > 5 && d2 < 170 * 170) {
