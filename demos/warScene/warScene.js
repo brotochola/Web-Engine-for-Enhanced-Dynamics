@@ -21,7 +21,7 @@ import { RINGS, Ring } from './marks.js';
 import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, HEIGHT_Y, LEVEL, MEN_POOL, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
@@ -75,7 +75,8 @@ export class WarScene extends Scene {
       },
     },
     // No autoQuality: at half the pixels the crops' stalks go, and the fields turn lighter as one zooms out.
-    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', autoQuality: false },
+    // A linear atlas has mip levels; the engine reads them a whole level sharper, which leaves a crowd from far too grainy.
+    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false },
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },

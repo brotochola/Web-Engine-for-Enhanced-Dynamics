@@ -101,7 +101,7 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 ## The page's parameters
 
 `?mode=base` or `?mode=battle` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
-and as deep · `?zoom=0.4` · `?side=red` · `?level=0` to `2` ·
+and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `2` ·
 `?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
 `?grass=26000` · `?shadows=0` · `?backend=webgpu`. They are read in `params.js`.
 
