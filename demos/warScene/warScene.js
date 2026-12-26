@@ -181,6 +181,7 @@ export class WarScene extends Scene {
   _alarm = 0;
   _alarmAt = 0;
   _mapAt = 0;
+  _judgedAt = 0;
   _last = 0;
   _overAt = 0;
   _began = 0;
@@ -387,7 +388,10 @@ export class WarScene extends Scene {
         }
       }
       for (const rival of this.rivals) rival.update(gone);
-      if (now - this._mapAt > 600) this.judge();
+      if (now - this._judgedAt > 600) {
+        this._judgedAt = now;
+        this.judge();
+      }
     }
     controls.prune();
     controls.point();

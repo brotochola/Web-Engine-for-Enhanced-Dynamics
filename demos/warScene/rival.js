@@ -117,11 +117,14 @@ export class Rival {
       const more = ['barracks', 'power', 'factory', 'tower', 'coil', 'bunker'];
       key = more[this.step % more.length];
     }
+    // Oil is what tanks want most.
+    const dry = !head.dark && head.has('factory') && head.stock(OIL) < 150 && head.stock(GOLD) > 900 && head.count('pump') < 6 && this.seep() >= 0;
+    if (dry) key = 'pump';
     if (key === 'pump' && this.seep() < 0) {
       this.step++;
       return;
     }
-    if (head.start(building(key)) === '' && !head.dark) this.step++;
+    if (head.start(building(key)) === '' && !head.dark && !dry) this.step++;
   }
 
   /** With a factory, tanks come between one building and the next. */
@@ -223,7 +226,7 @@ export class Rival {
     else if (spare(VEHICLES[kind - FIRST_VEHICLE].cost) && head.train(kind) === '') {
       this.steelTurn++;
       this.tanks++;
-    }
+    } else if (head.stock(GOLD) > 1400) this.steelTurn++;
   }
 
   // ---- the war ----

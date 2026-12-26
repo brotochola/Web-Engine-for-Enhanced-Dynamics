@@ -68,6 +68,19 @@ work alone), 26 December 2026, ms a frame:
 | 100 000 | 62 | 22, 38 | 7.9 | 28.9 |
 | 200 000 | 156 | 65, 90 | 12.4 | 30.9 |
 
+`?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953, full quality), the same day.
+Near is a zoom of 1; far, the farthest the view goes:
+
+| Soldiers in all | Frames a second, near | far | Spatial (each of 2), near / far, ms | Logic (each of 3) | Renderer |
+|---|---|---|---|---|---|
+| 10 000 | 60 | 58 | 3.0 / 2.9 | 3.2 / 4.8 | 9.1 / 14.7 |
+| 20 000 | 60 | 39 | 4.5 / 4.9 | 4.3 / 7.4 | 9.8 / 22.2 |
+| 40 000 | 60 | 29 | 7.1 / 8.4 | 5.5 / 7.8 | 10.7 / 34.6 |
+| 60 000 | 58 | 21 | 10.9 / 11.5 | 7.5 / 9.2 | 13.0 / 47.7 |
+| 100 000 | 56 | 20 | 15.7 / 19.0 | 10.1 / 14.1 | 14.3 / 50.3 |
+
+From near the crowd is no trouble; from far the renderer is what ends first, with every soldier's dozen of layers in view.
+
 ## How the rest goes
 
 - **No physics engine.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go
