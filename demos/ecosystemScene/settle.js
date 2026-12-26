@@ -98,6 +98,7 @@ function patches() {
 function release({ species, many, usual, together, from, to }, [hx, hy]) {
   const genes = new Uint8Array(ANIMAL_GENES);
   const reach = to * Math.sqrt(Math.max(1, many / usual));
+  // Water may be far from there: those who live in it are wherever it is.
   const all = Start.spread[0] === 1 || reach > WORLD * 0.45;
   let x = hx;
   let y = hy;

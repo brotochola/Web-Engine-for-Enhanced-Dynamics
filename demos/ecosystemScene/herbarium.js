@@ -615,9 +615,9 @@ export const lily = like(heather, {
 
 /** Pondweed: it lives under the water, in less light, and it is what the fish live on. */
 export const pondweed = like(lily, {
-  name: 'Pondweed', many: 'Pondweed', picture: 'pondweed', bears: null, seeds: 6, blooms: 0.6, share: 0.1, tough: 0.05,
+  name: 'Pondweed', many: 'Pondweed', picture: 'pondweed', bears: null, seeds: 10, blooms: 0.5, share: 0.14, tough: 0.05,
   traits: {
-    warm: [0.5, 0.28, 0.8], stands: [0.3, 0.2, 0.46], vigour: [0.8, 0.55, 1.08], adult: [0.18, 0.11, 0.3], old: [2, 1.2, 3.6], leafHue: [0.33, 0.22, 0.45], poison: [0.03, 0, 0.4],
+    warm: [0.5, 0.28, 0.8], stands: [0.3, 0.2, 0.46], vigour: [0.95, 0.66, 1.28], adult: [0.13, 0.08, 0.22], old: [2.4, 1.4, 4.2], fruits: [3, 1.4, 5.4], leafHue: [0.33, 0.22, 0.45], poison: [0.03, 0, 0.4],
     needsN: [0.14, 0.07, 0.28], needsP: [0.1, 0.05, 0.22], needsK: [0.1, 0.05, 0.22], frost: [0.16, 0.04, 0.3], shade: [0.6, 0.3, 0.9],
   },
 });

@@ -8,9 +8,9 @@ import { N, NUMBERS, PH, litter } from './nutrients.js';
 import { Soil, cellOf, warmOf, wetOf } from './soil.js';
 
 /** Two colours this far apart are as easy to tell as they come. */
-const PLAIN = 0.2;
-/** Of the area that one in plain sight is seen from, what one is that looks just like its ground. */
-const HIDDEN = 0.14;
+const PLAIN = 0.32;
+/** From how far off one is seen that looks just like its ground, of how far one in plain sight is. */
+const HIDDEN = 0.12;
 
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, v) => {
@@ -65,7 +65,7 @@ export function groundOf(plot) {
   return at;
 }
 
-/** From HIDDEN to 1: the area that one with a coat of that colour (0xrrggbb) is seen from on a plot, of what it could be. */
+/** From HIDDEN to 1: how far off one with a coat of that colour (0xrrggbb) is seen on a plot, of how far it could be. */
 export function showsOn(plot, tint) {
   if (plot < 0) return 1;
   const [r, g, b] = groundOf(plot);
@@ -76,7 +76,8 @@ export function showsOn(plot, tint) {
   const light = 0.35 * (cr - r) + 0.5 * (cg - g) + 0.15 * (cb - b);
   const warm = cr - cg - (r - g);
   const grey = cg - cb - (g - b);
-  const far = Math.sqrt(light * light + 0.22 * warm * warm + 0.12 * grey * grey);
+  // How light it is tells most: from far, eyes hardly see colour.
+  const far = Math.sqrt(light * light + 0.08 * warm * warm + 0.04 * grey * grey);
   return HIDDEN + (1 - HIDDEN) * clamp(far / PLAIN);
 }
 

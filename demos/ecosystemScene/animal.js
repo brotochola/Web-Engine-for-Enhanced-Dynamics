@@ -160,7 +160,7 @@ export class AnimalState extends Component {
     // How it looks now:
     white: Uint8Array, // how much of its winter coat it has on, in fifths, plus 1
     worn: Uint32Array, // the colour of it
-    shows: Float32Array, // from how much of the area it could be it is seen, on that ground (cover.js)
+    shows: Float32Array, // from how far off it is seen on that ground, of how far it could be (cover.js)
   };
 }
 
@@ -637,13 +637,13 @@ function lookRound(i, x, y, rows, row, end, card) {
       const theirs = species[j];
       // One that is after somebody is feared from far, and one that goes by, from near: from very near, if it goes by up there.
       const alarm = does[j] === CHASES ? 1 : FLIES[theirs] === 1 ? 0.06 : 0.35;
-      if (HUNTS[theirs] === 1 && d2 < fears * alarm * S.shows[j] && kg[j] > kg[i] * 0.6 && GETS_TO[theirs * 3 + S.place[i]] === 1 && does[j] !== SLEEPS) {
+      if (HUNTS[theirs] === 1 && d2 < fears * alarm * S.shows[j] * S.shows[j] && kg[j] > kg[i] * 0.6 && GETS_TO[theirs * 3 + S.place[i]] === 1 && does[j] !== SLEEPS) {
         seen.awayX -= dx / (d2 + 1);
         seen.awayY -= dy / (d2 + 1);
       }
       const aloft = FLIES[theirs] === 1 && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
       // Those who hunt leave each other alone, alive. And one with none of its own round it lies low.
-      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * Math.min(1, HIDES * keen * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
+      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * S.shows[j] * Math.min(1, HIDES * keen * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
     }
     if (feeds <= 0) continue;
     // What it chose before is worth more, and much more if it runs: it does not waver. And each has its own whims, so a group that sees the same
