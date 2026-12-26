@@ -33811,6 +33811,29 @@
       ],
       "statusText": "Filed 2026-12-25 from E-722 (ids one after another), whose test of ids 9 apart showed it. An idea, not started.",
       "next": "First why: what a frame with few ticks of a type pays besides them (cold code and columns, the buckets' walk, the neighbours read). Then whether a type can tick in larger groups on fewer frames, the types staggered against each other, without raising the p95 of a logic frame. Owner: logic's mean and p95 in the ecosystem demo, ?animals=8000&plants=80000&logic=2&spatial=1."
+    },
+    {
+      "date": "2026-12-26",
+      "refs": [
+        "src/workers/nearestSearch.js"
+      ],
+      "records": [
+        "R-3093"
+      ],
+      "result": "20 000 soldiers in two crowds, 180 px of reach, a refresh every 8 frames (2 cores, no drawing): spatial +0.8 to +1.2 ms a frame, against +26 with a neighbour list that long; every frame, about +2.",
+      "kind": "feature",
+      "area": "spatial",
+      "status": "kept",
+      "id": "E-724",
+      "title": "To find the nearest of a type far away an entity needs a neighbour list of everybody on the way: neighborAggregates.nearest with a reach of its own, searched over that type alone",
+      "aliases": [
+        "nearest.reach",
+        "nearest enemy",
+        "shared nearest",
+        "scouts"
+      ],
+      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), which goes round it with an invisible entity every 80 px whose list its soldiers share.",
+      "next": "The war demo's scouts can go once this is in main. In WebAssembly it would cost less than half (a C prototype: 0.8 ms where the JavaScript takes 1.7): not built, for the machine it was written on has not the pinned toolchain."
     }
   ],
   "records": [
@@ -62638,6 +62661,18 @@
       "commits": [
         "b57b5597",
         "c7d7f520"
+      ]
+    },
+    {
+      "id": "R-3093",
+      "date": "2026-12-26",
+      "time": "16:48",
+      "timeFrom": "recorded",
+      "title": "nearest.reach: the nearest of a type searched apart costs about 1 ms with 20 000 looking, against 26 from their lists",
+      "verdict": "kept",
+      "text": "nearestEnemyStressScene, 2 cloud cores, one spatial worker, 480 frames a run, no drawing. Spatial ms a frame, 20 000 soldiers, reach 180, neighborTickInterval 8:\n\n- nobody looks: 2.74\n- nearest from a list as long as the reach (maxNeighbors 1 024): 28.3 and 29.6 (two runs)\n- nearest.reach: 3.91 and 3.52 (two runs)\n- a scout an 80 px square, whose list its soldiers share (the war demo's way; 64 px here): 4.36\n\nEvery frame (interval 1): 5.90 with nobody looking, 7.41 with a reach. 60 000 soldiers at interval 8: 8.69 and 9.31. Who has one in reach finds one 97 % of the time at interval 8 and 100 % at 1 and 2: what is missed is what moved into reach since the last look; the picks are at most 1.6 px farther than the nearest, for the same reason.\n\nExact by construction: squares of a third of the reach, rings opened until none can hold a nearer one. nearestSearch.test.js holds it to looking at everybody. One run of most sides, so the gain is the order of magnitude, not the digit; it was not measured on the owner's PC.",
+      "commits": [
+        "aa9dec2"
       ]
     }
   ],
