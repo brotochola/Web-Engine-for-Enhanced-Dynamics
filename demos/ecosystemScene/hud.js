@@ -49,7 +49,8 @@ const CSS = `
 .eco-hud .kind canvas{width:${LINE_W}px;height:${LINE_H}px}
 .eco-hud .kind canvas.icon{width:${ICON}px;height:${ICON}px;image-rendering:pixelated}
 .eco-hud .kind b{font-weight:500;color:#efefef;text-align:right;font-variant-numeric:tabular-nums}
-.eco-hud .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:12px}
+.eco-hud .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;font-size:12px}
+.eco-hud .pair p{gap:4px}
 .eco-hud .views{display:flex;gap:4px}
 .eco-hud .scale{height:8px;border-radius:4px;margin-top:7px}
 .eco-hud small{display:flex;justify-content:space-between;font-size:12px;color:#b4b4b4}
@@ -72,8 +73,8 @@ const LINE = '#9fc46a';
 
 /** What the census counts, as so many a year. */
 const RATES = {
-  Animals: { born: 'Born', killed: 'Hunted', starved: 'Starve', aged: 'Die of age', dropped: 'Seeds in their dung' },
-  Plants: { sprouted: 'Sprout', eaten: 'Eaten whole', withered: 'Wither', frozen: 'Freeze', old: 'Die of age' },
+  Animals: { born: 'Born', killed: 'Hunted', starved: 'Starve', aged: 'Die of age', dropped: 'Seeds sown' },
+  Plants: { sprouted: 'Sprout', eaten: 'Eaten up', withered: 'Wither', frozen: 'Freeze', old: 'Die of age' },
 };
 
 const CONTROLS = [
