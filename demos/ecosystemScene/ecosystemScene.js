@@ -87,6 +87,8 @@ export class EcosystemScene extends Scene {
   _menu = null;
   _ground = null;
   _flight = null;
+  /** Whether the land has fresh water, once `finish` knows. */
+  _watered = null;
 
   create() {
     this._ground = new GroundView();
@@ -114,18 +116,25 @@ export class EcosystemScene extends Scene {
 
   /** The same for good, by parts, for a wide land takes some seconds. `tell` is told how far it is, 0 to 1. */
   async finish(world, tell) {
+    // A frame for what is told to be seen.
+    const seen = () => new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); });
+    tell(0);
+    await seen();
+    // The rivers of all of it are made here, before the first row: some seconds on the widest.
     const land = landMaker(Land.cells, LAND_SIDE, world.seed, world);
     const soil = soilMaker(Soil.ground, world.seed, world);
     const parts = Math.ceil(LAND_SIDE / PART);
     for (const [maker, side, share, done] of [[land, LAND_SIDE, 0.7, 0], [soil, PLOT_SIDE, 0.3, 0.7]]) {
       for (let k = 0; k < parts; k++) {
         tell(done + (share * k) / parts);
-        // A frame for that to be seen.
-        await new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve)); });
+        await seen();
         maker(Math.floor((side * k) / parts), Math.floor((side * (k + 1)) / parts));
       }
     }
     Layer.get('land').updateTexture('land', Land.cells);
+    tell(1);
+    await seen();
+    this._watered = findWater();
   }
 
   createNewGame() {
@@ -151,7 +160,7 @@ export class EcosystemScene extends Scene {
   /** Lets life loose on the land, round `home`. */
   begin(world, [x, y]) {
     writeStart(world);
-    Start.thirst[0] = findWater() ? 1 : 0;
+    Start.thirst[0] = (this._watered ?? findWater()) ? 1 : 0;
     Clock.yearSeconds[0] = world.year;
     Clock.seasons[0] = world.seasons;
     Clock.mutation[0] = world.mutation;

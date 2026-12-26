@@ -4,7 +4,7 @@
 import { FAUNA } from './fauna.js';
 import { FLORA } from './herbarium.js';
 
-const { SharedResource } = WEED;
+const { SharedResource, rng } = WEED;
 
 const counter = () => ({ type: Int32Array, mailbox: true });
 
@@ -31,9 +31,9 @@ const MANY = FAUNA.length;
 /** Rows of Web.fed: what a species eats, first the animals, then the plants, and then what it digs up. */
 export const FOODS = MANY + FLORA.length + 1;
 export const foodOf = { animal: (species) => species, plant: (species) => MANY + species, grubs: FOODS - 1 };
-/** Rows of Web.fell: what a species dies of, first each of those who hunt, then hunger, and then age. */
-export const ENDS = MANY + 2;
-export const [HUNGER, AGE] = [MANY, MANY + 1];
+/** Rows of Web.fell: what a species dies of, first each of those who hunt, then hunger, age, and thirst. */
+export const ENDS = MANY + 3;
+export const [HUNGER, AGE, THIRST] = [MANY, MANY + 1, MANY + 2];
 
 /** Who eats whom, since the start: a row for each species of animal. */
 export class Web extends SharedResource {
@@ -43,5 +43,6 @@ export class Web extends SharedResource {
   };
 }
 
-export const eats = (species, food, energy) => Web.fed.add(Math.round(energy), species * FOODS + food);
+/** A mouthful may be under 1: then it counts as 1 as often as makes it up. */
+export const eats = (species, food, energy) => Web.fed.add(Math.floor(energy + rng()), species * FOODS + food);
 export const ends = (species, how) => Web.fell.add(1, species * ENDS + how);

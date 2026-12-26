@@ -517,6 +517,8 @@ export class Rain extends GameObject {
         ageSoil(Soil.ground, plot * NUMBERS, years, warmOf(plot) + warmer, 0);
         dim(plot);
       }
+      // In time it forgets who stood there.
+      if (Soil.was[plot] !== 0 && rng() < years * R.forgets) Soil.was[plot] = 0;
       if (Soil.seed[plot] === 0) continue;
       Soil.seedYears[plot] -= years;
       if (Soil.seedYears[plot] <= 0) Soil.seed[plot] = 0;

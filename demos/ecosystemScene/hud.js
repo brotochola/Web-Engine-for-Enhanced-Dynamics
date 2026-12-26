@@ -18,6 +18,7 @@ import { MiniMap } from './miniMap.js';
 import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, portrayed, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
+import { PLOTS, Soil } from './soil.js';
 
 const { Camera } = WEED;
 
@@ -30,6 +31,8 @@ const STUDY = 6;
 const NEWS = 4;
 const NEWSWORTHY = 0.2;
 const SHADE = 34;
+/** How many looks in a row a species has to be two kinds to be so. */
+const SPLITS = 3;
 /** Rates are over this many looks. */
 const WINDOW = 12;
 /** The most points a line keeps: past it, every other one goes and they come half as often. */
@@ -119,6 +122,7 @@ export class Hud {
     this.looks = []; // the last WINDOW counts, for the rates
     this.points = []; // the counts since the start
     this.studied = 0;
+    this.came = 0; // how many had come from elsewhere at the last look
     this.webs = []; // who ate whom (census.js), as it was in the last looks at it
     this.step = 1; // looks a point stands for
     this.waited = 0;
@@ -126,7 +130,7 @@ export class Hud {
     this.open = null; // the species whose changes are shown, by its place in KINDS
     this.began = null; // how each was when the land was settled (changes.js), and
     this.now = null; // how it is
-    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {}, kinds: null })); // what the news said of each
+    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {}, kinds: 0, split: false })); // what the news said of each
     this.root = make('div', 'eco-hud');
     this.root.append(make('style', '', CSS), this.header(), this.news(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
     document.body.append(this.root);
@@ -278,12 +282,12 @@ export class Hud {
       this.map.draw(k);
       this.grew.append(this.map.canvas);
     }
-    if (now.n === 0) this.grew.append('There are none left.');
+    if (now.n === 0) this.grew.append(this.began === null ? 'They are not here yet.' : 'There are none left.');
     else if (this.began?.[k].n > 0) {
       this.grew.append(this.portraits(k));
       this.row(this.grew, 'Generation').textContent = plain(now.line);
       const { kinds } = this.told[k];
-      if (kinds !== null && kinds !== 'maybe') this.row(this.grew, 'Kinds that do not breed').textContent = '2';
+      if (kinds >= SPLITS) this.row(this.grew, 'Kinds that do not breed').textContent = '2';
       for (const { name, was, is } of changes(k, this.began[k], now).slice(0, 5)) this.row(this.grew, name).textContent = was === is ? is : `${was} → ${is}`;
       if (KINDS[k].animal) {
         for (const [name, words] of livesOff(k, this.webs[0] ?? webNow(), webNow())) {
@@ -313,6 +317,7 @@ export class Hud {
     if (this.began === null) {
       this.began = this.now;
       this.told.forEach((told, k) => { told.colour = this.now[k].tint; });
+      if (this.open !== null) this.tellKind();
       return;
     }
     KINDS.forEach(({ card, animal }, k) => {
@@ -333,31 +338,36 @@ export class Hud {
         this.say(k, `${card.many}: ${light(now.tint) < light(told.colour) - 20 ? 'darker' : light(now.tint) > light(told.colour) + 20 ? 'lighter' : 'of another colour'} than they were.`);
         told.colour = now.tint;
       }
-      if (!animal) return;
-      this.paint(this.lines[k].picture, k);
-      // One look may be wrong of a species that is about to split: it is news at the second.
-      const kinds = kindsOf(k);
-      if (kinds !== null && told.kinds === 'maybe') {
-        this.say(k, `${card.many}: two kinds now, for ${apartIn(kinds)} no longer breed with each other.`);
-        told.kinds = kinds;
-      } else if (kinds !== null) told.kinds ??= 'maybe';
-      else if (told.kinds !== null) told.kinds = null;
-      if (kinds !== null && told.kinds !== 'maybe') told.kinds = kinds;
+      if (animal) this.paint(this.lines[k].picture, k);
     });
     if (this.open !== null) this.tellKind();
   }
 
+  /** Whether species k is still one. A look may be wrong of one that is about to split, or that has: it goes by several. */
+  compare(k) {
+    const told = this.told[k];
+    const kinds = kindsOf(k);
+    told.kinds = Math.max(0, Math.min(SPLITS * 2, told.kinds + (kinds === null ? -1 : 1)));
+    if (told.kinds === 0) told.split = false;
+    if (kinds === null || told.kinds < SPLITS || told.split) return;
+    told.split = true;
+    this.say(k, `${KINDS[k].card.many}: two kinds now, for ${apartIn(kinds)} no longer breed with each other.`);
+  }
+
   /** Who is gone, and who is back. */
   roll(counts) {
+    const came = Census.came.load() > this.came;
+    this.came = Census.came.load();
     counts.forEach((many, k) => {
       const told = this.told[k];
       const { card, animal } = KINDS[k];
-      if (many === 0 && !told.gone && this.points.some((p) => p[k] > 0)) {
+      if (many === 0 && !told.gone && this.points.some((p) => p[k] > 0) && (animal || (this.studied % STUDY === 0 && !sleeps(KINDS[k].species)))) {
         told.gone = true;
         this.say(k, `The last ${card.name.toLowerCase()} is gone.`);
       } else if (many > 0 && told.gone) {
         told.gone = false;
-        this.say(k, animal ? `A few ${card.many.toLowerCase()} came from over the sea.` : `There is ${card.name.toLowerCase()} again: some seeds came from elsewhere.`);
+        if (animal) this.say(k, `A few ${card.many.toLowerCase()} came from over the sea.`);
+        else this.say(k, `There is ${card.name.toLowerCase()} again: ${came ? 'some seeds came from elsewhere' : 'an animal had kept a seed of it'}.`);
       }
     });
   }
@@ -481,9 +491,11 @@ export class Hud {
       sum.textContent = `${title}: ${whole(seen.counts.slice(from, (from += many)).reduce((a, b) => a + b, 0))}`;
     }
     this.tell();
-    if (this.open !== null && this.now[this.open].n > 0) this.map.draw(this.open);
+    if (this.open !== null) this.map?.draw(this.open);
     if (settled < 1) return;
     this.roll(seen.counts);
+    // A species a look, for it takes some ms.
+    this.compare(this.studied % FAUNA.length);
     if (this.studied++ % STUDY === 0) this.study(seen.counts);
   }
 
@@ -503,6 +515,12 @@ export class Hud {
     removeEventListener('click', this.click);
     this.root.remove();
   }
+}
+
+/** Whether there is a seed left in the soil of a species of plants. */
+function sleeps(species) {
+  for (let plot = 0; plot < PLOTS; plot++) if (Soil.seed[plot] === species + 1) return true;
+  return false;
 }
 
 /** How many there are of each of KINDS. */

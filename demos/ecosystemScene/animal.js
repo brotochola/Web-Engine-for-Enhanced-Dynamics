@@ -14,7 +14,7 @@
 // There is no physics engine: two that stand too close each go half of the way apart until they next decide.
 
 import { Calls, call, heard } from './calls.js';
-import { AGE, Census, HUNGER, eats as ate, ends, foodOf } from './census.js';
+import { AGE, Census, HUNGER, THIRST, eats as ate, ends, foodOf } from './census.js';
 import { Clock, haste, yearsIn } from './clock.js';
 import { showsOn, wintry } from './cover.js';
 import { FAUNA, animalBody } from './fauna.js';
@@ -29,7 +29,7 @@ import {
   Plant, PlantState, biteFruit, biteLeaves, bitten, digestible, fruitOf, fruitPoison, leavesOf, offers, outOfReach, seedOf,
 } from './plant.js';
 import { ANIMAL_RULES as R, GENE_RULES } from './rules.js';
-import { LEVEL, STEEP, PLOT, PLOT_SIDE, Soil, dropSeed, feed, freshAt, plantOn, placeOf, plotAt, towardsWater, warmOf, wetOf } from './soil.js';
+import { DEEP, LEVEL, PLACES, STEEP, SUNKEN, PLOT, PLOT_SIDE, Soil, dropSeed, feed, freshAt, plantOn, placeOf, plotAt, towardsWater, warmOf, wetOf } from './soil.js';
 import { mutate } from './species.js';
 
 const { GameObject, Component, Collider, Grid, SpriteRenderer, Transform, rng } = WEED;
@@ -76,10 +76,13 @@ const PACK = 4;
 const PICKY = 24;
 /** How soon one of the hungry goes along with one of its own that leaves, a tick. */
 const FOLLOWS_ON = 0.1;
+/** How far off a fish in deep water is seen, of how far it would be where it is shallow. */
+const SUNK = 0.4;
 /** Out of breath, it runs again when it has got back this much of its wind. */
 const WINDED = 0.25;
 /** It goes round what is in its way, water or rock, if it is not much wider than this, px. */
-const GOES_ROUND = 64;
+const GOES_ROUND = 72;
+const STEPS = 24;
 /** How many squares off (calls.js) it hears one that looks for a mate, and it smells its prey. */
 const HEARS = 7;
 const NOSES = 2;
@@ -202,7 +205,7 @@ const GOES_ON = FAUNA.map(({ flies, climbs, swims, wet }) => (wet === true ? und
 /** Whether one of that species can be put down at (x, y): on land, but for those who cannot live on it. */
 export const comesTo = (species, x, y) => (WET[species] === 1 ? underWater(x, y) : walkable(x, y));
 /** And whether it gets to who is in each of soil.js's places. */
-const GETS_TO = Uint8Array.from(FAUNA.flatMap(({ flies, climbs, swims }) => [1, flies === true || swims === true ? 1 : 0, flies === true || climbs === true ? 1 : 0]));
+const GETS_TO = Uint8Array.from(FAUNA.flatMap(({ flies, climbs, swims, wet, fishes }) => [1, flies || swims, flies || climbs, flies || wet || fishes].map((gets) => (gets ? 1 : 0))));
 const FLIES = flags('flies');
 const WET = flags('wet');
 const GUARDS = flags('guards');
@@ -315,9 +318,11 @@ export class Animal extends GameObject {
       dress(i, plot);
       // On foot, everybody gets to it.
       const goes = GOES_ON[S.species[i]];
-      S.place[i] = goes === walkable || (goes !== inTheAir && walkable(x, y)) ? LEVEL : placeOf(plot);
+      S.place[i] = goes === underWater ? (placeOf(plot) === DEEP ? DEEP : SUNKEN) : goes === walkable || (goes !== inTheAir && walkable(x, y)) ? LEVEL : placeOf(plot);
       // One that runs is seen by everybody.
       S.shows[i] = S.runs[i] === 1 ? 1 : showsOn(plot, S.worn[i]);
+      // Down in the deep, a fish is hard to see whatever it does.
+      if (card.wet === true && S.place[i] === DEEP) S.shows[i] *= SUNK;
       if (left - hurt[i] <= 0 || old > 1.7) {
         die(i, struck, left);
         continue;
@@ -336,7 +341,8 @@ export class Animal extends GameObject {
       if (rng() < R.dungs * years) dung(i, plot);
       if (S.moves[i] > 0) {
         S.moves[i] = far2(S.homeX[i] - x, S.homeY[i] - y) < ARRIVED * ARRIVED ? 0 : Math.max(0, S.moves[i] - years);
-        // It did not get there: here will do.
+        // It did not get there, or there is no way: here will do.
+        if (S.moves[i] > 0 && does[i] === LEAVES && vx[i] === 0 && vy[i] === 0 && rng() < 0.2) S.moves[i] = 0;
         if (S.moves[i] === 0 && footing(i, x, y)) {
           S.homeX[i] = x;
           S.homeY[i] = y;
@@ -362,7 +368,7 @@ export class Animal extends GameObject {
       const dry = S.water[i];
       const drinks = thirst > 0 && !flees && plot >= 0 && Soil.toWater[plot] !== 0 &&
         // The worse of the two first.
-        ((dry < R.thirsty && (dry < share || seen.food < 0)) || (dry < 0.75 && Soil.waterFar[plot] < 4) || (does[i] === DRINKS && dry < 0.98));
+        ((dry < R.thirsty + Math.min(0.35, Soil.waterFar[plot] * 0.012) && (dry < share || seen.food < 0)) || (dry < 0.75 && Soil.waterFar[plot] < 4) || (does[i] === DRINKS && dry < 0.98));
       const mate = flees || drinks ? -1 : seen.mate;
       const food = flees || drinks || mate >= 0 ? -1 : seen.food;
       S.food[i] = food;
@@ -465,7 +471,7 @@ export class Animal extends GameObject {
       } else {
         // All is well: it stands for a while, and strolls for a while, with its own, and not far from home.
         const stood = vx[i] * vx[i] + vy[i] * vy[i] < 9;
-        if (rng() < (stood ? 0.94 : 0.12) && (card.swims === true ? freshAt(plot) : card.climbs === true || onLand(x, y))) stride = 0;
+        if (rng() < (stood ? 0.94 : 0.12) && (card.swims === true ? freshAt(plot) || Soil.toWater[plot] === 0 : card.climbs === true || onLand(x, y))) stride = 0;
         else {
           wish = strolls(i, x, y, wish);
           stride *= card.flies ? 0.8 : 0.5;
@@ -495,11 +501,14 @@ export class Animal extends GameObject {
       let wy = 0;
       if (stride > 0) {
         const far = (food >= 0 || mate >= 0) && footed ? stride : stride + (footed ? LOOK : LOOK_BACK);
-        for (let t = 0; t < TURNS.length; t++) {
-          const a = wish + TURNS[t];
+        // One in the middle of a lake whose ice is gone looks farther and farther.
+        for (let t = 0; t < TURNS.length * (footed ? 1 : 4); t++) {
+          const a = wish + TURNS[t % TURNS.length];
           const ux = Math.cos(a);
           const uy = Math.sin(a);
-          if (!can(x + ux * far, y + uy * far)) continue;
+          const off = far + Math.floor(t / TURNS.length) * 90;
+          // Where it will be at its next tick too: a corner may be nearer than that.
+          if (!can(x + ux * off, y + uy * off) || (footed && !can(x + ux * stride, y + uy * stride))) continue;
           wx = ux * stride;
           wy = uy * stride;
           heading[i] = a;
@@ -545,7 +554,7 @@ function moveOut(i, x, y) {
     if (!footing(i, hx, hy) || !canWalk(i, x, y, hx, hy)) continue;
     const far = Soil.waterFar[plotAt(hx, hy)];
     // Not out of reach of the water.
-    const good = plenty(hx, hy, FAUNA[species[i]]) * (Start.thirst[0] === 0 || far < 22 ? 1 : far < 45 ? 0.5 : 0.15);
+    const good = plenty(hx, hy, FAUNA[species[i]]) * (Start.thirst[0] === 0 || WET[species[i]] === 1 || far < 22 ? 1 : far < 45 ? 0.5 : 0.15);
     if (good <= most) continue;
     most = good;
     homeX[i] = hx;
@@ -557,15 +566,19 @@ function moveOut(i, x, y) {
 
 /** The way to the nearest place that only who climbs or swims gets to, if it is not through whom it runs from; else, `away`. */
 function refuge(x, y, away, climbs) {
+  let second = away;
   for (let far = 60; far <= 300; far += 80) {
     for (let k = 0; k < 7; k++) {
       // Straight away first, and then more and more to the sides.
       const a = away + (((k + 1) >> 1) * (k % 2 === 0 ? 0.42 : -0.42));
       const plot = plotAt(x + Math.cos(a) * far, y + Math.sin(a) * far);
-      if (plot >= 0 && (climbs ? placeOf(plot) === STEEP : freshAt(plot))) return a;
+      if (plot < 0) continue;
+      if (placeOf(plot) === (climbs ? STEEP : DEEP)) return a;
+      // Where it is shallow they wade in after it, but the deep is that way.
+      if (!climbs && second === away && freshAt(plot)) second = a;
     }
   }
-  return away;
+  return second;
 }
 
 /** It goes along with j, which is on its way to a new home. */
@@ -584,11 +597,14 @@ const footing = (i, x, y) => inTheAir(x, y) && comesTo(AnimalState.species[i], x
 function canWalk(i, x, y, tx, ty) {
   const can = GOES_ON[AnimalState.species[i]];
   if (can === inTheAir) return true;
-  const steps = Math.ceil(Math.sqrt(far2(tx - x, ty - y)) / GOES_ROUND);
+  const steps = Math.ceil(Math.sqrt(far2(tx - x, ty - y)) / STEPS);
   let off = 0;
   for (let k = 1; k <= steps; k++) {
-    off = can(x + ((tx - x) * k) / steps, y + ((ty - y) * k) / steps) ? 0 : off + 1;
-    if (off > 1) return false;
+    const px = x + ((tx - x) * k) / steps;
+    const py = y + ((ty - y) * k) / steps;
+    off = can(px, py) ? 0 : off + STEPS;
+    // A river has no end to go round.
+    if (off > GOES_ROUND || (off > 0 && can !== underWater && underWater(px, py))) return false;
   }
   return true;
 }
@@ -632,7 +648,7 @@ function lookRound(i, x, y, rows, row, end, card) {
     const d2 = dx * dx + dy * dy;
     let feeds = 0;
     if (j >= plants && j < plantsEnd) {
-      if (!hungry || d2 > sees || GETS_TO[mine * 3 + PlantState.place[j]] === 0) continue;
+      if (!hungry || d2 > sees || GETS_TO[mine * PLACES + PlantState.place[j]] === 0) continue;
       feeds = tastes(i, j, card);
     } else if (species[j] === mine) {
       if (dead[j] === 1 || j === i) continue;
@@ -641,24 +657,24 @@ function lookRound(i, x, y, rows, row, end, card) {
       seen.ownY += dy;
       if (does[j] === CHASES && S.social[i] > 0.5) helps = food[j];
       if (S.moves[j] > 0) seen.leads = j;
-      if (courts && d2 < near && suitsMe(i, j)) {
+      if (courts && d2 < near && suitsMe(i, j) && canWalk(i, x, y, X[j], Y[j])) {
         near = d2;
         seen.mate = j;
       }
       continue;
     } else if (dead[j] === 1) {
-      if (hungry && meat && flesh[j] > 3 && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = flesh[j] * 1.3;
+      if (hungry && meat && flesh[j] > 3 && GETS_TO[mine * PLACES + S.place[j]] === 1) feeds = flesh[j] * 1.3;
     } else {
       const theirs = species[j];
       // One that is after somebody is feared from far, and one that goes by, from near: from very near, if it goes by up there.
       const alarm = does[j] === CHASES ? 1 : FLIES[theirs] === 1 ? 0.06 : 0.35;
-      if (HUNTS[theirs] === 1 && d2 < fears * alarm * S.shows[j] * S.shows[j] && kg[j] > kg[i] * 0.6 && GETS_TO[theirs * 3 + S.place[i]] === 1 && does[j] !== SLEEPS) {
+      if (HUNTS[theirs] === 1 && d2 < fears * alarm * S.shows[j] * S.shows[j] && kg[j] > kg[i] * 0.6 && GETS_TO[theirs * PLACES + S.place[i]] === 1 && does[j] !== SLEEPS) {
         seen.awayX -= dx / (d2 + 1);
         seen.awayY -= dy / (d2 + 1);
       }
       const aloft = FLIES[theirs] === 1 && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
       // Those who hunt leave each other alone, alive. And one with none of its own round it lies low.
-      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * S.shows[j] * Math.min(1, HIDES * keen * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * 3 + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
+      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * S.shows[j] * Math.min(1, HIDES * keen * (1 + S.pack[j])) && stands(j) < dares && (!aloft || FLIES[mine] === 1) && GETS_TO[mine * PLACES + S.place[j]] === 1) feeds = R.flesh * kg[j] * known(i, j) * S.shows[j];
     }
     if (feeds <= 0) continue;
     // What it chose before is worth more, and much more if it runs: it does not waver. And each has its own whims, so a group that sees the same
@@ -671,7 +687,7 @@ function lookRound(i, x, y, rows, row, end, card) {
   }
   S.pack[i] = Math.min(255, seen.own);
   // All after the same one, if there is enough of it for all.
-  if (helps >= 0 && hungry && hunts && active[helps] === 1 && helps >= Animal.startIndex && dead[helps] === 0 && GETS_TO[mine * 3 + S.place[helps]] === 1 && kg[helps] > kg[i] * 0.4) seen.food = helps;
+  if (helps >= 0 && hungry && hunts && active[helps] === 1 && helps >= Animal.startIndex && dead[helps] === 0 && GETS_TO[mine * PLACES + S.place[helps]] === 1 && kg[helps] > kg[i] * 0.4) seen.food = helps;
 }
 
 /** The most that one it can bring down weighs: a bold one dares with a bigger one, and so does one that is not alone. */
@@ -831,7 +847,7 @@ function die(i, killed, left) {
     ends(species[i], AGE);
   } else {
     Census.starved.add(1);
-    ends(species[i], HUNGER);
+    ends(species[i], Start.thirst[0] > 0 && AnimalState.water[i] === 0 ? THIRST : HUNGER);
   }
   Census.bodies.add(1);
   dead[i] = 1;
@@ -961,7 +977,7 @@ function scented(i, x, y) {
   const dares = most(i);
   for (let species = 0; species < FAUNA.length; species++) {
     if (FAUNA[species].hunts === true || FAUNA[species].flies === true) continue;
-    const j = heard(Calls.is, species, x, y, NOSES, (k) => AnimalState.species[k] === species && AnimalState.dead[k] === 0 && AnimalState.pack[k] > 1 && stands(k) < dares && GETS_TO[AnimalState.species[i] * 3 + AnimalState.place[k]] === 1 && canWalk(i, x, y, Transform.x[k], Transform.y[k]));
+    const j = heard(Calls.is, species, x, y, NOSES, (k) => AnimalState.species[k] === species && AnimalState.dead[k] === 0 && AnimalState.pack[k] > 1 && stands(k) < dares && GETS_TO[AnimalState.species[i] * PLACES + AnimalState.place[k]] === 1 && canWalk(i, x, y, Transform.x[k], Transform.y[k]));
     if (j < 0) continue;
     const worth = (AnimalState.kg[j] * known(i, j)) / (Math.sqrt(far2(Transform.x[j] - x, Transform.y[j] - y)) + 300);
     if (worth > best) [best, found] = [worth, j];

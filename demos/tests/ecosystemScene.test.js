@@ -499,3 +499,40 @@ test('a soil is tired of a species where there is more of it round, and where it
   S.Soil.was[plot] = 3;
   assert.ok(S.tiredOf(plot, 2, speciesOf) > two);
 });
+
+test('from the rock there is a way down to the water, and nobody else\'s way goes over the rock', () => {
+  Land.cells.fill(150);
+  const side = S.PLOT_SIDE * 2;
+  const put = (plot, height, wet) => {
+    const [c, r] = [(plot % S.PLOT_SIDE) * 2, Math.floor(plot / S.PLOT_SIDE) * 2];
+    for (const [dc, dr] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const at = ((r + dr) * side + c + dc) * 4;
+      Land.cells[at + HEIGHT] = height;
+      Land.cells[at + WET] = wet;
+    }
+  };
+  const water = 60 * S.PLOT_SIDE + 60;
+  put(water, SEA + 1, FRESH);
+  // A wall of rock five wide, between the water and who is thirsty.
+  for (let r = 50; r <= 70; r++) for (let c = 64; c <= 68; c++) put(r * S.PLOT_SIDE + c, ROCK + 5, 120);
+  assert.equal(S.findWater(), true);
+  const top = 60 * S.PLOT_SIDE + 66;
+  assert.equal(S.towardsWater(top, 300), water, 'from the top');
+  const behind = 60 * S.PLOT_SIDE + 72;
+  for (let steps = 0; steps < 60; steps++) assert.equal(S.placeOf(S.towardsWater(behind, steps)), S.LEVEL, `step ${steps} is on the rock`);
+  assert.equal(S.towardsWater(behind, 300), water);
+});
+
+test('the rivers are the same whether the land was seen in a sketch before or not, and the warmth does not move them', () => {
+  const cells = (options, every) => {
+    const made = new Uint8Array(whole.length);
+    makeLand(made, SIDE, 7, options, every);
+    return made;
+  };
+  cells({ warmth: 0.3 }, 4);
+  assert.deepEqual(cells(), whole);
+  const wet = (made) => made.reduce((sum, v, k) => sum + (k % 4 === WET && v === FRESH ? 1 : 0), 0);
+  assert.equal(wet(cells({ warmth: 0.3 })), wet(whole));
+  assert.ok(wet(cells({ rivers: 2.5 })) > wet(whole));
+  assert.equal(wet(cells({ rivers: 0 })), 0);
+});

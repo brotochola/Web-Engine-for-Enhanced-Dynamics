@@ -129,6 +129,7 @@ export function riversOf(side, heightAt, rainAt, much, random) {
   for (let k = 0; k < bend.length; k++) bend[k] = (random() - 0.5) * 0.8;
   const where = (p) => [((p % n) + 0.5 + bend[p * 2]) * (step / 2), (((p / n) | 0) + 0.5 + bend[p * 2 + 1]) * (step / 2)];
   const near = [];
+  const fords = [];
   const ford = (p) => ((Math.imul(p + 1, 0x9e3779b1) >>> 20) & 15) < 2;
   for (let p = 0; p < n * n; p++) {
     if (height[p] < SEA) continue;
@@ -145,9 +146,19 @@ export function riversOf(side, heightAt, rainAt, much, random) {
     const [x1, y1] = where(to);
     const steps = Math.ceil(Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2) * 2);
     const middle = wide > DEEP && !ford(p) ? OPEN : SHALLOW;
+    if (wide > DEEP && ford(p)) fords.push([(x0 + x1) / 2, (y0 + y1) / 2, wide]);
     for (let k = 0; k <= steps; k++) patch(x0 + ((x1 - x0) * k) / steps, y0 + ((y1 - y0) * k) / steps, wide, middle);
     if (damp[p] === 0) near.push(p);
     damp[p] = 1;
+  }
+  // A ford goes from bank to bank, whatever is deep above and below it.
+  for (const [x, y, wide] of fords) {
+    const reach = wide / 2 + 0.6;
+    for (let r = Math.max(0, Math.floor(y - reach)); r <= Math.min(plots - 1, y + reach); r++) {
+      for (let c = Math.max(0, Math.floor(x - reach)); c <= Math.min(plots - 1, x + reach); c++) {
+        if (water[r * plots + c] === OPEN && Math.sqrt((c + 0.5 - x) ** 2 + (r + 0.5 - y) ** 2) <= reach) water[r * plots + c] = SHALLOW;
+      }
+    }
   }
   // A plot or two of land in the middle of the water is under it too.
   for (let pass = 0; pass < 2; pass++) {

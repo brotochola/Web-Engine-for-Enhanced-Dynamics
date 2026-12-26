@@ -4,7 +4,7 @@
 
 import { K, N, NUMBERS, OLD_K, OLD_N, OLD_P, P, PH } from './nutrients.js';
 import { AREA } from './params.js';
-import { PLOTS, Soil, grows, shore, warmOf, wetOf } from './soil.js';
+import { PLOTS, Soil, lives, warmOf, wetOf } from './soil.js';
 
 const { Layer } = WEED;
 
@@ -65,7 +65,7 @@ export class GroundView {
       const at = plot * NUMBERS;
       const to = plot * 4;
       if (this.view !== null) paint(this.view, ground, at, look, to);
-      else if (grows(plot) || shore(plot)) {
+      else if (lives(plot)) {
         // Turf where there is nitrogen and water for it; bare earth where the soil is spent.
         const old = ground[at + OLD_N] + ground[at + OLD_P] + ground[at + OLD_K];
         const green = smooth(0.06, 0.34, ground[at + N] + old * 0.12) * smooth(0.16, 0.42, wetOf(plot)) * 255;

@@ -84,8 +84,10 @@ export const has = (species, plot) => (species.shore === true ? shore(plot) : sp
 /** Whether there is a species for it. */
 export const lives = (plot) => grows(plot) || shore(plot) || freshAt(plot) || rocky(plot);
 
-/** Who gets to a place: everybody on foot, who swims, or who climbs. Whoever flies gets to them all. */
-export const [LEVEL, DEEP, STEEP] = [0, 1, 2];
+/** Who gets to a place: everybody on foot, who swims, or who climbs; and to who is under shallow water, who fishes. Whoever flies gets
+ * to them all. */
+export const [LEVEL, DEEP, STEEP, SUNKEN] = [0, 1, 2, 3];
+export const PLACES = 4;
 export function placeOf(plot) {
   if (plot < 0) return LEVEL;
   const height = Land.cells[cellOf(plot) + HEIGHT];
@@ -219,49 +221,35 @@ export function findWater() {
   const { cells } = Land;
   toWater.fill(0);
   waterFar.fill(255);
-  let edge = [];
+  // Every plot goes in it once.
+  const queue = new Int32Array(PLOTS);
+  let last = 0;
+  const heightOf = (plot) => cells[cellOf(plot) + HEIGHT];
+  const spread = (from, takes) => {
+    for (let k = from; k < last; k++) {
+      const plot = queue[k];
+      const col = plot % PLOT_SIDE;
+      for (let way = 0; way < 8; way++) {
+        const c = col + ROUND[way][0];
+        const to = plot + ROUND[way][1] * PLOT_SIDE + ROUND[way][0];
+        if (c < 0 || c >= PLOT_SIDE || to < 0 || to >= PLOTS || toWater[to] !== 0 || !takes(heightOf(to))) continue;
+        // Back the way it was reached.
+        toWater[to] = ((way + 4) % 8) + 1;
+        waterFar[to] = Math.min(254, waterFar[plot] + 1);
+        queue[last++] = to;
+      }
+    }
+  };
   for (let plot = 0; plot < PLOTS; plot++) {
-    if (!freshAt(plot) || cells[cellOf(plot) + HEIGHT] < SEA) continue;
+    if (!freshAt(plot) || heightOf(plot) < SEA) continue;
     toWater[plot] = HERE;
     waterFar[plot] = 0;
-    edge.push(plot);
+    queue[last++] = plot;
   }
-  const any = edge.length > 0;
-  for (let far = 1; edge.length > 0; far++) {
-    const next = [];
-    for (const plot of edge) {
-      const col = plot % PLOT_SIDE;
-      for (let k = 0; k < 8; k++) {
-        const c = col + ROUND[k][0];
-        const to = plot + ROUND[k][1] * PLOT_SIDE + ROUND[k][0];
-        if (c < 0 || c >= PLOT_SIDE || to < 0 || to >= PLOTS || toWater[to] !== 0) continue;
-        const height = cells[cellOf(to) + HEIGHT];
-        if (height < SEA || height >= BARE) continue;
-        // Back the way it was reached.
-        toWater[to] = ((k + 4) % 8) + 1;
-        waterFar[to] = Math.min(254, far);
-        next.push(to);
-      }
-    }
-    edge = next;
-  }
-  // From the rock, for who climbs, the way down to it.
-  for (let plot = 0; plot < PLOTS; plot++) if (toWater[plot] !== 0) edge.push(plot);
-  while (edge.length > 0) {
-    const next = [];
-    for (const plot of edge) {
-      const col = plot % PLOT_SIDE;
-      for (let k = 0; k < 8; k++) {
-        const c = col + ROUND[k][0];
-        const to = plot + ROUND[k][1] * PLOT_SIDE + ROUND[k][0];
-        if (c < 0 || c >= PLOT_SIDE || to < 0 || to >= PLOTS || toWater[to] !== 0 || cells[cellOf(to) + HEIGHT] < BARE) continue;
-        toWater[to] = ((k + 4) % 8) + 1;
-        waterFar[to] = Math.min(254, waterFar[plot] + 1);
-        next.push(to);
-      }
-    }
-    edge = next;
-  }
+  const any = last > 0;
+  spread(0, (height) => height >= SEA && height < BARE);
+  // From the rock, for who climbs, the way down to it: nobody else's way goes over it.
+  spread(0, (height) => height >= BARE);
   return any;
 }
 

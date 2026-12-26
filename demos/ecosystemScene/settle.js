@@ -102,7 +102,7 @@ function release({ species, many, usual, together, from, to }, [hx, hy]) {
   const all = Start.spread[0] === 1 || reach > WORLD * 0.45;
   let x = hx;
   let y = hy;
-  for (let made = 0, tries = many * 30; made < many && tries > 0; tries--) {
+  for (let made = 0, tries = Math.max(3000, many * 30); made < many && tries > 0; tries--) {
     if (made % together === 0) {
       const a = rng() * Math.PI * 2;
       const d = Math.sqrt((from / reach) ** 2 + rng() * (1 - (from / reach) ** 2)) * reach;

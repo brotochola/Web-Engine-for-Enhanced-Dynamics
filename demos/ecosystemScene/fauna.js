@@ -22,6 +22,7 @@ import { along, bodyOf } from './species.js';
  *   roots    (in eats) whole plants, dug up: it leaves nothing of them
  *   flies    over water and rock, out of everybody's reach until it comes down
  *   climbs   on the bare rock too, and swims, on any fresh water: neither who hunts it nor its rivals follow it there
+ *   fishes   it gets who is under the water, where it is shallow
  *   wet      it swims, and does not leave the water
  *   dear     how much more being alive costs it than another of its weight
  *   keen     how much better than the rest it finds who hides
@@ -36,7 +37,7 @@ export const rabbit = {
   many: 'Rabbits',
   picture: 'rabbit',
   genes: ANIMAL_GENES,
-  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.4, best: { grass: 0.95, herb: 1.15, wood: 0.4 } },
+  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.4, best: { grass: 0.95, herb: 1.15, wood: 0.4, water: 0.3 } },
   diet: 'herbs, grass and fruit',
   kilos: 1,
   starts: { many: 160, together: 8, from: 0, to: 2200 },
@@ -116,7 +117,7 @@ const like = (card, { traits, ...rest }) => ({ ...card, ...rest, traits: { ...ca
 /** Sheep: a gut for grass and a coat for any winter. They are never far from each other. */
 export const sheep = like(rabbit, {
   name: 'Sheep', many: 'Sheep', picture: 'sheep', kilos: 11, diet: 'grass, and any low leaves',
-  eats: { leaves: 1.3, fruit: 0.7, meat: 0, fibre: 0.95, best: { grass: 1.1, herb: 0.85, wood: 0.35 } },
+  eats: { leaves: 1.3, fruit: 0.7, meat: 0, fibre: 0.95, best: { grass: 1.1, herb: 0.85, wood: 0.35, water: 0.3 } },
   guards: true,
   starts: { many: 50, together: 10, from: 0, to: 2400 },
   traits: {
@@ -130,7 +131,7 @@ export const sheep = like(rabbit, {
 /** Deer: they get to the leaves of the trees, and to their acorns, and leave the grass to others. */
 export const deer = like(rabbit, {
   name: 'Deer', many: 'Deer', picture: 'deer', kilos: 11, diet: 'leaves, off the trees too, and fruit',
-  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.75, best: { grass: 0.65, herb: 1.15, wood: 1.6 }, reaches: true },
+  eats: { leaves: 1, fruit: 1, meat: 0, fibre: 0.75, best: { grass: 0.65, herb: 1.15, wood: 1.6, water: 0.6 }, reaches: true },
   guards: true,
   starts: { many: 30, together: 6, from: 200, to: 2600 },
   traits: {
@@ -144,7 +145,7 @@ export const deer = like(rabbit, {
 /** A boar: it eats whatever there is, digs up plants whole, and does not run from everybody. */
 export const boar = like(rabbit, {
   name: 'Boar', many: 'Boars', picture: 'boar', kilos: 12, diet: 'anything, also dead',
-  eats: { leaves: 0.65, fruit: 1, meat: 0.8, fibre: 0.5, best: { grass: 0.7, wood: 0.6 }, grubs: 1, roots: true }, dear: 1.2,
+  eats: { leaves: 0.65, fruit: 1, meat: 0.8, fibre: 0.5, best: { grass: 0.7, wood: 0.6, water: 0.5 }, grubs: 1, roots: true }, dear: 1.2,
   guards: true,
   starts: { many: 24, together: 6, from: 300, to: 2800 },
   traits: {
@@ -170,7 +171,7 @@ export const wolf = like(fox, {
 /** A bear: berries, roots, mushrooms, and whoever is slow. It fills up in the autumn and sleeps till spring. */
 export const bear = like(fox, {
   name: 'Bear', many: 'Bears', picture: 'bear', kilos: 13, diet: 'fruit, leaves, grubs and meat',
-  eats: { leaves: 0.5, fruit: 1, meat: 1, fibre: 0.25, grubs: 0.6 }, sleeps: true, dear: 1.3,
+  eats: { leaves: 0.5, fruit: 1, meat: 1, fibre: 0.25, grubs: 0.6 }, sleeps: true, fishes: true, dear: 1.75,
   starts: { many: 6, together: 3, from: 1000, to: 3400 },
   traits: {
     weight: [12, 7.5, 19], speed: [36, 27, 50], sprint: [3.2, 2.3, 4.2], wind: [2.2, 1.2, 4], sight: [110, 74, 130], bite: [1.2, 0.8, 1.7], resists: [0.45, 0.1, 0.95],
@@ -195,7 +196,7 @@ export const thrush = like(rabbit, {
 /** A goat: it goes where the wolves do not, on the bare rock, and what grows there is enough for it. */
 export const goat = like(sheep, {
   name: 'Goat', many: 'Goats', picture: 'goat', kilos: 10, diet: 'anything with leaves, on the rocks too',
-  eats: { leaves: 0.9, fruit: 0.7, meat: 0, fibre: 0.9, best: { grass: 0.6, herb: 0.8, wood: 1.15, rock: 1.8 } }, climbs: true,
+  eats: { leaves: 0.9, fruit: 0.7, meat: 0, fibre: 0.9, best: { grass: 0.6, herb: 0.8, wood: 1.15, rock: 1.8, water: 0.2 } }, climbs: true,
   starts: { many: 24, together: 6, from: 0, to: 3000 },
   traits: {
     weight: [4.8, 3, 8], speed: [42, 31, 57], sprint: [2.6, 1.9, 3.4], wind: [3, 1.6, 5.5], digests: [0.66, 0.48, 0.82], resists: [0.45, 0.1, 0.95], coat: [0.8, 0.3, 1],
@@ -243,7 +244,7 @@ export const mouse = like(rabbit, {
 /** A fish: it never leaves the water, whoever comes to it. */
 export const fish = like(rabbit, {
   name: 'Fish', many: 'Fish', picture: 'fish', drawn: 0.85, kilos: 0.6, diet: 'water plants and grubs',
-  eats: { leaves: 1.1, fruit: 0.3, meat: 0, fibre: 0.3, best: { grass: 0, herb: 0, wood: 0, rock: 0, water: 1.4 }, grubs: 0.8 }, swims: true, wet: true,
+  eats: { leaves: 1.1, fruit: 0, meat: 0, fibre: 0.3, best: { grass: 0, herb: 0, wood: 0, rock: 0, water: 1.4 }, grubs: 0.8 }, swims: true, wet: true,
   starts: { many: 200, together: 10, from: 0, to: Infinity },
   traits: {
     weight: [0.9, 0.5, 1.6], speed: [34, 24, 48], sprint: [3, 2.1, 4], wind: [1.4, 0.7, 3], sight: [96, 62, 130], digests: [0.6, 0.42, 0.78], coat: [0.95, 0.6, 1],

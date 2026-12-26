@@ -17,10 +17,13 @@ const ACROSS = 0.08;
 const WITHIN = 0.45;
 
 /**
- * Whether some genomes fall in two kinds: `far(a, b)` is how far apart two of them are, by their places from 0 to `many`, and
+ * Whether some genomes fall in two kinds: `between(a, b)` is how far apart two of them are, by their places from 0 to `many`, and
  * under `reach` they breed. Returns the group of each, 0 or 1, or null when they are one.
  */
-export function split(many, far, reach) {
+export function split(many, between, reach) {
+  const apartness = new Float32Array(many * many);
+  for (let a = 0; a < many; a++) for (let b = a + 1; b < many; b++) apartness[a * many + b] = apartness[b * many + a] = between(a, b);
+  const far = (a, b) => apartness[a * many + b];
   // From the two that are farthest from each other.
   let ends = [0, 0];
   let most = 0;

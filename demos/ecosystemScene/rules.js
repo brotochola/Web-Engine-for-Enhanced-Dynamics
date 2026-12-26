@@ -39,6 +39,7 @@ export const PLANT_RULES = tuned('plant', {
   carried: 0.05, // the share of them that the wind takes much farther
   far: 45, // up to so many plots
   tires: 0.93, // of the seeds that sprout among their own kind on all sides, how many are lost
+  forgets: 1.2, // how soon a bare plot is rid of what the last one there left in it: times a year
   sprouts: 30, // how fast a seed sprouts once it can: times a year
 });
 

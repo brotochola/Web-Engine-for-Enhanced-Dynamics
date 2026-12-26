@@ -74,7 +74,7 @@ void main() {
     vec4 cell = smoothly(land, vWorld / CELL, uSide);
     vec3 shown = texelFetch(soil, clamp(ivec2(vWorld / PLOT), ivec2(0), ivec2(int(plots) - 1)), 0).rgb;
     bool dry = cell.r >= SEA && cell.r < ROCK && cell.a > 0.05;
-    finalColor = vec4(dry ? shown : vec3(0.10, 0.12, 0.15) + 0.05 * step(ROCK, cell.r) + vec3(0.02, 0.10, 0.16) * step(0.998, texelFetch(land, ivec2(vWorld / CELL), 0).g), 1.0);
+    finalColor = vec4(dry ? shown : vec3(0.10, 0.12, 0.15) + 0.05 * step(ROCK, cell.r) + vec3(0.02, 0.10, 0.16) * step(0.998, texelFetch(land, clamp(ivec2(vWorld / CELL), ivec2(0), ivec2(int(uSide) - 1)), 0).g), 1.0);
     return;
   }
   // Far off, the squares are smaller than the screen's: no need of them, and they would shimmer.
