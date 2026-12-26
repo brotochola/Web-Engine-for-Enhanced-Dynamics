@@ -2,7 +2,7 @@
 // the road crosses it, and fords, where people wade more slowly. It is one line of points; from it come what stops the
 // feet (Bank, for the navigation), how deep it is at a place (RiverBed, which the shader reads too) and the paint.
 
-import { FIRST_H, FIRST_W, SIZE, WORLD_H, WORLD_W } from './params.js';
+import { FIRST_H, FIRST_W, SCOUT_LAYER, SIZE, WORLD_H, WORLD_W } from './params.js';
 
 const { Collider, GameObject, Layer, ParticleEmitter, SharedResource, SpriteRenderer } = WEED;
 const TAU = Math.PI * 2;
@@ -176,7 +176,9 @@ export class Bank extends GameObject {
   static onSpawned(i, { r = 70 } = {}) {
     Collider.setRadius(i, r);
     Collider.visualRange[i] = 0;
-    Collider.setCollisionLayer(i, 4);
+    // Bullets fly over the water.
+    Collider.setCollisionLayer(i, SCOUT_LAYER);
+    Collider.isTrigger[i] = 1;
   }
 }
 

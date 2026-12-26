@@ -3,17 +3,40 @@
 
 import { BUILDINGS } from './buildings.js';
 import { sees } from './fog.js';
+import { SOLID_MASK } from './params.js';
 import { MOST_STEEL, NAMED, Watch, scoutFor, steelNear } from './scouts.js';
 import { Unit, gapTo } from './unit.js';
 import { ARMOR, FIRST_BUILDING, MOST_REACH, VERSUS } from './units.js';
 import { manInReach } from './arms.js';
 
-const { NeighborAggregates, Transform, rng } = WEED;
+const { NeighborAggregates, Ray, Transform, rng } = WEED;
 
 /** The vehicles' and the buildings' classes: each puts itself here as it loads (vehicle.js, base.js). */
 export const ROLL = { vehicles: null, buildings: null };
 
 const isArmed = (i) => Unit.kind[i] >= FIRST_BUILDING && BUILDINGS[Unit.kind[i] - FIRST_BUILDING].weapon !== undefined;
+
+const _hit = { blocked: false, entityIndex: -1, distance: 0 };
+/** How wide it looks to each side of its line of fire, rad: nobody shoots past a comrade's ear. */
+const EARS = [0, 0.065, -0.065];
+/** What a bullet of unit `i` for `target` might hit before any enemy: one of its own, a tree, a wall. -1: nothing. */
+export function barrier(i, target) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const dx = Transform.x[target] - x;
+  const dy = Transform.y[target] - y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 1) return -1;
+  const ux = dx / d;
+  const uy = dy / d;
+  for (const ear of EARS) {
+    // So narrow an angle is its own sine, and its cosine 1.
+    const { entityIndex } = Ray.linecastDir(x, y, ux - uy * ear, uy + ux * ear, d, i, SOLID_MASK, _hit);
+    if (entityIndex < 0 || entityIndex === target || (Unit.alive[entityIndex] === 1 && Unit.side[entityIndex] !== Unit.side[i])) continue;
+    return entityIndex;
+  }
+  return -1;
+}
 
 /** The enemy that one of `side` at (x, y) should fight with `weapon`, `sight` px away at most; -1 for none. */
 export function pick(x, y, side, weapon, sight) {

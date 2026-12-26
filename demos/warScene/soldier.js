@@ -8,9 +8,9 @@ import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
-import { ROLL, pick } from './aim.js';
-import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot } from './arms.js';
-import { BLUE, RED, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { ROLL, barrier, pick } from './aim.js';
+import { DRIP, SHOT, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
+import { BLUE, RED, SCOUT_LAYER, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { Building } from './base.js';
 import { freeNear, isFree, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
@@ -112,6 +112,9 @@ export class Man extends Component {
     character: Uint8Array, // in CHARACTERS
     sinceMs: Float32Array, // since it last thought
     fights: Uint8Array, // it stands and fires at Unit.target
+    barred: Uint8Array, // looks in a row that found one of its own, or a wall, in its line of fire
+    walled: Uint8Array, // 1: a wall
+    aside: Int8Array, // the side it steps to for a clear line
     vx: Float32Array, // px/s it goes at
     vy: Float32Array,
     vz: Float32Array,
@@ -175,7 +178,8 @@ class Soldier extends GameObject {
     Man.act[i] = READY;
     Man.pose[i] = POSE.NONE;
     Man.sinceMs[i] = rng() * THINK_MS;
-    Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = 0;
+    Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = Man.barred[i] = 0;
+    Man.aside[i] = i % 2 === 0 ? 1 : -1;
     Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.pushX[i] = Man.pushY[i] = Man.stirs[i] = Man.ms[i] = 0;
     Man.coolMs[i] = rng() * 500;
     Man.node[i] = Man.depot[i] = -1;
@@ -193,7 +197,7 @@ class Soldier extends GameObject {
     Transform.setZ(i, 0);
     Collider.setRadius(i, 4.8);
     Collider.visualRange[i] = 15;
-    Collider.setCollisionLayer(i, menLayer(side));
+    ghost(i, false);
     if (order !== ORDER.GATHER) return;
     Man.good[i] = Nodes.good[aim];
     take(i, aim);
@@ -203,6 +207,10 @@ class Soldier extends GameObject {
     Unit.alive[i] = 0;
     Unit.chosen[i] = 0;
     letGo(i);
+  }
+
+  static onGotShot(i, damage, x, y, shooter) {
+    takeBullet(i, damage, x, y, shooter);
   }
 
   static onAnimationEvent(i, name) {
@@ -306,6 +314,12 @@ class Soldier extends GameObject {
   }
 }
 const SPEEDS = Float32Array.from(SOLDIERS, (is) => is.speed);
+
+/** The dying, and who is inside a vehicle: bullets fly through. */
+function ghost(i, on) {
+  Collider.isTrigger[i] = on ? 1 : 0;
+  Collider.setCollisionLayer(i, on ? SCOUT_LAYER : menLayer(Unit.side[i]));
+}
 
 /** Moves it, along what is solid and never into it. */
 function step(i, x, y, dx, dy) {
@@ -411,6 +425,7 @@ function think(i, ms) {
   if (target >= 0) {
     // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
     if (gapTo(target, x, y) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0)) {
+      if (Man.barred[i] > 1 && order !== ORDER.HOLD && findLine(i, x, y, target, weapon)) return;
       Man.fights[i] = 1;
       stand(i);
       LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - y, Transform.x[target] - x));
@@ -445,6 +460,51 @@ function think(i, ms) {
     Unit.goalY[i] = y;
     arrive(i);
   }
+}
+
+/** Looks in a row it steps aside for a clear line, and then waits for one as many more. */
+const STEPS_ASIDE = 13;
+/**
+ * One of its own, or a wall, is in its line of fire: it goes round the wall, or steps aside, nearer if it is far. False when
+ * the line is clear, or it had better wait where it is.
+ */
+function findLine(i, x, y, target, weapon) {
+  const tx = Transform.x[target];
+  const ty = Transform.y[target];
+  const guards = Unit.order[i] === ORDER.GUARD;
+  if (guards && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > 90 * 90) return false;
+  if (Man.fights[i] === 0 && barrier(i, target) < 0) {
+    Man.barred[i] = 0;
+    return false;
+  }
+  if (++Man.barred[i] % (2 * STEPS_ASIDE) >= STEPS_ASIDE) return false;
+  Man.fights[i] = 0;
+  if (Man.walled[i] === 1) {
+    goNear(i, tx, ty);
+    getsOn(i, x, y);
+    return true;
+  }
+  const dx = tx - x;
+  const dy = ty - y;
+  const d = Math.sqrt(dx * dx + dy * dy) || 1;
+  const nearer = d > weapon.range * 0.5 ? 0.5 : 0;
+  // To the side it is pushed to: its own are thinner there.
+  if (Man.barred[i] === 3) {
+    const push = Man.pushY[i] * dx - Man.pushX[i] * dy;
+    if (Math.abs(push) > d * 4) Man.aside[i] = push > 0 ? 1 : -1;
+  }
+  const side = Man.aside[i];
+  let wx = -dy * side + dx * nearer;
+  let wy = dx * side + dy * nearer;
+  const w = Math.sqrt(wx * wx + wy * wy) || 1;
+  wx /= w;
+  wy /= w;
+  if (!isFree(x + wx * 26, y + wy * 26) || (!getsOn(i, x, y) && Man.still[i] % 5 === 4)) Man.aside[i] = -side;
+  Man.wayX[i] = wx;
+  Man.wayY[i] = wy;
+  LpcAnimComponent.setFacing(i, Math.atan2(wy, wx));
+  setPose(i, POSE.GO);
+  return true;
 }
 
 /** Sets off for somebody or something at (x, y) that other people go to as well: by a field they share. */
@@ -500,6 +560,7 @@ function board(i, x, y) {
   Man.phase[i] = Wheels.opens[car];
   Man.vx[i] = Man.vy[i] = 0;
   Collider.visualRange[i] = 0;
+  ghost(i, true);
   SpriteRenderer.setVisible(i, false);
 }
 
@@ -531,6 +592,7 @@ function ride(i) {
   Unit.goalY[i] = Unit.viaY[i] = y + Math.sin(angle) * (50 + rng() * 22);
   Unit.target[i] = -1;
   Collider.visualRange[i] = 15;
+  ghost(i, false);
   veil(i, Unit.side[i], toX, toY);
   // A burning one lets go of few unhurt.
   if (!lives) hurt(i, Unit.full[i] * (0.5 + rng() * 2.6), ARM.SHELL, Math.cos(angle) * 160, Math.sin(angle) * 160, CAUSE.BLAST);
@@ -565,6 +627,16 @@ function attack(i, ms) {
     return;
   }
   if (Man.coolMs[i] > 0 || Man.pose[i] === POSE.SHOOT) return;
+  if (weapon.arm === ARM.GUN) {
+    const by = barrier(i, target);
+    if (by >= 0) {
+      Man.barred[i]++;
+      Man.walled[i] = Unit.alive[by] === 1 && Unit.kind[by] < FIRST_VEHICLE ? 0 : 1;
+      Man.coolMs[i] = 200 + rng() * 200;
+      return;
+    }
+    Man.barred[i] = 0;
+  }
   Man.coolMs[i] = weapon.every * (0.85 + rng() * 0.3);
   learn(i, weapon.every);
   LpcAnimComponent.setFacing(i, Math.atan2(Transform.y[target] - Transform.y[i], Transform.x[target] - Transform.x[i]));
@@ -572,6 +644,8 @@ function attack(i, ms) {
 }
 
 const GUN_HEIGHT = 18;
+/** Rad off at most: at the end of its reach half of a rifle's bullets hit the one they were for. */
+const SPREAD = 0.085;
 /** A shot leaves the gun: the animation says when. */
 function fire(i) {
   const target = Unit.target[i];
@@ -585,7 +659,9 @@ function fire(i) {
   const mx = x + (dx / d) * 14;
   const my = y + (dy / d) * 8;
   if (weapon.arm === ARM.GUN) {
-    shoot(mx, my, GUN_HEIGHT, target, weapon, 0.85);
+    // Somebody may have stepped in since it took aim.
+    if (barrier(i, target) >= 0) Man.barred[i]++;
+    else shoot(x + (dx / d) * 9, y + (dy / d) * 9, GUN_HEIGHT, i, target, weapon, SPREAD);
     return;
   }
   // From afar a rocket goes a little wide of a man.
@@ -769,6 +845,7 @@ function die(i, kx, ky) {
     return;
   }
   Collider.visualRange[i] = 0;
+  ghost(i, true);
   Man.pose[i] = POSE.NONE;
   LpcAnimComponent.setPlaybackRate(i, 1);
   LpcAnimComponent.tint[i] = cause === CAUSE.FIRE ? 0x5a5048 : cause === CAUSE.BOLT ? 0x8a7a70 : 0xffffff;

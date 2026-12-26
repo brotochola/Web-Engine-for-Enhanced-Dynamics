@@ -3,8 +3,8 @@
 
 import { veil, watched } from './fog.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
-import { ROLL, pick } from './aim.js';
-import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot } from './arms.js';
+import { ROLL, barrier, pick } from './aim.js';
+import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { isFree, viaNear, wayTo } from './nav.js';
 import { SPLASH, wetAt } from './river.js';
@@ -122,6 +122,10 @@ export class Vehicle extends GameObject {
     Wheels.turret[i] = turret ? turret.index : -1;
     War.seats.store(0, i - Vehicle.startIndex);
     veil(i, side, Transform.x[i], Transform.y[i]);
+  }
+
+  static onGotShot(i, damage, x, y, shooter) {
+    takeBullet(i, damage, x, y, shooter);
   }
 
   static onDespawned(i) {
@@ -406,6 +410,12 @@ function gun(i, ms, s) {
   if (!armed || Wheels.coolMs[i] > 0 || Math.abs(off) > 0.22) return;
   const gap = gapTo(target, x, y);
   if (gap > weapon.range || (weapon.least !== undefined && gap < weapon.least)) return;
+  if (weapon.arm === ARM.GUN && barrier(i, target) >= 0) {
+    // One of its own before it: it waits a moment, or finds another.
+    Wheels.coolMs[i] = 140;
+    if (rng() < 0.3) Unit.target[i] = -1;
+    return;
+  }
   Wheels.coolMs[i] = weapon.every * (0.9 + rng() * 0.2);
   learn(i, weapon.every);
   if (weapon.arm === ARM.MISSILE) {
@@ -420,7 +430,7 @@ function gun(i, ms, s) {
   let my = y + n * reach * ART_FLOOR;
   const height = is.height * is.size * 1.1;
   if (weapon.arm === ARM.GUN) {
-    shoot(mx, my, height, target, weapon, 0.7);
+    shoot(mx, my, height, i, target, weapon, 0.12);
     if (rng() < 0.5) recoil(i, turret, 70);
     return;
   }

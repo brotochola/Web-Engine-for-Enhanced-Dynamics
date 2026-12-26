@@ -117,8 +117,11 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 - **They keep apart by the boids' separation**, but nobody is carried by it: a walker steps aside at most at 0.42 of its pace,
   slows down behind somebody and never walks backwards; one that stands makes room only for who is on top of it. Before, in a
   battle of 16 000, a walker turned sharply in 24 % of the tenths of a second and went backwards in 12 %; now, 5 % and 5 %.
-- **Bullets are settled as they are fired:** a die says whether one hits, and a tracer is drawn to where it went. A rank fires
-  over the shoulders of the one before it. Shells, rockets, grenades and missiles fly.
+- **Bullets are the engine's** (`BulletPool`): each flies, and hits the first thing on its way, a tree, a wall or a man of
+  either side. So nobody fires with one of its own before it (`aim.js`, `barrier`: three rays, as it takes aim and again as
+  the shot leaves): it steps aside for a clear line, or goes round the wall. Whoever crosses later is hit: 3 % of the hits, in a
+  battle of 3 000. The logic workers' part with 20 000 soldiers: 3.2 ms a frame before, with a die for each shot, and 3.6 now.
+  Shells, rockets, grenades and missiles are entities.
 - **The page thinks for both sides** (`commander.js`): it writes an order into the units' own columns and each unit takes it at
   its next tick, so nothing is sent.
 

@@ -77,6 +77,7 @@ export class WarScene extends Scene {
       cellSize: 32, maxNeighbors: 900, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
     },
     navigation: { enabled: true, cellSize: NAV_CELL, maxFlowfields: SIZE > 2 ? 32 : 64, maxPaths: 1, maxProcessingMsPerFrame: 4 },
+    bullet: { maxBullets: Math.min(24576, 6144 + ARMY_SIZE), maxImpactsPerFrame: 2048 },
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     particle: { maxParticlesPerThread: 32768, decals: true, decalsTileSize: 256, decalsResolution: 0.75 },
     decoration: { maxDecorations: MAX_DECORATIONS, maxAttachedDecorationsPerEntity: 8 },

@@ -51,6 +51,7 @@ export class Scout extends GameObject {
     Collider.setRadius(i, 1);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, SCOUT_LAYER);
+    Collider.isTrigger[i] = 1;
     Watch.scouts[side * SCOUTS + number] = i;
   }
 }

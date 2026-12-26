@@ -1,9 +1,10 @@
 // arms.js: the weapons at work, whoever holds them: what each looks like, whom it hurts, and what it leaves in the world
 // (shells, rockets, grenades and fires). From any logic worker.
 //
-// Bullets are settled as they are fired: a die says whether it hits, and a tracer is drawn to where it went. So a rank fires
-// over the shoulders of the one before it, as in the games this one comes from.
+// Bullets are the engine's: they fly, and hit the first thing on their way. They know no sides, so nobody fires with one of its
+// own before it (aim.js's `barrier`); whoever crosses later is hit.
 
+import { BUILDINGS } from './buildings.js';
 import { watched } from './fog.js';
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { feedFire } from '../mistyFieldScene/mist.js';
@@ -13,10 +14,10 @@ import {
 } from '../survivorsScene/effects.js';
 import { FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, SIDE_MASK } from './params.js';
 import { CAUSE, Unit, hurt } from './unit.js';
-import { ARM, ARMOR, VERSUS } from './units.js';
+import { ARM, ARMOR, SOLDIERS, VEHICLES, VERSUS } from './units.js';
 
 const {
-  Camera, Component, Flash, GameObject, Grid, LightEmitter, ParticleEmitter, SoundManager, SpriteRenderer, Time, Transform, rng,
+  BulletPool, Camera, Component, Flash, GameObject, Grid, LightEmitter, ParticleEmitter, SoundManager, SpriteRenderer, Time, Transform, rng,
 } = WEED;
 
 const TAU = Math.PI * 2;
@@ -26,11 +27,19 @@ const CHEST = 15;
 
 // ---- bullets ----
 
-/** A tracer lives this long however far it goes: it is as much faster. */
-const TRACER_MS = 85;
-const TRACER = ParticleEmitter.define({
-  texture: '_tracer', layer: GLOW, flat: true, speed: 1, lifespan: TRACER_MS, streakMs: 48, scale: 0.8, alpha: 0.85, gravity: 0,
-});
+const BULLET_SPEED = 1700; // px/s
+/** Px it flies past its gun's reach. */
+const PAST = 50;
+const LOOK = { texture: '_tracer', layer: GLOW, streakMs: 48, scale: 0.8, alpha: 0.85 };
+/** Each gun's bullet, by its weapon as its rank has it. */
+const bullets = new Map();
+for (const { weapon } of [...SOLDIERS, ...VEHICLES, ...BUILDINGS]) {
+  if (weapon?.arm !== ARM.GUN) continue;
+  for (const one of weapon.ranks ?? [weapon]) {
+    const lifespan = ((one.range + PAST) / BULLET_SPEED) * 1000;
+    bullets.set(one, BulletPool.define({ ...LOOK, damage: one.damage, lifespan, speedFactor: { min: 0.94, max: 1.06 } }));
+  }
+}
 export const MUZZLE = Flash.define({ lifespan: 36, color: 0xffaa30, radius: 120, glow: 0 });
 const MUZZLE_FIRE = ParticleEmitter.define({
   texture: 'smoke', layer: GLOW, spread: 0.3, speed: { min: 20, max: 90 }, gravity: 0, lifespan: { min: 40, max: 90 },
@@ -64,48 +73,39 @@ function crowdShare() {
 }
 
 /**
- * One bullet of `weapon` from (x, y), `z` px up, at unit `target`: it hits by `aim` (0 to 1, less from afar; a tank and a
- * wall always), and hurts.
+ * One bullet of `weapon` from (x, y), `z` px up, at unit `target`, up to `spread` rad off: the engine's (BulletPool), which hits
+ * whoever is on its way, of either side, or whatever: a tree, a rock, a wall.
  */
-export function shoot(x, y, z, target, weapon, aim) {
-  const tx = Transform.x[target];
-  const ty = Transform.y[target];
-  let dx = tx - x;
-  let dy = ty - y;
+export function shoot(x, y, z, shooter, target, weapon, spread) {
+  const angle = Math.atan2(Transform.y[target] - y, Transform.x[target] - x) + (rng() - rng()) * spread;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  BulletPool.spawnPreset(bullets.get(weapon), x, y, z, c * BULLET_SPEED, s * BULLET_SPEED, shooter);
+  if (!watched(x, y, 120)) return;
+  const share = crowdShare();
+  if (rng() < share) Flash.spawnPreset(MUZZLE, x, y, z);
+  if (rng() < 0.4) ParticleEmitter.emitPreset(MUZZLE_FIRE, x, y, z, 1, c, s);
+  if (rng() < share * 0.7) SoundManager.play(weapon.sound, x, y);
+}
+
+/** A bullet of `shooter`'s (-1: it died since) hit unit `i` at (x, y): the onGotShot of whoever can be hurt. */
+export function takeBullet(i, damage, x, y, shooter) {
+  let dx = Transform.x[i] - (shooter >= 0 ? Transform.x[shooter] : x);
+  let dy = Transform.y[i] - (shooter >= 0 ? Transform.y[shooter] : y);
   const d = Math.sqrt(dx * dx + dy * dy) || 1;
-  const armor = Unit.armor[target];
-  const hits = armor !== ARMOR.MAN || rng() < aim * (1 - (0.45 * d) / weapon.range);
-  const r = Unit.radius[target] * 0.7;
-  const off = hits ? (armor === ARMOR.MAN ? 3 : r) : 26;
-  const ex = tx + (rng() - 0.5) * 2 * off;
-  const ey = ty + (rng() - 0.5) * 2 * off * FLOOR_Y;
-  const ez = hits ? CHEST : 0;
-  // On the screen's plane: a tracer is flat.
-  const sy = y - z * HEIGHT_Y;
-  const lx = ex - x;
-  const ly = ey - ez * HEIGHT_Y - sy;
-  const length = Math.sqrt(lx * lx + ly * ly) || 1;
-  if (watched(x, y, 120) || watched(tx, ty, 120)) {
-    ParticleEmitter.withSpeedFactor((length * 1000) / TRACER_MS).emitPreset(TRACER, x, sy, 0, 1, lx / length, ly / length);
-    const share = crowdShare();
-    if (rng() < share) Flash.spawnPreset(MUZZLE, x, y, z);
-    if (rng() < 0.4) ParticleEmitter.emitPreset(MUZZLE_FIRE, x, y, z, 1, lx / length, ly / length);
-    if (!hits) {
-      if (rng() < 0.5) ParticleEmitter.emitPreset(DUST, ex, ey, 1, 2);
-    } else if (armor === ARMOR.MAN) {
-      if (rng() < 0.35) bleed(tx, ty, CHEST, dx / d, dy / d, 14 + Math.floor(rng() * 30));
-    } else if (armor === ARMOR.BASE) {
-      if (rng() < 0.5) ParticleEmitter.emitPreset(CHIPS, ex, ey, 10 + rng() * 30, 3);
-    } else {
-      ParticleEmitter.emitPreset(SPARKS, ex, ey - 14, 0, 3);
-      if (rng() < 0.05) SoundManager.play('metal', tx, ty);
-    }
-    if (rng() < share * 0.7) SoundManager.play(weapon.sound, x, y);
-  }
-  if (!hits) return;
   dx /= d;
   dy /= d;
-  hurt(target, weapon.damage * (0.8 + rng() * 0.4), ARM.GUN, dx * 26, dy * 26, CAUSE.SHOT);
+  hurt(i, damage * (0.8 + rng() * 0.4), ARM.GUN, dx * 26, dy * 26, CAUSE.SHOT);
+  if (!watched(x, y, 60)) return;
+  const armor = Unit.armor[i];
+  if (armor === ARMOR.MAN) {
+    if (rng() < 0.35) bleed(Transform.x[i], Transform.y[i], CHEST, dx, dy, 14 + Math.floor(rng() * 30));
+  } else if (armor === ARMOR.BASE) {
+    if (rng() < 0.5) ParticleEmitter.emitPreset(CHIPS, x, y, 10 + rng() * 30, 3);
+  } else {
+    ParticleEmitter.emitPreset(SPARKS, x, y - 14, 0, 3);
+    if (rng() < 0.05) SoundManager.play('metal', x, y);
+  }
 }
 
 // ---- blasts ----
