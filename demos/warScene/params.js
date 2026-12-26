@@ -6,7 +6,8 @@
 //   ?side=blue|red     whom you play
 //   ?army=<n>          soldiers a side in the battle (default 5 000, at most 100 000)
 //   ?size=<s>          the world, times this as wide and as deep (1 to 4; default 1, more for more than 16 000 soldiers)
-//   ?level=0|1|2       how hard the rival is
+//   ?level=0 to 4      how hard the rival is (levels.js); ?truce=<min> how long it attacks nobody at first; ?purse=<n> how much you
+//                      start with (levels.js's PURSES)
 //   ?bot=1             the machine plays your side too (for watching, and for testing)
 //   ?speed=<s>         the scene's clock, times this (0.1 to 4); ?hour=<h> (default 10); ?day=<minutes> a day lasts (default 12)
 //   ?rich=1            plenty of everything at the start; ?seed=<n> another map
@@ -46,7 +47,10 @@ export const SIDE_NAMES = Object.freeze(['blue', 'red']);
 export const SIDE = param('side') === 'red' ? RED : BLUE;
 export const BOT = param('bot') === '1';
 export const RICH = param('rich') === '1';
-export const LEVEL = Math.round(numberParam('level', 1, 0, 2));
+/** -1: what was picked last, or the first. */
+export const LEVEL = Math.round(numberParam('level', -1, -1, 4));
+export const TRUCE = numberParam('truce', -1, -1, 60);
+export const PURSE = Math.round(numberParam('purse', -1, -1, 3));
 export const SPEED = numberParam('speed', 1, 0.1, 4);
 export const START_HOUR = numberParam('hour', 10, 0, 24);
 export const DAY_MINUTES = numberParam('day', 12, 0, 1440);

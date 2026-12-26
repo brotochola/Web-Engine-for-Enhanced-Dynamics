@@ -7,6 +7,7 @@ import { Building } from './base.js';
 import { BUILDINGS, building } from './buildings.js';
 import { TRAINED, command, isFighter, muster, slots } from './commander.js';
 import { carries } from './controls.js';
+import { LEVELS } from './levels.js';
 import { GOLD_SPOTS, OIL_SPOTS, STARTS, landThings } from './map.js';
 import { BLUE, RED, WORLD_H, WORLD_W } from './params.js';
 import { Rival } from './rival.js';
@@ -28,9 +29,12 @@ export const clock = (ms) => {
 
 /** What a mission works with: it puts people and buildings on the land, and asks how they are. */
 export class Field {
-  constructor(game) {
+  constructor(game, level = 3) {
     this.game = game;
     this.heads = game.heads;
+    /** How hard it is: levels.js's. */
+    this.level = LEVELS[level];
+    this.levelIs = level;
     /** ms of the war's own clock since it began. */
     this.ms = 0;
     this.taken = [];
@@ -41,12 +45,17 @@ export class Field {
 
   // ---- it puts things ----
 
-  /** `n` soldiers of `key` in ranks round (x, y). Returns their indices. */
+  /** How many there are of the `n` of `side`'s that a mission was written with. */
+  many(side, n) {
+    return side === BLUE ? n : Math.max(1, Math.round(n * this.level.foes));
+  }
+
+  /** `n` soldiers of `key` in ranks round (x, y); of red's, as many as the level has. Returns their indices. */
   men(side, key, n, x, y, to = 0) {
     const Soldier = side === BLUE ? BlueSoldier : RedSoldier;
     const kind = SOLDIERS.findIndex((s) => s.key === key);
     const all = [];
-    for (const [px, py] of slots(n, x, y, side === BLUE ? 1 : -1, side === BLUE ? -0.4 : 0.4, MAN_ROOM + 2, to)) {
+    for (const [px, py] of slots(this.many(side, n), x, y, side === BLUE ? 1 : -1, side === BLUE ? -0.4 : 0.4, MAN_ROOM + 2, to)) {
       const one = Soldier.spawn({ x: px, y: py, side, kind, facing: side === BLUE ? 0 : Math.PI });
       if (one) all.push(one.index);
     }
@@ -56,7 +65,7 @@ export class Field {
   steel(side, key, n, x, y) {
     const vehicle = VEHICLES.findIndex((v) => v.key === key);
     const all = [];
-    for (const [px, py] of slots(n, x, y, side === BLUE ? 1 : -1, 0, VEHICLE_ROOM)) {
+    for (const [px, py] of slots(this.many(side, n), x, y, side === BLUE ? 1 : -1, 0, VEHICLE_ROOM)) {
       const one = Vehicle.spawn({ x: px, y: py, side, vehicle, facing: side === BLUE ? -0.4 : 2.7 });
       if (one) all.push(one.index);
     }
@@ -113,12 +122,12 @@ export class Field {
   }
 
   purse(side, goods) {
-    goods.forEach((n, good) => War.stock.store(n, side * GOODS.length + good));
+    goods.forEach((n, good) => War.stock.store(side === BLUE ? Math.round(n * this.level.goods) : n, side * GOODS.length + good));
   }
 
   /** Red's own head: `horde`: it only sends whoever is idle at us; `builds: false`: it trains and attacks, and builds nothing. */
-  rival(level, { horde = false, builds = true } = {}) {
-    const rival = new Rival(this.heads[RED], level);
+  rival({ horde = false, builds = true, truce = 0 } = {}) {
+    const rival = new Rival(this.heads[RED], this.levelIs, truce);
     rival.horde = horde;
     rival.builds = builds;
     this.game.rivals.push(rival);
@@ -225,7 +234,7 @@ export const MISSIONS = [
       f.men(BLUE, 'gunner', 8, BRIDGE_AT.x - 430, BRIDGE_AT.y + 130);
       f.men(BLUE, 'rocket', 6, BRIDGE_AT.x - 520, BRIDGE_AT.y - 60);
       f.steel(BLUE, 'light', 1, BRIDGE_AT.x - 380, BRIDGE_AT.y - 200);
-      f.rival(1, { horde: true });
+      f.rival({ horde: true });
       f.has.waves = 0;
     },
     /** [ms, what comes: { key: how many }] */
@@ -321,8 +330,8 @@ export const MISSIONS = [
   {
     key: 'titans',
     name: 'Before the Titans',
-    about: 'Ten minutes to break two war factories',
-    brief: ['Two of their factories are putting titans together. In ten minutes the first ones roll out.', 'The base is ready and so are your tanks. Do not let them finish.'],
+    about: 'Break two war factories before the clock runs out',
+    brief: ['Two of their factories are putting titans together. When the clock runs out, the first ones roll out.', 'The base is ready and so are your tanks. Do not let them finish.'],
     begin(f) {
       f.purse(BLUE, [1800, 1200, 1900, 1100]);
       f.purse(RED, [1500, 800, 900, 500]);
@@ -338,10 +347,10 @@ export const MISSIONS = [
       f.men(RED, 'rifle', 20, STARTS[RED].x - 620, STARTS[RED].y + 180);
       f.men(RED, 'rocket', 8, STARTS[RED].x - 560, STARTS[RED].y - 90);
       f.steel(RED, 'light', 2, STARTS[RED].x - 700, STARTS[RED].y + 60);
-      f.rival(1, { builds: false });
+      f.rival({ builds: false, truce: f.level.truce * 0.4 });
     },
     tick(f) {
-      if (f.has.out || f.ms < 10 * 60000) return;
+      if (f.has.out || f.ms < 10 * 60000 * f.level.time) return;
       f.has.out = true;
       f.say('Too late: the titans are out!', true);
       const titans = f.steel(RED, 'titan', 3, STARTS[RED].x - 420, STARTS[RED].y + 330);
@@ -350,7 +359,7 @@ export const MISSIONS = [
     steps: [[
       {
         text: 'Destroy the two war factories', at: (f) => f.next(f.has.works), done: (f) => f.down(f.has.works) === 2,
-        count: (f) => `${f.down(f.has.works)} of 2${f.has.out ? '' : ` · ${clock(10 * 60000 - f.ms)}`}`,
+        count: (f) => `${f.down(f.has.works)} of 2${f.has.out ? '' : ` · ${clock(10 * 60000 * f.level.time - f.ms)}`}`,
       },
       { text: 'Keep the headquarters standing', keeps: true, done: (f) => f.heads[BLUE].count('hq') > 0 },
     ]],
@@ -371,7 +380,7 @@ export const MISSIONS = [
       f.base(RED, [['power', -330, 40], ['barracks', 380, 160], ['tower', 560, 330], ['tower', 700, -300], ['bunker', 680, 0]]);
       f.raise(RED, 'tower', BRIDGE_AT.x + 290, BRIDGE_AT.y - 130);
       f.men(RED, 'gunner', 12, BRIDGE_AT.x + 380, BRIDGE_AT.y);
-      f.rival(2);
+      f.rival({ truce: f.level.truce * 0.5 });
     },
     steps: [[
       { text: 'Bring down every building they have', done: (f) => f.heads[RED].bases.length === 0, count: (f) => `${f.heads[RED].bases.length} left`, at: () => STARTS[RED] },
@@ -407,9 +416,10 @@ const SETTLES = 1600;
 
 /** One being played. */
 export class Mission {
-  constructor(game, spec) {
+  constructor(game, spec, level = 3) {
     this.spec = spec;
-    this.field = new Field(game);
+    this.level = level;
+    this.field = new Field(game, level);
     this.at = 0;
     this.over = '';
     this.why = '';
@@ -473,23 +483,30 @@ export class Mission {
 // ---- what is kept from one visit to the next ----
 
 const KEPT = 'red-harvest';
-/** { done: { mission: its best time, s } } */
+/** { done: { mission: its best time, s }, levels: { mission: the hardest it was won at }, picks: what the title's pickers say } */
 export function kept() {
   try {
-    return { done: {}, ...JSON.parse(localStorage.getItem(KEPT) ?? '{}') };
+    return { done: {}, levels: {}, picks: {}, ...JSON.parse(localStorage.getItem(KEPT) ?? '{}') };
   } catch {
-    return { done: {} };
+    return { done: {}, levels: {}, picks: {} };
   }
 }
-
-/** `mission` was won in `s` seconds. Returns whether it is its best time. */
-export function keep(mission, s) {
-  const all = kept();
-  const best = !(all.done[mission] <= s);
-  if (best) all.done[mission] = Math.round(s);
+function store(all) {
   try {
     localStorage.setItem(KEPT, JSON.stringify(all));
   } catch { /* A browser that keeps nothing: the mission is won all the same. */ }
+}
+export function keepPicks(picks) {
+  store({ ...kept(), picks });
+}
+
+/** `mission` was won in `s` seconds at `level`. Returns whether it is its best time. */
+export function keep(mission, s, level = 0) {
+  const all = kept();
+  const best = !(all.done[mission] <= s);
+  if (best) all.done[mission] = Math.round(s);
+  all.levels[mission] = Math.max(level, all.levels[mission] ?? 0);
+  store(all);
   return best;
 }
 

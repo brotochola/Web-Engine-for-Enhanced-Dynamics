@@ -50,7 +50,7 @@ const CSS = `
 .rh-top { position: absolute; left: .5em; top: .5em; display: flex; gap: .35em; align-items: stretch; font-variant-numeric: tabular-nums; }
 .rh-good, .rh-info { display: flex; align-items: center; gap: .3em; background: #141a21e6; border: .1em solid #0a0e13; box-shadow: inset 0 .08em 0 #3c4650; border-radius: .2em; padding: .22em .6em .22em .35em; font-size: 1.12em; min-width: 4.4em; }
 .rh-good img { width: 1.35em; height: 1.35em; image-rendering: pixelated; } .rh-good.short { color: #ff8a7a; animation: rh-blink .25s 4 alternate; }
-.rh-info { min-width: 0; padding-left: .6em; font-size: 1em; color: #b9c4cd; }
+.rh-info { min-width: 0; padding-left: .6em; font-size: 1em; color: #b9c4cd; } .rh-truce { color: #a8f08a; }
 @keyframes rh-blink { to { background: #7a1c14; } }
 .rh-side { position: absolute; right: 0; top: 0; bottom: 0; width: var(--side); pointer-events: auto; display: flex; flex-direction: column; background: linear-gradient(90deg, #0a0e13, #20272f .35em, #171d24 60%, #10151a); border-left: .15em solid var(--team); box-sizing: border-box; padding: .5em .5em .5em .6em; gap: .4em; }
 .rh-map { position: relative; border: .15em solid #0a0e13; box-shadow: 0 0 0 .08em #46525d; line-height: 0; } .rh-map canvas { width: 100%; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
@@ -91,7 +91,7 @@ const CSS = `
 .rh .rh-go { font-size: 1.35em; padding: .5em 1.2em; background: linear-gradient(#e0702a, #8a3208); box-shadow: inset 0 .08em 0 #ffb47a; } .rh .rh-pick.on { background: linear-gradient(var(--team), var(--deep)); } .rh .rh-pick.blue.on { --team: #4c86ff; --deep: #16264a; } .rh .rh-pick.red.on { --team: #ff5140; --deep: #4a1614; }
 
 .rh-missions { display: grid; gap: .35em; width: min(34em, 94%); } .rh .rh-mission { display: grid; grid-template-columns: 1.5em 1fr auto; gap: .7em; align-items: center; text-align: left; padding: .42em .9em; } .rh-mission b { font-size: 1.5em; color: #ffd24a; text-align: center; } .rh-mission span { font-size: 1.12em; } .rh-mission small { display: block; font-size: .8em; font-weight: 600; color: #b9c4cd; } .rh-mission i { font-style: normal; color: #a8f08a; font-variant-numeric: tabular-nums; } .rh .rh-mission:disabled { filter: brightness(.6) saturate(.3); cursor: default; }
-.rh-lines { display: grid; gap: .45em; } .rh-line { display: grid; grid-template-columns: 9em auto; gap: .9em; align-items: center; font-size: 1.05em; } .rh-line > span { text-align: right; color: #d7dde2; } .rh-line .rh-row { justify-content: flex-start; flex-wrap: nowrap; } .rh-time { color: #ffd24a !important; font-size: 1.3em !important; }
+.rh-lines { display: grid; gap: .45em; background: #0a0e13b4; border-radius: .3em; padding: .8em 1.1em; } .rh-line { display: grid; grid-template-columns: 9em auto; gap: .9em; align-items: center; font-size: 1.05em; } .rh-line > span { text-align: right; color: #d7dde2; } .rh-line .rh-row { justify-content: flex-start; flex-wrap: nowrap; } .rh-time { color: #ffd24a !important; font-size: 1.3em !important; }
 .rh-table { display: grid; grid-template-columns: auto auto auto; gap: .25em 1.8em; font-size: 1.15em; font-variant-numeric: tabular-nums; } .rh-table span:not(:nth-child(3n+1)) { text-align: right; }
 .rh-keys { display: grid; grid-template-columns: auto auto; gap: .2em 1.2em; font-size: 1em; font-weight: 600; text-align: left; } .rh-keys b { color: #ffd24a; text-align: right; }
 @media (pointer: coarse) { .rh-thing .key, .rh-orders small { display: none; } }
@@ -123,10 +123,13 @@ export class Hud {
     this.info = el('div', 'rh-info');
     this.pause = el('button', '', 'Menu');
     this.pause.addEventListener('click', act.pause);
+    this.truce = el('div', 'rh-info rh-truce');
+    this.truce.title = 'They attack nobody till it is over';
+    this.truce.hidden = true;
     this.speed = el('button', '', '1x');
     this.speed.title = 'How fast it goes (+ and -)';
     this.speed.addEventListener('click', act.speed);
-    this.top.append(this.info, this.speed, this.pause);
+    this.top.append(this.info, this.truce, this.speed, this.pause);
     // The side bar.
     this.bar = el('div', 'rh-side');
     const map = el('div', 'rh-map');
@@ -306,7 +309,7 @@ export class Hud {
   }
 
   /** Every frame: the numbers and the bar. */
-  update(head, holding, speed) {
+  update(head, holding, speed, truceMs = 0) {
     const battle = War.battle[0] === 1;
     const side = head.side;
     const men = ARMY[side].activeCount;
@@ -315,6 +318,10 @@ export class Hud {
     this.set('info', battle
       ? `${number(men)} men, ${steel} ${steel === 1 ? 'tank' : 'tanks'} <span style="color:#ff9a8a">against ${number(ARMY[1 - side].activeCount)}, ${ROLL.vehicles.activeCount - steel}</span>`
       : `${number(men)} men, ${steel} ${steel === 1 ? 'tank' : 'tanks'}`, (v) => { this.info.innerHTML = v; });
+    this.set('truce', Math.ceil(truceMs / 1000), (s) => {
+      this.truce.hidden = s === 0;
+      this.truce.textContent = `Truce ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    });
     this.set('speed', speed, (v) => { this.speed.textContent = `${v}x`; });
     const bar = document.querySelector('.debug-ui-header')?.offsetHeight ?? 0;
     this.set('bar', bar, (v) => {
@@ -332,7 +339,7 @@ export class Hud {
       const dark = made < taken;
       this.power.classList.toggle('dark', dark);
       this.powerLine.classList.toggle('dark', dark);
-      this.powerLine.lastChild.textContent = dark ? `${taken} of ${made}: everything is slow` : `${taken} of ${made}`;
+      this.powerLine.lastChild.textContent = dark ? `${taken} of ${made}: all is slow` : `${taken} of ${made}`;
     });
     for (const t of this.things[this.page]) this.showThing(t, head, holding);
     this.skies.forEach((t, k) => {

@@ -17,14 +17,15 @@ import { Controls } from './controls.js';
 import { Director } from './director.js';
 import { Fog, fogLayers } from './fog.js';
 import { Hud, PAGES } from './hud.js';
+import { BOT_LEVEL, LEVELS, PURSES, TRUCES } from './levels.js';
 import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } from './map.js';
 import { BARS, Bar, RINGS, Ring, SIGNS, Sign, markLayers, markTextures } from './marks.js';
-import { MISSIONS, Mission, clock, isOpen, keep, kept } from './missions.js';
+import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
-  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, PURSE, RED, RICH, SHADOWS,
+  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
 import { BANKS, BRIDGES, Bank, Bridge, RiverBed, fillRiver, riverLayers } from './river.js';
@@ -40,11 +41,8 @@ const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
 const CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
 const IMG = '/demos/warScene/img/';
 const SPEEDS = [0.5, 1, 1.5, 2, 3];
-const LEVEL_NAMES = ['Easy', 'Normal', 'Hard'];
 const ARMIES = [500, 2000, 5000, 10000, 20000, 50000];
 const MAPS = [[1, 'Small'], [2, 'Large'], [3, 'Huge']];
-/** What each side starts with: [food, wood, gold, oil]. */
-const PURSE = [800, 700, 500, 100];
 /**
  * The misty field's, for its fires and fireflies, but the carpet of mist; and the blasts' fire and smoke in two of them, drawn
  * alike: the engine holds sixteen layers.
@@ -63,6 +61,17 @@ const farms = (name) => `/demos/survivorsScene/sounds/${name}.mp3`;
 const siege = (name) => `/demos/towerDefenseScene/sounds/${name}.mp3`;
 const shared = (name) => `/demos/audios/${name}.mp3`;
 const sheets = (json, name) => Object.fromEntries(SIDE_NAMES.map((side) => [`${name}_${side}`, { json: `${IMG}${json}.json`, png: `${IMG}${name}_${side}.png` }]));
+
+/** What the title's pickers say: the page's parameters, else what was picked last, else the easiest. */
+function picked() {
+  const last = typeof localStorage === 'undefined' ? {} : kept().picks;
+  const level = Math.min(LEVELS.length - 1, LEVEL >= 0 ? LEVEL : last.level ?? 0);
+  return {
+    side: SIDE, level, army: ARMY_SIZE, size: SIZE, fog: FOG ? 1 : 0,
+    truce: TRUCE >= 0 ? TRUCE : LEVEL >= 0 ? LEVELS[level].truce : last.truce ?? LEVELS[level].truce,
+    purse: PURSE >= 0 ? PURSE : last.purse ?? 1,
+  };
+}
 
 export class WarScene extends Scene {
   static config = {
@@ -218,7 +227,8 @@ export class WarScene extends Scene {
   _won = false;
   _why = '';
   _word = '';
-  _picks = { side: SIDE, level: LEVEL, army: ARMY_SIZE, size: SIZE, fog: FOG ? 1 : 0 };
+  _truce = 0;
+  _picks = picked();
 
   /** What the next click does: { build }, { power }, or null. */
   holding = null;
@@ -272,6 +282,7 @@ export class WarScene extends Scene {
     this.controls.clear();
     this.controls.reset();
     for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    War.takes.fill(1);
     this.hud?.marks.reset();
     if (this._began > 0) restock();
     for (const box of [War.stock, War.earned]) for (let k = 0; k < 2 * GOODS.length; k++) box.store(0, k);
@@ -293,13 +304,14 @@ export class WarScene extends Scene {
    * again.
    */
   begin(battle) {
-    const { side, level, army } = this._picks;
+    const { side, level, army, truce, purse } = this._picks;
+    keepPicks({ level, truce, purse });
     const size = Math.max(this._picks.size, battle ? sizeFor(army) : 1);
     if (size === SIZE && (!battle || army <= MOST_MEN)) {
       this.start(battle);
       return;
     }
-    this.openAgain({ mode: battle ? 'battle' : 'base', side: SIDE_NAMES[side], level, size, grass: grassFor(size), ...(battle ? { army } : {}) });
+    this.openAgain({ mode: battle ? 'battle' : 'base', side: SIDE_NAMES[side], level, truce, purse, size, grass: grassFor(size), ...(battle ? { army } : {}) });
   }
 
   openAgain(asked) {
@@ -312,27 +324,31 @@ export class WarScene extends Scene {
 
   /** Mission `spec` (missions.js) begins. */
   startMission(spec) {
+    const { level } = this._picks;
+    keepPicks({ ...kept().picks, level });
     if (SIZE !== 1) {
-      this.openAgain({ mission: spec.key, size: 1, grass: grassFor(1) });
+      this.openAgain({ mission: spec.key, level, size: 1, grass: grassFor(1) });
       return;
     }
     this.prepare(BLUE, false, 1);
     fillRiver(true);
     this.controls.view.zoom = this.controls.want.zoom = nearZoom();
     this.controls.look(STARTS[BLUE].x + 90, STARTS[BLUE].y + 20);
-    this.mission = new Mission(this, spec);
+    this.mission = new Mission(this, spec, level);
+    War.takes[BLUE] = LEVELS[level].takes;
     this.mission.begin();
-    if (BOT) this.rivals.push(new Rival(this.head, LEVEL));
+    if (BOT) this.rivals.push(new Rival(this.head, BOT_LEVEL));
     this.launch(spec.bare === true);
     this.hud.say(spec.name);
   }
 
   /** `battle`: two armies and no bases; `forever`: with nobody dying (bench.js). */
   start(battle, forever = false) {
-    const { side, level, army } = this._picks;
+    const { side, level, army, truce } = this._picks;
     this.prepare(side, battle, battle ? 0 : this._picks.fog);
-    this.rivals = [new Rival(this.heads[1 - side], level)];
-    if (BOT || forever) this.rivals.push(new Rival(this.head, 1));
+    this.rivals = [new Rival(this.heads[1 - side], battle ? BOT_LEVEL : level, battle ? 0 : truce)];
+    if (!battle) War.takes[side] = LEVELS[level].takes;
+    if (BOT || forever) this.rivals.push(new Rival(this.head, BOT_LEVEL));
     fillRiver(!battle);
     if (battle) this.drawUp(army, forever ? 240 : 560, forever ? 1000 : 1);
     else this.settle();
@@ -352,6 +368,7 @@ export class WarScene extends Scene {
     Fog.on[0] = fog;
     this.hud.fog.reset();
     this.rivals = [];
+    this._truce = 0;
   }
 
   /** It runs; `bare`: with no base to show in the bar. */
@@ -379,7 +396,9 @@ export class WarScene extends Scene {
     const head = this.heads[side];
     const { x, y } = STARTS[side];
     head.raise(building('hq'), x, y, -1, 1);
-    if (!this.mission) PURSE.forEach((n, good) => War.stock.store(RICH ? 30000 : n, head.side * GOODS.length + good));
+    // The player's as was picked; the rival's always the same.
+    const { goods: purse } = PURSES[head === this.head ? this._picks.purse : 1];
+    if (!this.mission) purse.forEach((n, good) => War.stock.store(RICH ? 30000 : n, head.side * GOODS.length + good));
     const to = head.side === BLUE ? 1 : -1;
     const Soldier = head.side === BLUE ? BlueSoldier : RedSoldier;
     const goods = [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2];
@@ -467,6 +486,7 @@ export class WarScene extends Scene {
         }
       }
       for (const rival of this.rivals) rival.update(gone);
+      this.tellTruce();
       if (this.mission) this.follow(gone);
       if (now - this._judgedAt > 600) {
         this._judgedAt = now;
@@ -476,7 +496,7 @@ export class WarScene extends Scene {
     controls.prune();
     controls.point();
     this.aim();
-    hud.update(head, this.holding, SPEEDS[this._speed]);
+    hud.update(head, this.holding, SPEEDS[this._speed], this.truceMs());
     hud.showChosen(controls.units, controls.building, controls.mode);
     hud.showGroups(controls.groups);
     hud.draw({ units: controls.units, building: controls.building, box: controls.box, hover: controls.hover, side: head.side, places: this.mission?.places() ?? [] });
@@ -485,6 +505,24 @@ export class WarScene extends Scene {
       hud.drawMap(head.side);
       this.hear(now);
     }
+  }
+
+  /** Ms till the rival may attack. */
+  truceMs() {
+    return this.rivals.find((rival) => rival.head !== this.head)?.truceMs ?? 0;
+  }
+
+  /** Says when the truce is about to end, and when it does. */
+  tellTruce() {
+    const s = Math.ceil(this.truceMs() / 1000);
+    const was = this._truce;
+    if (s === was) return;
+    if (was > 60 && s <= 60) this.hud.say('A minute more of truce');
+    if (was > 0 && s === 0) {
+      this.hud.say('The truce is over: they may come now', true, 4200);
+      SoundManager.play('alarm');
+    }
+    this._truce = s;
   }
 
   /** Somebody of ours is hurt out of sight. */
@@ -740,18 +778,23 @@ export class WarScene extends Scene {
     this.resume();
   }
 
-  picker(list, key, name, extra = () => '') {
+  /** Buttons to pick `_picks[key]` with: `row.pick(value)` picks one; `then(value)` is told what was clicked. */
+  picker(list, key, name, extra = () => '', then = () => {}) {
     const row = el('div', 'rh-row');
     const buttons = list.map((value) => {
       const button = el('button', `rh-pick ${extra(value)}${this._picks[key] === value ? ' on' : ''}`, name(value));
       button.addEventListener('click', () => {
-        this._picks[key] = value;
-        buttons.forEach((b, k) => b.classList.toggle('on', list[k] === value));
+        row.pick(value);
         if (key === 'side') this.hud.root.classList.toggle('red', value === RED);
         SoundManager.play('select');
+        then(value);
       });
       return button;
     });
+    row.pick = (value) => {
+      this._picks[key] = value;
+      buttons.forEach((b, k) => b.classList.toggle('on', list[k] === value));
+    };
     row.append(...buttons);
     return row;
   }
@@ -787,19 +830,21 @@ export class WarScene extends Scene {
   }
 
   showCampaign() {
-    const { done } = kept();
+    const { done, levels } = kept();
     const list = el('div', 'rh-missions');
     MISSIONS.forEach((spec, k) => {
       const open = isOpen(k, done);
       const time = done[spec.key];
       const card = this.button(
-        `<b>${k + 1}</b><span>${spec.name}<small>${open ? spec.about : 'Win the one before'}</small></span><i>${time !== undefined ? `&#10003; ${clock(time * 1000)}` : ''}</i>`,
+        `<b>${k + 1}</b><span>${spec.name}<small>${open ? spec.about : 'Win the one before'}</small></span><i>${time !== undefined ? `&#10003; ${clock(time * 1000)}<small>${LEVELS[levels[spec.key] ?? 0].name}</small>` : ''}</i>`,
         () => this.showBrief(spec), `rh-mission${time !== undefined ? ' done' : ''}`,
       );
       card.disabled = !open;
       list.append(card);
     });
-    this.titleScreen([el('h2', '', 'Campaign'), list, this.button('Back', () => this.showTitle())]);
+    const hard = el('div', 'rh-line', '<span>They play</span>');
+    hard.append(this.picker(LEVELS.map((_, k) => k), 'level', (v) => LEVELS[v].name));
+    this.titleScreen([el('h2', '', 'Campaign'), hard, list, this.button('Back', () => this.showTitle())]);
   }
 
   /** What a mission is about, before it. */
@@ -821,19 +866,27 @@ export class WarScene extends Scene {
       return box;
     };
     const picks = el('div', 'rh-lines');
+    // Another level, another truce: until one is picked by hand.
+    const truces = this.picker(TRUCES, 'truce', (v) => (v === 0 ? 'None' : `${v} min`));
+    const about = el('p', '', LEVELS[this._picks.level].about);
     picks.append(
       line('You are', this.picker([BLUE, RED], 'side', (v) => (v === BLUE ? 'Blue' : 'Red'), (v) => SIDE_NAMES[v])),
       ...(battle
         ? [line('Soldiers a side', this.picker(ARMIES, 'army', (v) => v.toLocaleString('en-US')))]
         : [
-          line('They play', this.picker([0, 1, 2], 'level', (v) => LEVEL_NAMES[v])),
+          line('They play', this.picker(LEVELS.map((_, k) => k), 'level', (v) => LEVELS[v].name, () => '', (v) => {
+            about.textContent = LEVELS[v].about;
+            truces.pick(LEVELS[v].truce);
+          })),
+          line('Truce at first', truces),
+          line('You start with', this.picker(PURSES.map((_, k) => k), 'purse', (v) => PURSES[v].name)),
           line('Map', this.picker(MAPS.map(([size]) => size), 'size', (v) => MAPS.find(([size]) => size === v)[1])),
           line('Fog of war', this.picker([1, 0], 'fog', (v) => (v === 1 ? 'On' : 'Off'))),
         ]),
     );
     const row = el('div', 'rh-row');
     row.append(this.button('Start', () => this.begin(battle), 'rh-go'), this.button('Back', () => this.showTitle()));
-    this.titleScreen([el('h2', '', battle ? 'Battle' : 'Skirmish'), picks, row]);
+    this.titleScreen([el('h2', '', battle ? 'Battle' : 'Skirmish'), picks, ...(battle ? [] : [about]), row]);
   }
 
   static keysTable() {
@@ -890,7 +943,7 @@ export class WarScene extends Scene {
       if (this._won) {
         const s = mission.field.ms / 1000;
         const first = kept().done[spec.key] === undefined;
-        const best = keep(spec.key, s);
+        const best = keep(spec.key, s, mission.level);
         parts.push(el('p', 'rh-time', `${clock(s * 1000)}${best && !first ? ': your best time' : ''}`));
         const next = MISSIONS[MISSIONS.indexOf(spec) + 1];
         if (next) row.append(this.button(`Next: ${next.name}`, () => { this.again(); this.showBrief(next); }, 'rh-go'));

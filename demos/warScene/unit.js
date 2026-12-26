@@ -85,7 +85,7 @@ const VS = Float32Array.from(VERSUS.flat());
 export function hurt(i, damage, arm, kickX, kickY, cause) {
   if (Unit.alive[i] !== 1) return;
   const armor = Unit.armor[i];
-  Unit.health[i] -= damage * VS[arm * ARMORS + armor];
+  Unit.health[i] -= damage * VS[arm * ARMORS + armor] * War.takes[Unit.side[i]];
   Unit.kickX[i] += kickX;
   Unit.kickY[i] += kickY;
   Unit.cause[i] = cause;

@@ -25,11 +25,13 @@ export class War extends SharedResource {
     earned: { type: Int32Array, length: 2 * GOODS.length, atomic: true },
     /** Power made and taken: [blue made, blue taken, red made, red taken]. */
     power: { type: Int32Array, length: 4 },
-    /** Soldiers and vehicles each side lost. */
+    /** The share of the damage each side takes: the level's (levels.js). */
+    takes: { type: Float32Array, length: 2 },
     /** Who is inside each vehicle of the pool. */
     seats: { type: Int32Array, length: MOST_VEHICLES, atomic: true },
     /** What the page has its eyes on (marks.js): the soldier under the pointer, whether few are selected, the building, whose side. */
     eyes: { type: Int32Array, length: 4 },
+    /** Soldiers, vehicles and buildings each side lost. */
     lostMen: { type: Int32Array, length: 2, atomic: true },
     lostSteel: { type: Int32Array, length: 2, atomic: true },
     lostBase: { type: Int32Array, length: 2, atomic: true },

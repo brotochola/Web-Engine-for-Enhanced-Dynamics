@@ -1,10 +1,12 @@
 // rival.js: the machine's head: it works the land, builds, trains and attacks, by the player's own rules (commander.js) and
-// with the same money. The level changes how fast it works and how many it waits for. ?bot=1 gives it the player's side too.
+// with the same money. The level (levels.js) changes how fast it works, how many it waits for and how long it leaves the
+// player alone. ?bot=1 gives it the player's side too.
 
 import { BaseState, Building } from './base.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
 import { command, isFighter, muster } from './commander.js';
 import { carries } from './controls.js';
+import { LEVELS } from './levels.js';
 import { FIELDS, GOLD_SPOTS, STARTS } from './map.js';
 import { viaNear } from './nav.js';
 import { WORLD_H, WORLD_W } from './params.js';
@@ -18,18 +20,14 @@ import { Nodes, War, nearestNode } from './war.js';
 const { Transform } = WEED;
 const _via = [0, 0];
 
-/** By level: how fast it builds and trains, the workers it wants, its first attack's size, and how much each next one grows. */
-const LEVELS = [
-  { pace: 0.72, workers: 25, first: 60, grows: 1.25, thinkMs: 2200 },
-  { pace: 1, workers: 45, first: 110, grows: 1.4, thinkMs: 1300 },
-  { pace: 1.35, workers: 70, first: 160, grows: 1.5, thinkMs: 800 },
-];
 /** What it builds, in order; then more of what it trains with. */
 const PLAN = ['power', 'barracks', 'depot', 'pump', 'tower', 'factory', 'power', 'pump', 'radar', 'barracks', 'bunker', 'power', 'depot', 'factory', 'lab', 'power', 'coil', 'pump', 'tower', 'barracks', 'power', 'bunker', 'factory', 'coil', 'power', 'barracks'];
 
 /** How many together are worth each power (buildings.js's POWERS). */
 const CROWDS = [22, 30, 60];
 
+/** Vehicles count for more. */
+const worth = (i) => (Unit.kind[i] >= FIRST_VEHICLE ? 7 : 1);
 const kindOf = (key) => SOLDIERS.findIndex((s) => s.key === key);
 const steelOf = (key) => FIRST_VEHICLE + VEHICLES.findIndex((v) => v.key === key);
 /** What it trains, by turns, once it can. */
@@ -37,13 +35,15 @@ const MEN = ['rifle', 'gunner', 'rifle', 'rocket', 'grenadier', 'gunner', 'rifle
 const STEEL = ['apc', 'light', 'heavy', 'light', 'rockets', 'heavy', 'titan'].map(steelOf);
 
 export class Rival {
-  constructor(commander, level) {
+  /** `truce`: minutes it attacks nobody at first. */
+  constructor(commander, level, truce = 0) {
     this.head = commander;
     this.level = LEVELS[level];
     commander.pace = this.level.pace;
     /** A mission's (missions.js): it only sends whoever is idle at the enemy; and whether it builds. */
     this.horde = false;
     this.builds = true;
+    this.truceMs = truce * 60000;
     this.reset();
   }
 
@@ -56,6 +56,8 @@ export class Rival {
     this.tanks = 0;
     this.wave = this.level.first;
     this.waves = 0;
+    /** Ms till another attack may set off. */
+    this.restMs = 0;
     this.alarm = 0;
     this.defendsMs = 0;
     this.noPlace = 0;
@@ -70,6 +72,8 @@ export class Rival {
 
   update(ms) {
     if (this.defendsMs > 0) this.defendsMs -= ms;
+    if (this.truceMs > 0) this.truceMs = Math.max(0, this.truceMs - ms);
+    if (this.restMs > 0) this.restMs -= ms;
     if ((this.inMs -= ms) > 0) return;
     this.inMs = this.level.thinkMs;
     if (War.battle[0] === 1) {
@@ -85,9 +89,9 @@ export class Rival {
     this.work();
     if (this.builds) this.build();
     this.train();
-    this.drop();
+    if (this.level.raids && this.truceMs === 0) this.drop();
     this.fight();
-    this.sky();
+    if (this.level.sky && this.truceMs === 0) this.sky();
   }
 
   // ---- the land ----
@@ -127,7 +131,7 @@ export class Rival {
       this.put(head.site.b);
       return;
     }
-    if (head.site || this.wantsSteel()) return;
+    if (head.site || this.wantsSteel() || (head.bases.length >= this.level.buildings && !head.dark)) return;
     // Light first.
     let key = head.dark ? 'power' : PLAN[this.step];
     if (key === undefined) {
@@ -148,7 +152,7 @@ export class Rival {
   wantsSteel() {
     const { head } = this;
     if (!head.has('factory') || head.dark) return false;
-    return this.tanks < (this.step - 5) * 1.3;
+    return this.tanks < (this.step - 5) * 1.3 && this.steel() < this.level.tanks;
   }
 
   seep() {
@@ -159,7 +163,7 @@ export class Rival {
     let least = Infinity;
     for (let k = 0; k < Nodes.count[0]; k++) {
       if (Nodes.good[k] !== OIL || Nodes.entity[k] >= 0) continue;
-      if (!head.fits(building('pump'), Nodes.x[k], Nodes.y[k]).ok) continue;
+      if (!head.fits(building('pump'), Nodes.x[k], Nodes.y[k], true).ok) continue;
       const d = (Nodes.x[k] - home.x) ** 2 + (Nodes.y[k] - home.y) ** 2;
       if (d < least) {
         least = d;
@@ -194,7 +198,7 @@ export class Rival {
     for (let tries = 0; tries < 70; tries++) {
       const angle = Math.random() * Math.PI * 2;
       const away = (it.defence ? 20 : 150) + Math.random() * (it.key === 'depot' ? 330 : it.defence ? 260 : 480);
-      const at = head.fits(b, near.x + Math.cos(angle) * away, near.y + Math.sin(angle) * away * 0.8);
+      const at = head.fits(b, near.x + Math.cos(angle) * away, near.y + Math.sin(angle) * away * 0.8, true);
       if (!at.ok) continue;
       const worth = (at.x - near.x) ** 2 + (at.y - near.y) ** 2 + Math.random() * 9000;
       if (!best || worth < best.worth) best = { ...at, worth };
@@ -224,12 +228,19 @@ export class Rival {
     return { x: home.x + Math.cos(angle) * 430, y: home.y + Math.sin(angle) * 330 };
   }
 
+  steel() {
+    return muster(this.head.side, (i) => Unit.kind[i] >= FIRST_VEHICLE).length;
+  }
+
   train() {
     const { head } = this;
+    // With those on their way: a squad is a dozen.
+    if (muster(head.side, isFighter).reduce((sum, i) => sum + worth(i), 0) + head.busy('barracks') * 12 >= this.wave + this.level.guard) return;
     // Some is kept for the next building.
     const saves = PLAN[this.step] && !this.wantsSteel() ? BUILDINGS[building(PLAN[this.step])].cost : [0, 0, 0, 0];
     const spare = (cost) => cost.every((n, good) => head.stock(good) - n >= (good === FOOD ? 100 : saves[good] * 0.8));
-    for (let tries = 0; tries < MEN.length && head.busy('barracks') < 2 + head.count('barracks'); tries++) {
+    const most = this.level.guard < Infinity ? 1 : 2 + head.count('barracks');
+    for (let tries = 0; tries < MEN.length && head.busy('barracks') < most; tries++) {
       const kind = MEN[this.manTurn % MEN.length];
       if (spare(SOLDIERS[kind].cost)) {
         head.train(kind);
@@ -238,7 +249,7 @@ export class Rival {
       else break;
     }
     const kind = STEEL[this.steelTurn % STEEL.length];
-    if (!head.has('factory') || head.busy('factory') >= 2) return;
+    if (!head.has('factory') || head.busy('factory') >= 2 || this.steel() >= this.level.tanks) return;
     if (head.lacks(VEHICLES[kind - FIRST_VEHICLE].needs).length > 0) this.steelTurn++;
     else if (spare(VEHICLES[kind - FIRST_VEHICLE].cost) && head.train(kind) === '') {
       this.steelTurn++;
@@ -264,9 +275,8 @@ export class Rival {
         return;
       }
     }
-    const ready = muster(side, idle);
-    // Vehicles count for more.
-    const strength = ready.reduce((sum, i) => sum + (Unit.kind[i] >= FIRST_VEHICLE ? 7 : 1), 0);
+    let ready = muster(side, idle);
+    const strength = ready.reduce((sum, i) => sum + worth(i), 0);
     if (War.battle[0] === 1) {
       // Each stretch of the line goes for what is before it, in the ranks it stands in.
       ready.sort((a, b) => Transform.y[a] - Transform.y[b]);
@@ -282,6 +292,7 @@ export class Rival {
       }
       return;
     }
+    if (this.truceMs > 0) return;
     // Those far from home that have nothing left to do go on; the rest wait for the next wave.
     const home = this.camp();
     const abroad = ready.filter((i) => (Transform.x[i] - home.x) ** 2 + (Transform.y[i] - home.y) ** 2 > 1300 ** 2);
@@ -289,11 +300,17 @@ export class Rival {
       const goal = this.prey(abroad);
       if (goal) command(abroad, ORDER.HUNT, goal.x, goal.y);
     }
-    if (strength < this.wave) return;
+    if (strength < this.wave || this.restMs > 0) return;
+    if (this.level.guard < Infinity) {
+      // No more than were said.
+      let left = this.wave;
+      ready = ready.filter((i) => left > 0 && (left -= worth(i)) > -worth(i));
+    }
     const goal = this.prey(ready);
     if (!goal) return;
     this.waves++;
-    this.wave = Math.min(2600, this.wave * this.level.grows);
+    this.wave = Math.min(this.level.most, this.wave * this.level.grows);
+    this.restMs = this.level.restS * 1000;
     // The first comes by the bridge; then some go round by a ford, and all of them meet at the enemy's.
     const ways = CROSSINGS.slice(1);
     const share = this.waves === 1 ? 0 : 0.3 + Math.random() * 0.4;
