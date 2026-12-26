@@ -276,6 +276,60 @@ function plantFields(random) {
 }
 
 let plan = null;
+/** The page's: the entity of each of the plan's props and of its trees that nobody fells, -1 while it was cleared away. */
+let props = [];
+let rims = new Map();
+/** The decorations that are not seen now, for what was built over them: what each was, by its id. */
+const hidden = new Map();
+
+/** Whether gold or an oil seep (but `node`) is on the floor `wide` by `deep` round (x, y): nothing is built over those. */
+export function inTheWay(x, y, wide, deep, node) {
+  for (let k = 0; k < Nodes.count[0]; k++) {
+    const good = Nodes.good[k];
+    if (k === node || (good !== GOLD && good !== OIL) || (good === GOLD && Nodes.left.view[k] <= 0)) continue;
+    const [w, d] = good === GOLD ? [116, 44] : [60, 34];
+    if (Math.abs(Nodes.x[k] - x) < (w + wide) / 2 && Math.abs(Nodes.y[k] - y) < (d + deep) / 2) return true;
+  }
+  return false;
+}
+
+/** Px before a building where grass would hide its foot; and how much more a crop would. */
+const BEFORE = 15;
+const TALLER = 20;
+/**
+ * The floor `wide` by `deep` round (x, y) is cleared for a building (on the page): the grass and the crops that would stand
+ * before its picture, which goes `foot` px down from its middle, and the trees and the rocks. restock() brings them back.
+ */
+export function clearLand(x, y, wide, deep, foot = 0) {
+  const down = Math.max(deep / 2, foot) + BEFORE;
+  const count = Decoration.queryCircle(x, y, Math.sqrt((wide / 2 + 8) ** 2 + (down + TALLER) ** 2), _found);
+  for (let k = 0; k < count; k++) {
+    const id = _found[k];
+    if (hidden.has(id)) continue;
+    const { x: dx, y: dy } = Decoration.get(id);
+    if (Math.abs(dx - x) > wide / 2 + 6 || dy < y - deep / 2 - 4 || dy > y + down + (Crops.state[id] === CROP.NONE ? 0 : TALLER)) continue;
+    hidden.set(id, Crops.state[id]);
+    Crops.state[id] = CROP.NONE;
+    Decoration.setAlpha(id, 0);
+  }
+  const over = (at, r) => Math.abs(at.x - x) < wide / 2 + r && Math.abs(at.y - y) < deep / 2 + r;
+  for (let k = 0; k < Nodes.count[0]; k++) {
+    if (Nodes.good[k] !== WOOD || Nodes.entity[k] < 0 || !over({ x: Nodes.x[k], y: Nodes.y[k] }, 9)) continue;
+    Nodes.left.store(0, k);
+    GameObject.despawn(Nodes.entity[k]);
+    Nodes.entity[k] = -1;
+  }
+  for (const [k, entity] of rims) {
+    if (entity < 0 || !over(plan.trees[k], 9)) continue;
+    GameObject.despawn(entity);
+    rims.set(k, -1);
+  }
+  props.forEach((entity, k) => {
+    if (entity < 0 || !over(plan.props[k], 16)) return;
+    GameObject.despawn(entity);
+    props[k] = -1;
+  });
+}
 /** Everything solid that is not a building, for the navigation. */
 export function solidThings() {
   return [...Tree.getAllActive(), ...Prop.getAllActive(), ...Deposit.getAllActive(), ...Bank.getAllActive()];
@@ -289,7 +343,7 @@ export function buildMap() {
   plan = layOut();
   digRiver();
   for (const at of BRIDGES) Bridge.spawn(at);
-  for (const config of plan.props) Prop.spawn(config);
+  props = plan.props.map((config) => Prop.spawn(config)?.index ?? -1);
   for (const { name, x, y, flipped } of plan.litter) {
     const object = OBJECTS[name];
     const scale = object.scale ?? OBJECT_SCALE;
@@ -313,6 +367,11 @@ export function restock() {
   const standing = new Map();
   for (let k = 0; k < plan.nodes.length; k++) if (Nodes.entity[k] >= 0) standing.set(k, Nodes.entity[k]);
   const first = Nodes.x[0] === 0;
+  for (const [id, state] of hidden) {
+    Crops.state[id] = state === CROP.NONE ? CROP.NONE : CROP.DOWN;
+    Decoration.setAlpha(id, 1);
+  }
+  hidden.clear();
   plan.nodes.forEach((node, k) => {
     Nodes.good[k] = node.good;
     Nodes.x[k] = node.x;
@@ -328,12 +387,18 @@ export function restock() {
     else if (node.good === OIL) Nodes.entity[k] = -1;
     else if (node.good === FOOD && !first) regrow(k);
   });
-  if (!first) return;
-  const felled = new Set(plan.nodes.map((node) => node.tree));
-  plan.trees.forEach((tree, k) => !felled.has(k) && plant(tree));
+  if (first) {
+    const felled = new Set(plan.nodes.map((node) => node.tree));
+    rims = new Map(plan.trees.flatMap((tree, k) => (felled.has(k) ? [] : [[k, plant(tree)?.index ?? -1]])));
+    return;
+  }
+  for (const [k, entity] of rims) if (entity < 0) rims.set(k, plant(plan.trees[k])?.index ?? -1);
+  props.forEach((entity, k) => {
+    if (entity < 0) props[k] = Prop.spawn(plan.props[k])?.index ?? -1;
+  });
 }
 
-const _found = new Uint32Array(1024);
+const _found = new Uint32Array(4096);
 /** The plants of patch `node` stand again. */
 export function regrow(node) {
   const plant = Object.values(PLANTS)[Nodes.plant[node]];

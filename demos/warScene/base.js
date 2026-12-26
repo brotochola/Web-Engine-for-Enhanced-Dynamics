@@ -5,7 +5,7 @@ import { Fog, shown, watched } from './fog.js';
 import { feedFire } from '../mistyFieldScene/mist.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
-import { ROLL, barrier, pick } from './aim.js';
+import { ROLL, barrier, line, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lightning, setFire, shoot, takeBullet } from './arms.js';
 import { BUILDINGS } from './buildings.js';
 import { BLUE, SIDE_NAMES, baseLayer } from './params.js';
@@ -22,6 +22,8 @@ const {
 
 const RISES_MS = 1500;
 const LOOKS_MS = 260;
+/** From so high up it shoots over the walls that are nearer than this, px. */
+const LEANS = 190;
 
 export class BaseState extends Component {
   static ARRAY_SCHEMA = {
@@ -247,7 +249,7 @@ function defend(i, b, ms) {
   }
   // A coil without power is a mast.
   if (BaseState.coolMs[i] > 0 || (weapon.arm === ARM.BOLT && !hasPower(side))) return;
-  if (weapon.arm === ARM.GUN && barrier(i, target) >= 0) {
+  if (weapon.arm === ARM.GUN && barrier(i, target, LEANS) >= 0) {
     BaseState.coolMs[i] = 140;
     if (rng() < 0.3) Unit.target[i] = -1;
     return;
@@ -263,7 +265,8 @@ function defend(i, b, ms) {
   const uy = (ty - y) / d;
   if (weapon.arm === ARM.GUN) {
     // From the floor under its rail: the bullet flies level, and is drawn at people's height.
-    shoot(x + ux * 12, y + uy * 6, Math.min(height, 34), i, target, weapon, 0.09);
+    const from = Math.max(12, line.from);
+    shoot(x + ux * from, y + uy * from, Math.min(height, 34), i, target, weapon, 0.09);
     return;
   }
   const mx = x + ux * 58;

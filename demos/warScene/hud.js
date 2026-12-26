@@ -1,6 +1,6 @@
 // hud.js: what the page draws over the war: the goods, the side bar (the map, what can be built and trained, the sky's powers),
 // what is selected, the selection's box, and the screens that stop the game. All of it is HTML; what belongs to the world (the
-// health bars, the marks of the orders) is the engine's (marks.js). Everything is sized in em and the root's font follows the
+// health bars, the marks of the orders, the ghost of a building) is the engine's (marks.js). Everything is sized in em and the root's font follows the
 // window, so it fits any screen.
 
 import { el } from '../survivorsScene/hud.js';
@@ -83,7 +83,6 @@ const CSS = `
 .rh-goals.new { animation: rh-new .9s; } @keyframes rh-new { from { background: #8a5a10; transform: translateX(-1.5em); } }
 .rh button[data-point] { z-index: 2; animation: rh-point .7s infinite alternate; } @keyframes rh-point { from { box-shadow: 0 0 0 .1em #ffd24a; } to { box-shadow: 0 0 0 .22em #ffd24a, 0 0 1.4em .3em #ffd24ab0; } }
 .rh-say { position: absolute; left: calc(50% - var(--side) / 2.8); transform: translateX(-50%); top: 19%; max-width: 22em; text-align: center; font-size: 1.4em; opacity: 0; transition: opacity .3s; background: #0a0e13b8; border-radius: .2em; padding: .3em .8em .36em; } .rh-say.bad { color: #ff9a8a; }
-.rh-ghost { position: absolute; left: 0; top: 0; opacity: .72; } .rh-ghost.bad { opacity: .45; filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4); }
 .rh-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: .9em; padding: 1.4em; box-sizing: border-box; background: #080c12cc; overflow: auto; }
 .rh-screen.splash { background: #14100c url(${IMG}splash.webp) 50% 0 / cover no-repeat; justify-content: flex-end; } .rh-screen.splash::before { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(#0b0a0800, #0b0a08ee 55%); pointer-events: none; }
 .rh-screen.splash > * { position: relative; } .rh-screen.splash h1 { position: absolute; left: -99em; } .rh-screen h2 { margin: 0; font-size: 2.4em; } .rh-screen p { margin: 0; font-size: 1.06em; font-weight: 600; text-align: center; max-width: 50em; color: #d7dde2; }
@@ -111,7 +110,6 @@ export class Hud {
     this.box = el('div', 'rh-box');
     this.box.hidden = true;
     this.far = [];
-    this.ghost = el('img', 'rh-ghost');
     // The goods and the clock.
     this.top = el('div', 'rh-top');
     this.goods = GOODS.map((name, good) => {
@@ -169,8 +167,8 @@ export class Hud {
     this.goalBox = el('div', 'rh-goals');
     this.sayBox = el('div', 'rh-say');
     this.screen = el('div', 'rh-screen');
-    this.root.append(this.box, this.ghost, this.top, this.groups, this.goalBox, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
-    this.screen.hidden = this.tip.hidden = this.ghost.hidden = this.goalBox.hidden = true;
+    this.root.append(this.box, this.top, this.groups, this.goalBox, this.sayBox, this.chosen, this.bar, this.tip, this.screen);
+    this.screen.hidden = this.tip.hidden = this.goalBox.hidden = true;
     /** No base to show in the bar: a battle, or a mission without one. */
     this.bare = false;
     this.places = [];
@@ -213,7 +211,7 @@ export class Hud {
   run(on, bare = false) {
     this.bare = bare;
     for (const part of [this.top, this.bar, this.chosen, this.groups]) part.hidden = !on;
-    if (!on) this.ghost.hidden = this.tip.hidden = true;
+    if (!on) this.tip.hidden = true;
     this.goalBox.hidden = true;
     this.places = [];
     this.point(null);
@@ -368,6 +366,9 @@ export class Hud {
       many = head.queued(train);
       done = many > 0 ? head.progress(train) : 1;
       off = head.lacks([it.line, it.needs]).length > 0;
+    } else if (it.wall) {
+      off = head.lacks(it.needs).length > 0;
+      on = holding?.build === build;
     } else {
       const { site } = head;
       off = head.lacks(it.needs).length > 0;
@@ -503,20 +504,6 @@ export class Hud {
     const k = Math.min(Math.abs((right - left) / 2 / (dx || 1e-6)), Math.abs((bottom - top) / 2 / (dy || 1e-6)));
     const angle = Math.atan2(dy, dx);
     arrow.style.transform = `translate(${cx + dx * k + Math.cos(angle) * 5 * swing}px, ${cy + dy * k + Math.sin(angle) * 5 * swing - (this.topPx ?? 0)}px) rotate(${angle}rad)`;
-  }
-
-  /** The picture of building `b` where it would stand; -1 hides it. */
-  showGhost(b, x = 0, y = 0, ok = true) {
-    this.ghost.hidden = b < 0;
-    if (b < 0) return;
-    const it = BUILDINGS[b];
-    this.set('ghost', `${b}|${this.side}`, () => { this.ghost.src = `${IMG}${it.key}_${SIDE_NAMES[this.side]}.png`; });
-    const at = this.place(x, y);
-    const w = it.size[0] * it.scale * at.zoom;
-    const h = it.size[1] * it.scale * at.zoom;
-    this.ghost.className = `rh-ghost${ok ? '' : ' bad'}`;
-    this.ghost.style.width = `${w}px`;
-    this.ghost.style.transform = `translate(${at.x - w / 2}px, ${at.y - (this.topPx ?? 0) - h * (1 - it.rise / it.size[1])}px)`;
   }
 
   // ---- the map ----

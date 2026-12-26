@@ -1,5 +1,5 @@
 // marks.js: what is drawn over the war to play it: the ring under each selected unit, the health bars, where an order went,
-// the goals' arrows, the corners of the selected building and its rally flag. All of it is the engine's, sprites that hang from
+// the goals' arrows, the corners of the selected building and its rally flag, and what is about to be put, under the pointer. All of it is the engine's, sprites that hang from
 // their unit or stand on the land: drawn by the page, they would run ahead of the world as the view moves, for the renderer is
 // a frame or two behind the page.
 
@@ -7,6 +7,7 @@ import { ROLL } from './aim.js';
 import { BaseState } from './base.js';
 import { BUILDINGS } from './buildings.js';
 import { shown } from './fog.js';
+import { SIDE_NAMES } from './params.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING, FIRST_VEHICLE, VEHICLES } from './units.js';
 import { seated } from './vehicle.js';
@@ -16,7 +17,7 @@ const { Camera, Component, GameObject, SpriteRenderer, Transform } = WEED;
 
 export const RINGS = 5000;
 export const BARS = 1800;
-export const SIGNS = 120;
+export const SIGNS = 260;
 /** With more soldiers selected than this, their rings' colours tell enough. */
 const FEW = 90;
 
@@ -195,7 +196,7 @@ function raiseBar(unit) {
 
 // ---- what stands on the land ----
 
-const SIGN = Object.freeze({ PING: 0, GOAL_RING: 1, GOAL_ARROW: 2, CORNER: 3, LINE: 4, FLAG: 5 });
+const SIGN = Object.freeze({ PING: 0, GOAL_RING: 1, GOAL_ARROW: 2, CORNER: 3, LINE: 4, FLAG: 5, GHOST: 6 });
 const PING_MS = 520;
 const PING_HUES = { go: 0x8dff7a, hunt: 0xff9a3a, attack: RED, gather: 0xffe06a };
 const GOLDEN = 0xffd24a;
@@ -204,26 +205,38 @@ const RING_PX = 148;
 const now = () => Date.now() % 1e8;
 
 export class SignState extends Component {
-  static ARRAY_SCHEMA = { sign: Uint8Array, bornAt: Float64Array, x: Float32Array, y: Float32Array, sizeX: Float32Array, sizeY: Float32Array };
+  static ARRAY_SCHEMA = {
+    sign: Uint8Array, bornAt: Float64Array, x: Float32Array, y: Float32Array, sizeX: Float32Array, sizeY: Float32Array,
+    /** A ghost's: whether it could be put there; what building of whose it is; a wall's neighbours, and those it is drawn with. */
+    fits: Uint8Array,
+    building: Uint8Array,
+    side: Uint8Array,
+    mask: Uint8Array,
+    drawn: Uint8Array,
+  };
 }
 
 export class Sign extends GameObject {
   static components = [SpriteRenderer, SignState];
 
-  static onSpawned(i, { sign = 0, texture = '_white', tint = 0xffffff, alpha = 1, sizeX = 1, sizeY = 1, anchorX = 0.5, anchorY = 0.5 } = {}) {
+  static onSpawned(i, { sign = 0, texture = '_white', building = 0, side = 0, mask = 0, tint = 0xffffff, alpha = 1, sizeX = 1, sizeY = 1, anchorX = 0.5, anchorY = 0.5 } = {}) {
     SignState.sign[i] = sign;
     SignState.bornAt[i] = now();
     SignState.x[i] = Transform.x[i];
     SignState.y[i] = Transform.y[i];
     SignState.sizeX[i] = sizeX;
     SignState.sizeY[i] = sizeY;
+    SignState.building[i] = building;
+    SignState.side[i] = side;
+    SignState.mask[i] = mask;
+    SignState.drawn[i] = 255;
     overAll(i, texture, sign === SIGN.LINE ? -1 : 1, tint, alpha);
     SpriteRenderer.setAnchor(i, anchorX, anchorY);
     SpriteRenderer.setScale(i, 0, 0);
   }
 
   static tickAll(list, count) {
-    const { sign, bornAt, x, y, sizeX, sizeY } = SignState;
+    const { sign, bornAt, x, y, sizeX, sizeY, fits, mask, drawn } = SignState;
     const { zoom } = Camera;
     const at = now();
     for (let k = 0; k < count; k++) {
@@ -253,6 +266,18 @@ export class Sign extends GameObject {
           SpriteRenderer.setAnchor(i, 0.5, 1 + (17 + 6 * Math.sin(at * 0.006)) / 52);
           break;
         }
+        case SIGN.GHOST:
+          Transform.setPosition(i, x[i], y[i]);
+          SpriteRenderer.setScale(i, sizeX[i], sizeY[i]);
+          SpriteRenderer.setTint(i, fits[i] === 1 ? 0xffffff : 0xff5a48);
+          if (mask[i] !== drawn[i]) {
+            drawn[i] = mask[i];
+            const { key, wall } = BUILDINGS[SignState.building[i]];
+            const side = SIDE_NAMES[SignState.side[i]];
+            if (wall) SpriteRenderer.setSprite(i, `walls_${side}`, `${wall}_${mask[i]}`, 0);
+            else SpriteRenderer.setSprite(i, `${key}_${side}`);
+          }
+          break;
         case SIGN.LINE:
           SpriteRenderer.setScale(i, sizeX[i], sizeY[i] / zoom);
           break;
@@ -279,6 +304,8 @@ export class Marks {
   reset() {
     this.goals = [];
     this.corners = [];
+    this.ghosts = [];
+    this.ghostIs = '';
     this.building = -1;
     this.rallyX = 0;
     this.rallyY = 0;
@@ -326,7 +353,7 @@ export class Marks {
       const sign = Sign.spawn(config);
       if (sign) this.corners.push(sign.index);
     };
-    const { key, wide, deep } = BUILDINGS[Unit.kind[at] - FIRST_BUILDING];
+    const { key, wide, deep, wall } = BUILDINGS[Unit.kind[at] - FIRST_BUILDING];
     const x = Transform.x[at];
     const y = Transform.y[at];
     const w = wide * 0.56;
@@ -334,12 +361,39 @@ export class Marks {
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       put({ x: x + sx * w, y: y + sy * h, sign: SIGN.CORNER, texture: 'sign_corner', sizeX: -sx * 0.55, sizeY: -sy * 0.55, anchorX: 0.1, anchorY: 0.1 });
     }
-    if (!['hq', 'barracks', 'factory'].includes(key)) return;
+    if (wall || !TRAINS.includes(key)) return;
     const dx = rallyX - x;
     const dy = rallyY - y - h;
     const far = Math.sqrt(dx * dx + dy * dy);
     put({ x: x + dx / 2, y: y + h + dy / 2, rotation: Math.atan2(dy, dx), sign: SIGN.LINE, alpha: 0.45, sizeX: far / WHITE, sizeY: 2 / WHITE });
     put({ x: rallyX, y: rallyY, sign: SIGN.FLAG, texture: 'sign_flag', tint: side === 0 ? 0x4c86ff : 0xff5140, sizeX: 0.72, sizeY: 0.72, anchorX: 5 / 44, anchorY: 47 / 50 });
+  }
+
+  /**
+   * What would be put: building `b` of `side`, on each of `places`: { x, y, ok, mask? }, `mask` the neighbours a piece of wall
+   * joins. -1: nothing.
+   */
+  ghost(b, side, places = []) {
+    const is = b < 0 ? '' : `${b}|${side}`;
+    if (is !== this.ghostIs) {
+      this.ghostIs = is;
+      for (const i of this.ghosts) GameObject.despawn(i);
+      this.ghosts = [];
+    }
+    while (this.ghosts.length > places.length) GameObject.despawn(this.ghosts.pop());
+    places.forEach(({ x, y, ok, mask = 0 }, k) => {
+      if (k >= this.ghosts.length) {
+        const { size, scale, rise } = BUILDINGS[b];
+        const sign = Sign.spawn({ x, y, sign: SIGN.GHOST, building: b, side, mask, alpha: 0.72, sizeX: scale, sizeY: scale, anchorY: (size[1] - rise) / size[1] });
+        if (!sign) return;
+        this.ghosts.push(sign.index);
+      }
+      const i = this.ghosts[k];
+      SignState.x[i] = x;
+      SignState.y[i] = y;
+      SignState.mask[i] = mask;
+      SignState.fits[i] = ok ? 1 : 0;
+    });
   }
 
   /** An arrow over each of `places`, { x, y }. */

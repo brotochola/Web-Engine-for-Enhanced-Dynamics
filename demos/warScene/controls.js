@@ -5,6 +5,7 @@
 //   right   does what makes sense there: goes, attacks, harvests, or says where a building sends its own; on the map too
 //   A       attack-move: goes there and fights whoever is on the way (Ctrl and the right button do the same)
 //   S, H    stop; hold: fight without moving
+//   Del     the selected building or piece of wall comes down
 //   U       whoever is in the selected carriers gets out; the right button on a carrier gets the selected soldiers in
 //   1 to 9  a group: Ctrl or Alt makes it, Shift adds to it, twice goes there
 //   F       every soldier and tank; I the next idle worker; Space where the last alarm was; Home the base
@@ -73,6 +74,8 @@ export class Controls {
     this.units = [];
     this.building = -1;
     this.groups = Array.from({ length: 10 }, () => []);
+    /** Where a line of walls was begun, { x, y } of world, while it is drawn. */
+    this.line = null;
     /** 'hunt' while the next click says where to attack; '' else. */
     this.mode = '';
     this.box = null;
@@ -213,10 +216,10 @@ export class Controls {
       }
     }
     if (best >= 0) return best;
-    for (const i of ROLL.buildings.getAllActive()) {
+    for (const i of [...ROLL.buildings.getAllActive(), ...ROLL.walls.getAllActive()]) {
       if (Unit.alive[i] !== 1 || Unit.side[i] !== side || BaseState.known[i] === 0) continue;
       const b = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
-      const up = (b.size[1] - b.rise) * b.scale;
+      const up = b.wall ? 26 : (b.size[1] - b.rise) * b.scale;
       const dy = Transform.y[i] - y;
       if (Math.abs(Transform.x[i] - x) > b.wide * 0.56 || dy < -b.deep * 0.6 || dy > up) continue;
       const d = 1e4 - Transform.y[i];
@@ -521,6 +524,7 @@ export class Controls {
     const at = this.under(pointer.x, pointer.y);
     const { side } = game.head;
     if (game.holding?.power >= 0) this.cursor('sky');
+    else if (game.wallInHand >= 0) this.cursor('take');
     else if (this.mode === 'hunt') this.cursor('hunt');
     else {
       const own = this.at(at.x, at.y, side);
@@ -549,6 +553,8 @@ export class Controls {
 
   listen() {
     const { pointer, touches, keys, game } = this;
+    /** The hand has a wall in it: a drag draws a line of it. */
+    const walls = () => game.wallInHand >= 0;
     const onField = (event) => !event.target.closest?.('.rh-side, .rh button, .rh-screen, .debug-ui-header, .rh-chosen');
     let from = null;
     let pan = null;
@@ -562,8 +568,9 @@ export class Controls {
         spread = 0;
         from = touches.size === 1 ? { x: event.clientX, y: event.clientY, moved: false, boxes: false } : null;
         clearTimeout(holdTimer);
+        this.line = from && walls() ? this.under(from.x, from.y) : null;
         // Held still, a finger draws a box instead of moving the view.
-        if (from) {
+        if (from && !this.line) {
           const held = from;
           holdTimer = setTimeout(() => {
             if (!held.moved && from === held) {
@@ -579,8 +586,12 @@ export class Controls {
         pan = { x: event.clientX, y: event.clientY };
         return;
       }
-      if (event.button === 0) from = { x: event.clientX, y: event.clientY, moved: false, boxes: true };
+      if (event.button === 0) {
+        from = { x: event.clientX, y: event.clientY, moved: false, boxes: true };
+        this.line = walls() ? this.under(event.clientX, event.clientY) : null;
+      }
       if (event.button !== 2) return;
+      this.line = null;
       if (game.letGo()) return;
       if (this.mode === 'hunt') {
         this.mode = '';
@@ -615,9 +626,11 @@ export class Controls {
             view.zoom = this.want.zoom;
           }
           spread = now;
+          this.line = null;
           drag(dx / 2, dy / 2);
           return;
         }
+        if (this.line) return;
         if (from?.boxes) {
           this.box = { x0: from.x, y0: from.y, x1: event.clientX, y1: event.clientY };
           return;
@@ -644,10 +657,14 @@ export class Controls {
       const press = from;
       if (event.button !== 0 || !press) return;
       from = null;
-      const { box } = this;
-      this.box = null;
+      const { box, line } = this;
+      this.box = this.line = null;
       if (event.type === 'pointercancel' || !game.running()) return;
       const at = this.under(event.clientX, event.clientY);
+      if (line) {
+        game.putWall(line, at);
+        return;
+      }
       if (box && Math.max(Math.abs(box.x1 - box.x0), Math.abs(box.y1 - box.y0)) > CLICK_PX) {
         const units = this.inBox(box);
         if (units.length > 0 || !event.shiftKey) this.take(units, event.shiftKey);
@@ -693,7 +710,7 @@ export class Controls {
       keys.clear();
       away();
       from = pan = null;
-      this.box = null;
+      this.box = this.line = null;
     };
     const listeners = [
       [window, 'pointerdown', down], [window, 'pointermove', move], [window, 'pointerup', up], [window, 'pointercancel', up], [window, 'contextmenu', quiet],

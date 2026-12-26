@@ -73,15 +73,18 @@ export const MOST_MEN = Math.max(12000, ARMY);
 export const MEN_POOL = MOST_MEN + Math.max(1200, Math.round(MOST_MEN * 0.06));
 export const MOST_VEHICLES = 420;
 export const MOST_BUILDINGS = 220;
+/** Pieces of wall. */
+export const MOST_WALLS = 1600;
 
 /**
  * Collision layers (Collider.collisionLayer): a side's soldiers, its vehicles and its buildings. The farm's trees and things
  * keep theirs (SOLID, survivorsScene/params.js), and layer 0 is what the grid's queries ask as.
  */
-const LAYER = Object.freeze({ MEN: 5, STEEL: 7, BASE: 9, SCOUT: 11 });
+const LAYER = Object.freeze({ MEN: 5, STEEL: 7, BASE: 9, SCOUT: 11, WALL: 12 });
 export const menLayer = (side) => LAYER.MEN + side;
 export const steelLayer = (side) => LAYER.STEEL + side;
 export const baseLayer = (side) => LAYER.BASE + side;
+export const wallLayer = (side) => LAYER.WALL + side;
 /** The scouts', and of whatever nothing hits: the river's banks, the dying. */
 export const SCOUT_LAYER = LAYER.SCOUT;
 /** What stops a bullet. */
@@ -89,6 +92,7 @@ export const SOLID_MASK = ~(1 << LAYER.SCOUT) >>> 0;
 export const MEN_MASK = [1 << LAYER.MEN, 1 << (LAYER.MEN + 1)];
 export const STEEL_MASK = [1 << LAYER.STEEL, 1 << (LAYER.STEEL + 1)];
 export const BASE_MASK = [1 << LAYER.BASE, 1 << (LAYER.BASE + 1)];
+export const WALL_MASK = [1 << LAYER.WALL, 1 << (LAYER.WALL + 1)];
 /** Everything of a side that can be hurt. */
-export const SIDE_MASK = [0, 1].map((side) => MEN_MASK[side] | STEEL_MASK[side] | BASE_MASK[side]);
+export const SIDE_MASK = [0, 1].map((side) => MEN_MASK[side] | STEEL_MASK[side] | BASE_MASK[side] | WALL_MASK[side]);
 export const QUERY_BIT = 1;

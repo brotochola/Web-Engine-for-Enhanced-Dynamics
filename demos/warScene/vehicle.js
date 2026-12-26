@@ -3,7 +3,7 @@
 
 import { veil, watched } from './fog.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
-import { ROLL, barrier, pick } from './aim.js';
+import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { isFree, viaNear, wayTo } from './nav.js';
@@ -31,6 +31,8 @@ const TURRET_TURN = 4.2; // rad/s
 const LEASH = 260;
 /** Px of way between two prints of its wheels. */
 const PRINT_PX = 13;
+/** Its guns are over a wall this near, px. */
+const LEANS = 78;
 const _way = new Float64Array(2);
 const _via = new Float64Array(2);
 const _near = new Int32Array(1024);
@@ -206,6 +208,11 @@ function think(i) {
       Wheels.lookIn[i] = LOOKS_EVERY - 1;
       target = pick(x, y, side, weapon, sight);
     } else if (!isEnemy(target, side) || gapTo(target, x, y) > sight * 1.1) target = -1;
+  }
+  // A wall of theirs shuts the way: through it.
+  if (order === ORDER.HUNT || order === ORDER.ATTACK) {
+    const wall = target >= 0 && gapTo(target, x, y) <= weapon.range ? -1 : shutBy(i, Unit.goalX[i], Unit.goalY[i]);
+    if (wall >= 0) target = wall;
   }
   Unit.target[i] = target;
   // A carrier that meets somebody on the way lets its people out.
@@ -410,7 +417,7 @@ function gun(i, ms, s) {
   if (!armed || Wheels.coolMs[i] > 0 || Math.abs(off) > 0.22) return;
   const gap = gapTo(target, x, y);
   if (gap > weapon.range || (weapon.least !== undefined && gap < weapon.least)) return;
-  if (weapon.arm === ARM.GUN && barrier(i, target) >= 0) {
+  if (weapon.arm === ARM.GUN && barrier(i, target, LEANS) >= 0) {
     // One of its own before it: it waits a moment, or finds another.
     Wheels.coolMs[i] = 140;
     if (rng() < 0.3) Unit.target[i] = -1;
@@ -430,6 +437,12 @@ function gun(i, ms, s) {
   let my = y + n * reach * ART_FLOOR;
   const height = is.height * is.size * 1.1;
   if (weapon.arm === ARM.GUN) {
+    if (line.from > reach) {
+      // From over the wall it stands at.
+      const d = Math.sqrt((Transform.x[target] - x) ** 2 + (Transform.y[target] - y) ** 2) || 1;
+      mx = x + ((Transform.x[target] - x) / d) * line.from;
+      my = y + ((Transform.y[target] - y) / d) * line.from;
+    }
     shoot(mx, my, height, i, target, weapon, 0.12);
     if (rng() < 0.5) recoil(i, turret, 70);
     return;

@@ -78,9 +78,10 @@ export function wayTo(i, x, y, toX, toY, viaX, viaY, out, wide = 0) {
   const d = Math.sqrt(dx * dx + dy * dy) || 1;
   dx /= d;
   dy /= d;
-  const { onField, round } = Unit;
+  const { onField, round, lost } = Unit;
   if (d <= STRAIGHT && (d < 26 || isClear(x, y, toX, toY))) {
     if (onField[i] > 0) onField[i]--;
+    lost[i] = 0;
   } else onField[i] = KEEPS;
   let feels = FEELS;
   if (onField[i] > 0) {
@@ -98,7 +99,8 @@ export function wayTo(i, x, y, toX, toY, viaX, viaY, out, wide = 0) {
         dx = _flow.x / f;
         dy = _flow.y / f;
         feels = FEELS_BY_FIELD;
-      }
+        lost[i] = 0;
+      } else if (lost[i] < 250) lost[i]++;
     }
   }
   out[0] = dx;

@@ -22,9 +22,9 @@ import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } f
 import { BARS, Bar, RINGS, Ring, SIGNS, Sign, markLayers, markTextures } from './marks.js';
 import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
-import { forgetGrid } from './nav.js';
+import { COLUMNS, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
@@ -34,6 +34,7 @@ import { BlueScout, BlueSoldier, RedScout, RedSoldier, armyAssets } from './sold
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, GOODS, MAN_ROOM, WORKER } from './units.js';
 import { Turret, Vehicle } from './vehicle.js';
+import { Wall, Walls, wallLine } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
 
 const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
@@ -139,11 +140,12 @@ export class WarScene extends Scene {
     },
   };
 
-  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Crops, Crops.schema]];
+  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Walls, Walls.schema], [Crops, Crops.schema]];
 
   static entities = [
     [Director, 1],
     [Building, MOST_BUILDINGS],
+    [Wall, MOST_WALLS],
     [Vehicle, MOST_VEHICLES],
     [Turret, MOST_VEHICLES + MOST_BUILDINGS],
     [Shot, 1400],
@@ -167,6 +169,7 @@ export class WarScene extends Scene {
       ...farmAssets.spritesheets,
       ...sheets('apc', 'apc'),
       ...sheets('turret_apc', 'turret_apc'),
+      ...sheets('walls', 'walls'),
       ...Object.assign({}, ...['light', 'heavy', 'titan', 'rockets'].map((name) => sheets('turret', `turret_${name}`))),
     },
     textures: {
@@ -179,7 +182,7 @@ export class WarScene extends Scene {
       bridge: `${IMG}bridge.png`,
       ripple: `${IMG}ripple.png`,
       ...markTextures,
-      ...Object.fromEntries(BUILDINGS.flatMap(({ key }) => SIDE_NAMES.map((side) => [`${key}_${side}`, `${IMG}${key}_${side}.png`]))),
+      ...Object.fromEntries(BUILDINGS.filter((b) => !b.wall).flatMap(({ key }) => SIDE_NAMES.map((side) => [`${key}_${side}`, `${IMG}${key}_${side}.png`]))),
     },
     LpcCharacters: armyAssets,
   };
@@ -230,7 +233,7 @@ export class WarScene extends Scene {
   _truce = 0;
   _picks = picked();
 
-  /** What the next click does: { build }, { power }, or null. */
+  /** What the next click does: { build }, { power }, or null. A wall stays in hand till it is let go. */
   holding = null;
   /** The mission that is played (missions.js), or null. */
   mission = null;
@@ -281,7 +284,9 @@ export class WarScene extends Scene {
   reset() {
     this.controls.clear();
     this.controls.reset();
-    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Wall, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    Walls.of.fill(0);
+    Walls.entity.fill(-1);
     War.takes.fill(1);
     this.hud?.marks.reset();
     if (this._began > 0) restock();
@@ -588,7 +593,7 @@ export class WarScene extends Scene {
     this._mends--;
     this._solidsAt = now;
     this._solidsFrame = this._frame;
-    NavGrid.updateNavGrid([...solidThings(), ...Building.getAllActive()]);
+    NavGrid.updateNavGrid([...solidThings(), ...Building.getAllActive(), ...Wall.getAllActive()]);
   }
 
   // ---- what the player wants ----
@@ -607,6 +612,16 @@ export class WarScene extends Scene {
         return;
       }
       for (let n = many ? 5 : 1; n > 0 && why === ''; n--) why = head.train(thing.train);
+    } else if (thing.it.wall) {
+      const lacks = head.lacks(thing.it.needs);
+      if (back) this.letGo();
+      else if (lacks.length > 0) why = `Needs: ${lacks.join(', ')}`;
+      else if (this.wallInHand === thing.build) this.letGo();
+      else {
+        this.holding = { build: thing.build };
+        hud.say(`Drag to put it: ${thing.it.cost.map((n, good) => (n > 0 ? `${n} ${GOODS[good]}` : '')).join('')} a piece`);
+      }
+      if (back) return;
     } else if (back) {
       if (head.site?.b !== thing.build) return;
       head.cancel();
@@ -648,6 +663,24 @@ export class WarScene extends Scene {
     this.controls.clear();
   }
 
+  /** The wall (in BUILDINGS) that the hand has, -1 for none. */
+  get wallInHand() {
+    const b = this.holding?.build ?? -1;
+    return b >= 0 && BUILDINGS[b].wall ? b : -1;
+  }
+
+  /** A line of the wall in hand from `from` to `to`, { x, y } of world. */
+  putWall(from, to) {
+    const b = this.wallInHand;
+    if (b < 0) return;
+    const { put, why } = this.head.wall(b, from.x, from.y, to.x, to.y);
+    if (put > 0) SoundManager.play('raise');
+    if (why === '') return;
+    if (why === 'Not enough') this.hud.lackOf(this.head, BUILDINGS[b].cost);
+    this.hud.say(put > 0 ? `${why} for the rest` : why, true);
+    if (put === 0) SoundManager.play('empty');
+  }
+
   /** Lets go of what is in hand. Returns whether there was something. */
   letGo() {
     if (!this.holding) return false;
@@ -657,16 +690,35 @@ export class WarScene extends Scene {
 
   /** The ghost of what is in hand, under the pointer. */
   aim() {
-    const { controls, head, hud, holding } = this;
-    if (holding?.build >= 0 && !head.site) this.holding = null;
-    if (!(this.holding?.build >= 0) || !controls.pointer.on) {
-      hud.showGhost(-1);
+    const { controls, head, hud } = this;
+    if (this.holding?.build >= 0 && !head.site && this.wallInHand < 0) this.holding = null;
+    const b = this.holding?.build ?? -1;
+    if (b < 0 || !controls.pointer.on) {
+      hud.marks.ghost(-1);
       return;
     }
     const at = controls.under(controls.pointer.x, controls.pointer.y);
-    const fit = head.fits(holding.build, at.x, at.y);
-    this._why = fit.why;
-    hud.showGhost(holding.build, fit.x, fit.y, fit.ok);
+    if (this.wallInHand < 0) {
+      const fit = head.fits(b, at.x, at.y);
+      this._why = fit.why;
+      hud.marks.ghost(b, head.side, [fit]);
+      return;
+    }
+    const from = controls.line ?? at;
+    const line = wallLine(from.x, from.y, at.x, at.y);
+    const cells = new Set(line.map(({ cell }) => cell));
+    const own = head.side + 1;
+    const joined = (cell) => (cells.has(cell) || Walls.of[cell] === own ? 1 : 0);
+    const each = BUILDINGS[b].cost;
+    let paid = 0;
+    hud.marks.ghost(b, head.side, line.map((one) => {
+      const does = head.wallAt(b, one);
+      if (does === 'new' || does === 'over') paid++;
+      return {
+        x: one.x, y: one.y, ok: does === 'is' || (does !== 'no' && each.every((n, good) => n * paid <= head.stock(good))),
+        mask: joined(one.cell - COLUMNS) | (joined(one.cell + 1) << 1) | (joined(one.cell + COLUMNS) << 2) | (joined(one.cell - 1) << 3),
+      };
+    }));
   }
 
   /** A click on the field with something in hand: whether it was used. */
@@ -676,6 +728,10 @@ export class WarScene extends Scene {
     if (holding.power >= 0) {
       if (head.strike(holding.power, x, y)) hud.mark(x, y, 'attack');
       this.holding = null;
+      return true;
+    }
+    if (this.wallInHand >= 0) {
+      this.putWall({ x, y }, { x, y });
       return true;
     }
     if (head.place(x, y)) {
@@ -893,10 +949,10 @@ export class WarScene extends Scene {
     const fingers = matchMedia('(pointer: coarse)').matches;
     const keys = fingers ? [
       ['Tap', 'select; with somebody selected: go, attack, harvest or get in'], ['Drag', 'moves the view'], ['Hold, then drag', 'draws a box: whoever is in it is selected'],
-      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['&#8734; on a picture', 'one after another, with no end'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
+      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['&#8734; on a picture', 'one after another, with no end'], ['A wall', 'drag it; its picture again lets go of it'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
     ] : [
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
-      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['Del', 'the selected building comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
+      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['A wall', 'drag it; the right button lets go of it'], ['Del', 'the selected building or wall comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
       ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'],
     ];

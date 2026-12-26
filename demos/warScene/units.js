@@ -63,7 +63,7 @@ export const SOLDIERS = Object.freeze([
   { key: 'flamer', name: 'Flamers', about: 'Burn people and buildings from close by', look: ['flamer'], gun: 'shotgun', health: 240, speed: 56, weapon: FLAMES, squad: 8, cost: [150, 0, 60, 60], train: 12, needs: 'radar' },
   { key: 'medic', name: 'Medics', about: 'Heal the wounded round them', look: ['medic'], gun: null, health: 120, speed: 66, mends: { what: 'men', amount: 22, most: 4, every: 2400, range: 95, sight: 260 }, squad: 4, cost: [170, 0, 60, 0], train: 10, needs: 'barracks' },
   { key: 'mechanic', name: 'Mechanics', about: 'Mend the tanks near them', look: ['mechanic'], gun: null, health: 120, speed: 62, mends: { what: 'steel', amount: 46, most: 1, every: 1420, range: 26, sight: 380 }, squad: 3, cost: [150, 0, 80, 0], train: 10, needs: 'factory' },
-  { key: 'engineer', name: 'Engineers', about: 'Mend the buildings near them', look: ['engineer'], gun: null, health: 120, speed: 62, mends: { what: 'base', amount: 50, most: 1, every: 1420, range: 40, sight: 520 }, squad: 3, cost: [150, 80, 0, 0], train: 10, needs: 'barracks' },
+  { key: 'engineer', name: 'Engineers', about: 'Mend the buildings and the walls near them', look: ['engineer'], gun: null, health: 120, speed: 62, mends: { what: 'base', amount: 50, most: 1, every: 1420, range: 40, sight: 520 }, squad: 3, cost: [150, 80, 0, 0], train: 10, needs: 'barracks' },
 ]);
 export const WORKER = 0;
 

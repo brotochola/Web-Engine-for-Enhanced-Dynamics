@@ -3,7 +3,7 @@
 
 import { BUILDINGS } from './buildings.js';
 import { sees } from './fog.js';
-import { SOLID_MASK } from './params.js';
+import { CELL, SOLID_MASK, WALL_MASK } from './params.js';
 import { MOST_STEEL, NAMED, Watch, scoutFor, steelNear } from './scouts.js';
 import { Unit, gapTo } from './unit.js';
 import { ARMOR, FIRST_BUILDING, MOST_REACH, VERSUS } from './units.js';
@@ -11,24 +11,57 @@ import { manInReach } from './arms.js';
 
 const { NeighborAggregates, Ray, Transform, rng } = WEED;
 
-/** The vehicles' and the buildings' classes: each puts itself here as it loads (vehicle.js, base.js). */
-export const ROLL = { vehicles: null, buildings: null };
+/** The vehicles', the buildings' and the walls' classes: each puts itself here as it loads (vehicle.js, base.js, walls.js). */
+export const ROLL = { vehicles: null, buildings: null, walls: null };
 
 const isArmed = (i) => Unit.kind[i] >= FIRST_BUILDING && BUILDINGS[Unit.kind[i] - FIRST_BUILDING].weapon !== undefined;
 
 const _hit = { blocked: false, entityIndex: -1, distance: 0 };
 /** How wide it looks to each side of its line of fire, rad: nobody shoots past a comrade's ear. */
 const EARS = [0, 0.065, -0.065];
-/** What a bullet of unit `i` for `target` might hit before any enemy: one of its own, a tree, a wall. -1: nothing. */
-export function barrier(i, target) {
-  const x = Transform.x[i];
-  const y = Transform.y[i];
+/** How near a wall one has to be to shoot over it, px. */
+const LEANS = 46;
+const ANY_WALL = WALL_MASK[0] | WALL_MASK[1];
+/** Where the last `barrier`'s bullet comes from: so many px along its line, past the walls its shooter stands at. */
+export const line = { from: 0 };
+
+/** Px from unit `i` along (ux, uy) to behind the walls that are nearer than `leans`: it shoots over those, unless one is `target`. */
+function overWalls(i, x, y, ux, uy, target, leans) {
+  let from = 0;
+  for (let n = 0; n < 6; n++) {
+    const { entityIndex } = Ray.linecastDir(x + ux * from, y + uy * from, ux, uy, leans - from, i, ANY_WALL, _hit);
+    if (entityIndex < 0 || entityIndex === target) break;
+    // Out by the side of its cell the line leaves by.
+    const half = CELL / 2 + 1;
+    const outX = ux === 0 ? Infinity : (Transform.x[entityIndex] + Math.sign(ux) * half - x) / ux;
+    const outY = uy === 0 ? Infinity : (Transform.y[entityIndex] + Math.sign(uy) * half - y) / uy;
+    from = Math.max(from + 1, Math.min(outX, outY));
+    if (from >= leans) break;
+  }
+  return from;
+}
+
+/**
+ * What a bullet of unit `i` for `target` might hit before any enemy: one of its own, a tree, a wall it does not stand at. -1:
+ * nothing. `leans`: how near a wall it shoots over, px; line.from says where the bullet starts.
+ */
+export function barrier(i, target, leans = LEANS) {
+  let x = Transform.x[i];
+  let y = Transform.y[i];
+  line.from = 0;
   const dx = Transform.x[target] - x;
   const dy = Transform.y[target] - y;
-  const d = Math.sqrt(dx * dx + dy * dy);
+  let d = Math.sqrt(dx * dx + dy * dy);
   if (d < 1) return -1;
   const ux = dx / d;
   const uy = dy / d;
+  if (ROLL.walls.activeCount > 0) {
+    line.from = overWalls(i, x, y, ux, uy, target, Math.min(leans, d));
+    x += ux * line.from;
+    y += uy * line.from;
+    d -= line.from;
+    if (d < 1) return -1;
+  }
   for (const ear of EARS) {
     // So narrow an angle is its own sine, and its cosine 1.
     const { entityIndex } = Ray.linecastDir(x, y, ux - uy * ear, uy + ux * ear, d, i, SOLID_MASK, _hit);
@@ -36,6 +69,22 @@ export function barrier(i, target) {
     return entityIndex;
   }
   return -1;
+}
+
+/** Thoughts with no field that leads there before one takes it that a wall shuts the way. */
+const LOST = 13;
+/** Px before it that one looks for that wall. */
+const SHUT = 130;
+/** The wall of the enemy's that shuts unit `i`'s way to (toX, toY), just before it; -1 for none. */
+export function shutBy(i, toX, toY) {
+  if (Unit.lost[i] < LOST || ROLL.walls.activeCount === 0) return -1;
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const dx = toX - x;
+  const dy = toY - y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 1) return -1;
+  return Ray.linecastDir(x, y, dx / d, dy / d, Math.min(SHUT, d), i, WALL_MASK[1 - Unit.side[i]], _hit).entityIndex;
 }
 
 /** The enemy that one of `side` at (x, y) should fight with `weapon`, `sight` px away at most; -1 for none. */

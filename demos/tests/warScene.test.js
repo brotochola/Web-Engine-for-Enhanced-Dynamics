@@ -13,11 +13,14 @@ const { ARMORS, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, OIL, SOLDIERS,
 const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
-const { MOST_NODES } = await import('../warScene/war.js');
+const { MOST_NODES, War } = await import('../warScene/war.js');
 const { CELL, WORLD_H, WORLD_W } = await import('../warScene/params.js');
 const { COLUMNS, ROWS, forgetGrid, isFree, viaNear, wayTo } = await import('../warScene/nav.js');
 const { Unit } = await import('../warScene/unit.js');
-const { TRAINED, slots } = await import('../warScene/commander.js');
+const { Commander, TRAINED, slots } = await import('../warScene/commander.js');
+const { BaseState } = await import('../warScene/base.js');
+const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
+const { wallLine } = await import('../warScene/walls.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
@@ -140,18 +143,19 @@ test('a formation has a place for each, none on another', () => {
 function onGrid(solid, body) {
   const { NavGrid } = WEED;
   const { getWalkabilityArray } = NavGrid;
-  const kept = [Unit.onField, Unit.round];
+  const kept = [Unit.onField, Unit.round, Unit.lost];
   const cells = Uint8Array.from({ length: COLUMNS * ROWS }, (_, k) => (solid(k % COLUMNS, Math.floor(k / COLUMNS)) ? 0 : 1));
   NavGrid.getWalkabilityArray = () => cells;
   forgetGrid();
   Unit.onField = new Uint8Array(4);
   Unit.round = new Int8Array(4);
+  Unit.lost = new Uint8Array(4);
   try {
     body();
   } finally {
     NavGrid.getWalkabilityArray = getWalkabilityArray;
     forgetGrid();
-    [Unit.onField, Unit.round] = kept;
+    [Unit.onField, Unit.round, Unit.lost] = kept;
   }
 }
 
@@ -189,6 +193,91 @@ test('whoever goes near a place shares its field, unless something is between', 
   });
 });
 
+test('each level is harder than the one before it, and its truce can be picked', () => {
+  for (let k = 1; k < LEVELS.length; k++) {
+    const [easier, harder] = [LEVELS[k - 1], LEVELS[k]];
+    for (const key of ['pace', 'workers', 'first', 'most', 'guard', 'tanks', 'buildings', 'takes', 'foes']) assert.ok(harder[key] >= easier[key], `${harder.name}: ${key}`);
+    for (const key of ['truce', 'restS', 'thinkMs', 'goods', 'time']) assert.ok(harder[key] <= easier[key], `${harder.name}: ${key}`);
+  }
+  for (const { name, truce } of LEVELS) assert.ok(TRUCES.includes(truce), name);
+  for (const { name, goods } of PURSES) assert.equal(goods.length, GOODS.length, name);
+});
+
+test('a line of walls goes cell by cell, side by side, round one corner', () => {
+  for (const [x0, y0, x1, y1] of [[1000, 1000, 1700, 1000], [1000, 1000, 1000, 400], [1700, 1300, 1100, 1010], [900, 500, 1010, 1300], [640, 640, 650, 650]]) {
+    const line = wallLine(x0, y0, x1, y1);
+    const at = (x, y) => Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
+    assert.equal(line[0].cell, at(x0, y0));
+    assert.equal(line[line.length - 1].cell, at(x1, y1));
+    assert.equal(new Set(line.map(({ cell }) => cell)).size, line.length);
+    for (let k = 1; k < line.length; k++) assert.equal(Math.abs(line[k].x - line[k - 1].x) + Math.abs(line[k].y - line[k - 1].y), CELL, `${k}`);
+  }
+});
+
+/** A side with two barracks up, whose squads go nowhere, and `food`. Returns it, and what it is paid with. */
+function barracks(food, body) {
+  const kept = [BaseState.makes, Unit.alive, Unit.side, War.stock, War.power];
+  const purse = [food, 0, 0, 0];
+  BaseState.makes = new Float32Array(4);
+  Unit.alive = new Uint8Array(4).fill(1);
+  Unit.side = new Uint8Array(4);
+  War.stock = { load: (k) => purse[k], add: (n, k) => { purse[k] += n; } };
+  War.power = new Int32Array(4);
+  const head = new Commander(0);
+  head.bases = [1, 2].map((i) => ({ i, key: 'barracks', up: true }));
+  head.look = () => {};
+  head.room = () => true;
+  head.out = [];
+  head.deliver = (kind, from) => head.out.push(from.i);
+  try {
+    body(head, purse);
+  } finally {
+    [BaseState.makes, Unit.alive, Unit.side, War.stock, War.power] = kept;
+  }
+}
+const RIFLES = 1;
+
+test('two barracks make a squad each at once, and what is over and over is paid as it begins', () => {
+  barracks(1000, (head, purse) => {
+    const { cost: [price], train } = TRAINED[RIFLES];
+    assert.equal(head.train(RIFLES), '');
+    assert.equal(head.train(RIFLES), '');
+    assert.equal(purse[0], 1000 - 2 * price);
+    head.update(train * 500);
+    assert.equal(head.works.size, 2);
+    assert.ok(BaseState.makes[1] > 0.4 && BaseState.makes[2] > 0.4);
+    head.update(train * 500);
+    assert.deepEqual(head.out.sort(), [1, 2]);
+    // With no end: till the food is.
+    assert.equal(head.loop(RIFLES), '');
+    for (let k = 0; k < 20; k++) head.update(train * 1000);
+    assert.equal(purse[0], (1000 - 2 * price) % price);
+    assert.equal(head.out.length, 2 + Math.floor((1000 - 2 * price) / price));
+    // One less is no more of them.
+    assert.ok(head.untrain(RIFLES));
+    assert.equal(head.loops(RIFLES), false);
+  });
+});
+
+test('what a building was making when it fell, or what is not wanted, is paid back', () => {
+  barracks(1000, (head, purse) => {
+    head.train(RIFLES);
+    head.train(RIFLES);
+    head.train(RIFLES);
+    head.update(100);
+    assert.equal(head.queued(RIFLES), 3);
+    assert.ok(head.untrain(RIFLES));
+    assert.equal(head.queued(RIFLES), 2);
+    head.bases.pop();
+    head.update(100);
+    assert.equal(head.queued(RIFLES), 1);
+    assert.equal(purse[0], 1000 - TRAINED[RIFLES].cost[0]);
+    assert.ok(head.untrain(RIFLES));
+    assert.equal(purse[0], 1000);
+    assert.equal(head.untrain(RIFLES), false);
+  });
+});
+
 test('the layers fit in the sixteen of the engine, four of them its own', () => {
   assert.ok(Object.keys(WarScene.config.layers).length + 4 <= 16);
 });
@@ -212,6 +301,22 @@ test('a soldier is one picture a frame, and still comes apart', async () => {
     const { doc } = await decodeLpc(readFileSync(root + url.slice(1)));
     for (const [name, { layers }] of Object.entries(doc.frames)) assert.equal(layers.length, 1, `${url} ${name}`);
     for (const direction of ['up', 'left', 'down', 'right']) assert.ok(Object.keys(doc.parts.blown[direction]).length > 5, `${url} ${direction}`);
+  }
+});
+
+test('every piece of wall is drawn, whole and broken, for each way it can be joined', () => {
+  const { frames, animations } = JSON.parse(readFileSync(`${root}demos/warScene/img/walls.json`, 'utf8'));
+  for (const { wall } of BUILDINGS.filter((b) => b.wall)) {
+    for (const look of [wall, `${wall}_broken`]) for (let mask = 0; mask < 16; mask++) assert.ok(frames[animations[`${look}_${mask}`]?.[0]], `${look}_${mask}`);
+  }
+});
+
+test('whoever mends has its hands for it', async () => {
+  for (const [name, action] of [['medic', 'spellcast'], ['mechanic', 'mend'], ['engineer', 'mend']]) {
+    for (const side of ['blue', 'red']) {
+      const { doc } = await decodeLpc(readFileSync(`${root}demos/warScene/lpc/${side}-${name}.lpc`));
+      for (const direction of ['up', 'left', 'down', 'right']) assert.ok(doc.actions[action].directions[direction].length >= 5, `${side} ${name} ${direction}`);
+    }
   }
 });
 

@@ -8,9 +8,9 @@ import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
-import { ROLL, barrier, pick } from './aim.js';
+import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
-import { BLUE, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { BLUE, CELL, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
 import { Building } from './base.js';
 import { freeNear, isFree, viaNear, wayTo } from './nav.js';
@@ -121,7 +121,7 @@ export class Man extends Component {
     sinceMs: Float32Array, // since it last thought
     fights: Uint8Array, // it stands and fires at Unit.target
     barred: Uint8Array, // looks in a row that found one of its own, or a wall, in its line of fire
-    walled: Uint8Array, // 1: a wall
+    walled: Uint8Array, // 1: a wall; 2: one of its own side's walls, which it can go up to and shoot over: `patient`
     aside: Int8Array, // the side it steps to for a clear line
     vx: Float32Array, // px/s it goes at
     vy: Float32Array,
@@ -144,7 +144,7 @@ export class Man extends Component {
     depot: Int32Array,
     load: Uint8Array,
     good: Uint8Array,
-    /** Who mends: whom it goes to, -1. */
+    /** Who mends: whom it goes to, -1. Who fires: the wall it goes up to. */
     patient: Int32Array,
   };
 }
@@ -446,7 +446,15 @@ function think(i, ms) {
       && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > LEASH * LEASH) target = -1;
   }
   // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
-  const reaches = target >= 0 && gapOf(target, x, y, weapon) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0);
+  let reaches = target >= 0 && gapOf(target, x, y, weapon) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0);
+  if (!reaches && weapon && (order === ORDER.HUNT || order === ORDER.ATTACK)) {
+    // A wall of theirs shuts the way: through it.
+    const wall = shutBy(i, target >= 0 ? Transform.x[target] : Unit.goalX[i], target >= 0 ? Transform.y[target] : Unit.goalY[i]);
+    if (wall >= 0) {
+      target = wall;
+      reaches = gapOf(wall, x, y, weapon) <= weapon.range;
+    }
+  }
   Unit.target[i] = target;
   const tool = kind === WORKER;
   if (target >= 0) {
@@ -496,6 +504,8 @@ function think(i, ms) {
   }
 }
 
+const ownWall = (i, side) => i >= 0 && Unit.alive[i] === 1 && Unit.side[i] === side && BUILDINGS[Unit.kind[i] - FIRST_BUILDING]?.wall !== undefined;
+
 /** Looks in a row it steps aside for a clear line, and then waits for one as many more. */
 const STEPS_ASIDE = 13;
 /**
@@ -513,6 +523,16 @@ function findLine(i, x, y, target, weapon) {
   }
   if (++Man.barred[i] % (2 * STEPS_ASIDE) >= STEPS_ASIDE) return false;
   Man.fights[i] = 0;
+  if (Man.walled[i] === 2 && ownWall(Man.patient[i], Unit.side[i])) {
+    // Up to it, on this side.
+    const wx = Transform.x[Man.patient[i]];
+    const wy = Transform.y[Man.patient[i]];
+    const far = Math.sqrt((x - wx) ** 2 + (y - wy) ** 2) || 1;
+    const atX = wx + ((x - wx) / far) * CELL;
+    const atY = wy + ((y - wy) / far) * CELL;
+    if (goTo(i, atX, atY, atX, atY) < 8) stand(i);
+    return true;
+  }
   if (Man.walled[i] === 1) {
     goNear(i, tx, ty);
     getsOn(i, x, y);
@@ -579,10 +599,10 @@ function hurtNear(i, side, x, y, what, reach, most) {
     for (; k > 0 && Unit.health[_hurt[k - 1]] / Unit.full[_hurt[k - 1]] > share; k--) if (k < most) _hurt[k] = _hurt[k - 1];
     if (k < most) _hurt[k] = j;
   };
-  if (what === 'men') {
-    const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, MEN_MASK[side], QUERY_BIT));
+  if (what !== 'steel') {
+    const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach + (what === 'base' ? 16 : 0), _near, (what === 'men' ? MEN_MASK : WALL_MASK)[side], QUERY_BIT));
     for (let k = 0; k < count; k++) add(_near[k]);
-    return n;
+    if (what === 'men') return n;
   }
   const all = (what === 'steel' ? ROLL.vehicles : ROLL.buildings).getAllActive();
   for (let k = 0; k < all.length; k++) {
@@ -783,6 +803,10 @@ function attack(i, ms) {
     if (by >= 0) {
       Man.barred[i]++;
       Man.walled[i] = Unit.alive[by] === 1 && Unit.kind[by] < FIRST_VEHICLE ? 0 : 1;
+      if (ownWall(by, Unit.side[i])) {
+        Man.walled[i] = 2;
+        Man.patient[i] = by;
+      }
       Man.coolMs[i] = 200 + rng() * 200;
       return;
     }
@@ -830,7 +854,7 @@ function fire(i) {
   if (weapon.arm === ARM.GUN) {
     // Somebody may have stepped in since it took aim.
     if (barrier(i, target) >= 0) Man.barred[i]++;
-    else shoot(x + (dx / d) * 9, y + (dy / d) * 9, GUN_HEIGHT, i, target, weapon, SPREAD);
+    else shoot(x + (dx / d) * Math.max(9, line.from), y + (dy / d) * Math.max(9, line.from), GUN_HEIGHT, i, target, weapon, SPREAD);
     return;
   }
   // From afar a rocket goes a little wide of a man.

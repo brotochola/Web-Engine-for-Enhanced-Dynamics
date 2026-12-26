@@ -2,18 +2,19 @@
 // people get. The player's hands (controls.js, hud.js) and the rival (rival.js) both act through one of these, by the same
 // rules.
 
-import { flatten } from '../survivorsScene/crops.js';
 import { Building, BaseState } from './base.js';
-import { BUILDINGS, NEAR_BASE, POWERS, building } from './buildings.js';
-import { freeNear, isFree } from './nav.js';
+import { BUILDINGS, POWERS, building } from './buildings.js';
+import { clearLand, inTheWay } from './map.js';
+import { COLUMNS, freeNear, isFree } from './nav.js';
 import { wetAt } from './river.js';
-import { CELL, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, WORLD_H, WORLD_W } from './params.js';
+import { CELL, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { ORDER, Unit, tell } from './unit.js';
 import {
   FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, MAN_ROOM, OIL, SOLDIERS, VEHICLES, VEHICLE_ROOM, WOOD, WORKER,
 } from './units.js';
 import { Vehicle } from './vehicle.js';
+import { Wall, Walls, wallLine } from './walls.js';
 import { Nodes, ORDERS, War, inWorld, nearestNode } from './war.js';
 
 const { Transform } = WEED;
@@ -35,6 +36,10 @@ export const TRAINED = [
 ];
 
 const _spot = [0, 0];
+/** What was put a moment ago, by either side. */
+const _put = [];
+/** The navigation's cell at (x, y). */
+const cellOf = (x, y) => Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
 
 export class Commander {
   constructor(side) {
@@ -57,8 +62,6 @@ export class Commander {
     this.works = new Map();
     /** ms till each power is ready; Infinity while what it needs does not stand. */
     this.loads = POWERS.map(() => Infinity);
-    this.turns = 0;
-    this.put = [];
   }
 
   // ---- what it has ----
@@ -342,33 +345,95 @@ export class Commander {
     this.site = null;
   }
 
-  /** Whether building `b` fits at (x, y): { ok, x, y, node, why }. A pump snaps to its seep. */
-  fits(b, x, y) {
+  /**
+   * Whether building `b` fits at (x, y): { ok, x, y, node, why }. A pump snaps to its seep. Anywhere there is floor for it, and
+   * against another if one likes; `roomy` (the rival's): with a way round it, and no door shut.
+   */
+  fits(b, x, y, roomy = false) {
     const it = BUILDINGS[b];
     let node = -1;
+    const no = (why) => ({ ok: false, x, y, node, why });
     if (it.onSeep) {
       node = seepAt(x, y, 90);
-      if (node < 0) return { ok: false, x, y, node, why: 'It goes on an oil seep' };
+      if (node < 0) return no('It goes on an oil seep');
       x = Nodes.x[node];
       y = Nodes.y[node];
-      if (Nodes.entity[node] >= 0) return { ok: false, x, y, node, why: 'There is a pump on it' };
+      if (Nodes.entity[node] >= 0) return no('There is a pump on it');
     }
-    if (!inWorld(x, y, 120)) return { ok: false, x, y, node, why: 'Too near the edge' };
-    const reach = NEAR_BASE + (it.onSeep || it.key === 'depot' ? 520 : 0);
-    if (!this.bases.some((base) => (base.x - x) ** 2 + (base.y - y) ** 2 < reach * reach)) return { ok: false, x, y, node, why: 'Too far from the base' };
-    // Its floor, and a way round it.
-    for (let dy = -it.deep / 2 - 26; dy <= it.deep / 2 + 34; dy += 15) {
-      for (let dx = -it.wide / 2 - 26; dx <= it.wide / 2 + 26; dx += 15) if (!isFree(x + dx, y + dy) || wetAt(x + dx, y + dy) > 0) return { ok: false, x, y, node, why: 'Something is in the way' };
+    if (!inWorld(x, y, 120)) return no('Too near the edge');
+    for (let dy = -it.deep / 2; dy <= it.deep / 2; dy += 14) for (let dx = -it.wide / 2; dx <= it.wide / 2; dx += 14) if (wetAt(x + dx, y + dy) > 0) return no('Not on the water');
+    if (this.taken(x, y, it.wide, it.deep) || inTheWay(x, y, it.wide, it.deep, node)) return no('Something is in the way');
+    if (roomy) {
+      for (let dy = -it.deep / 2 - 26; dy <= it.deep / 2 + 34; dy += 15) for (let dx = -it.wide / 2 - 26; dx <= it.wide / 2 + 26; dx += 15) if (!isFree(x + dx, y + dy)) return no('Something is in the way');
+      if (this.taken(x, y, it.wide + 52, it.deep + 60)) return no('Something is in the way');
+      // Where the harvest is brought in, and where squads come out, stays open: a door shut in starves a base.
+      for (const base of this.bases) {
+        const its = BUILDINGS[base.b];
+        if (!its.depot && its.key !== 'barracks' && its.key !== 'factory') continue;
+        const gap = y - it.deep / 2 - (base.y + its.deep / 2);
+        if (gap > -its.deep && gap < 64 && Math.abs(base.x - x) < (its.wide + it.wide) / 2 + 4) return no('It would shut a door');
+      }
     }
-    // Where the harvest is brought in, and where squads come out, stays open: a door shut in starves a base.
-    for (const base of this.bases) {
-      const its = BUILDINGS[base.b];
-      if (!its.depot && its.key !== 'barracks' && its.key !== 'factory') continue;
-      const gap = y - it.deep / 2 - (base.y + its.deep / 2);
-      if (gap > -its.deep && gap < 64 && Math.abs(base.x - x) < (its.wide + it.wide) / 2 + 4) return { ok: false, x, y, node, why: 'It would shut a door' };
-    }
-    for (const put of this.put) if (Math.abs(put.x - x) < (put.wide + it.wide) / 2 + 26 && Math.abs(put.y - y) < (put.deep + it.deep) / 2 + 30) return { ok: false, x, y, node, why: 'Something is in the way' };
     return { ok: true, x, y, node, why: '' };
+  }
+
+  /** Whether a building or a wall of either side stands on the floor `wide` by `deep` round (x, y). */
+  taken(x, y, wide, deep) {
+    const over = (ox, oy, w, d) => Math.abs(ox - x) < (w + wide) / 2 - 1 && Math.abs(oy - y) < (d + deep) / 2 - 1;
+    for (const i of Building.getAllActive()) {
+      if (Unit.alive[i] !== 1) continue;
+      const it = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
+      if (it && over(Transform.x[i], Transform.y[i], it.wide, it.deep)) return true;
+    }
+    if (_put.some((put) => over(put.x, put.y, put.wide, put.deep))) return true;
+    if (Wall.activeCount === 0) return false;
+    for (let py = y - deep / 2 + 2; py < y + deep / 2 + CELL - 2; py += CELL) {
+      for (let px = x - wide / 2 + 2; px < x + wide / 2 + CELL - 2; px += CELL) if (Walls.of[cellOf(Math.min(px, x + wide / 2 - 2), Math.min(py, y + deep / 2 - 2))] !== 0) return true;
+    }
+    return false;
+  }
+
+  /** What wall `b` would do on each cell of a line (walls.js): 'new', 'over' (a harder one over a softer), 'is' there, or 'no'. */
+  wallAt(b, { cell, x, y }) {
+    if (Walls.of[cell] !== 0) {
+      const old = BUILDINGS[Unit.kind[Walls.entity[cell]] - FIRST_BUILDING];
+      if (Walls.of[cell] !== this.side + 1 || !old) return 'no';
+      return old.health < BUILDINGS[b].health ? 'over' : 'is';
+    }
+    return inWorld(x, y, 70) && wetAt(x, y) === 0 && !this.taken(x, y, CELL, CELL) && !inTheWay(x, y, CELL, CELL, -1) ? 'new' : 'no';
+  }
+
+  /** Puts wall `b` from (x0, y0) to (x1, y1), as far as it can be paid. Returns { put, why }. */
+  wall(b, x0, y0, x1, y1) {
+    const it = BUILDINGS[b];
+    const lacks = this.lacks(it.needs);
+    if (lacks.length > 0) return { put: 0, why: `Needs: ${lacks.join(', ')}` };
+    let put = 0;
+    for (const at of wallLine(x0, y0, x1, y1)) {
+      const does = this.wallAt(b, at);
+      if (does === 'no' || does === 'is') continue;
+      if (Wall.activeCount >= MOST_WALLS - 4) return { put, why: 'There is no room for more' };
+      if (!this.canPay(it.cost)) return { put, why: 'Not enough' };
+      this.pay(it.cost);
+      put++;
+      if (does === 'over') {
+        const i = Walls.entity[at.cell];
+        const worn = Unit.health[i] / Unit.full[i];
+        Unit.kind[i] = FIRST_BUILDING + b;
+        Unit.full[i] = it.health;
+        Unit.health[i] = it.health * worn;
+        continue;
+      }
+      this.raiseWall(b, at);
+    }
+    return { put, why: put > 0 ? '' : 'Something is in the way' };
+  }
+
+  /** A piece of wall `b` goes up; `ready`: it stands already. */
+  raiseWall(b, { cell, x, y }, ready = 0) {
+    if (!Wall.spawn({ x, y, side: this.side, building: b, cell, ready })) return;
+    Walls.of[cell] = this.side + 1;
+    clearLand(x, y, CELL, CELL);
   }
 
   /** Puts what is ready at (x, y). Returns whether it stands. */
@@ -386,11 +451,11 @@ export class Commander {
     const it = BUILDINGS[b];
     const entity = Building.spawn({ x, y, side: this.side, building: b, node, ready });
     if (!entity) return false;
-    // Till the navigation knows of it.
+    // Till it says itself that it is there.
     const put = { x, y, wide: it.wide, deep: it.deep };
-    this.put.push(put);
-    setTimeout(() => this.put.splice(this.put.indexOf(put), 1), 3000);
-    flatten(x, y, Math.max(it.wide, it.deep) * 0.62);
+    _put.push(put);
+    setTimeout(() => _put.splice(_put.indexOf(put), 1), 3000);
+    clearLand(x, y, Math.max(it.wide, it.size[0] * it.scale), it.deep, it.rise * it.scale);
     // What grew there is gone for good.
     for (let k = 0; k < Nodes.count[0]; k++) {
       if (Nodes.good[k] !== FOOD || Math.abs(Nodes.x[k] - x) > it.wide / 2 + 30 || Math.abs(Nodes.y[k] - y) > it.deep / 2 + 30) continue;
