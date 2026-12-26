@@ -391,11 +391,13 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
 1. With no GPU (lost, or the canvas not presenting) it takes no queue and draws nothing.
 2. **The light, before the queue** (with lighting): the work that needs no new queue, done before it takes one, on
    the camera it drew with last. It works out which halves of the light (the shadow maps, the light itself) the next
-   frame does (`lighting.updateInterval`). On a maps' frame it takes the newest light slot the lighting worker
-   published (`lightSlotAcquire`, so the worker writes the other one); when that pack is newer than the one its maps
-   were last drawn from and was made from a queue no newer than the one after the last one it drew (the lighting worker
+   frame does (`lighting.updateInterval`). On a maps' frame it takes a light slot whose
+   pack was made from a queue no newer than the one after the last one it drew (the lighting worker
    packs only a published queue, so that one is out and the next queue the renderer takes is it or a newer one: shadow
-   rows are never drawn with sprites older than they are), it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
+   rows are never drawn with sprites older than they are). That is the newest slot the lighting worker published
+   (`lightSlotAcquire`, so the worker writes the other one), or the one before it (`lightSlotAcquireBefore`) when the
+   newest is too new, as a renderer slower than pre-render finds it at every frame. When its maps were not drawn from
+   that pack yet, it lays out the lamps' tiles and draws the shadow maps around that camera, the sun's
    map reaching the follow margin (32 screen px) further each way. Then it keeps a copy of what it read besides the
    rows (the slot's header, camera and lamps) and gives the slot back at once, so the lighting worker may write either
    slot while the renderer draws. Any other pack goes back at once, and the maps wait until after the
@@ -418,9 +420,9 @@ meets: besides pre-render's queues it reads several feeds directly, each with it
    this work, which would draw the same pixels. Maps drawn before the queue stand while this queue's camera is within
    the follow margin of the one they were drawn around (moved or zoomed by less, not turned, the canvas the same
    size); past it they are drawn again after the sprites, from the copy kept and the rows already on the GPU, without
-   taking the slot. Maps not drawn before the queue are drawn after the sprites from the newest slot taken then, given
-   back right after them; when that slot's rows were made from a queue newer than the one drawn, the maps it has stand
-   and the next frame draws both halves. Its stats say how old the rows drawn are (`LIGHT_ROWS_AGE`: the queue frame it
+   taking the slot. Maps not drawn before the queue are drawn after the sprites from a slot picked then in the same
+   way, for the queue it draws, and given back right after them; when both slots' rows are from a newer queue, or the
+   lighting worker is writing over the older one, the maps it has stand and the next frame draws both halves. Its stats say how old the rows drawn are (`LIGHT_ROWS_AGE`: the queue frame it
    draws minus the one the rows were made from) and count the maps not drawn before the queue (`MAPS_LATE`: those, a
    light frame drawn out of `lighting.updateInterval`'s turn, a resize, every lockstep step). The lights in view are
    its own list, made from the camera it draws with (the `preRender.cullingRatio` margin; the list made before the
