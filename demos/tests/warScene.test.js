@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import '../../tests/helpers/registerWebRoot.mjs';
+import { decodeLpc } from '../../src/core/lpcFile.js';
+
+// Red Harvest: the map's layout, the numbers of the units and the buildings, and what the scene loads, as the game runs them.
+
+const { FIELDS, GOLD_SPOTS, OIL_SPOTS, POOLS, STARTS, layOut } = await import('../warScene/map.js');
+const { ARMORS, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, OIL, SOLDIERS, VEHICLES, VERSUS, WOOD } = await import('../warScene/units.js');
+const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
+const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
+const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
+const { MOST_NODES } = await import('../warScene/war.js');
+const { WORLD_H, WORLD_W } = await import('../warScene/params.js');
+const { TRAINED, slots } = await import('../warScene/commander.js');
+const { WarScene } = await import('../warScene/warScene.js');
+const { PLANTS } = await import('../survivorsScene/crops.js');
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+
+test('the land is the same turned round: neither side starts better', () => {
+  const { nodes } = layOut();
+  const near = (side, good, reach) => nodes.filter((n) => n.good === good && (n.x - STARTS[side].x) ** 2 + (n.y - STARTS[side].y) ** 2 < reach * reach).length;
+  for (const good of [FOOD, WOOD, GOLD, OIL]) {
+    for (const reach of [900, 1600, 2600]) assert.equal(near(0, good, reach), near(1, good, reach), `${GOODS[good]} within ${reach}`);
+    assert.ok(near(0, good, 900) > 0, `${GOODS[good]} by the base`);
+  }
+});
+
+test('everything stands in the world and fits its pool', () => {
+  const { nodes, trees, props } = layOut();
+  assert.ok(nodes.length < MOST_NODES, `${nodes.length} nodes`);
+  assert.ok(trees.length <= POOLS.trees, `${trees.length} trees`);
+  assert.ok(props.length <= POOLS.props, `${props.length} props`);
+  assert.equal(GOLD_SPOTS.length <= POOLS.deposits, true);
+  for (const { x, y } of [...nodes, ...props]) assert.ok(x > 60 && y > 60 && x < WORLD_W - 60 && y < WORLD_H - 40, `${x}, ${y}`);
+  for (const [k, node] of nodes.entries()) if (node.good === WOOD) assert.equal(trees[node.tree].x, node.x, `node ${k}`);
+});
+
+test('nothing solid stands where the bases begin, and every field has its plant', () => {
+  const { trees, props } = layOut();
+  for (const { x, y } of STARTS) {
+    for (const thing of [...trees, ...props]) assert.ok((thing.x - x) ** 2 + (thing.y - y) ** 2 > 240 ** 2, `${thing.x}, ${thing.y}`);
+  }
+  for (const { plant } of FIELDS) assert.ok(PLANTS[plant], plant);
+});
+
+test('the river is the same turned round, lies between the bases, and has nothing in it', () => {
+  for (let y = 100; y < WORLD_H - 100; y += 170) {
+    let wet = 0;
+    for (let x = 100; x < WORLD_W - 100; x += 40) {
+      if (byRiver(x, y)) wet++;
+      // On the very edge a line of points is not the same to the last px.
+      if (byRiver(x, y, -4)) assert.ok(byRiver(WORLD_W - x, WORLD_H - y), `${x}, ${y}`);
+    }
+    assert.ok(wet > 0, `a gap at ${y}`);
+  }
+  assert.ok(onBlueBank(STARTS[0].x, STARTS[0].y) && !onBlueBank(STARTS[1].x, STARTS[1].y));
+  assert.ok(CROSSINGS.length >= 3 && CROSSINGS.every(({ x, y }) => CROSSINGS.some((c) => Math.abs(c.x - (WORLD_W - x)) + Math.abs(c.y - (WORLD_H - y)) < 60)));
+  assert.ok(byRiver(CROSSINGS[0].x, CROSSINGS[0].y) && !byRiver(CROSSINGS[0].x + BRIDGE.long / 2, CROSSINGS[0].y));
+  const { nodes, trees, props } = layOut();
+  for (const thing of [...nodes, ...trees, ...props]) assert.ok(!byRiver(thing.x, thing.y), `${thing.x}, ${thing.y}`);
+});
+
+test('whatever is needed can be built, with no circle', () => {
+  const keys = BUILDINGS.map((b) => b.key);
+  const standing = new Set(['hq']);
+  for (let turn = 0; turn < BUILDINGS.length; turn++) for (const b of BUILDINGS) if ((b.needs ?? []).every((k) => standing.has(k))) standing.add(b.key);
+  assert.deepEqual(keys.filter((k) => !standing.has(k)), []);
+  for (const it of TRAINED) {
+    assert.ok(standing.has(it.line) && standing.has(it.needs), it.key);
+    assert.equal(it.cost.length, GOODS.length);
+  }
+  for (const power of POWERS) assert.ok(standing.has(power.needs), power.key);
+});
+
+test('the kinds are numbered one after another, and each weapon hurts every skin some way', () => {
+  assert.equal(FIRST_VEHICLE, SOLDIERS.length);
+  assert.equal(FIRST_BUILDING, SOLDIERS.length + VEHICLES.length);
+  for (const row of VERSUS) assert.equal(row.length, ARMORS);
+  // The bazooka is for tanks and the rifle for people.
+  assert.ok(VERSUS[2][2] > VERSUS[2][0]);
+  assert.ok(VERSUS[0][0] > VERSUS[0][2]);
+});
+
+test('the missions open one after another, and say what to do', () => {
+  assert.equal(new Set(MISSIONS.map((m) => m.key)).size, MISSIONS.length);
+  for (const { key, name, about, brief, won, steps } of MISSIONS) {
+    assert.ok(name && about && won && brief.length > 0, key);
+    for (const goals of steps) {
+      assert.ok(goals.some((goal) => !goal.keeps), `${key}: a step with nothing to do`);
+      for (const { text, point } of goals) {
+        assert.ok(text, key);
+        if (point) assert.ok((BUILDINGS[point.build] ?? TRAINED[point.train]) !== undefined, `${key}: ${text}`);
+      }
+    }
+  }
+  assert.deepEqual(MISSIONS.map((_, k) => isOpen(k, {})), [true, false, false, false, false]);
+  assert.deepEqual(MISSIONS.map((_, k) => isOpen(k, { harvest: 170, bridge: 420 })), [true, true, true, false, false]);
+  assert.equal(clock(61200), '1:02');
+});
+
+test('a mission goes from step to step, and ends once', () => {
+  const heads = [{ bases: [1] }, { bases: [] }];
+  const done = [false, false];
+  let started = 0;
+  const mission = new Mission({ heads }, {
+    begin() {},
+    steps: [[{ text: 'a', done: () => done[0] }], [{ text: 'b', start: () => started++, done: () => done[1] }, { text: 'c', keeps: true, done: () => true }]],
+  });
+  mission.begin();
+  assert.equal(mission.update(5000), '');
+  done[0] = true;
+  assert.equal(mission.update(16), 'step');
+  assert.equal(started, 1);
+  assert.deepEqual(mission.list().map((goal) => goal.done), [true, false, true]);
+  done[1] = true;
+  assert.equal(mission.update(16), 'won');
+  assert.equal(mission.update(16), '');
+  const lost = new Mission({ heads: [{ bases: [] }, { bases: [] }] }, { begin() {}, steps: [[{ text: 'a', done: () => false }]] });
+  assert.equal(lost.update(5000), 'lost');
+  assert.equal(lost.update(16), '');
+});
+
+test('a formation has a place for each, none on another', () => {
+  for (const n of [1, 7, 60, 900]) {
+    const spots = slots(n, 3000, 2400, 1, 0.4, 15);
+    assert.equal(spots.length, n);
+    const seen = new Set(spots.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
+    assert.equal(seen.size, n);
+  }
+});
+
+test('every picture, sound and character the scene names is there', () => {
+  const { spritesheets, textures, LpcCharacters } = WarScene.assets;
+  const files = [
+    ...Object.values(spritesheets).flatMap((s) => [s.json, s.png]),
+    ...Object.values(textures),
+    ...Object.values(LpcCharacters).map((c) => c.url),
+    ...Object.values(WarScene.audios).flatMap((a) => a.src),
+    ...['blue', 'red'].map((side) => `/demos/warScene/img/cameos_${side}.webp`),
+    ...GOODS.map((good) => `/demos/warScene/img/good_${good}.png`),
+    '/demos/warScene/img/splash.webp',
+  ];
+  for (const file of files) assert.ok(existsSync(root + file.slice(1)), file);
+});
+
+test('a soldier is one picture a frame, and still comes apart', async () => {
+  for (const { url } of Object.values(WarScene.assets.LpcCharacters)) {
+    const { doc } = await decodeLpc(readFileSync(root + url.slice(1)));
+    for (const [name, { layers }] of Object.entries(doc.frames)) assert.equal(layers.length, 1, `${url} ${name}`);
+    for (const direction of ['up', 'left', 'down', 'right']) assert.ok(Object.keys(doc.parts.blown[direction]).length > 5, `${url} ${direction}`);
+  }
+});

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Red Harvest</title>
+  <meta name="description" content="A real-time strategy game in your browser: harvest, build a base, and lead thousands of soldiers and tanks." />
+  <meta property="og:title" content="Red Harvest" />
+  <meta property="og:description" content="A real-time strategy game in your browser: harvest, build a base, and lead thousands of soldiers and tanks." />
+  <meta property="og:image" content="img/splash.webp" />
+  <link rel="icon" href="../favicon.ico" />
+  <link rel="preload" as="image" href="img/splash.webp" />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a08; }
+    #loading { position: fixed; inset: 0; z-index: 100; background: #14100c url(img/splash.webp) 50% 0 / cover no-repeat; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 24px 9vh; box-sizing: border-box; transition: opacity .4s; font: 700 16px 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif; color: #e9eef2; text-align: center; }
+    #loading::before { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(#0b0a0800, #0b0a08ee 55%); }
+    #loading > * { position: relative; }
+    #bar { width: min(420px, 80vw); height: 14px; background: #0a0e13; border: 2px solid #0a0e13; box-shadow: 0 0 0 1px #46525d; border-radius: 3px; overflow: hidden; }
+    #bar i { display: block; height: 100%; width: 4%; background: linear-gradient(#ffb060, #c2501c); transition: width .25s; }
+    #loading.failed #bar { display: none; }
+  </style>
+</head>
+<body>
+  <div id="loading"><div id="word">Loading</div><div id="bar"><i></i></div></div>
+  <script type="module" src="play.js"></script>
+</body>
+</html>

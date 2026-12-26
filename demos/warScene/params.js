@@ -1,0 +1,87 @@
+// params.js: the scene's sizes, its layers and what the page's URL can change.
+//
+//   ?mode=base|battle  starts at once: a war with bases, or a battle of two armies with none
+//   ?mode=bench        how many this machine bears: battles of more and more, and a table (bench.js); up to ?army= a side
+//   ?mission=<key>     starts that mission of the campaign (missions.js)
+//   ?side=blue|red     whom you play
+//   ?army=<n>          soldiers a side in the battle (default 5 000, at most 100 000)
+//   ?size=<s>          the world, times this as wide and as deep (1 to 4; default 1, more for more than 16 000 soldiers)
+//   ?level=0|1|2       how hard the rival is
+//   ?bot=1             the machine plays your side too (for watching, and for testing)
+//   ?speed=<s>         the scene's clock, times this (0.1 to 4); ?hour=<h> (default 10); ?day=<minutes> a day lasts (default 12)
+//   ?rich=1            plenty of everything at the start; ?seed=<n> another map
+//   ?bias=<b>          how soft the small copies (mip levels) things are drawn from when far: 0 the GPU's own, -1 the sharpest
+//   ?fog=0             no fog of war (a battle has none)
+//   ?zoom=<z>          how near a battle is looked at as it starts
+//   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
+
+import { GRASS, numberParam } from '../survivorsScene/params.js';
+
+export { BACKEND, FLOOR_Y, HEIGHT_Y, SHADOWS, numberParam } from '../survivorsScene/params.js';
+
+const param = (name) => globalThis.WEED?.params?.get(name) ?? null;
+
+export const MODE = param('mode');
+export const MISSION = param('mission');
+export const BENCH = MODE === 'bench';
+export const MOST_ARMY = 100000;
+export const ARMY = Math.round(numberParam('army', BENCH ? 20000 : 5000, 10, MOST_ARMY));
+
+/** The first world; and how many times as wide and as deep this one is. */
+export const FIRST_W = 6400;
+export const FIRST_H = 4800;
+export const SIZES = Object.freeze([1, 1.5, 2, 3, 4]);
+/** The least size with room for two armies of `army`. */
+export const sizeFor = (army) => (army > 50000 ? 3 : army > 16000 ? 2 : 1);
+export const SIZE = Math.round(numberParam('size', sizeFor(ARMY), 1, 4) * 2) / 2;
+export const WORLD_W = FIRST_W * SIZE;
+export const WORLD_H = FIRST_H * SIZE;
+/** The navigation's cell, px. */
+export const CELL = 32;
+
+export const BLUE = 0;
+export const RED = 1;
+export const SIDE_NAMES = Object.freeze(['blue', 'red']);
+
+export const SIDE = param('side') === 'red' ? RED : BLUE;
+export const BOT = param('bot') === '1';
+export const RICH = param('rich') === '1';
+export const LEVEL = Math.round(numberParam('level', 1, 0, 2));
+export const SPEED = numberParam('speed', 1, 0.1, 4);
+export const START_HOUR = numberParam('hour', 10, 0, 24);
+export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
+export const ZOOM = numberParam('zoom', 0, 0, 2.6);
+export const MIP_BIAS = numberParam('bias', -0.5, -2, 1);
+/** ?fog=0: everything is seen. */
+export const FOG = param('fog') !== '0';
+export const SEED = Math.round(numberParam('seed', 1996, 1, 1e9));
+/** Trees of the first world, and the branches one has at most: each is a decoration, as the plants and the grass are. */
+export const TREES = 760;
+const BRANCHES = 7;
+export const MOST_PLANTS = Math.min(58000, 12000 * SIZE ** 2);
+/** Tufts of grass: as thick in any world while there is room in the pool, which is Cops & Crops' (?grass= and 66 000 more). */
+export const TUFTS = Math.round(Math.max(0, Math.min(26000 * SIZE ** 2, GRASS, GRASS + 62000 - MOST_PLANTS - TREES * BRANCHES * SIZE ** 2)));
+/** The ?grass= a world of `size` asks for. */
+export const grassFor = (size) => (size > 2 ? 150000 : 60000);
+
+/** Soldiers a side has room for: the living, and the dying of a few seconds. */
+export const MOST_MEN = Math.max(12000, ARMY);
+export const MEN_POOL = MOST_MEN + Math.max(1200, Math.round(MOST_MEN * 0.06));
+export const MOST_VEHICLES = 420;
+export const MOST_BUILDINGS = 220;
+
+/**
+ * Collision layers (Collider.collisionLayer): a side's soldiers, its vehicles and its buildings. The farm's trees and things
+ * keep theirs (SOLID, survivorsScene/params.js), and layer 0 is what the grid's queries ask as.
+ */
+const LAYER = Object.freeze({ MEN: 5, STEEL: 7, BASE: 9, SCOUT: 11 });
+export const menLayer = (side) => LAYER.MEN + side;
+export const steelLayer = (side) => LAYER.STEEL + side;
+export const baseLayer = (side) => LAYER.BASE + side;
+export const SCOUT_LAYER = LAYER.SCOUT;
+export const MEN_MASK = [1 << LAYER.MEN, 1 << (LAYER.MEN + 1)];
+export const STEEL_MASK = [1 << LAYER.STEEL, 1 << (LAYER.STEEL + 1)];
+export const BASE_MASK = [1 << LAYER.BASE, 1 << (LAYER.BASE + 1)];
+/** Everything of a side that can be hurt. */
+export const SIDE_MASK = [0, 1].map((side) => MEN_MASK[side] | STEEL_MASK[side] | BASE_MASK[side]);
+export const QUERY_BIT = 1;

@@ -1,0 +1,113 @@
+// bench.js: ?mode=bench: how many soldiers this machine bears. Battles of more and more, each looked at from near and from as
+// far as the view goes, with nobody dying so that the load holds; then a table: frames drawn a second and ms of work of each
+// thread. It stops by itself where the machine no longer copes.
+
+import { el } from '../survivorsScene/hud.js';
+import { ARMY, WORLD_H, WORLD_W } from './params.js';
+
+const { Camera } = WEED;
+
+const STEPS = [500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 50000, 75000, 100000].filter((n) => n <= ARMY);
+/** Ms from the start of a battle till it is thick; to get used to a view; and measured. */
+const WARM_MS = 5000;
+const TURN_MS = 1500;
+const LOOK_MS = 4000;
+/** It goes on while it draws at least this many frames a second from near. */
+const COPES = 18;
+/** A stat block's first word is its worker's frames a second (src/util/workersUtils.js). */
+const FPS = 0;
+
+export class Bench {
+  constructor(scene) {
+    this.scene = scene;
+    this.rows = [];
+    this.step = -1;
+    this.box = el('div', 'rh-bench');
+    this.box.style.cssText = 'position:absolute;left:.6em;top:3.4em;background:#0a0e13e6;padding:.7em .9em;font-size:1.05em;font-variant-numeric:tabular-nums;pointer-events:auto;user-select:text';
+    scene.hud.root.append(this.box);
+    this.next();
+  }
+
+  next() {
+    const { scene } = this;
+    this.step++;
+    const last = this.rows[this.rows.length - 1];
+    if (this.step >= STEPS.length || (last && last.near.fps < COPES)) {
+      this.finish();
+      return;
+    }
+    scene._picks.army = STEPS[this.step];
+    scene.start(true, true);
+    this.row = { army: STEPS[this.step], near: null, far: null };
+    this.look('near');
+    this.leftMs = WARM_MS;
+    this.phase = 'warm';
+    this.show(`${(STEPS[this.step] * 2).toLocaleString('en-US')} soldiers...`);
+  }
+
+  look(view) {
+    const { controls } = this.scene;
+    const zoom = view === 'near' ? 1 : controls.leastZoom;
+    controls.view.zoom = controls.want.zoom = zoom;
+    Camera.setZoom(zoom);
+    controls.look(WORLD_W / 2, WORLD_H / 2);
+    this.view = view;
+    this.sum = { n: 0, fps: 0, steps: {} };
+  }
+
+  /** Every frame of the page. */
+  update(ms) {
+    if (this.phase === 'done') return;
+    this.leftMs -= ms;
+    if (this.phase === 'look') this.sample();
+    if (this.leftMs > 0) return;
+    if (this.phase !== 'look') {
+      this.phase = 'look';
+      this.leftMs = LOOK_MS;
+      return;
+    }
+    const { n, fps, steps } = this.sum;
+    this.row[this.view] = { fps: Math.round(fps / n), ms: Object.fromEntries(Object.entries(steps).map(([name, sum]) => [name, Math.round((sum / n) * 10) / 10])) };
+    if (this.view === 'near') {
+      this.look('far');
+      this.phase = 'turn';
+      this.leftMs = TURN_MS;
+      return;
+    }
+    this.rows.push(this.row);
+    this.next();
+  }
+
+  sample() {
+    const { scene, sum } = this;
+    const { numberOfLogicWorkers = 1 } = scene.config.logic;
+    const { numberOfSpatialWorkers = 1 } = scene.config.spatial;
+    const step = scene.readWorkerStepMs();
+    // The threads of a kind are added up there.
+    const each = { spatial: step.spatial / numberOfSpatialWorkers, logic: step.logic / numberOfLogicWorkers, preRender: step.preRender, lighting: step.lighting, renderer: step.renderer };
+    sum.n++;
+    sum.fps += new Float32Array(scene.buffers.rendererStats)[FPS];
+    for (const [name, v] of Object.entries(each)) sum.steps[name] = (sum.steps[name] ?? 0) + v;
+  }
+
+  finish() {
+    this.phase = 'done';
+    this.scene.halt();
+    const holds = (fps, view) => this.rows.filter((row) => row[view].fps >= fps).reduce((most, row) => Math.max(most, row.army * 2), 0);
+    this.result = { cores: navigator.hardwareConcurrency, screen: `${innerWidth}x${innerHeight}`, world: `${WORLD_W}x${WORLD_H}`, at55: [holds(55, 'near'), holds(55, 'far')], at30: [holds(30, 'near'), holds(30, 'far')], rows: this.rows };
+    console.info('war bench', JSON.stringify(this.result));
+    this.show('Done');
+    const copy = el('button', '', 'Copy');
+    copy.addEventListener('click', () => navigator.clipboard?.writeText(JSON.stringify(this.result)));
+    this.box.append(copy);
+  }
+
+  show(title) {
+    const cells = this.rows.flatMap((row) => [
+      (row.army * 2).toLocaleString('en-US'), row.near.fps, row.far.fps, ...['spatial', 'logic', 'preRender', 'renderer'].map((name) => `${row.near.ms[name]} / ${row.far.ms[name]}`),
+    ]);
+    const heads = ['Soldiers', 'fps near', 'fps far', 'spatial ms', 'logic ms', 'pre-render ms', 'renderer ms'];
+    const table = [...heads.map((h) => `<b>${h}</b>`), ...cells.map((c) => `<span>${c}</span>`)].join('');
+    this.box.innerHTML = `<div>${title}</div>${this.rows.length > 0 ? `<div style="display:grid;grid-template-columns:repeat(${heads.length},auto);gap:.15em 1.2em;margin:.5em 0">${table}</div>` : ''}`;
+  }
+}
