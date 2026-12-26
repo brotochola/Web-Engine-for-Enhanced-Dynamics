@@ -251,6 +251,9 @@ export class WarScene extends Scene {
       head: () => this.head,
       thing: (thing, back, many) => this.want(thing, back, many),
       loop: (thing) => this.wantLoop(thing),
+      field: (wide, high) => {
+        if (this.game.canvasWidth !== wide || this.game.canvasHeight !== high) this.game.resize(wide, high);
+      },
       order: (key) => (key === 'down' ? this.demolish() : this.controls.order(key)),
       only: (kind, out) => this.controls.only(kind, out),
       group: (k) => this.controls.group(k),

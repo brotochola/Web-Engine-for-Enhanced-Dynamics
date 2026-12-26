@@ -17,7 +17,8 @@ try {
   const bundle = new URL('../../dist/weed.prod.bundle.esm.min.js', import.meta.url).href;
   const wants = params.get('src') === '1' || (local && params.get('src') !== '0') ? source : bundle;
   const { default: WEED } = await import(wants).catch(() => import(source));
-  const game = new WEED.GameEngine({ autoResize: true, debug: false, isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href });
+  // The scene fits the canvas itself: beside its side bar (hud.js).
+  const game = new WEED.GameEngine({ autoResize: false, debug: false, isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href });
   window.game = game;
   await game.loadScene(new URL('./warScene.js', import.meta.url).href, {
     export: 'WarScene',

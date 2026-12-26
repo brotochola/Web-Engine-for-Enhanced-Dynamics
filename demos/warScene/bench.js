@@ -94,7 +94,7 @@ export class Bench {
     this.phase = 'done';
     this.scene.halt();
     const holds = (fps, view) => this.rows.filter((row) => row[view].fps >= fps).reduce((most, row) => Math.max(most, row.army * 2), 0);
-    this.result = { cores: navigator.hardwareConcurrency, screen: `${innerWidth}x${innerHeight}`, world: `${WORLD_W}x${WORLD_H}`, at55: [holds(55, 'near'), holds(55, 'far')], at30: [holds(30, 'near'), holds(30, 'far')], rows: this.rows };
+    this.result = { cores: navigator.hardwareConcurrency, screen: `${Camera.canvasWidth}x${Camera.canvasHeight}`, world: `${WORLD_W}x${WORLD_H}`, at55: [holds(55, 'near'), holds(55, 'far')], at30: [holds(30, 'near'), holds(30, 'far')], rows: this.rows };
     console.info('war bench', JSON.stringify(this.result));
     this.show('Done');
     const copy = el('button', '', 'Copy');

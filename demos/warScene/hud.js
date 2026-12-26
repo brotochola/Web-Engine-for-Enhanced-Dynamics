@@ -38,7 +38,7 @@ const PAGES = [
 export const THING_KEYS = ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.'];
 
 const CSS = `
-.rh { --team: #4c86ff; --deep: #16264a; --side: 15.4em; position: fixed; inset: var(--bar, 0px) 0 0 0; z-index: 40; pointer-events: none; user-select: none; -webkit-user-select: none; overflow: hidden;
+.rh { --team: #4c86ff; --deep: #16264a; --side: 15.4em; --field: 100%; position: fixed; inset: var(--bar, 0px) 0 0 0; z-index: 40; pointer-events: none; user-select: none; -webkit-user-select: none; overflow: hidden;
   font-family: 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; color: #e9eef2; text-shadow: 0 .07em 0 #06090d; line-height: 1.15; }
 .rh.red { --team: #ff5140; --deep: #4a1614; }
 .rh [hidden] { display: none !important; }
@@ -75,14 +75,14 @@ const CSS = `
 .rh-chosen { position: absolute; left: .5em; bottom: .5em; display: flex; gap: .3em; align-items: flex-end; } .rh .rh-chip { position: relative; width: 4.6em; padding: 0; aspect-ratio: 112/84; overflow: hidden; border-radius: .15em; } .rh-chip b { position: absolute; right: .2em; bottom: .05em; font-size: 1.2em; }
 .rh-chip i { position: absolute; left: 0; bottom: 0; height: .22em; background: #7dff6a; }
 .rh-orders { display: grid; grid-template-columns: repeat(4, auto); gap: .2em; } .rh .rh-orders button { font-size: .92em; padding: .4em .6em; } .rh .rh-orders button.on { background: linear-gradient(#d8621c, #7a2f08); }
-.rh-groups { position: absolute; left: 50%; top: .5em; transform: translateX(-50%); display: flex; gap: .2em; } .rh .rh-groups button { padding: .2em .5em; font-size: .92em; } .rh-groups small { display: block; color: #aab6c0; font-size: .8em; }
+.rh-groups { position: absolute; left: calc(var(--field) / 2); top: .5em; transform: translateX(-50%); display: flex; gap: .2em; } .rh .rh-groups button { padding: .2em .5em; font-size: .92em; } .rh-groups small { display: block; color: #aab6c0; font-size: .8em; }
 
 .rh-goals { position: absolute; left: .5em; top: 3.1em; max-width: 22em; background: #10161cd9; border-left: .22em solid #ffd24a; border-radius: .15em; padding: .45em .8em .5em .65em; font-size: 1.02em; display: grid; gap: .32em; }
 .rh-goals b { color: #ffd24a; font-size: .84em; letter-spacing: .02em; } .rh-goals div { display: grid; grid-template-columns: 1.15em 1fr; font-weight: 600; } .rh-goals div::before { content: ''; width: .5em; height: .5em; margin-top: .3em; border: .1em solid #ffd24a; border-radius: .1em; box-sizing: content-box; }
 .rh-goals .done { color: #92a19a; } .rh-goals .done::before { background: #7dff6a; border-color: #7dff6a; } .rh-goals .keeps::before { border-color: #92a19a; border-radius: 50%; } .rh-goals em { font-style: normal; font-weight: 700; color: #ffd24a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rh-goals.new { animation: rh-new .9s; } @keyframes rh-new { from { background: #8a5a10; transform: translateX(-1.5em); } }
 .rh button[data-point] { z-index: 2; animation: rh-point .7s infinite alternate; } @keyframes rh-point { from { box-shadow: 0 0 0 .1em #ffd24a; } to { box-shadow: 0 0 0 .22em #ffd24a, 0 0 1.4em .3em #ffd24ab0; } }
-.rh-say { position: absolute; left: calc(50% - var(--side) / 2.8); transform: translateX(-50%); top: 19%; max-width: 22em; text-align: center; font-size: 1.4em; opacity: 0; transition: opacity .3s; background: #0a0e13b8; border-radius: .2em; padding: .3em .8em .36em; } .rh-say.bad { color: #ff9a8a; }
+.rh-say { position: absolute; left: calc(var(--field) / 2); transform: translateX(-50%); top: 19%; max-width: 22em; text-align: center; font-size: 1.4em; opacity: 0; transition: opacity .3s; background: #0a0e13b8; border-radius: .2em; padding: .3em .8em .36em; } .rh-say.bad { color: #ff9a8a; }
 .rh-screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: .9em; padding: 1.4em; box-sizing: border-box; background: #080c12cc; overflow: auto; }
 .rh-screen.splash { background: #14100c url(${IMG}splash.webp) 50% 0 / cover no-repeat; justify-content: flex-end; } .rh-screen.splash::before { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(#0b0a0800, #0b0a08ee 55%); pointer-events: none; }
 .rh-screen.splash > * { position: relative; } .rh-screen.splash h1 { position: absolute; left: -99em; } .rh-screen h2 { margin: 0; font-size: 2.4em; } .rh-screen p { margin: 0; font-size: 1.06em; font-weight: 600; text-align: center; max-width: 50em; color: #d7dde2; }
@@ -94,7 +94,7 @@ const CSS = `
 .rh-table { display: grid; grid-template-columns: auto auto auto; gap: .25em 1.8em; font-size: 1.15em; font-variant-numeric: tabular-nums; } .rh-table span:not(:nth-child(3n+1)) { text-align: right; }
 .rh-keys { display: grid; grid-template-columns: auto auto; gap: .2em 1.2em; font-size: 1em; font-weight: 600; text-align: left; } .rh-keys b { color: #ffd24a; text-align: right; }
 @media (pointer: coarse) { .rh-thing .key, .rh-orders small { display: none; } }
-@media (max-aspect-ratio: 4/5) { .rh { --side: 12em; } .rh-top { flex-wrap: wrap; max-width: calc(100% - var(--side) - 1em); } .rh .rh-tabs button { font-size: .74em; } .rh-groups { top: 3.4em; } .rh-goals { max-width: 15em; top: 5.4em; } }
+@media (max-aspect-ratio: 4/5) { .rh { --side: 12em; } .rh-top { flex-wrap: wrap; max-width: calc(var(--field) - 1em); } .rh .rh-tabs button { font-size: .74em; } .rh-groups { top: 3.4em; } .rh-goals { max-width: 15em; top: 5.4em; } }
 `;
 
 const goodPicture = (good) => `${IMG}good_${GOODS[good]}.png`;
@@ -187,6 +187,7 @@ export class Hud {
       const scale = Math.max(0.62, Math.min(3, Math.min(innerWidth / BASE_W, innerHeight / BASE_H)));
       this.em = 16 * scale;
       this.root.style.fontSize = `${this.em}px`;
+      this.fitField(200);
     };
     addEventListener('resize', this.fit);
     this.fit();
@@ -197,7 +198,22 @@ export class Hud {
   destroy() {
     removeEventListener('resize', this.fit);
     clearTimeout(this.sayUntil);
+    clearTimeout(this.fitsField);
+    // The next scene of the page finds the canvas as it was.
+    this.act.field(innerWidth, innerHeight);
     this.root.remove();
+  }
+
+  /**
+   * The field is what the side bar leaves of the window, and the canvas is as wide: nothing is drawn under the bar. `soonMs`:
+   * after the last of a row of changes, and after the engine's own (the demos' page fits its canvas to the window).
+   */
+  fitField(soonMs = 0) {
+    this.fieldW = innerWidth - (this.bar.hidden || this.bare ? 0 : this.bar.offsetWidth);
+    this.root.style.setProperty('--field', `${this.fieldW}px`);
+    clearTimeout(this.fitsField);
+    if (soonMs === 0) this.act.field(this.fieldW, innerHeight);
+    else this.fitsField = setTimeout(() => this.act.field(this.fieldW, innerHeight), soonMs);
   }
 
   /** Whose war it is: the bar's colours and pictures. */
@@ -217,6 +233,7 @@ export class Hud {
     this.point(null);
     for (const part of [...this.goods, this.powerLine, this.power, this.tabs, this.grid, this.sky]) part.hidden = bare;
     this.bar.style.bottom = bare ? 'auto' : '0';
+    this.fitField();
   }
 
   /** A mission's goals (missions.js Mission.list), and where they are. */
@@ -454,13 +471,6 @@ export class Hud {
 
   // ---- over the field ----
 
-  /** Px of page a px of world, and where world (x, y) is on the page. */
-  place(x, y) {
-    const ratio = innerWidth / (Camera.canvasWidth || innerWidth);
-    const at = Camera.worldToScreen(x, y);
-    return { x: at.x * ratio, y: at.y * ratio, zoom: Camera.zoom * ratio };
-  }
-
   /** A mark where an order went: 'go', 'hunt', 'attack' or 'gather'. */
   mark(x, y, kind) {
     this.marks.ping(x, y, kind);
@@ -489,9 +499,9 @@ export class Hud {
 
   /** A goal out of the view: an arrow at the edge, towards it. */
   pointFar(arrow, place, now) {
-    const at = place ? this.place(place.x, place.y) : null;
+    const at = place ? Camera.worldToScreen(place.x, place.y) : null;
     const { em } = this;
-    const right = innerWidth - (this.bare ? 2 : 17.4) * em;
+    const right = this.fieldW - 2 * em;
     const [left, top, bottom] = [2 * em, (this.topPx ?? 0) + 2.6 * em, innerHeight - 2.6 * em];
     // In the view it has its own over it (marks.js).
     arrow.hidden = at === null || (at.x > left && at.x < right && at.y > top && at.y < bottom);

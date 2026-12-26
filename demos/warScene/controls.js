@@ -97,14 +97,9 @@ export class Controls {
 
   // ---- the view ----
 
-  get ratio() {
-    return innerWidth / (Camera.canvasWidth || innerWidth);
-  }
-
-  /** The world's place under the page's (x, y), by the view that is drawn. */
+  /** The world's place under the page's (x, y), by the view that is drawn: the canvas starts at the page's corner. */
   under(x, y) {
-    const { ratio } = this;
-    const at = Camera.screenToWorld(x / ratio, y / ratio);
+    const at = Camera.screenToWorld(x, y);
     return { x: at.x, y: at.y };
   }
 
@@ -119,7 +114,7 @@ export class Controls {
     this.view.y = this.want.y;
   }
 
-  zoomTo(zoom, px = innerWidth / 2, py = innerHeight / 2) {
+  zoomTo(zoom, px = Camera.canvasWidth / 2, py = Camera.canvasHeight / 2) {
     const at = this.under(px, py);
     this.want.zoom = Math.min(MOST_ZOOM, Math.max(this.leastZoom, zoom));
     this.anchor = { wx: at.x, wy: at.y, px, py };
@@ -129,7 +124,7 @@ export class Controls {
     return Math.max(LEAST_ZOOM, Camera.canvasWidth / WORLD_W, Camera.canvasHeight / WORLD_H);
   }
 
-  /** Inside the world; to the right there is room for the side bar. */
+  /** Inside the world. */
   keep(at) {
     const zoom = this.view.zoom || 1;
     const halfW = Camera.canvasWidth / 2 / zoom;
@@ -152,7 +147,7 @@ export class Controls {
     const lean = Math.min(1, 9 * s);
     this.speedX += (dx - this.speedX) * lean;
     this.speedY += (dy - this.speedY) * lean;
-    const pace = (PAN * s) / (view.zoom * this.ratio);
+    const pace = (PAN * s) / view.zoom;
     if (Math.abs(this.speedX) > 0.01 || Math.abs(this.speedY) > 0.01) {
       want.x += this.speedX * pace;
       want.y += this.speedY * pace;
@@ -163,9 +158,8 @@ export class Controls {
     view.zoom = zooms ? view.zoom * (want.zoom / view.zoom) ** Math.min(1, ZOOM_EASE * s) : want.zoom;
     if (this.anchor) {
       // What was under the pointer stays there.
-      const { ratio } = this;
-      want.x = this.anchor.wx - (this.anchor.px / ratio - Camera.canvasWidth / 2) / view.zoom;
-      want.y = this.anchor.wy - (this.anchor.py / ratio - Camera.canvasHeight / 2) / view.zoom;
+      want.x = this.anchor.wx - (this.anchor.px - Camera.canvasWidth / 2) / view.zoom;
+      want.y = this.anchor.wy - (this.anchor.py - Camera.canvasHeight / 2) / view.zoom;
       this.keep(want);
       view.x = want.x;
       view.y = want.y;
@@ -602,10 +596,10 @@ export class Controls {
     };
     const move = (event) => {
       Object.assign(pointer, { x: event.clientX, y: event.clientY, on: onField(event), inside: true, moved: true, type: event.pointerType });
-      const { ratio, view } = this;
+      const { view } = this;
       const drag = (dx, dy) => {
-        this.want.x -= dx / (view.zoom * ratio);
-        this.want.y -= dy / (view.zoom * ratio);
+        this.want.x -= dx / view.zoom;
+        this.want.y -= dy / view.zoom;
         this.keep(this.want);
         view.x = this.want.x;
         view.y = this.want.y;
