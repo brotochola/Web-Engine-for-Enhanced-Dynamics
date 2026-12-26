@@ -9,6 +9,7 @@
 //   ?bot=1             the machine plays your side too (for watching, and for testing)
 //   ?speed=<s>         the scene's clock, times this (0.1 to 4); ?hour=<h> (default 10); ?day=<minutes> a day lasts (default 12)
 //   ?rich=1            plenty of everything at the start; ?seed=<n> another map
+//   ?zoom=<z>          how near a battle is looked at as it starts
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
 import { GRASS, numberParam } from '../survivorsScene/params.js';
@@ -45,6 +46,7 @@ export const LEVEL = Math.round(numberParam('level', 1, 0, 2));
 export const SPEED = numberParam('speed', 1, 0.1, 4);
 export const START_HOUR = numberParam('hour', 10, 0, 24);
 export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
+export const ZOOM = numberParam('zoom', 0, 0, 2.6);
 export const SEED = Math.round(numberParam('seed', 1996, 1, 1e9));
 /** Trees of the first world, and the branches one has at most: each is a decoration, as the plants and the grass are. */
 export const TREES = 760;

@@ -1,7 +1,6 @@
 // bench.js: ?mode=bench: how many soldiers this machine bears. Battles of more and more, each looked at from near and from as
 // far as the view goes, with nobody dying so that the load holds; then a table: frames drawn a second and ms of work of each
-// thread. It stops by itself where the machine no longer copes. The picture is at its full quality: in the game it gives some
-// of that up before it gives up frames.
+// thread. It stops by itself where the machine no longer copes.
 
 import { el } from '../survivorsScene/hud.js';
 import { ARMY, WORLD_H, WORLD_W } from './params.js';

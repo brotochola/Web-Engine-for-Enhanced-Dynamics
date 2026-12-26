@@ -22,7 +22,7 @@ import { CELL as NAV_CELL } from './params.js';
 import { forgetGrid } from './nav.js';
 import {
   ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, HEIGHT_Y, LEVEL, MEN_POOL, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, RED, RICH, SHADOWS,
-  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, grassFor, sizeFor,
+  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Rival } from './rival.js';
 import { SCOUTS, Watch, postScouts } from './scouts.js';
@@ -74,8 +74,8 @@ export class WarScene extends Scene {
         ui: { volume: 0.8, pan: 0, maxVoices: 8 },
       },
     },
-    // A crowd of ten thousand in view is a lot for a small machine: it gives up some light before it gives up frames.
-    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', autoQuality: !BENCH, autoQualityMinFps: 45 },
+    // No autoQuality: at half the pixels the crops' stalks go, and the fields turn lighter as one zooms out.
+    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', autoQuality: false },
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
@@ -348,7 +348,7 @@ export class WarScene extends Scene {
         });
       }
     }
-    this.controls.view.zoom = this.controls.want.zoom = army > 3000 ? 0.62 : 0.85;
+    this.controls.view.zoom = this.controls.want.zoom = ZOOM || (army > 3000 ? 0.62 : 0.85);
     this.controls.look(middle + (this.head.side === BLUE ? -430 : 430), WORLD_H / 2);
   }
 

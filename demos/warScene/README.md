@@ -57,18 +57,19 @@ title opens the page again when what is picked does not fit. `?mode=bench&army=5
 more and more with nobody dying, looked at from near and from far, and a table of frames a second and ms of each thread.
 
 The first seconds of a battle on 2 cores of a cloud machine with no graphics card (`--no-draw`: the renderer's ms are its CPU
-work alone), 26 December 2026, ms a frame:
+work alone), 26 December 2026, ms a frame, with each soldier one picture (below):
 
 | Soldiers in all | Spatial (1 worker) | Logic (2 workers, each) | Pre-render | Renderer |
 |---|---|---|---|---|
-| 4 000 | 2.4 | 2.6, 2.8 | 1.2 | 12.6 |
-| 10 000 | 6.9 | 3.0, 5.1 | 1.9 | 20.2 |
-| 20 000 | 12.2 | 4.2, 7.6 | 2.2 | 23.7 |
-| 40 000 | 15.9 | 7.4, 14.4 | 3.2 | 32.7 |
-| 100 000 | 62 | 22, 38 | 7.9 | 28.9 |
-| 200 000 | 156 | 65, 90 | 12.4 | 30.9 |
+| 4 000 | 2.4 | 2.6, 2.8 | 1.0 | 10.3 |
+| 10 000 | 6.3 | 3.4, 4.8 | 1.9 | 15.9 |
+| 20 000 | 12.2 | 4.2, 7.6 | 1.8 | 14.8 |
+| 40 000 | 15.4 | 7.1, 12.3 | 3.8 | 19.5 |
+| 100 000 | 71 | 23, 35 | 6.9 | 15.5 |
+| 200 000 | 156 | 65, 90 | 12.3 | 10.4 |
 
-`?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953, full quality), the same day.
+`?mode=bench&army=50000` on the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1920 × 953), the same day, with the soldiers
+still in pieces.
 Near is a zoom of 1; far, the farthest the view goes:
 
 | Soldiers in all | Frames a second, near | far | Spatial (each of 2), near / far, ms | Logic (each of 3) | Renderer |
@@ -79,7 +80,11 @@ Near is a zoom of 1; far, the farthest the view goes:
 | 60 000 | 58 | 21 | 10.9 / 11.5 | 7.5 / 9.2 | 13.0 / 47.7 |
 | 100 000 | 56 | 20 | 15.7 / 19.0 | 10.1 / 14.1 | 14.3 / 50.3 |
 
-From near the crowd is no trouble; from far the renderer is what ends first, with every soldier's dozen of layers in view.
+From near the crowd is no trouble; from far the renderer was what ended first, with each soldier in its generator's pieces
+(head, chest, legs, gun: six to a dozen quads). Then `tools/flatten_lpc.py` made each frame one picture, and only the loose
+parts of a burst are apart. The renderer's own ms on
+the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pieces and 20.1 without; what is drawn, 279 000 and
+48 000; the sun's shadow map, 10.5 ms and 1.6.
 
 ## How the rest goes
 
@@ -94,7 +99,7 @@ From near the crowd is no trouble; from far the renderer is what ends first, wit
 ## The page's parameters
 
 `?mode=base` or `?mode=battle` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
-and as deep · `?side=red` · `?level=0` to `2` ·
+and as deep · `?zoom=0.4` · `?side=red` · `?level=0` to `2` ·
 `?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
 `?grass=26000` · `?shadows=0` · `?backend=webgpu`. They are read in `params.js`.
 
@@ -120,5 +125,5 @@ and as deep · `?side=red` · `?level=0` to `2` ·
 
 The APC is the owner's (Facundo Saiegh's), painted in two colours; the other turrets were drawn over it by a script. The people come from
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
-maps. The buildings, the gold and the title were drawn by Gemini. `sounds/` was made with a script. The farm, the crops, the
+maps and flattened by `tools/flatten_lpc.py`. The buildings, the gold and the title were drawn by Gemini. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.
