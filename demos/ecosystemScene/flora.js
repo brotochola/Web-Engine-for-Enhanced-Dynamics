@@ -26,6 +26,9 @@ export const PICTURES = FLORA.map(({ picture }) => [
   }),
 ]);
 
+/** The picture that says which species it is: grown, and with something on it if that is how it is known. */
+export const portrait = ({ picture }) => (STEMS.includes(picture) ? `${picture}With3` : `${picture}${STAGES - 1}`);
+
 /** From colour a to b. */
 export function blend(a, b, t) {
   const part = (shift) => {

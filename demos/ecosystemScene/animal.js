@@ -22,6 +22,7 @@ import { ANIMAL_GENES, Genomes, PLANT_GENES, apart, cross } from './genes.js';
 import { FLORA } from './herbarium.js';
 import { WORLD, walkable } from './land.js';
 import { NUMBERS, litter, rot } from './nutrients.js';
+import { Start } from './options.js';
 import { MAX_ANIMALS } from './params.js';
 import {
   Plant, PlantState, biteFruit, biteLeaves, bitten, digestible, fruitOf, fruitPoison, leavesOf, offers, outOfReach, seedOf,
@@ -216,6 +217,7 @@ export class Animal extends GameObject {
     /** Seconds, for what it does in them. */
     const h = s * quick;
     const warmer = Clock.warmer[0];
+    const living = R.living * Start.cost[0];
     for (let k = 0; k < count; k++) {
       const i = list[k];
       const x = X[i];
@@ -237,7 +239,7 @@ export class Animal extends GameObject {
       const chill = Math.max(0, R.mild - warmth) * (1 - S.coat[i]) * R.cold;
       const went = (Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]) / quick) * (card.flies ? R.flying : S.runs[i] === 1 ? R.running : 1);
       const asleep = card.sleeps === true && warmer < WINTER && hurt[i] === 0;
-      let left = energy[i] - (asleep ? ASLEEP : 1) * R.living * burns * S.expense[i] * (R.thrift + (1 - R.thrift) * share) * (1 + old * old * old) * (1 + chill) * years;
+      let left = energy[i] - (asleep ? ASLEEP : 1) * living * burns * S.expense[i] * (R.thrift + (1 - R.thrift) * share) * (1 + old * old * old) * (1 + chill) * years;
       left -= R.walking * burns * went * years;
       const mother = S.mother[i] < 0 ? -1 : nurse(i, burns, share, years);
       if (mother >= 0) left += milk;

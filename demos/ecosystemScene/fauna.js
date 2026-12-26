@@ -184,6 +184,9 @@ export const thrush = like(rabbit, {
 /** Their places here are what `species` is in the animals' columns: new ones go last. */
 export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush];
 
+/** The colour of a species, as it is with every gene in the middle. */
+export const typicalTint = ({ traits: { coatHue, coatStrong, coatLight } }) => colour(coatHue[0], coatStrong[0], Math.min(0.97, coatLight[0] + 0.06));
+
 /** What costs to keep. */
 const DEAR = ['speed', 'sprint', 'wind', 'sight', 'bite', 'digests', 'resists', 'coat'];
 

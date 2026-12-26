@@ -58,11 +58,13 @@ const FEATURE = 250;
 const COARSE = 4;
 
 /**
- * Writes a land of `side` cells a side into `cells`; the same seed makes the same land. The wide noise is read on a coarse
- * grid (a sixteenth of the cells) and only its last octave on every cell.
+ * Writes a land of `side` cells a side into `cells`; the same seed makes the same land. `water` is how much higher the sea is,
+ * `continents` how big the pieces of land are, `warmth` and `rain` how much more of each there is all over, and `heights` how high
+ * the ranges are (options.js). The wide noise is read on a coarse grid (a sixteenth of the cells) and only its last octave on
+ * every cell.
  */
-export function makeLand(cells, side, seed = SEED) {
-  const wide = coarseNoise(side, seed);
+export function makeLand(cells, side, seed = SEED, { water = 0, continents = 1, warmth = 0, rain: rains = 0, heights = 1 } = {}) {
+  const wide = coarseNoise(side, seed, FEATURE * continents);
   const { points, ground, crest, wet, warm, patch } = wide;
   const fine = new Noise2D(seed * 5 + 1);
   const grain = 32 / FEATURE;
@@ -80,16 +82,16 @@ export function makeLand(cells, side, seed = SEED) {
 
       // The sea closes the world on every side.
       const edge = Math.min(c, r, side - 1 - c, side - 1 - r) / (side * 0.09);
-      const rise = at(ground) + fine.sample(c * grain, r * grain) * 0.033 - 1.5 * (1 - smooth(0, 1, edge));
+      const rise = at(ground) - water + fine.sample(c * grain, r * grain) * 0.033 - 1.5 * (1 - smooth(0, 1, edge));
       // Ranges stand along the lines where their noise crosses 0, inland only.
       const ridge = at(crest);
-      const peaks = ridge > 0 ? ridge * ridge * smooth(0.1, 0.38, rise) * 0.6 : 0;
+      const peaks = ridge > 0 ? ridge * ridge * smooth(0.1, 0.38, rise) * 0.6 * heights : 0;
       const lift = rise < 0 ? rise * 0.9 : rise * 0.34 + peaks;
       const height = Math.round(Math.min(255, Math.max(0, SEA + lift * 175)));
 
       const up = clamp01((height - SEA) / (255 - SEA));
-      const heat = clamp01(0.92 - Math.abs(r / side - 0.5) * 1.25 + at(warm) - up * 0.55);
-      const rain = clamp01(0.5 + at(wet) + (1 - smooth(0, 0.12, up)) * 0.12);
+      const heat = clamp01(0.92 + warmth - Math.abs(r / side - 0.5) * 1.25 + at(warm) - up * 0.55);
+      const rain = clamp01(0.5 + rains + at(wet) + (1 - smooth(0, 0.12, up)) * 0.12);
       let fertile = 0;
       if (height >= SEA + 2 && height < ROCK) {
         // Height and bare sand take it away. Rain and warmth only help: which climate is good is each plant's own affair.
@@ -107,7 +109,7 @@ export function makeLand(cells, side, seed = SEED) {
 }
 
 /** The wide noise on the coarse grid, a point past the land's edge on the far sides. */
-function coarseNoise(side, seed) {
+function coarseNoise(side, seed, feature) {
   const shape = new Noise2D(seed * 5 + 1);
   const bend = new Noise2D(seed * 5 + 2);
   const range = new Noise2D(seed * 5 + 3);
@@ -117,9 +119,9 @@ function coarseNoise(side, seed) {
   const field = () => new Float32Array(points * points);
   const wide = { points, ground: field(), crest: field(), wet: field(), warm: field(), patch: field() };
   for (let r = 0, p = 0; r < points; r++) {
-    const v = (r * COARSE) / FEATURE;
+    const v = (r * COARSE) / feature;
     for (let c = 0; c < points; c++, p++) {
-      const u = (c * COARSE) / FEATURE;
+      const u = (c * COARSE) / feature;
       // The coasts wind: the noise is read at a place bent by more noise.
       const bu = u + bend.fbm(u * 1.7, v * 1.7, 3) * 0.35;
       const bv = v + bend.fbm(u * 1.7 + 41.3, v * 1.7 + 17.9, 3) * 0.35;
