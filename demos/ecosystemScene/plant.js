@@ -423,6 +423,12 @@ export function seedOf(i, out) {
   return mutate(cross(Genomes.plants, mother, Genomes.plants, kin ? father : mother, out), Clock.mutation[0], rng);
 }
 
+// What animals ask of the cards of the plants they see, thousands of times a frame: by species, in plain numbers.
+const TALL = Uint8Array.from(FLORA, ({ tall }) => (tall === true ? 1 : 0));
+const TOUGH = Float32Array.from(FLORA, ({ tough }) => tough);
+const FRUITS = Uint8Array.from(FLORA, ({ bears }) => (bears === 'fruit' ? 1 : 0));
+const TOXIC = Float32Array.from(FLORA, ({ toxic = R.tastes }) => toxic);
+
 /** The energy (rules.js) in the leaves of a plant like j, full grown: what it took to grow them. */
 export const leavesOf = (j) => (Math.min(PlantState.adult[j], 0.45) / 2.33) * PlantState.size[j] * 1000;
 /** And in one of its fruits, ripe. */
@@ -430,18 +436,18 @@ export const fruitOf = (j) => R.fruit * PlantState.fruitSize[j] * (0.5 + R.sweet
 
 /** The share of plant j's full size that no one who eats like that can take: of a grown tree, all; or all but its lowest leaves. */
 export function outOfReach(j, { reaches = false }) {
-  if (PlantState.life[j] < 0.3 || FLORA[PlantState.species[j]].tall !== true) return 0;
+  if (PlantState.life[j] < 0.3 || TALL[PlantState.species[j]] === 0) return 0;
   return reaches ? 0.7 : 1;
 }
 /** How much of the good of its leaves gets to one with a gut like that: some are for few. */
-export const digestible = (j, { fibre = 0 }) => 1 - FLORA[PlantState.species[j]].tough * (1 - fibre);
+export const digestible = (j, { fibre = 0 }) => 1 - TOUGH[PlantState.species[j]] * (1 - fibre);
 /** Whether it has a ripe fruit for the taking, or for who eats `seeds`, a head of them. */
 export function offers(j, { seeds = false }) {
   const { species, hangs, taken, ripe, dies } = PlantState;
-  return hangs[j] > taken[j] && ripe[j] >= 1 && dies[j] === 0 && (seeds || FLORA[species[j]].bears === 'fruit');
+  return hangs[j] > taken[j] && ripe[j] >= 1 && dies[j] === 0 && (seeds || FRUITS[species[j]] === 1);
 }
 /** 0 to 1: the poison in its fruit. */
-export const fruitPoison = (j) => PlantState.poison[j] * (FLORA[PlantState.species[j]].toxic ?? R.tastes);
+export const fruitPoison = (j) => PlantState.poison[j] * TOXIC[PlantState.species[j]];
 
 /** What the last bite took of nitrogen, phosphorus and potassium: they go on in who bit. */
 export const bitten = new Float32Array(3);

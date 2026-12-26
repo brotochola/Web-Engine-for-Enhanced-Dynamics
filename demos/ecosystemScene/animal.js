@@ -192,6 +192,13 @@ function onLand(x, y) {
   return plot >= 0 && !freshAt(plot);
 }
 
+// What is asked of the cards of all those around, thousands of times a frame: by species, in plain numbers.
+const flags = (key) => Uint8Array.from(FAUNA, (card) => (card[key] === true ? 1 : 0));
+const HUNTS = flags('hunts');
+const FLIES = flags('flies');
+const GUARDS = flags('guards');
+const WEIGHS = Float32Array.from(FAUNA, ({ traits }) => traits.weight[0]);
+
 const far2 = (dx, dy) => dx * dx + dy * dy;
 
 export class Animal extends GameObject {
@@ -604,14 +611,14 @@ function lookRound(i, x, y, rows, row, end, card) {
     } else if (dead[j] === 1) {
       if (hungry && meat && flesh[j] > 3) feeds = flesh[j] * 1.3;
     } else {
-      const other = FAUNA[species[j]];
-      if (other.hunts === true && d2 < fears * S.shows[j] && kg[j] > kg[i] * 0.6 && does[j] !== SLEEPS) {
+      const theirs = species[j];
+      if (HUNTS[theirs] === 1 && d2 < fears * S.shows[j] && kg[j] > kg[i] * 0.6 && does[j] !== SLEEPS) {
         seen.awayX -= dx / (d2 + 1);
         seen.awayY -= dy / (d2 + 1);
       }
-      const aloft = other.flies === true && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
+      const aloft = FLIES[theirs] === 1 && vx[j] * vx[j] + vy[j] * vy[j] > MOVES * MOVES;
       // Those who hunt leave each other alone, alive. And one with none of its own round it lies low.
-      if (hungry && hunts && other.hunts !== true && d2 < sees * S.shows[j] * Math.min(1, HIDES * (1 + S.pack[j])) && stands(j) < dares && !aloft) feeds = R.flesh * kg[j] * known(i, j);
+      if (hungry && hunts && HUNTS[theirs] === 0 && d2 < sees * S.shows[j] * Math.min(1, HIDES * (1 + S.pack[j])) && stands(j) < dares && !aloft) feeds = R.flesh * kg[j] * known(i, j);
     }
     if (feeds <= 0) continue;
     // What it chose before is worth more, and much more if it runs: it does not waver. And each has its own whims, so a group that sees the same
@@ -636,8 +643,8 @@ const most = (i) => AnimalState.kg[i] * (0.5 + AnimalState.bold[i]) * (1 + HELPS
  */
 function stands(j) {
   const { kg, pack, social, species } = AnimalState;
-  const { guards, traits } = FAUNA[species[j]];
-  return guards === true ? kg[j] + traits.weight[0] * HELPS * Math.min(PACK, pack[j]) * social[j] : kg[j];
+  const theirs = species[j];
+  return GUARDS[theirs] === 1 ? kg[j] + WEIGHS[theirs] * HELPS * Math.min(PACK, pack[j]) * social[j] : kg[j];
 }
 /** How much more it goes for those it knows how to hunt, and less for those that are a mouthful: they are for the small hunters. */
 function known(i, j) {
@@ -645,11 +652,14 @@ function known(i, j) {
   return (knows[i] === species[j] + 1 ? 1.6 : 0.6) * (kg[j] < kg[i] * 0.28 ? 0.3 : 1);
 }
 
+/** How far apart two genomes may be and still breed: farther where they change more, or no family would be of one kind. */
+export const breedsWithin = () => GENE_RULES.apart * Math.max(0.6 + 2 * Clock.mutation[0], 0.4 + 0.6 * Start.variety[0]);
+
 /** Whether j is a mate for i: of its species, looking for one as well, and not too far from it in their genes. */
 function suitsMe(i, j) {
   const { species, wants, dead } = AnimalState;
   if (j === i || species[j] !== species[i] || wants[j] !== 1 || dead[j] === 1) return false;
-  return apart(Genomes.animals, genesOf(i), Genomes.animals, genesOf(j), ANIMAL_GENES) < GENE_RULES.apart * Math.max(0.6 + 2 * Clock.mutation[0], 0.4 + 0.6 * Start.variety[0]);
+  return apart(Genomes.animals, genesOf(i), Genomes.animals, genesOf(j), ANIMAL_GENES) < breedsWithin();
 }
 
 /** 0.65 to 1.35, always the same for these two. */
@@ -916,7 +926,7 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can) {
   const { x: X, y: Y, active } = Transform;
   const plants = Plant.startIndex;
   const plantsEnd = Plant.endIndex;
-  const { flies } = FAUNA[species[i]];
+  const flies = FLIES[species[i]];
   const mine = radius[i] + GAP;
   const toX = x + wx;
   const toY = y + wy;
@@ -926,7 +936,7 @@ function keepApart(i, x, y, wx, wy, s, rows, row, end, dry, can) {
     const j = rows[row + n];
     if ((j >= plants && j < plantsEnd) || active[j] === 0 || dead[j] === 1) continue;
     // Who flies is over the rest.
-    if (FAUNA[species[j]].flies !== flies) continue;
+    if (FLIES[species[j]] !== flies) continue;
     const near = mine + radius[j];
     let dx = x - X[j];
     let dy = y - Y[j];
