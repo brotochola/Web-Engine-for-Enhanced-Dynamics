@@ -2,15 +2,20 @@
  * LW-3 (LIGHTING_WORKER_PLAN.md, "The light slots"): which of the two light slots the writer fills and which one the
  * reader takes, through one int32 state word in shared memory.
  *
- * The word: bit 0 the newest complete slot; bit 1 slot 0 held by the reader, bit 2 slot 1 held; bits 3 and up the number
- * of the last publish (0: nothing published yet; it wraps past 0 to 1, and a reader only compares it for change).
+ * The word: bit 0 the newest complete slot; bit 1 slot 0 held by the reader, bit 2 slot 1 held; bit 3 the other slot
+ * written into since it was the newest; bits 4 and up the number of the last publish (0: nothing published yet; it wraps
+ * past 0 to 1, and a reader only compares it for change).
  *
- * - The writer fills the slot that is not the newest (lightSlotToWrite), then makes it the newest (lightSlotPublish). A
- *   slot the reader still holds is not written: lightSlotToWrite gives -1 and the writer packs nothing that step (it
- *   counts it). Only the writer's publish changes the newest slot, so while the writer fills a slot no reader can take it.
+ * - The writer fills the slot that is not the newest (lightSlotToWrite, which marks it written), then makes it the newest
+ *   (lightSlotPublish, which clears the mark). A slot the reader still holds is not written: lightSlotToWrite gives -1 and
+ *   the writer packs nothing that step (it counts it). Only the writer's publish changes the newest slot, so while the
+ *   writer fills a slot no reader can take it. A write given up (a torn pack) leaves the mark until the next publish: the
+ *   slot's rows are no pack's.
  * - The reader takes the newest slot (lightSlotAcquire), reads it, and gives it back (lightSlotRelease) before it takes
  *   one again. The take is a compare-exchange: a publish between the reader's load and its mark makes it take the new
  *   newest instead.
+ * - N-726: when the newest is too new for the reader, it takes the publish before it (lightSlotAcquireBefore), which the
+ *   other slot holds until the writer marks it written.
  *
  * One writer and one reader. The plan's margin makes them meet only when the reader runs a whole period late.
  *
@@ -132,8 +137,10 @@ export const LIGHT_STATE_WORDS = 16;
 export const LIGHT_SLOT_NEWEST = 1;
 /** Slot 0's held bit; slot 1's is the next one up (LIGHT_SLOT_HELD_0 << slot). */
 export const LIGHT_SLOT_HELD_0 = 2;
+/** The slot that is not the newest was written into since it was: its rows are no pack's until the next publish. */
+export const LIGHT_SLOT_WRITTEN = 8;
 /** Where the publish number starts. */
-export const LIGHT_SLOT_SERIAL_SHIFT = 3;
+export const LIGHT_SLOT_SERIAL_SHIFT = 4;
 const SERIAL_ONE = 1 << LIGHT_SLOT_SERIAL_SHIFT;
 
 /** The slot a taken state word names (lightSlotAcquire's result). */
@@ -146,11 +153,18 @@ export function lightSlotSerial(state) {
   return state >>> LIGHT_SLOT_SERIAL_SHIFT;
 }
 
-/** The writer's slot for its next pack (the one that is not the newest), or -1 while the reader holds it. */
+/**
+ * The writer's slot for its next pack (the one that is not the newest), marked written (LIGHT_SLOT_WRITTEN) so no reader
+ * takes it for the publish it held, or -1 while the reader holds it.
+ */
 export function lightSlotToWrite(state, at) {
-  const s = Atomics.load(state, at);
-  const slot = (s & LIGHT_SLOT_NEWEST) ^ 1;
-  return (s & (LIGHT_SLOT_HELD_0 << slot)) !== 0 ? -1 : slot;
+  for (;;) {
+    const s = Atomics.load(state, at);
+    const slot = (s & LIGHT_SLOT_NEWEST) ^ 1;
+    if ((s & (LIGHT_SLOT_HELD_0 << slot)) !== 0) return -1;
+    if ((s & LIGHT_SLOT_WRITTEN) !== 0) return slot;
+    if (Atomics.compareExchange(state, at, s, s | LIGHT_SLOT_WRITTEN) === s) return slot;
+  }
 }
 
 /** Makes `slot` (filled since lightSlotToWrite named it) the newest; returns the word it stored. */
@@ -162,11 +176,11 @@ export function lightSlotPublish(state, at, slot) {
   }
 }
 
-/** The word after publishing `slot` over `s`: the number one up (past 0 on a wrap), the held bits kept. */
+/** The word after publishing `slot` over `s`: the number one up (past 0 on a wrap), the held bits kept, none written. */
 export function lightSlotPublished(s, slot) {
   let next = (s + SERIAL_ONE) | 0;
   if ((next >>> LIGHT_SLOT_SERIAL_SHIFT) === 0) next = (next + SERIAL_ONE) | 0;
-  return (next & ~LIGHT_SLOT_NEWEST) | (slot & LIGHT_SLOT_NEWEST);
+  return (next & ~(LIGHT_SLOT_NEWEST | LIGHT_SLOT_WRITTEN)) | (slot & LIGHT_SLOT_NEWEST);
 }
 
 /**
@@ -189,6 +203,20 @@ export function lightSlotTryAcquire(state, at, seen) {
   if ((seen >>> LIGHT_SLOT_SERIAL_SHIFT) === 0) return 0;
   const next = seen | (LIGHT_SLOT_HELD_0 << (seen & LIGHT_SLOT_NEWEST));
   return Atomics.compareExchange(state, at, seen, next) === seen ? next : -1;
+}
+
+/**
+ * N-726: the reader takes the publish before the newest and holds it, instead of the newest (given back first). Returns
+ * its word (lightSlotOf: the slot, lightSlotSerial: its publish, one under the newest's), or 0 when there is none: a
+ * single publish so far (or the number just wrapped), or the writer wrote into its slot since.
+ */
+export function lightSlotAcquireBefore(state, at) {
+  for (;;) {
+    const s = Atomics.load(state, at);
+    if ((s >>> LIGHT_SLOT_SERIAL_SHIFT) < 2 || (s & LIGHT_SLOT_WRITTEN) !== 0) return 0;
+    const next = s | (LIGHT_SLOT_HELD_0 << ((s & LIGHT_SLOT_NEWEST) ^ 1));
+    if (Atomics.compareExchange(state, at, s, next) === s) return ((next - SERIAL_ONE) | 0) ^ LIGHT_SLOT_NEWEST;
+  }
 }
 
 /** The reader gives back the slot it took. */

@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 26 December 2026 — A Shadow Belongs to Whoever Casts It
+
+**What was wrong.** On a machine whose GPU could not keep up, people walked away and their shadows stayed on the floor.
+It showed in the war demo, drawn in software: the shadow maps were drawn in the first frames and then never again. Fast
+machines never showed it, and the engine is written on one.
+
+**Why.** The lighting worker prepares the shadows one frame ahead, and there is a good rule: never draw shadows newer
+than the sprites on the screen. A slow renderer always found a pack one frame too new, refused it, and said "next frame".
+The next frame found the same. The pack it needed, the one before, was sitting in the other slot all along; the lighting
+worker's plan had said to look there, and the code had kept only half of the sentence.
+
+**Now it looks in the other slot (N-726, the light slot before the newest).** One bit tells the renderer whether that
+slot is being written over. The rule itself did not move.
+
+**What the measuring found.** The first account said it only happened with the light computed every frame. Not so: at
+`updateInterval: 2`, which Predator and the barrio use, a camera jump could start it too, and it lasted as long as the
+renderer was behind. That has its own test now. On the owner's PC, Predator filled with shadows on the Radeon skipped the
+maps on about half of its frames. Now it draws them all, and pays for it: 38 → 35 frames a second. On the GTX 1650,
+which holds 60, nothing changed.
+
+**What to remember.** Some of the old speed on slow GPUs was shadows nobody drew. A comparison with v0.24.0 on one of
+them will read slower, and that is not a regression.
+
 ## Friday 25 December 2026 (night) — Everybody Alive, Sitting Together
 
 **The want.** To know where pre-render's 6 ms went in the ecosystem demo. Most of that loop is already WebAssembly SIMD,

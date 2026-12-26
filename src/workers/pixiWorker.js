@@ -81,7 +81,7 @@ import {
 } from '../render/gpuQueueLayout.js';
 import {
   LIGHT_HDR_FRAME, LIGHT_STATE_WORDS, createLightSlotViews, emptyLightSlotViews, keepLightSlot, keptLightSlotViews,
-  lightSlotAcquire, lightSlotOf, lightSlotRelease, lightSlotSerial,
+  lightSlotAcquire, lightSlotAcquireBefore, lightSlotOf, lightSlotRelease, lightSlotSerial,
 } from '../render/lightSlots.js';
 import { VisibleLights } from '../render/visibleLights.js';
 import { stashResizeWhileHidden, takePendingResize } from '../util/utils.js';
@@ -1780,25 +1780,47 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * LW-6: the light frame this frame draws: the newest light slot the lighting worker published, held (lightSlotAcquire)
-   * so the worker writes the other one, until _giveLightSlotBack (LW-7: as soon as the reads are done; never held across
-   * frames). The rows' age is the queue frame drawn minus the one the slot was made from. The empty slot before the first
-   * publish.
+   * LW-6: the light frame this frame draws: the newest light slot the lighting worker published whose rows are no newer
+   * than queue frame `newest` (the order rule), held (lightSlotAcquire) so the worker writes the other one, until
+   * _giveLightSlotBack (LW-7: as soon as the reads are done; never held across frames). The rows' age is the queue frame
+   * drawn minus the one the slot was made from. The empty slot before the first publish.
+   *
+   * N-726: a renderer slower than pre-render has a queue frame more published than the one it draws, at every frame
+   * (pre-render's backpressure stops there), and the lighting worker has packed it: the newest slot is always one too new.
+   * The one before it holds the rows of the frame drawn. Without it the maps stood for as long as the renderer was slower.
+   * @param {number} newest
+   * @returns {boolean} false when both are newer, or the one before is being written: nothing is held, the maps stand
    */
-  _takeLightSlot() {
+  _takeLightSlot(newest) {
     if (this._lightTaken !== 0) this._giveLightSlotBack();
-    const taken = lightSlotAcquire(this._lightState, 0);
-    this._lightTaken = taken;
+    const state = this._lightState;
+    let taken = lightSlotAcquire(state, 0);
     if (taken === 0) {
       this._lightRead = this._lightEmpty;
       this._lightRowsFrame = 0;
       this._lightRowsAge = 0;
-      return;
+      return true;
     }
-    const read = this._lightSlotViews[lightSlotOf(taken)];
+    let read = this._lightSlotViews[lightSlotOf(taken)];
+    if (read.header[LIGHT_HDR_FRAME] > newest) {
+      lightSlotRelease(state, 0, lightSlotOf(taken));
+      taken = lightSlotAcquireBefore(state, 0);
+      read = this._lightSlotViews[lightSlotOf(taken)];
+      // The worker published once more in between: the one before is the one just refused.
+      if (taken !== 0 && read.header[LIGHT_HDR_FRAME] > newest) {
+        lightSlotRelease(state, 0, lightSlotOf(taken));
+        taken = 0;
+      }
+      if (taken === 0) {
+        this._lightRowsFrame = 0;
+        return false;
+      }
+    }
+    this._lightTaken = taken;
     this._lightRead = read;
     this._lightRowsFrame = read.header[LIGHT_HDR_FRAME];
     this._lightRowsAge = this.lastReadFrame - this._lightRowsFrame;
+    return true;
   }
 
   /**
@@ -1845,8 +1867,7 @@ class PixiRenderer extends AbstractWorker {
       } else {
         // The casted-shadows layer hidden: the late part clears the maps (shadowMaps.update), as before.
         if (!this.shadowMaps.drawsEarly()) return;
-        this._takeLightSlot();
-        const fresh = lightSlotSerial(this._lightTaken) !== this._lightMapsSerial;
+        const fresh = this._takeLightSlot(this.lastReadFrame + 1) && lightSlotSerial(this._lightTaken) !== this._lightMapsSerial;
         if (!fresh || !tick.takeMapsEarly(this._lightRowsFrame, this.lastReadFrame)) {
           this._giveLightSlotBack();
           return;
@@ -2421,16 +2442,14 @@ class PixiRenderer extends AbstractWorker {
         let mapsLate = tick.drawMaps && tick.drawMapsLate;
         const again = mapsLate && tick.drawMapsAgain;
         if (mapsLate && !again) {
-          this._takeLightSlot();
-          if (this._lightRowsFrame > this.lastReadFrame) {
+          if (this._takeLightSlot(this.lastReadFrame)) {
+            this._lightMapsSerial = lightSlotSerial(this._lightTaken);
+          } else {
             // The order rule: rows made from a queue frame newer than this one (the lighting worker packed the next while
-            // this frame ran) are not drawn with its sprites: the maps it has stand, and the next frame draws both.
-            this._giveLightSlotBack();
-            this._lightRowsFrame = 0;
+            // this frame ran) are not drawn with its sprites, and the ones before them are being written over: the maps it
+            // has stand, and the next frame draws both.
             mapsLate = false;
             tick.forceNext();
-          } else {
-            this._lightMapsSerial = lightSlotSerial(this._lightTaken);
           }
         }
         // LW-8: the maps drawn from rows older than the two frames the lighting worker runs behind.

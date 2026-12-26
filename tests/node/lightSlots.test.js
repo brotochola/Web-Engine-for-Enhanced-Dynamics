@@ -1,11 +1,11 @@
 // LW-3: the light slots' state word (src/render/lightSlots.js). Every interleaving of the writer's and the reader's
 // steps, the one race inside a take, the number's wrap, and two real threads at it. LW-7: the reader's copy of a slot
-// it gave back (keepLightSlot).
+// it gave back (keepLightSlot). N-726: the reader's take of the publish before the newest (lightSlotAcquireBefore).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import {
-  LIGHT_SLOT_HELD_0, LIGHT_SLOT_SERIAL_SHIFT, lightSlotAcquire, lightSlotOf, lightSlotPublish, lightSlotPublished,
+  LIGHT_SLOT_HELD_0, LIGHT_SLOT_SERIAL_SHIFT, lightSlotAcquire, lightSlotAcquireBefore, lightSlotOf, lightSlotPublish, lightSlotPublished,
   lightSlotRelease, lightSlotSerial, lightSlotToWrite, lightSlotTryAcquire,
   computeLightSlotBytes, createLightSlotViews, LIGHT_CAMERA_DOUBLES, LIGHT_HEADER_INTS, LIGHT_HDR_STAMP_LIGHTS,
   emptyLightSlotViews, keepLightSlot, keptLightSlotViews,
@@ -23,7 +23,7 @@ function makeWorld() {
     state: new Int32Array(1),
     slots: [0, 0],
     writer: { step: 'toWrite', slot: -1, cycles: 0, skips: 0 },
-    reader: { step: 'acquire', taken: 0, cycles: 0, reads: [] },
+    reader: { step: 'acquire', taken: 0, before: false, cycles: 0, reads: [], older: 0 },
   };
 }
 
@@ -91,15 +91,41 @@ function readerStep(w) {
     const slot = lightSlotOf(rd.taken);
     assert.notEqual(w.slots[slot], 'writing', 'the reader never reads a slot being written');
     assert.equal(w.slots[slot], lightSlotSerial(rd.taken), 'it reads the rows of the publish it took');
-    rd.reads.push(lightSlotSerial(rd.taken));
+    if (rd.before) rd.older++;
+    else rd.reads.push(lightSlotSerial(rd.taken));
     rd.step = 'release';
+    return;
+  }
+  if (rd.step === 'before') {
+    const seen = Atomics.load(w.state, 0);
+    const taken = lightSlotAcquireBefore(w.state, 0);
+    rd.taken = taken;
+    if (taken === 0) {
+      assert.ok(lightSlotSerial(seen) < 2 || (w.writer.step !== 'toWrite'), 'none before the second publish, or its slot is being written');
+      rd.step = 'acquire';
+      rd.cycles++;
+      return;
+    }
+    assert.equal(lightSlotOf(taken), (seen & 1) ^ 1, 'the other slot');
+    assert.equal(lightSlotSerial(taken), lightSlotSerial(seen) - 1, 'the publish before the newest');
+    rd.before = true;
+    rd.step = 'read';
     return;
   }
   lightSlotRelease(w.state, 0, lightSlotOf(rd.taken));
   assert.equal(Atomics.load(w.state, 0) & (LIGHT_SLOT_HELD_0 * 3), 0, 'nothing held after the release');
   rd.taken = 0;
+  rd.before = false;
   rd.step = 'acquire';
   rd.cycles++;
+}
+
+/** The reader's other step with the newest slot in hand: too new for it, given back, the one before it next. */
+function readerRefuses(w) {
+  const rd = w.reader;
+  lightSlotRelease(w.state, 0, lightSlotOf(rd.taken));
+  rd.taken = 0;
+  rd.step = 'before';
 }
 
 test('every interleaving of three writer cycles and three reader cycles keeps the reader off the slot being written', () => {
@@ -108,6 +134,7 @@ test('every interleaving of three writer cycles and three reader cycles keeps th
   let leaves = 0;
   let skips = 0;
   let readsSeen = 0;
+  let olderSeen = 0;
   const explore = (w) => {
     const writerDone = w.writer.cycles >= WRITES;
     const readerDone = w.reader.cycles >= READS;
@@ -115,6 +142,7 @@ test('every interleaving of three writer cycles and three reader cycles keeps th
       leaves++;
       skips += w.writer.skips;
       readsSeen += w.reader.reads.length;
+      olderSeen += w.reader.older;
       // The publishes a reader sees only go up.
       for (let i = 1; i < w.reader.reads.length; i++) assert.ok(w.reader.reads[i] >= w.reader.reads[i - 1]);
       return;
@@ -128,12 +156,18 @@ test('every interleaving of three writer cycles and three reader cycles keeps th
       const next = cloneWorld(w);
       readerStep(next);
       explore(next);
+      if (w.reader.step === 'read' && !w.reader.before) {
+        const refuses = cloneWorld(w);
+        readerRefuses(refuses);
+        explore(refuses);
+      }
     }
   };
   explore(makeWorld());
   assert.ok(leaves > 1000, `the search walked ${leaves} interleavings`);
   assert.ok(skips > 0, 'some interleavings make the writer skip a held slot');
   assert.ok(readsSeen > 0, 'and some read');
+  assert.ok(olderSeen > 0, 'some the publish before the newest');
 });
 
 test('a publish between the reader\'s load and its mark makes the take fail, and the next take gets the new slot', () => {
@@ -164,9 +198,33 @@ test('a slot the reader holds makes the writer skip until it is given back; the 
   assert.equal(lightSlotToWrite(state, 0), first, 'free once given back');
 });
 
+test('N-726: the publish before the newest is taken until its slot is written, a write given up included', () => {
+  const state = new Int32Array(1);
+  assert.equal(lightSlotAcquireBefore(state, 0), 0, 'nothing published');
+  const first = lightSlotToWrite(state, 0);
+  lightSlotPublish(state, 0, first);
+  assert.equal(lightSlotAcquireBefore(state, 0), 0, 'nothing before the first publish');
+  const second = lightSlotToWrite(state, 0);
+  lightSlotPublish(state, 0, second);
+  const taken = lightSlotAcquireBefore(state, 0);
+  assert.equal(lightSlotOf(taken), first);
+  assert.equal(lightSlotSerial(taken), 1);
+  assert.equal(lightSlotToWrite(state, 0), -1, 'held: the writer skips it');
+  lightSlotRelease(state, 0, lightSlotOf(taken));
+  // The writer takes it and gives the write up (a torn pack): its rows are half of each.
+  assert.equal(lightSlotToWrite(state, 0), first);
+  assert.equal(lightSlotAcquireBefore(state, 0), 0, 'being written');
+  assert.equal(lightSlotOf(lightSlotAcquire(state, 0)), second, 'the newest is still taken');
+  lightSlotRelease(state, 0, second);
+  assert.equal(lightSlotToWrite(state, 0), first, 'the same slot again');
+  lightSlotPublish(state, 0, first);
+  assert.equal(lightSlotOf(lightSlotAcquireBefore(state, 0)), second, 'whole again from the next publish on');
+});
+
 test('the publish number wraps past 0 to 1, keeping the held bits', () => {
-  const top = ((0x1fffffff << LIGHT_SLOT_SERIAL_SHIFT) | (LIGHT_SLOT_HELD_0 << 1) | 1) | 0;
-  assert.equal(lightSlotSerial(top), 0x1fffffff);
+  const most = -1 >>> LIGHT_SLOT_SERIAL_SHIFT;
+  const top = ((most << LIGHT_SLOT_SERIAL_SHIFT) | (LIGHT_SLOT_HELD_0 << 1) | 1) | 0;
+  assert.equal(lightSlotSerial(top), most);
   const next = lightSlotPublished(top, 0);
   assert.equal(lightSlotSerial(next), 1, 'never 0 again: 0 means nothing published');
   assert.equal(lightSlotOf(next), 0);
@@ -201,9 +259,10 @@ test('two threads: the reader never sees a slot torn by the writer', async () =>
     const { workerData, parentPort } = require('node:worker_threads');
     import(workerData.url).then((L) => {
       const a = new Int32Array(workerData.sab);
-      for (;;) {
+      for (let k = 0; ; k++) {
         const done = Atomics.load(a, 4) !== 0;
-        const taken = L.lightSlotAcquire(a, 0);
+        // One take in two, the publish before the newest (none while the writer writes over it).
+        const taken = (k & 1) === 0 || done ? L.lightSlotAcquire(a, 0) : L.lightSlotAcquireBefore(a, 0);
         if (taken === 0) continue;
         const serial = L.lightSlotSerial(taken);
         const base = workerData.head + L.lightSlotOf(taken) * workerData.words;
