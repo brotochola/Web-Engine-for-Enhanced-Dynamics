@@ -14,7 +14,8 @@ import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
 
 const {
-  Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, ParticleEmitter, SoundManager, SpriteRenderer, Transform, rng,
+  Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, ParticleEmitter, SoundManager, SpriteRenderer, Sun,
+  Transform, rng,
 } = WEED;
 
 const TAU = Math.PI * 2;
@@ -76,7 +77,7 @@ export class Turret extends GameObject {
 }
 
 export class Vehicle extends GameObject {
-  static components = [Collider, DirectionalSprite, Unit, Wheels];
+  static components = [Collider, DirectionalSprite, LightEmitter, Unit, Wheels];
 
   static onSpawned(i, { side = BLUE, vehicle = 0, goalX = NaN, goalY = NaN, order = ORDER.GUARD, facing = 0, health = 1 } = {}) {
     const is = VEHICLES[vehicle];
@@ -105,6 +106,17 @@ export class Vehicle extends GameObject {
     Collider.setRadius(i, HULL_RADIUS * is.size);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, steelLayer(side));
+    // Its headlights, by night.
+    LightEmitter.color[i] = 0xffe2b0;
+    LightEmitter.radius[i] = 330;
+    LightEmitter.elevation[i] = 26;
+    LightEmitter.castShadows[i] = 0;
+    LightEmitter.setConeAngle(i, 1.15);
+    LightEmitter.setConeSoftness(i, 0.7);
+    LightEmitter.setTilt(i, 0.16);
+    LightEmitter.setDirection(i, facing);
+    LightEmitter.brightness[i] = 0;
+    LightEmitter.active[i] = 1;
     const turret = Turret.spawn({ parent: i, localX: 0, localY: 1, sheet: `turret_${is.turret}_${SIDE_NAMES[side]}`, size: is.size, facing });
     Wheels.turret[i] = turret ? turret.index : -1;
     War.seats.store(0, i - Vehicle.startIndex);
@@ -153,6 +165,14 @@ ROLL.vehicles = Vehicle;
 /** How many are inside. */
 export const seated = (i) => War.seats.load(i - Vehicle.startIndex);
 
+/** On by night, each at its own hour, where it is seen. */
+function headlights(i, x, y) {
+  const on = Sun.nightFactor > 0.25 + (i % 8) * 0.04 && watched(x, y, 200);
+  if (on === LightEmitter.brightness[i] > 0) return;
+  LightEmitter.brightness[i] = on ? 3.4 : 0;
+  if (on) LightEmitter.setDirection(i, Wheels.heading[i]);
+}
+
 function think(i) {
   const x = Transform.x[i];
   const y = Transform.y[i];
@@ -160,6 +180,7 @@ function think(i) {
   mark(side, x, y);
   veil(i, side, x, y);
   Wheels.wet[i] = wetAt(x, y) > 0 ? 1 : 0;
+  headlights(i, x, y);
   if (Wheels.wet[i] === 1 && Wheels.speed[i] > 8 && watched(x, y)) ParticleEmitter.emitPreset(SPLASH, x, y, 0, 5);
   if (Wheels.turret[i] >= 0) veil(Wheels.turret[i], side, x, y);
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
@@ -274,6 +295,7 @@ function drive(i, s) {
     // It brakes for a sharp turn.
     wants = is.speed * (Wheels.wet[i] === 1 ? 0.68 : 1) * Math.max(0.12, Math.cos(Math.min(Math.abs(off), 1.5)));
     DirectionalSprite.setFacing(i, heading);
+    if (LightEmitter.brightness[i] > 0) LightEmitter.setDirection(i, heading);
   }
   const speed = Wheels.speed[i] + (wants - Wheels.speed[i]) * Math.min(1, (wants > Wheels.speed[i] ? 2.6 : 7) * s);
   Wheels.speed[i] = speed;
@@ -433,6 +455,7 @@ function wreck(i) {
   const side = Unit.side[i];
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   Unit.alive[i] = 0;
+  LightEmitter.brightness[i] = 0;
   War.lostSteel.add(1, side);
   explode(x, y - 4, 26 * is.size, 0, side);
   // The sheet's rows go the other way round from the directions': east is its row 6 (apcScene's hull.json).

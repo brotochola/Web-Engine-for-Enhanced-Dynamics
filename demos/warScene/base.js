@@ -120,7 +120,7 @@ export class Building extends GameObject {
         rise(i, b);
         continue;
       }
-      LightEmitter.brightness[i] = BaseState.known[i] === 1 && Sun.nightFactor > BaseState.lampAt[i] ? 0.8 : 0;
+      LightEmitter.brightness[i] = BaseState.known[i] === 1 && Sun.nightFactor > BaseState.lampAt[i] ? 2.4 : 0;
       smoke(i, b);
       if (!go) continue;
       if (b.pumps && Math.floor(BaseState.ms[i] / 1000) !== Math.floor((BaseState.ms[i] - ms) / 1000)) {

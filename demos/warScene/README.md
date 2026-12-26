@@ -46,6 +46,7 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   it anywhere else; in a battle it is low, and everybody wades it.
 - **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. The scouts' cells say who
   sees what, so it costs next to nothing. The radar sees a third of the land, and a launcher needs somebody to see its target.
+- **Night:** a day lasts twelve minutes. By night the bases light their lamps and the tanks their headlights.
 - **The sky:** napalm, an air strike and the Big One, once the radar or the lab stands.
 - **The rival** plays by the same rules with the same money (`rival.js`); the level changes how fast it works.
   Its waves come by the bridge and by the fords, and now and then an APC full of soldiers goes round to the workers.

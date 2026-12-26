@@ -111,7 +111,7 @@ export class WarScene extends Scene {
         maxElevation: 1.05, skyLight: 0.55,
         dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 12 },
         // A war has to be read from far by night too.
-        night: { intensity: 0.46, color: 0x6a86ea, from: 0.5, to: 0.12 },
+        night: { intensity: 0.95, color: 0x7c94e8, from: 0.5, to: 0.12 },
         colors: [
           { hour: 0, color: 0x2c3868 }, { hour: 4.8, color: 0x46609c }, { hour: 5.6, color: 0x8a7a9c }, { hour: 6.4, color: 0xff9a60 },
           { hour: 8, color: 0xffe6c4 }, { hour: 12, color: 0xffffff }, { hour: 17, color: 0xffd9a0 }, { hour: 18.6, color: 0xff8a50 },
