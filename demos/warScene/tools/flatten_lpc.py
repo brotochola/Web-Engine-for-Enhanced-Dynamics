@@ -1,7 +1,8 @@
 """Flattens the characters of an army: each frame of a .lpc is some ten pieces (head, chest, legs, gun...), each a quad to
 draw. With forty thousand people in view that is what the renderer spends its time on, so here every frame an action uses
 becomes one picture. The loose parts the gore throws (`parts`) stay as they are, and actions nobody plays are left out.
-The workers get their tools here: a pickaxe, an axe and a scythe, in the hand as they walk and as they work.
+The workers get their tools here: a pickaxe, an axe and a scythe, in the hand as they walk and as they work; and the mechanics
+and the engineers their hammer.
 
     python3 demos/warScene/tools/flatten_lpc.py <folder of .lpc files> demos/warScene/lpc <the generator's spritesheets>
 
@@ -24,13 +25,15 @@ GUNS = {'rifle': 'm16', 'gunner': 'ak47', 'rocket': 'bazooka', 'flamer': 'shotgu
 PLAYS = {kind: [f'{gun}_{a}' for a in ('walk', 'run', 'aim', 'shoot')] for kind, gun in GUNS.items()}
 PLAYS['grenadier'] = ['idle', 'run', 'throw']
 PLAYS['workman'] = PLAYS['workwoman'] = ['idle', 'bag_walk']
+PLAYS['medic'] = ['idle', 'run', 'spellcast']
+PLAYS['mechanic'] = PLAYS['engineer'] = ['idle', 'run']
 ROOM = 64  # px round the 64 px cell, for what sticks out
 SIDES = ['up', 'left', 'down', 'right']  # the rows of a sheet
 # A tool's actions: [the action it is held in, the sheets behind and before the body, their cell, the steps: (frame, ms)].
 # `{body}`: the hands of a man's sheets are not where a woman's are. A blow is LPC's slash backwards: up, and down hard.
 BLOW = [(5, 150), (4, 110), (3, 60), (1, 60), (0, 330)]
 SWING = [(0, 210), (1, 90), (2, 80), (3, 80), (4, 80), (5, 260)]
-TOOLS = {
+WORKERS = {
     'dig': ('slash', 'tools/pickaxe/bg.png', 'tools/pickaxe/fg.png', 128, BLOW),
     'dig_walk': ('walk', None, 'tools/pickaxe/{body}/walk.png', 64, None),
     'chop': ('slash', 'tools/axe/bg.png', 'tools/axe/fg.png', 128, BLOW),
@@ -38,11 +41,16 @@ TOOLS = {
     'reap': ('slash', 'weapon/polearm/scythe/attack_slash/behind/scythe.png', 'weapon/polearm/scythe/attack_slash/scythe.png', 192, SWING),
     'reap_walk': ('walk', 'weapon/polearm/scythe/universal_behind/walk/scythe.png', 'weapon/polearm/scythe/walk/scythe.png', 64, None),
 }
-CREDITS = [
-    ('tools/pickaxe, tools/axe', 'LPC hand tools, held by the workers', ['bluecarrot16', 'JaidynReiman', 'Pierre Vigier (pvigier)', 'Tuomo Untinen (reemax)'],
-     ['OGA-BY 3.0', 'CC-BY 4.0', 'CC-BY-SA 3.0', 'GPL 2.0'], ['https://opengameart.org/content/lpc-hand-tools']),
+MENDERS = {'mend': ('slash', 'tools/hammer/bg.png', 'tools/hammer/fg.png', 128, [(5, 170), (4, 120), (3, 60), (1, 60), (0, 340)])}
+TOOLS = {'workman': WORKERS, 'workwoman': WORKERS, 'mechanic': MENDERS, 'engineer': MENDERS}
+HANDS = (['bluecarrot16', 'JaidynReiman', 'Pierre Vigier (pvigier)', 'Tuomo Untinen (reemax)'],
+         ['OGA-BY 3.0', 'CC-BY 4.0', 'CC-BY-SA 3.0', 'GPL 2.0'], ['https://opengameart.org/content/lpc-hand-tools'])
+WORKERS_CREDITS = [
+    ('tools/pickaxe, tools/axe', 'LPC hand tools, held by the workers', *HANDS),
     ('weapon/polearm/scythe', 'LPC scythe, held by the workers', ['bluecarrot16'], ['CC-BY-SA 3.0'], ['https://opengameart.org/content/lpc-extended-weapon-animations']),
 ]
+MENDERS_CREDITS = [('tools/hammer', 'LPC hammer, held by the mechanics and the engineers', *HANDS)]
+CREDITS = {'workman': WORKERS_CREDITS, 'workwoman': WORKERS_CREDITS, 'mechanic': MENDERS_CREDITS, 'engineer': MENDERS_CREDITS}
 WIDE = 1024
 
 
@@ -144,9 +152,9 @@ def flatten(source, target, sheets):
 
     before = 0
     kind = source.stem.split('-')[1]
-    for action, (held, behind, over, size, steps) in TOOLS.items() if kind.startswith('work') else ():
+    for action, (held, behind, over, size, steps) in TOOLS.get(kind, {}).items():
         base = doc['actions'][held]
-        body = 'male' if kind == 'workman' else 'thin'
+        body = 'thin' if kind == 'workwoman' else 'male'
         directions = {}
         for side in SIDES:
             directions[side] = []
@@ -178,7 +186,7 @@ def flatten(source, target, sheets):
     doc['meta']['size'] = {'w': packed.shape[1], 'h': packed.shape[0]}
     doc['meta'].pop('maps', None)
 
-    more = CREDITS if kind.startswith('work') else []
+    more = CREDITS.get(kind, [])
     doc['credits'] += [dict(zip(('file', 'notes', 'authors', 'licenses', 'urls'), credit)) for credit in more]
 
     png = io.BytesIO()
