@@ -60,9 +60,10 @@ const CSS = `
 .rh-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .2em; } .rh .rh-tabs button { padding: .4em 0 .35em; font-size: .92em; position: relative; }
 .rh .rh-tabs button.on { background: linear-gradient(var(--team), var(--deep)); box-shadow: inset 0 .1em 0 #ffffff50; } .rh-tabs u { text-decoration-color: #ffffff80; text-underline-offset: .12em; }
 .rh-tabs button.news::after { content: ''; position: absolute; right: .25em; top: .25em; width: .5em; height: .5em; border-radius: 50%; background: #ffd24a; }
-.rh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .28em; align-content: start; grid-auto-rows: calc((var(--side) - 1.6em) * .375); overflow-y: auto; flex: 1; scrollbar-width: thin; }
-.rh .rh-thing { position: relative; padding: 0; aspect-ratio: 112 / 84; overflow: hidden; background: #0d1218; border-radius: .15em; }
-.rh-thing .pic { position: absolute; inset: 0; background-size: ${CAMEOS * 100}% 100%; }
+.rh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .28em; align-content: start; grid-template-rows: repeat(var(--rows, 4), minmax(3.4em, calc((var(--side) - 1.6em) * .375))); overflow-y: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.rh-slot { position: relative; min-height: 0; } .rh-grid .rh-thing { height: 100%; aspect-ratio: auto; } .rh .rh-loop { position: absolute; left: .2em; bottom: 1.35em; z-index: 1; padding: 0 .3em .12em; font-size: 1.05em; line-height: 1; opacity: .8; } .rh .rh-loop.on { opacity: 1; background: linear-gradient(#ffd24a, #b87a10); color: #201400; text-shadow: none; }
+.rh .rh-thing { position: relative; width: 100%; padding: 0; aspect-ratio: 112 / 84; overflow: hidden; background: #0d1218; border-radius: .15em; }
+.rh-thing .pic { position: absolute; inset: 0; background-size: ${CAMEOS * 100}% auto; background-repeat: no-repeat; }
 .rh-thing .name { position: absolute; left: 0; right: 0; bottom: 0; font-size: .78em; background: #06090dc4; padding: .12em .1em .14em; text-align: center; white-space: nowrap; }
 .rh-thing .key { position: absolute; right: .25em; top: .15em; font-size: .75em; color: #cdd7df; opacity: .75; } .rh-thing .many { position: absolute; left: .25em; top: .1em; font-size: 1.25em; color: #ffe08a; }
 .rh-thing .shade { position: absolute; inset: 0; background: conic-gradient(#0000 var(--done, 100%), #05080cb8 0); } .rh-thing .ready { position: absolute; inset: 32% 0 auto; text-align: center; font-size: 1.25em; color: #a8f08a; animation: rh-ready .5s infinite alternate; }
@@ -148,11 +149,11 @@ export class Hud {
     this.bar.append(map, this.powerLine, this.power, this.tabs, this.grid, this.sky);
     this.things = PAGES.map((page) => page.things.map((thing, k) => this.makeThing(thing, THING_KEYS[k])));
     this.skies = POWERS.map((power, k) => this.makeThing({ sky: k, it: power }, ''));
-    this.sky.append(...this.skies.map((t) => t.button));
+    this.sky.append(...this.skies.map((t) => t.slot));
     this.tip = el('div', 'rh-tip');
     this.chosen = el('div', 'rh-chosen');
     this.orders = el('div', 'rh-orders');
-    this.orderButtons = [['hunt', 'Attack', 'A'], ['stop', 'Stop', 'S'], ['hold', 'Hold', 'H'], ['open', 'Unload', 'U']].map(([key, name, letter]) => {
+    this.orderButtons = [['hunt', 'Attack', 'A'], ['stop', 'Stop', 'S'], ['hold', 'Hold', 'H'], ['open', 'Unload', 'U'], ['down', 'Demolish', 'Del']].map(([key, name, letter]) => {
       const button = el('button', '', `${name} <small>${letter}</small>`);
       button.addEventListener('click', () => act.order(key));
       this.orders.append(button);
@@ -258,22 +259,32 @@ export class Hud {
     const button = el('button', 'rh-thing', `<div class="pic"></div><div class="shade"></div><span class="many"></span><span class="key">${key.toUpperCase()}</span><span class="ready" hidden>READY</span><span class="name">${it.name}${it.squad > 1 ? ` ×${it.squad}` : ''}</span>`);
     const picture = thing.sky !== undefined ? TRAINED.length + BUILDINGS.length + thing.sky : thing.train ?? TRAINED.length + thing.build;
     const pic = button.querySelector('.pic');
-    pic.style.backgroundPosition = `${(picture / (CAMEOS - 1)) * 100}% 0`;
-    button.addEventListener('click', (event) => this.act.thing(thing, false, event.shiftKey));
+    pic.style.backgroundPosition = `${(picture / (CAMEOS - 1)) * 100}% 25%`;
+    button.addEventListener('click', (event) => (event.ctrlKey && thing.train !== undefined ? this.act.loop(thing) : this.act.thing(thing, false, event.shiftKey)));
     button.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       this.act.thing(thing, true, event.shiftKey);
     });
     button.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && this.explain(thing, button));
     button.addEventListener('pointerleave', () => { this.tip.hidden = true; });
-    return { thing, button, pic, shade: button.querySelector('.shade'), many: button.querySelector('.many'), ready: button.querySelector('.ready') };
+    const slot = el('div', 'rh-slot');
+    slot.append(button);
+    let loop = null;
+    if (thing.train !== undefined) {
+      loop = el('button', 'rh-loop', '&#8734;');
+      loop.title = 'One after another, with no end';
+      loop.addEventListener('click', () => this.act.loop(thing));
+      slot.append(loop);
+    }
+    return { thing, slot, button, loop, pic, shade: button.querySelector('.shade'), many: button.querySelector('.many'), ready: button.querySelector('.ready') };
   }
 
   open(k) {
     this.page = k;
     this.tabButtons.forEach((button, n) => button.classList.toggle('on', n === k));
     this.tabButtons[k].classList.remove('news');
-    this.grid.replaceChildren(...this.things[k].map((t) => t.button));
+    this.grid.style.setProperty('--rows', Math.max(4, Math.ceil(this.things[k].length / 2)));
+    this.grid.replaceChildren(...this.things[k].map((t) => t.slot));
     this.tip.hidden = true;
   }
 
@@ -288,7 +299,7 @@ export class Hud {
     const cost = it.cost?.map((n, good) => (n > 0 ? `<span class="${head().stock(good) < n ? 'no' : ''}"><img src="${goodPicture(good)}" alt="">${n}</span>` : '')).join('') ?? '';
     const lacks = head().lacks(thing.train !== undefined ? [it.line, it.needs] : it.needs);
     const power = it.power ? `<div>Power ${it.power > 0 ? '+' : ''}${it.power}</div>` : '';
-    this.tip.innerHTML = `<b>${it.name}</b><div>${it.about}</div><div class="cost">${cost}<span>${it.train ?? it.build ?? it.load} s</span></div>${power}${lacks.length > 0 ? `<div class="no">Needs: ${[...new Set(lacks)].join(', ')}</div>` : ''}`;
+    this.tip.innerHTML = `<b>${it.name}</b><div>${it.about}</div><div class="cost">${cost}${it.wall ? '<span>a piece</span>' : `<span>${it.train ?? it.build ?? it.load} s</span>`}</div>${power}${thing.train !== undefined ? '<div>Shift: five. &#8734; or Ctrl: with no end. Right button: one less</div>' : ''}${lacks.length > 0 ? `<div class="no">Needs: ${[...new Set(lacks)].join(', ')}</div>` : ''}`;
     this.tip.hidden = false;
     const at = button.getBoundingClientRect();
     this.tip.style.top = `${Math.min(at.top - (this.topPx ?? 0), innerHeight - this.tip.offsetHeight - 12 - (this.topPx ?? 0))}px`;
@@ -344,7 +355,9 @@ export class Hud {
     let on = false;
     let off = false;
     let waits = false;
+    let loops = false;
     if (train !== undefined) {
+      loops = head.loops(train);
       many = head.queued(train);
       done = many > 0 ? head.progress(train) : 1;
       off = head.lacks([it.line, it.needs]).length > 0;
@@ -358,11 +371,12 @@ export class Hud {
       } else if (site) waits = true;
     }
     const poor = !off && !ready && !head.canPay(it.cost) && many === 0;
-    this.set(`thing${train ?? `b${build}`}`, `${Math.floor(done * 200)}|${many}|${ready}|${on}|${off}|${poor}|${waits}`, () => {
+    this.set(`thing${train ?? `b${build}`}`, `${Math.floor(done * 200)}|${many}|${loops}|${ready}|${on}|${off}|${poor}|${waits}`, () => {
       t.button.className = `rh-thing${off ? ' off' : ''}${poor || waits ? ' poor' : ''}${on ? ' on' : ''}`;
       t.shade.style.setProperty('--done', `${done * 100}%`);
       t.many.textContent = many > 0 ? many : '';
       t.ready.hidden = !ready;
+      t.loop?.classList.toggle('on', loops);
     });
   }
 
@@ -385,9 +399,11 @@ export class Hud {
 
   showChosen(units, building, mode) {
     this.chosen.hidden = units.length === 0 && building < 0;
-    this.orders.hidden = units.length === 0;
+    const own = building >= 0 && Unit.side[building] === this.side;
+    this.orders.hidden = units.length === 0 && !own;
+    this.orderButtons.forEach((button, k) => { button.hidden = k === 4 ? !own : units.length === 0; });
     this.orderButtons[0].classList.toggle('on', mode === 'hunt');
-    this.orderButtons[3].hidden = !units.some((i) => carries(i) && seated(i) > 0);
+    if (units.length > 0) this.orderButtons[3].hidden = !units.some((i) => carries(i) && seated(i) > 0);
     if (this.chosen.hidden) return;
     const counts = new Map();
     const worn = new Map();

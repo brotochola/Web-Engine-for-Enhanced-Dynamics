@@ -12,7 +12,7 @@ import { Fire, Shot } from './arms.js';
 import { Building } from './base.js';
 import { Bench } from './bench.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
-import { Commander, slots } from './commander.js';
+import { Commander, demolish, slots } from './commander.js';
 import { Controls } from './controls.js';
 import { Director } from './director.js';
 import { Fog, fogLayers } from './fog.js';
@@ -236,7 +236,8 @@ export class WarScene extends Scene {
     this.hud = new Hud({
       head: () => this.head,
       thing: (thing, back, many) => this.want(thing, back, many),
-      order: (key) => this.controls.order(key),
+      loop: (thing) => this.wantLoop(thing),
+      order: (key) => (key === 'down' ? this.demolish() : this.controls.order(key)),
       only: (kind, out) => this.controls.only(kind, out),
       group: (k) => this.controls.group(k),
       pause: () => this.showPause(),
@@ -456,7 +457,8 @@ export class WarScene extends Scene {
         const came = War.battle[0] === 1 ? [] : one.update(gone);
         if (one !== head) continue;
         for (const it of came) {
-          SoundManager.play('ready');
+          // What comes with no end comes without a word.
+          if (!it.loops) SoundManager.play('ready');
           if (it === 'site') {
             const { b } = one.site;
             hud.say(`${BUILDINGS[b].name}: ready to be put`);
@@ -585,6 +587,29 @@ export class WarScene extends Scene {
     SoundManager.play('empty');
   }
 
+  /** One of the bar's soldiers or tanks over and over, or no more. */
+  wantLoop(thing) {
+    if (!this.running()) return;
+    const { head, hud } = this;
+    const why = head.loop(thing.train);
+    if (why !== '') hud.say(why, true);
+    else hud.say(head.loops(thing.train) ? `${thing.it.name}: one after another, with no end` : `${thing.it.name}: no more after these`);
+    SoundManager.play(why === '' ? 'buy' : 'empty');
+  }
+
+  /** The selected building or piece of wall comes down. */
+  demolish() {
+    const { building: i } = this.controls;
+    if (i < 0 || !this.running()) return;
+    if (this.head.bases.length === 1 && this.head.bases[0].i === i) {
+      this.hud.say('It is the last one we have', true);
+      SoundManager.play('empty');
+      return;
+    }
+    demolish(this.head, i);
+    this.controls.clear();
+  }
+
   /** Lets go of what is in hand. Returns whether there was something. */
   letGo() {
     if (!this.holding) return false;
@@ -680,6 +705,8 @@ export class WarScene extends Scene {
       s: () => controls.order('stop'),
       h: () => controls.order('hold'),
       u: () => controls.order('open'),
+      delete: () => this.demolish(),
+      backspace: () => this.demolish(),
       f: () => controls.army(),
       i: () => controls.nextIdle(),
       ' ': () => { const { x, y } = controls.alarmPlace(); if (x > 0) controls.look(x, y, true); },
@@ -813,10 +840,10 @@ export class WarScene extends Scene {
     const fingers = matchMedia('(pointer: coarse)').matches;
     const keys = fingers ? [
       ['Tap', 'select; with somebody selected: go, attack, harvest or get in'], ['Drag', 'moves the view'], ['Hold, then drag', 'draws a box: whoever is in it is selected'],
-      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
+      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['&#8734; on a picture', 'one after another, with no end'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
     ] : [
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
-      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
+      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['Del', 'the selected building comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
       ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'],
     ];

@@ -43,6 +43,8 @@ export class BaseState extends Component {
     rallyNode: Int32Array,
     /** 1: the player has seen it: it stays on the map till seen gone. */
     known: Uint8Array,
+    /** The page's: how far what it makes is, 0 to 1; 0 for nothing. */
+    makes: Float32Array,
   };
 }
 const is = (i) => BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
@@ -66,6 +68,7 @@ export class Building extends GameObject {
     BaseState.rallyX[i] = Transform.x[i];
     BaseState.rallyY[i] = Transform.y[i] + b.deep * 0.5 + 70;
     BaseState.rallyNode[i] = -1;
+    BaseState.makes[i] = 0;
     BaseState.known[i] = side === Fog.mine[0] ? 1 : 0;
     SpriteRenderer.setVisible(i, BaseState.known[i] === 1);
     if (node >= 0) Nodes.entity[node] = i;

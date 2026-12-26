@@ -229,7 +229,7 @@ export class Rival {
     // Some is kept for the next building.
     const saves = PLAN[this.step] && !this.wantsSteel() ? BUILDINGS[building(PLAN[this.step])].cost : [0, 0, 0, 0];
     const spare = (cost) => cost.every((n, good) => head.stock(good) - n >= (good === FOOD ? 100 : saves[good] * 0.8));
-    for (let tries = 0; tries < MEN.length && head.lines.barracks.length < 2 + head.count('barracks'); tries++) {
+    for (let tries = 0; tries < MEN.length && head.busy('barracks') < 2 + head.count('barracks'); tries++) {
       const kind = MEN[this.manTurn % MEN.length];
       if (spare(SOLDIERS[kind].cost)) {
         head.train(kind);
@@ -238,7 +238,7 @@ export class Rival {
       else break;
     }
     const kind = STEEL[this.steelTurn % STEEL.length];
-    if (!head.has('factory') || head.lines.factory.length >= 2) return;
+    if (!head.has('factory') || head.busy('factory') >= 2) return;
     if (head.lacks(VEHICLES[kind - FIRST_VEHICLE].needs).length > 0) this.steelTurn++;
     else if (spare(VEHICLES[kind - FIRST_VEHICLE].cost) && head.train(kind) === '') {
       this.steelTurn++;

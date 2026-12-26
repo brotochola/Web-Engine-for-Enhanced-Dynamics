@@ -18,14 +18,15 @@ import { Nodes, ORDERS, War, inWorld, nearestNode } from './war.js';
 
 const { Transform } = WEED;
 
-/** A second building of the kind that trains goes this much faster. */
-const EACH_MORE = 0.75;
 /** Without power everything takes this much longer. */
 const DARK = 2;
 const QUEUE = 30;
 /** How many hands each good is worth, by the prices. */
 const WANTED = [1.4, 1.1, 1.6];
 const LINES = ['hq', 'barracks', 'factory'];
+/** Ms that what is repeated waits for its price before the next in turn goes. */
+const PATIENCE = 9000;
+const MOST_STEEL_A_SIDE = Math.floor(MOST_VEHICLES / 2) - 4;
 
 /** Everything that is trained: { name, cost, train, needs, line }, by Unit.kind. */
 export const TRAINED = [
@@ -48,7 +49,12 @@ export class Commander {
     this.bases = [];
     /** What is being built: { b, leftMs, ready }, or null. */
     this.site = null;
-    this.lines = { hq: [], barracks: [], factory: [] };
+    /**
+     * What waits for a building of each kind: `waits`, paid already, then `loops`, over and over, by turns. Every building takes
+     * one at a time: `works`, by its index: { kind, line, leftMs, loops }.
+     */
+    this.lines = Object.fromEntries(LINES.map((key) => [key, { waits: [], loops: [], turn: 0, shortMs: 0 }]));
+    this.works = new Map();
     /** ms till each power is ready; Infinity while what it needs does not stand. */
     this.loads = POWERS.map(() => Infinity);
     this.turns = 0;
@@ -114,53 +120,137 @@ export class Commander {
     const it = TRAINED[kind];
     const lacks = this.lacks([it.line, ...(it.needs === it.line ? [] : [it.needs])]);
     if (lacks.length > 0) return `Needs: ${lacks.join(', ')}`;
-    const line = this.lines[it.line];
-    if (line.length >= QUEUE) return 'The queue is full';
+    const { waits } = this.lines[it.line];
+    if (waits.length >= QUEUE) return 'The queue is full';
     if (!this.canPay(it.cost)) return 'Not enough';
     this.pay(it.cost);
-    line.push({ kind, leftMs: it.train * 1000 });
+    waits.push(kind);
     return '';
   }
 
-  /** The last of `kind` in the queue is not wanted any more: its price back. */
-  untrain(kind) {
-    const line = this.lines[TRAINED[kind].line];
-    for (let k = line.length - 1; k >= 0; k--) {
-      if (line[k].kind !== kind) continue;
-      line.splice(k, 1);
-      this.pay(TRAINED[kind].cost, true);
-      return true;
+  /** `kind` over and over, or (again) no more: '' when it did, else why not. */
+  loop(kind) {
+    const it = TRAINED[kind];
+    const { loops } = this.lines[it.line];
+    if (loops.includes(kind)) {
+      loops.splice(loops.indexOf(kind), 1);
+      return '';
     }
-    return false;
+    const lacks = this.lacks([it.line, ...(it.needs === it.line ? [] : [it.needs])]);
+    if (lacks.length > 0) return `Needs: ${lacks.join(', ')}`;
+    loops.push(kind);
+    return '';
   }
 
+  loops(kind) {
+    return this.lines[TRAINED[kind].line].loops.includes(kind);
+  }
+
+  /** `kind` is not wanted any more: no more of it over and over, else the last that waits, else one at work. Its price back. */
+  untrain(kind) {
+    const { waits, loops } = this.lines[TRAINED[kind].line];
+    if (loops.includes(kind)) {
+      loops.splice(loops.indexOf(kind), 1);
+      return true;
+    }
+    const k = waits.lastIndexOf(kind);
+    if (k >= 0) waits.splice(k, 1);
+    else {
+      let last = -1;
+      let most = -1;
+      for (const [i, work] of this.works) {
+        if (work.kind !== kind || work.leftMs <= most) continue;
+        last = i;
+        most = work.leftMs;
+      }
+      if (last < 0) return false;
+      this.drop(last);
+      return true;
+    }
+    this.pay(TRAINED[kind].cost, true);
+    return true;
+  }
+
+  /** What building `i` was making is not made: its price back. */
+  drop(i) {
+    this.pay(TRAINED[this.works.get(i).kind].cost, true);
+    this.works.delete(i);
+    if (Unit.alive[i] === 1) BaseState.makes[i] = 0;
+  }
+
+  /** How many of `kind` wait or are being made. */
   queued(kind) {
     let n = 0;
-    for (const it of this.lines[TRAINED[kind].line]) if (it.kind === kind) n++;
+    for (const waits of this.lines[TRAINED[kind].line].waits) if (waits === kind) n++;
+    for (const work of this.works.values()) if (work.kind === kind) n++;
     return n;
   }
 
-  /** How far the first of its line is, 0 to 1, when it is of `kind`; else 0. */
-  progress(kind) {
-    const first = this.lines[TRAINED[kind].line][0];
-    return first?.kind === kind ? 1 - first.leftMs / (TRAINED[kind].train * 1000) : 0;
+  /** How many a kind of building has to make. */
+  busy(line) {
+    let n = this.lines[line].waits.length;
+    for (const work of this.works.values()) if (work.line === line) n++;
+    return n;
   }
 
-  /** Every frame. Returns what came to be: [{ kind }] trained, 'site' when a building is ready to be put. */
+  /** How far the first of `kind` is, 0 to 1. */
+  progress(kind) {
+    let most = 0;
+    for (const work of this.works.values()) if (work.kind === kind) most = Math.max(most, 1 - work.leftMs / (TRAINED[kind].train * 1000));
+    return most;
+  }
+
+  /** Whether there is room for one more of `kind`. */
+  room(kind) {
+    if (kind < FIRST_VEHICLE) return ARMY[this.side].activeCount < MOST_MEN - TRAINED[kind].squad;
+    let n = 0;
+    for (const i of Vehicle.getAllActive()) if (Unit.side[i] === this.side) n++;
+    return n < MOST_STEEL_A_SIDE;
+  }
+
+  /** What a building of `line` with nothing to do takes: { kind, loops }, or null. */
+  next(line, ms) {
+    const it = this.lines[line];
+    if (it.waits.length > 0) return { kind: it.waits.shift(), loops: false };
+    if (it.loops.length === 0) return null;
+    const kind = it.loops[it.turn % it.loops.length];
+    if (this.lacks(TRAINED[kind].needs).length === 0 && this.room(kind) && this.canPay(TRAINED[kind].cost)) {
+      this.pay(TRAINED[kind].cost);
+      it.turn++;
+      it.shortMs = 0;
+      return { kind, loops: true };
+    }
+    // The next one may be cheaper.
+    if ((it.shortMs += ms) > PATIENCE) {
+      it.turn++;
+      it.shortMs = 0;
+    }
+    return null;
+  }
+
+  /** Every frame. Returns what came to be: { kind, loops } trained, 'site' when a building is ready to be put. */
   update(ms) {
     const came = [];
     this.look();
     const slow = (this.dark ? DARK : 1) / this.pace;
-    for (const line of LINES) {
-      const first = this.lines[line][0];
-      if (!first) continue;
-      const sources = this.bases.filter((base) => base.key === line && base.up).length;
-      if (sources === 0) continue;
-      first.leftMs -= (ms / slow) * (1 + (sources - 1) * EACH_MORE);
-      if (first.leftMs > 0) continue;
-      this.lines[line].shift();
-      this.deliver(first.kind, line);
-      came.push(first);
+    for (const i of this.works.keys()) if (!this.bases.some((base) => base.i === i)) this.drop(i);
+    for (const base of this.bases) {
+      if (!base.up || !(base.key in this.lines)) continue;
+      let work = this.works.get(base.i);
+      if (!work) {
+        const next = this.next(base.key, ms);
+        if (!next) continue;
+        work = { ...next, line: base.key, leftMs: TRAINED[next.kind].train * 1000 };
+        this.works.set(base.i, work);
+      }
+      work.leftMs = Math.max(0, work.leftMs - ms / slow);
+      BaseState.makes[base.i] = Math.max(0.01, 1 - work.leftMs / (TRAINED[work.kind].train * 1000));
+      // With no room for it, it waits inside.
+      if (work.leftMs > 0 || !this.room(work.kind)) continue;
+      this.works.delete(base.i);
+      BaseState.makes[base.i] = 0;
+      this.deliver(work.kind, base);
+      came.push(work);
     }
     if (this.site && !this.site.ready && (this.site.leftMs -= ms / slow) <= 0) {
       this.site.ready = true;
@@ -174,22 +264,20 @@ export class Commander {
     return came;
   }
 
-  /** A squad out of the door, to where the building sends its own. */
-  deliver(kind, line) {
-    const sources = this.bases.filter((base) => base.key === line && base.up);
-    const from = sources[this.turns++ % sources.length];
-    const doorX = Building.doorX(from.i);
-    const doorY = Building.doorY(from.i);
+  /** A squad out of the door of `from`, to where it sends its own. */
+  deliver(kind, from) {
+    let doorX = Building.doorX(from.i);
+    let doorY = Building.doorY(from.i);
+    // Something was put against the door: out by where there is room.
+    if (!isFree(doorX, doorY) && freeNear(doorX, doorY, _spot)) [doorX, doorY] = _spot;
     const toX = BaseState.rallyX[from.i];
     const toY = BaseState.rallyY[from.i];
     if (kind >= FIRST_VEHICLE) {
-      if (Vehicle.activeCount >= MOST_VEHICLES - 4) return;
       const [spot] = slots(1, toX + (Math.random() - 0.5) * 220, toY + (Math.random() - 0.5) * 140, 0, 1, VEHICLE_ROOM);
       Vehicle.spawn({ x: doorX, y: doorY + 14, side: this.side, vehicle: kind - FIRST_VEHICLE, goalX: spot[0], goalY: spot[1], order: ORDER.HUNT, facing: Math.PI / 2 });
       return;
     }
     const { squad } = TRAINED[kind];
-    if (ARMY[this.side].activeCount >= MOST_MEN - squad) return;
     let node = -1;
     if (kind === WORKER) {
       node = BaseState.rallyNode[from.i];
@@ -432,6 +520,14 @@ export function command(units, order, x, y, aim = -1) {
       rank.forEach(({ i }, k) => tell(i, order, spots[from + k][0], spots[from + k][1], viaX, viaY));
     }
   }
+}
+
+/** Building or wall `i` comes down, by its own side's hand: a third of its price back. */
+export function demolish(head, i) {
+  if (Unit.alive[i] !== 1 || Unit.side[i] !== head.side) return;
+  head.pay(BUILDINGS[Unit.kind[i] - FIRST_BUILDING].cost.map((n) => Math.floor(n / 3)), true);
+  Unit.health[i] = 0;
+  Unit.flashMs[i] = 1;
 }
 
 /** Every living soldier and vehicle of `side` that `wants` takes. */

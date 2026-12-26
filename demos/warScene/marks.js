@@ -26,6 +26,8 @@ export const markTextures = Object.fromEntries(
   ['ring_man', 'ring_steel', 'sign_arrow', 'sign_corner', 'sign_flag', 'sign_rank1', 'sign_rank2'].map((name) => [name, `/demos/warScene/img/${name}.png`]),
 );
 
+/** What makes something: it has a flag, and a bar of how far it is. */
+const TRAINS = ['hq', 'barracks', 'factory'];
 const RED = 0xff4a3a;
 const YELLOW = 0xffd23a;
 const HUES = [RED, YELLOW, 0x7dff6a];
@@ -92,9 +94,9 @@ export function choose(unit) {
 
 // ---- the health bars ----
 
-/** The pieces of a bar: its dark ground, the health, its rank, who is inside. */
-const PIECE = Object.freeze({ GROUND: 0, HEALTH: 1, RANK: 2, SEATS: 3 });
-const PIECE_HUES = [0x05080c, 0xffffff, 0xffffff, 0x7fd0ff];
+/** The pieces of a bar: its dark ground, the health, its rank, who is inside, and how far what a building makes is. */
+const PIECE = Object.freeze({ GROUND: 0, HEALTH: 1, RANK: 2, SEATS: 3, MAKES: 4 });
+const PIECE_HUES = [0x05080c, 0xffffff, 0xffffff, 0x7fd0ff, 0xffd24a];
 
 /** How wide a unit's bar is, and how far over its place, px. */
 function wideOf(kind) {
@@ -115,6 +117,11 @@ function hasBar(i) {
   const kind = Unit.kind[i];
   const [hovered, few, building] = War.eyes;
   if (kind < FIRST_VEHICLE) return i === hovered || (few === 1 && Unit.chosen[i] === 1);
+  if (kind >= FIRST_BUILDING) {
+    // A line of walls would be a line of bars.
+    if (BUILDINGS[kind - FIRST_BUILDING].wall) return i === hovered || i === building;
+    if (BaseState.makes[i] > 0 && Unit.side[i] === War.eyes[3]) return true;
+  }
   if (Unit.health[i] >= Unit.full[i] && (kind >= FIRST_BUILDING ? i !== building : Unit.chosen[i] !== 1 && Unit.rank[i] === 0)) return false;
   return Unit.chosen[i] === 1 || i === building || Unit.side[i] === War.eyes[3] || shown(Transform.x[i], Transform.y[i]);
 }
@@ -134,7 +141,7 @@ export class Bar extends GameObject {
     BarState.wide[i] = wideOf(kind);
     BarState.shows[i] = 255;
     overAll(i, '_white', piece, PIECE_HUES[piece], piece === PIECE.GROUND ? 0.82 : 1);
-    SpriteRenderer.setAnchor(i, piece === PIECE.GROUND ? 0.5 : 0, piece === PIECE.SEATS ? 2.1 : 0.5);
+    SpriteRenderer.setAnchor(i, piece === PIECE.GROUND ? 0.5 : 0, piece === PIECE.SEATS || piece === PIECE.MAKES ? 2.1 : 0.5);
     SpriteRenderer.setScale(i, 0, 0);
   }
 
@@ -159,7 +166,8 @@ export class Bar extends GameObject {
         SpriteRenderer.setScale(i, w * share, tall);
         const hue = hueOf(share);
         if (hue !== shows[i]) SpriteRenderer.setTint(i, HUES[(shows[i] = hue)]);
-      } else if (piece[i] === PIECE.SEATS) {
+      } else if (piece[i] === PIECE.MAKES) SpriteRenderer.setScale(i, w * BaseState.makes[unit], tall * 0.8);
+      else if (piece[i] === PIECE.SEATS) {
         // A thin one over the other.
         SpriteRenderer.setScale(i, (w * seated(unit)) / VEHICLES[kind[i] - FIRST_VEHICLE].seats, tall * 0.8);
       } else {
@@ -181,6 +189,7 @@ function raiseBar(unit) {
   add(PIECE.GROUND, 0);
   add(PIECE.HEALTH, -wide / 2);
   if (kind < FIRST_BUILDING) add(PIECE.RANK, wide / 2 + 3);
+  else if (TRAINS.includes(BUILDINGS[kind - FIRST_BUILDING].key)) add(PIECE.MAKES, -wide / 2);
   if (kind >= FIRST_VEHICLE && kind < FIRST_BUILDING && VEHICLES[kind - FIRST_VEHICLE].seats) add(PIECE.SEATS, -wide / 2);
 }
 
