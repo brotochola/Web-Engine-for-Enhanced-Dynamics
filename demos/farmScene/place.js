@@ -94,6 +94,8 @@ export function layOut(home) {
 export function thingBy(home, x, y, reach) {
   const hx = (home % PLOT_SIDE) * PLOT;
   const hy = Math.floor(home / PLOT_SIDE) * PLOT;
+  let by = -1;
+  let best = reach * reach;
   for (let k = 0; k < THINGS.length; k++) {
     const { plots: [col, row, wide, tall], door } = THINGS[k];
     if (door) {
@@ -102,7 +104,9 @@ export function thingBy(home, x, y, reach) {
     }
     const dx = Math.max(hx + col * PLOT - x, 0, x - hx - (col + wide) * PLOT);
     const dy = Math.max(hy + row * PLOT - y, 0, y - hy - (row + tall) * PLOT);
-    if (dx * dx + dy * dy < reach * reach) return k;
+    if (dx * dx + dy * dy >= best) continue;
+    by = k;
+    best = dx * dx + dy * dy;
   }
-  return -1;
+  return by;
 }

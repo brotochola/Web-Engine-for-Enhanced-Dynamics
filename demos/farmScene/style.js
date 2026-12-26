@@ -68,6 +68,6 @@ export const CSS = `
 .fm-menu { display: grid; gap: .6em; justify-items: start; } .fm-keys { columns: 2; margin: 0; padding: 0; list-style: none; width: 100%; } .fm-keys li { padding: .16em 0; } .fm-keys kbd { font: inherit; background: #cbbf97; border-radius: .25em; padding: 0 .4em; margin-right: .3em; }
 .fm-corner { position: absolute; left: .8em; top: 7.6em; display: flex; gap: .35em; } .fm-corner button { background: var(--shed); color: #d9e0c6; border: .14em solid var(--line); border-radius: .3em; padding: .22em .6em; font-size: .9em; }
 .fm-corner button:hover { background: var(--shed2); }
-@media (max-width: 760px) { .fm-goals { width: 13em; } .fm-lens { bottom: 7.4em; } .fm-says { bottom: 7.4em; width: 15em; } .fm-keys { columns: 1; } }
+@media (max-width: 760px) { .fm-goals { width: 13em; } .fm-lens { bottom: 7.4em; } .fm-says { bottom: 16em; width: 15em; } .fm-keys { columns: 1; } }
 @media (prefers-reduced-motion: reduce) { .fm * { animation-duration: .01s !important; } .fm-float { animation-duration: 1.1s !important; animation-name: none; } }
 `;

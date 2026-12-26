@@ -55,7 +55,7 @@ const sp = speciesOf;
 export const TREES = [sp('Berry bush'), sp('Apple tree'), sp('Orange tree')];
 /** What can be sown, with the price of its seeds and what its packet says. */
 export const PACKETS = [
-  { species: sp('Strawberry'), price: 60, when: [0, 2], tell: 'Fruit in 6 days, and again every 4. Mild weather' },
+  { species: sp('Strawberry'), price: 100, when: [0, 2], tell: 'Fruit in 6 days, and again every 4. Mild weather' },
   { species: sp('Bean'), price: 35, when: [0, 1, 2], tell: 'One crop in 5 days. Brings nitrogen to the soil, and sours it a little' },
   { species: sp('Clover'), price: 6, when: [0, 1, 2], tell: 'Not to sell: till it in after 4 days, and it feeds the soil' },
   { species: sp('Sunflower'), price: 14, when: [0, 1], tell: 'One head in 7 days' },

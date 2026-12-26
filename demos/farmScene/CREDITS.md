@@ -37,6 +37,6 @@
 | `torso/clothes/shortsleeve/tshirt/male` | ElizaWy,JaidynReiman,Stephen Challener (Redshrike),Johannes Sjölund (wulax)  | OGA-BY 3.0  | <https://opengameart.org/content/lpc-revised-character-basics> <https://github.com/ElizaWy/LPC/tree/main/Characters/Clothing> <https://opengameart.org/content/lpc-expanded-sit-run-jump-more> <https://opengameart.org/content/lpc-expanded-simple-shirts> |
 | `weapon/polearm/scythe` | bluecarrot16  | CC-BY-SA 3.0  | <https://opengameart.org/content/lpc-extended-weapon-animations> |
 
-**The plants** (`demos/ecosystemScene/img/flora.png`) and **the farmstead** (`img/farmstead.png`) are drawn by scripts: `demos/ecosystemScene/art/flora.py` and `art/farmstead.py`.
+**The plants** (`demos/ecosystemScene/img/flora.png`), **the farmstead** (`img/farmstead.png`) and **the animals** (`img/livestock.png`) are drawn by scripts: `demos/ecosystemScene/art/flora.py`, `art/farmstead.py` and `art/livestock.py`.
 
 **The sounds** are made by `art/sounds.py`, but for `hoe`, `chop` and `reap`, which are Red Harvest's (made by a script too).

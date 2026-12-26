@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Good Soil</title>
+  <meta name="description" content="A farm where the ground remembers what you grew in it." />
+  <link rel="icon" href="../favicon.ico" />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1c2b1a; touch-action: none; }
+    #loading { position: fixed; inset: 0; z-index: 100; background: linear-gradient(#24371f 58%, #33211a 58%); display: grid; place-content: center; justify-items: center; gap: 18px; padding: 0 24px; transition: opacity .4s; font: 18px Georgia, 'Times New Roman', serif; color: #efe7cc; text-align: center; }
+    #loading h1 { margin: 0; font-size: clamp(44px, 9vw, 84px); letter-spacing: -.01em; }
+    #bar { width: min(340px, 70vw); height: 10px; background: #1c1410; border-radius: 3px; overflow: hidden; }
+    #bar i { display: block; height: 100%; width: 4%; background: #8fae5a; transition: width .25s; }
+    #loading.failed #bar { display: none; }
+  </style>
+</head>
+<body>
+  <div id="loading"><h1>Good Soil</h1><div id="word">The valley grows its first plants</div><div id="bar"><i></i></div></div>
+  <script type="module" src="play.js"></script>
+</body>
+</html>
