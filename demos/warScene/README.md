@@ -1,0 +1,111 @@
+# Red Harvest
+
+A real-time war on the pampas: red against blue, a base each, or two armies of up to a hundred thousand face to face. After the
+first Red Alert, with the fields of [Cops & Crops](../survivorsScene/README.md) to harvest and the
+[APC](../apcScene/apcScene.js) as its tanks.
+
+`npm run dev`, then `/demos/?scene=WarScene`.
+
+| | |
+|---|---|
+| Select | left: a click, a box (soldiers before workers), a double click for all of a kind in view; Shift adds or leaves out |
+| Order | right: go, attack, harvest, or where a building sends its own; on the map too |
+| Attack-move | A, then a click (or Ctrl and the right button): go there, and fight whoever is on the way |
+| Stop, hold | S, H |
+| Groups | Ctrl or Alt and 1 to 9 makes one, Shift adds to it, the number takes it, twice goes there |
+| The bar | Q W E R its pages, Z X C V B N M its things; right click cancels; Shift, five at a time |
+| Find | F the whole army, I the next idle worker, Space the last alarm, Home the base |
+| The view | the edges, the arrows, the middle button or the map; the wheel zooms to the pointer |
+| Pace | + and -, Esc or P to pause |
+
+By touch: a tap selects or sends, a drag moves the view, a held finger draws a box, two zoom.
+
+## What there is
+
+- **Goods:** food from the crops (a mown patch grows back in a minute or so), wood from the trees, gold from the rocks, oil from
+  pumps on the seeps.
+- **People:** workers, riflemen, machine gunners, grenadiers, bazookas and flamethrowers, by the squad.
+- **Tanks:** one hull under five turrets: the APC, a light and a heavy tank, the titan (two guns, and it mends itself) and the
+  rocket launcher. They drive over whoever is in the way.
+- **Buildings:** headquarters, power plant, barracks, depot, oil pump, factory, radar, lab, guard tower, gun bunker and coil
+  tower. Without enough power everything takes twice as long and the coils go out.
+- **The sky:** napalm, an air strike and the Big One, once the radar or the lab stands.
+- **The rival** plays by the same rules with the same money (`rival.js`); the level changes how fast it works.
+
+## Who is near: the neighbours do it
+
+Thousands that each look for the nearest enemy in reach (180 px, some 600 people round each in a crowd) are the dearest thing
+here, so four ways were measured with [nearestEnemyStressScene](../../tests/bench/stressScenes/nearestEnemyStressScene.js):
+20 000 soldiers in two blocks face to face, no pixels drawn, 2 cores, 26 December 2026. Ms a frame, over the scene with nobody
+looking (spatial 2.5 to 3.3, each logic worker 0.4):
+
+| | Spatial worker | Each logic worker | Found, of those with one in reach |
+|---|---|---|---|
+| Each soldier's own neighbour list as long as its reach (1 024 neighbours, every 8 frames) | +30.6 | +0.1 | 96 % |
+| `Grid.overlapCircle`, three times a second each | 0 | +4.7 | 100 % |
+| The grid's cells read ring by ring, three times a second each | 0 | +2.5 | 100 % |
+| **Scouts: `neighborAggregates.nearest` of one entity every 80 px** | **+0.9** | **+0.1** | **99.5 %** |
+
+So the engine's spatial worker and its neighbours do it, but few have a long list: a scout on each 80 px (`scouts.js`). A
+soldier takes the nearest to itself of the 16 enemies the scout of its cell names. The director sends the scouts only where
+soldiers of both sides are within reach of one another, so the ranks behind a front cost nobody anything.
+
+## How many, and how large
+
+`?army=` goes to 100 000 a side and `?size=` to 4 (25 600 × 19 200 px); past 16 000 a side the world grows by itself, and the
+title opens the page again when what is picked does not fit. `?mode=bench&army=50000` finds what a machine bears: battles of
+more and more with nobody dying, looked at from near and from far, and a table of frames a second and ms of each thread.
+
+The first seconds of a battle on 2 cores of a cloud machine with no graphics card (`--no-draw`: the renderer's ms are its CPU
+work alone), 26 December 2026, ms a frame:
+
+| Soldiers in all | Spatial (1 worker) | Logic (2 workers, each) | Pre-render | Renderer |
+|---|---|---|---|---|
+| 4 000 | 2.4 | 2.6, 2.8 | 1.2 | 12.6 |
+| 10 000 | 6.9 | 3.0, 5.1 | 1.9 | 20.2 |
+| 20 000 | 12.2 | 4.2, 7.6 | 2.2 | 23.7 |
+| 40 000 | 15.9 | 7.4, 14.4 | 3.2 | 32.7 |
+| 100 000 | 62 | 22, 38 | 7.9 | 28.9 |
+| 200 000 | 156 | 65, 90 | 12.4 | 30.9 |
+
+## How the rest goes
+
+- **No physics engine.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go
+  straight, so an army keeps its ranks. They keep apart by the boids' separation, as in
+  [Hold the Barn](../towerDefenseScene/README.md).
+- **Bullets are settled as they are fired:** a die says whether one hits, and a tracer is drawn to where it went. A rank fires
+  over the shoulders of the one before it. Shells, rockets, grenades and missiles fly.
+- **The page thinks for both sides** (`commander.js`): it writes an order into the units' own columns and each unit takes it at
+  its next tick, so nothing is sent.
+
+## The page's parameters
+
+`?mode=base` or `?mode=battle` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
+and as deep · `?side=red` · `?level=0` to `2` ·
+`?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
+`?grass=26000` · `?shadows=0` · `?backend=webgpu`. They are read in `params.js`.
+
+## Where things are
+
+| File | |
+|---|---|
+| `units.js`, `buildings.js` | who fights, what is built, the weapons and the prices, as data |
+| `map.js` | the land, both halves alike; what is harvested, and how it grows back |
+| `war.js`, `unit.js` | the war's numbers in shared memory; what a soldier, a tank and a building have in common |
+| `soldier.js`, `vehicle.js`, `base.js` | the three of them at work |
+| `scouts.js`, `aim.js` | who is near, and whom to fight |
+| `arms.js` | the weapons, the blasts and the fires |
+| `nav.js` | the way there |
+| `commander.js`, `rival.js` | a side's head, and the machine's |
+| `controls.js`, `hud.js`, `marks.js` | the player's hands, the page's side, the rings |
+| `director.js` | what grows back, the scouts' posts, and what falls from the sky |
+| `bench.js` | how many this machine bears |
+
+`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the numbers, the formations and the files.
+
+## Art and sound
+
+The APC is the owner's (Facundo Saiegh's), painted in two colours; the other turrets were drawn over it by a script. The people come from
+his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
+maps. The buildings, the gold and the title were drawn by Gemini. `sounds/` was made with a script. The farm, the crops, the
+trees and the blasts are other demos'.

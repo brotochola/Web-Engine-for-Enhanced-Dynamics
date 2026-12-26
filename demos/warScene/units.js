@@ -1,0 +1,78 @@
+// units.js: the soldiers and the vehicles, their weapons and what they cost, as data. After the first Red Alert: riflemen,
+// machine gunners, grenadiers, rocket soldiers and flamethrowers; a carrier, a light and a heavy tank, a titan with two
+// guns, and a rocket launcher. The vehicles are one hull (demos/apcScene's) under five turrets.
+
+/** What everything is paid with. */
+export const GOODS = Object.freeze(['food', 'wood', 'gold', 'oil']);
+export const FOOD = 0;
+export const WOOD = 1;
+export const GOLD = 2;
+export const OIL = 3;
+
+/** How thick a skin is. */
+export const ARMOR = Object.freeze({ MAN: 0, LIGHT: 1, HEAVY: 2, BASE: 3 });
+export const ARMORS = 4;
+
+/** What a weapon throws; how it is fired is arms.js's. */
+export const ARM = Object.freeze({ GUN: 0, GRENADE: 1, ROCKET: 2, FLAME: 3, SHELL: 4, MISSILE: 5, BOLT: 6, CRUSH: 7 });
+/** The share of its damage each arm does to each ARMOR, [man, light, heavy, base]. */
+export const VERSUS = Object.freeze([
+  [1, 0.5, 0.16, 0.14], // GUN
+  [1, 0.8, 0.45, 1], // GRENADE
+  [0.4, 1.3, 1.25, 1], // ROCKET
+  [1.2, 0.5, 0.2, 1.1], // FLAME
+  [0.6, 1, 1, 0.75], // SHELL
+  [0.7, 0.9, 0.6, 1.5], // MISSILE
+  [1.2, 1.2, 1, 0.5], // BOLT
+  [1, 0, 0, 0], // CRUSH
+]);
+
+/**
+ * `range` px; `every` ms from one attack to the next; `burst` shots in one; `damage` a shot; `area` px of its blast;
+ * `least` px: nearer than this it cannot fire.
+ */
+const RIFLE = { arm: ARM.GUN, range: 178, every: 1150, damage: 6.5, sound: 'rifle' };
+const MACHINE_GUN = { arm: ARM.GUN, range: 214, every: 700, damage: 6.5, sound: 'rifle' };
+const GRENADE = { arm: ARM.GRENADE, range: 160, every: 2100, damage: 40, area: 22 };
+const BAZOOKA = { arm: ARM.ROCKET, range: 236, every: 3000, damage: 78, area: 15 };
+const FLAMES = { arm: ARM.FLAME, range: 98, every: 120, damage: 7.5, area: 0.16 };
+const TWIN_MG = { arm: ARM.GUN, range: 220, every: 150, damage: 7, sound: 'rifle' };
+const LIGHT_CANNON = { arm: ARM.SHELL, range: 240, every: 1500, damage: 46, area: 17 };
+const HEAVY_CANNON = { arm: ARM.SHELL, range: 262, every: 2000, damage: 92, area: 22 };
+const TWO_CANNONS = { arm: ARM.SHELL, range: 280, every: 1250, damage: 104, area: 26 };
+const LAUNCHER = { arm: ARM.MISSILE, range: 620, least: 170, every: 7500, burst: 8, damage: 52, area: 34 };
+
+/**
+ * The soldiers. `look`: their characters, less the side's name (lpc/<side>-<look>.lpc); `gun`: whose actions they use;
+ * `cost` [food, wood, gold, oil] for a squad of `squad`, trained in `train` s; `needs`: the building it takes.
+ */
+export const SOLDIERS = Object.freeze([
+  { key: 'worker', name: 'Workers', about: 'Harvest crops, fell trees and dig gold', look: ['workman', 'workwoman'], gun: null, health: 70, speed: 64, squad: 5, cost: [150, 0, 0, 0], train: 9, needs: 'hq' },
+  { key: 'rifle', name: 'Riflemen', about: 'Cheap, and good against people', look: ['rifle'], gun: 'm16', health: 130, speed: 60, weapon: RIFLE, squad: 16, cost: [160, 0, 0, 0], train: 8, needs: 'barracks' },
+  { key: 'gunner', name: 'Machine guns', about: 'Long bursts that mow a crowd down', look: ['gunner'], gun: 'ak47', health: 150, speed: 52, weapon: MACHINE_GUN, squad: 12, cost: [180, 0, 50, 0], train: 10, needs: 'barracks' },
+  { key: 'grenadier', name: 'Grenadiers', about: 'Grenades for crowds and walls', look: ['grenadier'], gun: null, health: 140, speed: 66, weapon: GRENADE, squad: 12, cost: [170, 60, 0, 0], train: 10, needs: 'barracks' },
+  { key: 'rocket', name: 'Bazookas', about: 'Bazookas: they eat tanks', look: ['rocket'], gun: 'bazooka', health: 125, speed: 50, weapon: BAZOOKA, squad: 8, cost: [150, 0, 100, 0], train: 11, needs: 'barracks' },
+  { key: 'flamer', name: 'Flamers', about: 'Burn people and buildings from close by', look: ['flamer'], gun: 'shotgun', health: 240, speed: 56, weapon: FLAMES, squad: 8, cost: [150, 0, 60, 60], train: 12, needs: 'radar' },
+]);
+export const WORKER = 0;
+
+/** The vehicles. `turret`: img/turret_<turret>_<side>.png; `size`: of the hull's picture; `muzzle` px from its middle, `height` px up. */
+export const VEHICLES = Object.freeze([
+  { key: 'apc', name: 'APC', about: 'Eight wheels and two machine guns, the fastest', turret: 'apc', size: 0.94, health: 700, armor: ARMOR.LIGHT, speed: 128, turn: 3.4, weapon: TWIN_MG, muzzle: 26, height: 30, cost: [0, 60, 150, 40], train: 10, needs: 'factory' },
+  { key: 'light', name: 'Light tank', about: 'Quick, with a small cannon', turret: 'light', size: 0.98, health: 900, armor: ARMOR.HEAVY, speed: 104, turn: 2.8, weapon: LIGHT_CANNON, muzzle: 50, height: 32, cost: [0, 0, 240, 80], train: 13, needs: 'factory' },
+  { key: 'heavy', name: 'Heavy tank', about: 'Thick armour and a long gun', turret: 'heavy', size: 1.1, health: 1600, armor: ARMOR.HEAVY, speed: 74, turn: 2, weapon: HEAVY_CANNON, muzzle: 66, height: 33, cost: [0, 0, 360, 160], train: 18, needs: 'factory' },
+  { key: 'titan', name: 'Titan', about: 'Two guns, and it mends itself', turret: 'titan', size: 1.32, health: 3800, armor: ARMOR.HEAVY, speed: 54, turn: 1.4, weapon: TWO_CANNONS, muzzle: 62, height: 35, twin: 6.5, mends: 14, cost: [0, 0, 700, 380], train: 32, needs: 'lab' },
+  { key: 'rockets', name: 'Rocket launcher', about: 'Eight rockets from very far away', turret: 'rockets', size: 1, health: 420, armor: ARMOR.LIGHT, speed: 78, turn: 2.2, weapon: LAUNCHER, muzzle: 24, height: 48, cost: [0, 80, 320, 160], train: 20, needs: 'radar' },
+]);
+
+/** Every kind in one list, as Unit.kind counts them: the soldiers, then the vehicles, then the buildings (buildings.js). */
+export const FIRST_VEHICLE = SOLDIERS.length;
+export const FIRST_BUILDING = FIRST_VEHICLE + VEHICLES.length;
+
+/** Px between two soldiers of a formation, and between two vehicles. */
+export const MAN_ROOM = 15;
+export const VEHICLE_ROOM = 72;
+/** How wide a vehicle is on the floor (its circle's radius), px, for a size of 1. */
+export const HULL_RADIUS = 25;
+/** The farthest a soldier's weapon reaches: what a scout has to see (scouts.js). */
+export const MOST_REACH = Math.max(...SOLDIERS.map((s) => s.weapon?.range ?? 0));
