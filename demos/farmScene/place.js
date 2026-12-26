@@ -97,7 +97,7 @@ export function thingBy(home, x, y, reach) {
   for (let k = 0; k < THINGS.length; k++) {
     const { plots: [col, row, wide, tall], door } = THINGS[k];
     if (door) {
-      if (Math.abs(x - hx - (door[0] + 0.5) * PLOT) < PLOT * 0.75 && y - hy - door[1] * PLOT > -8 && y - hy - door[1] * PLOT < PLOT * 0.9) return k;
+      if (Math.abs(x - hx - (door[0] + 0.5) * PLOT) < PLOT * 0.75 && y - hy - door[1] * PLOT > -8 && y - hy - door[1] * PLOT < PLOT * 1.2) return k;
       continue;
     }
     const dx = Math.max(hx + col * PLOT - x, 0, x - hx - (col + wide) * PLOT);

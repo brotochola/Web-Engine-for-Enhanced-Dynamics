@@ -202,6 +202,33 @@ def house():
     return p.done(ground=(134, 250, 122, 11)), (134, 250)
 
 
+def panes():
+    """The windows of the house by night, over them: a light is on."""
+    p = Page(268, 270)
+    warm = [(214, 140, 62), (246, 190, 92), (255, 226, 146)]
+    for x, y, w, h in ((50, 199, 34, 26), (184, 199, 34, 26), (84, 124, 21, 19)):
+        p.box(x + 1, y, w - 2, h, warm[1])
+        p.box(x + 1, y + h - 5, w - 2, 5, warm[0])
+        p.box(x + 1, y, w - 2, h // 3, warm[2])
+        p.box(x + w // 2 - 1, y, 2, h, WALL[1])
+        p.box(x + 1, y + h // 2 - 1, w - 2, 2, WALL[1])
+    p.box(126, 202, 16, 12, warm[1])
+    p.box(133, 202, 2, 12, TEAL[1])
+    p.box(167, 206, 4, 5, (255, 244, 200))
+    # Next to nothing, above the roof: the engine sorts a picture by its foot and a tenth of its height, and this one goes over the house's.
+    p.box(134, 0, 1, 1, (0, 0, 0, 2))
+    return p.done(outline=False), (134, 250)
+
+
+def bulb():
+    p = Page(26, 78)
+    p.box(8, 10, 10, 11, (255, 224, 140))
+    p.box(9, 11, 8, 8, (255, 250, 214))
+    p.box(12, 9, 2, 13, IRON[1])
+    p.box(13, 77, 1, 1, (0, 0, 0, 2))
+    return p.done(outline=False), (13, 71)
+
+
 def stall():
     W, H = 160, 136
     p = Page(W, H)
@@ -324,6 +351,34 @@ def sprinkler():
     p.box(21, 7, 2, 4, IRON[2])
     p.round(13, 5, 3, 3, (206, 70, 60))
     return p.done(ground=(13, 29, 11, 3.5)), (13, 30)
+
+
+def scarecrow():
+    p = Page(60, 82)
+    p.box(28, 30, 5, 46, WOOD[2])
+    p.box(28, 30, 1, 46, WOOD[4])
+    p.box(6, 34, 48, 4, WOOD[2])
+    p.box(6, 34, 48, 1, WOOD[4])
+    cloth = [(98, 34, 40), (150, 52, 50), (190, 82, 66)]
+    p.poly([(10, 31), (50, 31), (50, 41), (42, 42), (43, 60), (18, 60), (18, 42), (10, 41)], cloth[1])
+    p.poly([(10, 31), (50, 31), (50, 33), (10, 33)], cloth[2])
+    for y in (45, 52):
+        p.box(19, y, 24, 2, cloth[0])
+    p.frame(23, 46, 7, 7, (70, 100, 146))
+    for x in (6, 50):
+        for k in range(4):
+            p.box(x + k, 38 + (k % 2) * 2, 1, 5, BRASS[3])
+    for k in range(19, 42, 3):
+        p.box(k, 60, 2, 3 + k % 4, BRASS[3])
+    p.round(30, 21, 9, 9, PAPER[2])
+    p.round(28, 19, 6, 6, PAPER[3])
+    p.box(26, 20, 2, 2, INK)
+    p.box(33, 20, 2, 2, INK)
+    p.line([(26, 25), (29, 27), (32, 27), (35, 25)], INK)
+    p.poly([(15, 15), (45, 15), (42, 12), (38, 11), (35, 3), (26, 2), (23, 11), (18, 12)], BRASS[2])
+    p.box(23, 10, 15, 3, (98, 34, 40))
+    p.line([(17, 14), (43, 14)], BRASS[3])
+    return p.done(ground=(30, 75, 18, 4)), (30, 75)
 
 
 def lamp():
@@ -504,6 +559,22 @@ def i_hand(p):
     p.box(12, 25, 10, 5, (62, 88, 134))
 
 
+def i_egg(p):
+    p.round(16, 18, 9, 9, PAPER[2])
+    p.round(16, 14, 7, 8, PAPER[2])
+    p.round(14, 14, 5, 7, PAPER[4])
+    p.box(20, 20, 2, 2, PAPER[1])
+    p.box(15, 23, 2, 1, PAPER[1])
+
+
+def i_wool(p):
+    for x, y, r in ((10, 18, 6), (17, 13, 7), (23, 19, 6), (16, 22, 7)):
+        p.round(x, y, r, r, PAPER[2])
+    for x, y, r in ((9, 16, 4), (16, 11, 5), (22, 17, 4), (15, 20, 5)):
+        p.round(x, y, r, r - 1, PAPER[4])
+    p.line([(8, 24), (12, 27), (20, 27)], PAPER[1])
+
+
 def i_coin(p):
     p.round(16, 16, 11, 11, BRASS[1])
     p.round(16, 16, 9, 9, BRASS[3])
@@ -513,9 +584,9 @@ def i_coin(p):
 
 frames = {
     'house': house(), 'stall': stall(), 'crate': crate(), 'heap': heap(False), 'heapFull': heap(True), 'pit': pit(), 'board': board(),
-    'sprinkler': sprinkler(), 'lamp': lamp(), 'well': well(), 'stump': stump(), 'fence': fence(),
+    'sprinkler': sprinkler(), 'scarecrow': scarecrow(), 'lamp': lamp(), 'panes': panes(), 'bulb': bulb(), 'well': well(), 'stump': stump(), 'fence': fence(),
     'iHoe': icon(i_hoe), 'iCan': icon(i_can), 'iScythe': icon(i_scythe), 'iAxe': icon(i_axe), 'iLens': icon(i_lens), 'iPouch': icon(i_pouch), 'iPacket': icon(i_packet),
     'iCompost': icon(i_compost), 'iAsh': icon(i_sack((150, 146, 146), (208, 206, 204))), 'iLime': icon(i_sack((240, 238, 226), (255, 255, 255))),
-    'iWood': icon(i_wood), 'iGreens': icon(i_greens), 'iHand': icon(i_hand), 'iCoin': icon(i_coin),
+    'iWood': icon(i_wood), 'iGreens': icon(i_greens), 'iHand': icon(i_hand), 'iCoin': icon(i_coin), 'iEgg': icon(i_egg), 'iWool': icon(i_wool),
 }
 print(sheet.save(frames, os.path.join(HERE, '../img'), 'farmstead', 512))

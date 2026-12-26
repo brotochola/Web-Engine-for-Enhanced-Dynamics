@@ -24,7 +24,7 @@ export const CSS = `
 .fm-bar { display: flex; gap: .22em; background: var(--line); padding: .22em; border-radius: .4em; }
 .fm-slot { position: relative; width: 3.35em; height: 3.35em; padding: 0; background: var(--shed2); border: .16em solid var(--shed2); border-radius: .25em; display: grid; place-items: center; pointer-events: auto; cursor: pointer; }
 .fm-slot img { width: 2.5em; height: 2.5em; pointer-events: none; } .fm-slot.on { border-color: var(--gold); background: #46543a; }
-.fm-slot b { position: absolute; right: .18em; bottom: .02em; font-size: .92em; text-shadow: 0 0 .25em #000, 0 .08em 0 #000; } .fm-slot u { position: absolute; left: .25em; top: .05em; font-size: .68em; text-decoration: none; color: #a9b694; }
+.fm-slot { color: #f4efd9; } .fm-slot b { position: absolute; right: .18em; bottom: .02em; font-size: .92em; text-shadow: 0 0 .25em #000, 0 .08em 0 #000; } .fm-slot u { position: absolute; left: .25em; top: .05em; font-size: .68em; text-decoration: none; color: #a9b694; }
 .fm-slot s { position: absolute; left: .25em; bottom: .25em; width: .55em; height: .55em; border-radius: 50%; border: .1em solid #0008; } .fm-slot s.g1 { background: #cfd6da; } .fm-slot s.g2 { background: var(--gold); }
 .fm-slot em { position: absolute; left: .3em; right: .3em; bottom: .2em; height: .28em; background: #0008; } .fm-slot em i { display: block; height: 100%; background: #6cc0e0; }
 .fm-lens { position: absolute; right: .8em; bottom: .8em; width: 18em; background: var(--paper); color: var(--ink); border: .16em solid var(--line); border-radius: .35em; padding: .6em .8em .7em; font-size: .95em; }
@@ -39,6 +39,7 @@ export const CSS = `
 .fm-float { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: .2em; font-size: 1.15em; font-weight: 700; text-shadow: 0 .08em 0 var(--line), 0 0 .3em var(--line); animation: fm-up 1.1s ease-out forwards; }
 .fm-float img { width: 1.7em; height: 1.7em; } .fm-float.g1 { color: #dfe6ea; } .fm-float.g2 { color: var(--gold); } @keyframes fm-up { from { margin-top: 0; } 70% { opacity: 1; } to { margin-top: -2.6em; opacity: 0; } }
 .fm-by { position: absolute; left: 0; top: 0; background: var(--shed); border: .14em solid var(--line); border-radius: .3em; padding: .2em .6em; white-space: nowrap; } .fm-by kbd { font: inherit; color: var(--gold); margin-right: .35em; }
+.fm-ready img { position: absolute; left: 0; top: 0; width: 1.9em; height: 1.9em; background: #efe7cc; border: .12em solid var(--line); border-radius: .4em; padding: .1em; }
 .fm-night { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: radial-gradient(#0b122000, #0b1220d0); font-size: 1.3em; } .fm-night b { font-size: 3.4em; font-variant-numeric: tabular-nums; line-height: 1; }
 .fm-morning { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); background: var(--paper); color: var(--ink); border: .16em solid var(--line); border-radius: .35em; padding: .8em 1.4em; text-align: center; min-width: 17em; animation: fm-in .3s ease-out; }
 .fm-morning b { display: block; font-size: 1.6em; line-height: 1.15; } .fm-morning p { margin: .3em 0 0; }

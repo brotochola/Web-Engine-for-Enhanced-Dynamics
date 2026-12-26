@@ -2,13 +2,13 @@
 
 import { FLORA } from './crops.js';
 import { blend, fruitColour, fruitPicture, portrait } from './flora.js';
-import { ASH, AXE, CAN, COMPOST, GREENS, HOE, LENS, LIME, POUCH, SCYTHE, SPRINKLER, WOOD, isSeed, kindOf } from './items.js';
+import { ASH, AXE, CAN, COMPOST, EGG, GREENS, HOE, LENS, LIME, POUCH, SCARECROW, SCYTHE, SPRINKLER, WOOD, WOOL, isSeed, kindOf } from './items.js';
 import { GENES, bodyOf } from './species.js';
 import { genesOf } from './strains.js';
 
 const NAMES = {
   [HOE]: 'iHoe', [CAN]: 'iCan', [SCYTHE]: 'iScythe', [AXE]: 'iAxe', [POUCH]: 'iPouch', [LENS]: 'iLens', [WOOD]: 'iWood', [GREENS]: 'iGreens', [COMPOST]: 'iCompost', [ASH]: 'iAsh',
-  [LIME]: 'iLime', [SPRINKLER]: 'sprinkler',
+  [LIME]: 'iLime', [SPRINKLER]: 'sprinkler', [SCARECROW]: 'scarecrow', [EGG]: 'iEgg', [WOOL]: 'iWool',
 };
 const SIDE = 40;
 
@@ -22,8 +22,8 @@ export async function loadIcons() {
     return { image, frames };
   };
   const here = (path) => new URL(path, import.meta.url).href;
-  const [flora, farmstead, people] = await Promise.all([load(here('../ecosystemScene/img/flora')), load(here('./img/farmstead')), load(here('./img/people'))]);
-  sheets = { flora, farmstead, people };
+  const [flora, farmstead, people, livestock] = await Promise.all([here('../ecosystemScene/img/flora'), here('./img/farmstead'), here('./img/people'), here('./img/livestock')].map(load));
+  sheets = { flora, farmstead, people, livestock };
 }
 
 /** A frame in a colour, on its own canvas. */

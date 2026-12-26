@@ -4,7 +4,7 @@ import { FLORA, speciesOf, sugarOf } from './crops.js';
 
 /** Tools, one of each. */
 export const [HOE, CAN, SCYTHE, AXE, POUCH, LENS] = [1, 2, 3, 4, 5, 6];
-export const [WOOD, GREENS, COMPOST, ASH, LIME, SPRINKLER] = [10, 11, 12, 13, 14, 15];
+export const [WOOD, GREENS, COMPOST, ASH, LIME, SPRINKLER, SCARECROW, EGG, WOOL] = [10, 11, 12, 13, 14, 15, 16, 17, 18];
 const SEEDS = 32;
 const CROP = 64;
 export const seedsOf = (species) => SEEDS + species;
@@ -12,6 +12,8 @@ export const cropOf = (species) => CROP + species;
 export const isTool = (item) => item >= HOE && item <= LENS;
 export const isSeed = (item) => item >= SEEDS && item < CROP;
 export const isCrop = (item) => item >= CROP;
+/** What the crate takes. */
+export const sells = (item) => isCrop(item) || item === EGG || item === WOOL;
 /** Of seeds, or of what a plant gives. */
 export const kindOf = (item) => (isCrop(item) ? item - CROP : item - SEEDS);
 
@@ -40,6 +42,7 @@ const OTHER = {
   [WOOD]: ['Wood', 'Burn it in the fire pit for ash'], [GREENS]: ['Greens', 'Rot them in the heap for compost'],
   [COMPOST]: ['Compost', 'A little of everything, now and as it rots'], [ASH]: ['Wood ash', 'Potassium, and it makes the soil less sour'],
   [LIME]: ['Lime', 'Raises the pH a good deal'], [SPRINKLER]: ['Sprinkler', 'Waters the nine plots round it every dawn'],
+  [SCARECROW]: ['Scarecrow', 'No rabbit comes within five plots of it'], [EGG]: ['Duck egg', 'For the crate'], [WOOL]: ['Wool', 'For the crate'],
 };
 export function nameOf(item) {
   if (isSeed(item)) return `${FLORA[kindOf(item)].name} ${TREES.includes(kindOf(item)) ? 'sapling' : 'seeds'}`;
@@ -75,3 +78,4 @@ export const HOLDS = [30, 60, 120];
 export const ENERGY = { [HOE]: 2, [CAN]: 1, [SCYTHE]: 1, [AXE]: 3 };
 export const LIME_PRICE = 40;
 export const SPRINKLER_PRICE = 450;
+export const SCARECROW_PRICE = 160;

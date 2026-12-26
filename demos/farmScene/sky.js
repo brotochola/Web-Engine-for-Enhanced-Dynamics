@@ -1,6 +1,7 @@
 // sky.js: the time. It turns the clock, brings the rain, and at dawn does what a night does: the sprinklers run, the heap is
 // ready, and you are rested. Asleep, the clock only goes faster until then, and everything grows as it does.
 
+import { Beast, raid } from './beasts.js';
 import { Clock, DAWN, DAY, HOUR, daysNow, hourNow, today, turnClock, yearsIn } from './clock.js';
 import { ASLEEP, DAWN_CAME, ENERGY_MOST, Farm, LATE, PLAYING, tell } from './farm.js';
 import { WATER_RULES } from './rules.js';
@@ -23,6 +24,7 @@ export class Sky extends GameObject {
     this.next = Math.floor(daysNow() - DAWN / 24 + 1e-6);
     this.nextFlash = 0;
     this.warned = false;
+    this.asked = Clock.year[0];
   }
 
   tick(dtRatio) {
@@ -38,6 +40,10 @@ export class Sky extends GameObject {
     this.weather(seconds);
     if (Clock.year[0] >= dawn - 1e-9) this.wake(phase === ASLEEP);
     else if (phase === PLAYING) this.watch();
+    const hours = (Clock.year[0] - this.asked) / HOUR;
+    if (hours < 0.25) return;
+    this.asked = Clock.year[0];
+    if (phase === PLAYING) raid(hours);
   }
 
   /** It is late, and later. */
@@ -69,6 +75,7 @@ export class Sky extends GameObject {
     // What was in the heap is compost now.
     Farm.ready[0] += Math.floor((Farm.heap[0] * 2) / 5);
     Farm.heap[0] = 0;
+    Beast.dawn();
     if (!slept) return;
     Farm.energy[0] = Farm.late[0] === 1 ? ENERGY_MOST * 0.6 : ENERGY_MOST;
     Farm.phase[0] = PLAYING;

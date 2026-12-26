@@ -35,7 +35,7 @@ export class Soil extends SharedResource {
     look: { type: Uint8Array, length: PLOTS * 4 }, // what the ground's shader reads (groundView.js);
     worked: { type: Uint8Array, length: PLOTS * 4 }, // and of what was done to it: tilled, its water, trodden
     trodden: { type: Uint8Array, length: PLOTS }, // 1: a path
-    placed: { type: Uint8Array, length: PLOTS }, // 1: a sprinkler of yours
+    placed: { type: Uint8Array, length: PLOTS }, // what you put there: 1, a sprinkler; 2, a scarecrow
   };
 }
 

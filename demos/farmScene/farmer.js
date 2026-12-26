@@ -1,14 +1,15 @@
 // farmer.js: you. One walks with WASD or the arrows; what is in the hand is used on the plot one points at with the mouse, if it is
 // near enough, or on the one ahead. A ripe plant is picked with anything in the hand. What each tool does is in `uses`.
 
+import { Beast, KINDS } from './beasts.js';
 import { today } from './clock.js';
 import { FLORA } from './crops.js';
 import {
-  ATE, BURN, CHOPPED, CUT, EAT, ENERGY_MOST, FELLED, FILLED, FULL, Farm, GIVE, LEVEL, NOT_HERE, NO_WATER, OPEN, PAY, PICKED, PLACED, PLAYING, ROT, SAPLING, SLEEP, SOWN, SPREAD, STRAIN,
+  ADOPT, ATE, BURN, CHOPPED, CUT, EAT, ENERGY_MOST, FELLED, FILLED, FULL, Farm, GIVE, LEVEL, NOT_HERE, NO_WATER, OPEN, PAY, PICKED, PLACED, PLAYING, ROT, SAPLING, SLEEP, SOWN, SPREAD, STRAIN,
   SWAP, TAKE, TAKE_HEAP, TILLED, TIRED, WATERED, give, itemInHand, read, takeFrom, tell,
 } from './farm.js';
 import {
-  ASH, AXE, CAN, COMPOST, ENERGY, GRADES, GREENS, HOE, HOLDS, LIME, POUCH, SCYTHE, SPRINKLER, TREES, WOOD, cropOf, gradeOf, isCrop, isSeed, kindOf, priceOf, seedsOf,
+  ASH, AXE, CAN, COMPOST, ENERGY, GRADES, GREENS, HOE, HOLDS, LIME, POUCH, SCARECROW, SCYTHE, SPRINKLER, TREES, WOOD, cropOf, gradeOf, isCrop, isSeed, kindOf, priceOf, seedsOf,
 } from './items.js';
 import { walkable } from './land.js';
 import { THINGS, placeAt, thingBy } from './place.js';
@@ -20,7 +21,7 @@ import { mutate } from './species.js';
 import { Strains, genesOf, newStrain } from './strains.js';
 import { Placed } from './things.js';
 
-const { Camera, GameObject, Keyboard, LightEmitter, Mouse, SpriteRenderer, Sun, rng } = WEED;
+const { Camera, GameObject, Keyboard, LightEmitter, Mouse, SpriteRenderer, Sun, Transform, rng } = WEED;
 
 export const PEOPLE = ['joe', 'ana'];
 const SPEED = 132; // px/s
@@ -48,7 +49,6 @@ export class Farmer extends GameObject {
 
   onSpawned() {
     const i = this.index;
-    SpriteRenderer.setSpritesheet(i, 'people');
     SpriteRenderer.setAnchor(i, 0.5, 0.9);
     this.side = 'down';
     this.walked = 0;
@@ -64,7 +64,7 @@ export class Farmer extends GameObject {
     this.asked = Farm.done.load();
     this.picture = '';
     LightEmitter.color[i] = 0xffd9a0;
-    LightEmitter.radius[i] = 210;
+    LightEmitter.radius[i] = 260;
     LightEmitter.elevation[i] = 34;
     LightEmitter.castShadows[i] = 0;
     LightEmitter.brightness[i] = 0;
@@ -79,7 +79,7 @@ export class Farmer extends GameObject {
     Farm.done.store(this.asked);
     Farm.at[0] = this.x;
     Farm.at[1] = this.y;
-    LightEmitter.brightness[this.index] = 0.75 * Sun.nightFactor;
+    LightEmitter.brightness[this.index] = 0.9 * Sun.nightFactor;
     const playing = Farm.phase[0] === PLAYING && Farm.held[0] === 0;
     if (!playing) {
       Farm.aim[0] = -1;
@@ -92,12 +92,14 @@ export class Farmer extends GameObject {
     }
     this.walk(ms);
     this.point(ms);
-    const by = thingBy(Farm.home[0], this.x, this.y, PLOT * 0.62);
+    const by = thingBy(Farm.home[0], this.x, this.y, PLOT * 0.95);
     Farm.near[0] = by + 1;
     const clicked = Mouse.isButton0Pressed;
     const pressed = Keyboard.isPressed(' ') || Keyboard.isPressed('e') || Farm.press[0] === 2;
     if (Farm.press[0] === 2) Farm.press[0] = 1;
-    if (pressed && by >= 0 && !this.busyAhead()) this.open(by);
+    const beast = clicked ? Beast.near(Mouse.x, Mouse.y, 24) : pressed ? Beast.near(this.x, this.y - 8, 46) : -1;
+    if (beast >= 0 && near(this, beast)) Beast.collect(beast);
+    else if (pressed && by >= 0 && !this.busyAhead()) this.open(by);
     else if (clicked && this.openAt(Mouse.x, Mouse.y)) return;
     else if (Mouse.isButton0Down || Keyboard.isDown(' ') || Keyboard.isDown('e') || Farm.press[0] === 1) this.start(clicked || pressed);
   }
@@ -263,14 +265,14 @@ export class Farmer extends GameObject {
     else if (item === POUCH) keepSeeds(plot);
     else if (isSeed(item)) sowSeed(plot, item);
     else if (LOADS_OF[item]) dress(plot, item);
-    else if (item === SPRINKLER) setSprinkler(plot);
+    else if (item === SPRINKLER || item === SCARECROW) setDown(plot, item);
   }
 
   chop(plot) {
-    if (Soil.placed[plot] === 1) {
+    if (Soil.placed[plot] > 0) {
+      give(Soil.placed[plot] === 1 ? SPRINKLER : SCARECROW);
       Soil.placed[plot] = 0;
       leavePlot(plot);
-      give(SPRINKLER);
       Placed.clear(plot);
       tell(PLACED, plot, 0);
       return;
@@ -323,8 +325,15 @@ export class Farmer extends GameObject {
       Farm.ready[0] = left;
     } else if (what === EAT) eat(a);
     else if (what === SWAP) swap(a, b);
+    else if (what === ADOPT && Beast.countOf(a) < KINDS[a].most) {
+      const [x, y] = placeAt(Farm.home[0], [-6 + rng() * 2, 1.5]);
+      Beast.spawn({ x, y, kind: a });
+    }
   }
 }
+
+/** Whether an animal is within reach. */
+const near = ({ x, y }, i) => (Transform.x[i] - x) ** 2 + (Transform.y[i] - y) ** 2 < (PLOT * 1.6) ** 2;
 
 /** The middle of a plot, in _at. */
 function middle(plot) {
@@ -385,7 +394,7 @@ function uses(item, plots, plot) {
     return plots.some((p) => arable(p) && Soil.damp[p] < 0.76 && (Soil.tilled[p] === 1 || plantOn(p) >= 0));
   }
   if (item === SCYTHE) return plots.some((p) => mows(plantOn(p)));
-  if (item === AXE) return Soil.placed[plot] === 1 || (j >= 0 && woody(j));
+  if (item === AXE) return Soil.placed[plot] > 0 || (j >= 0 && woody(j));
   if (item === POUCH) return j < 0 ? false : offers(j) ? true : [NOT_HERE, 3];
   if (isSeed(item)) {
     if (!arable(plot) || Soil.who[plot] === 1) return false;
@@ -395,7 +404,7 @@ function uses(item, plots, plot) {
     return Soil.tilled[plot] === 1 ? true : [NOT_HERE, 4];
   }
   if (LOADS_OF[item]) return arable(plot) && Soil.who[plot] !== 1 && Soil.trodden[plot] === 0;
-  if (item === SPRINKLER) return arable(plot) && free(plot) && Soil.trodden[plot] === 0;
+  if (item === SPRINKLER || item === SCARECROW) return arable(plot) && free(plot) && Soil.trodden[plot] === 0;
   return false;
 }
 const mows = (j) => j >= 0 && !woody(j) && (PlantState.sown[j] === 0 || PlantState.dies[j] > 0);
@@ -516,12 +525,12 @@ function dress(plot, item) {
   tell(SPREAD, plot, item);
 }
 
-function setSprinkler(plot) {
+function setDown(plot, item) {
   block(plot);
-  Soil.placed[plot] = 1;
+  Soil.placed[plot] = item === SPRINKLER ? 1 : 2;
   takeFrom(Farm.hand[0], 1);
   Placed.set(plot);
-  sprinkle(plot);
+  if (item === SPRINKLER) sprinkle(plot);
   tell(PLACED, plot, 1);
 }
 

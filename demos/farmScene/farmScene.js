@@ -4,6 +4,7 @@
 //
 // All that lives runs on one logic worker, and the page draws the ground, the panels and nothing else.
 
+import { Beast, Rabbit } from './beasts.js';
 import { DAWN, DAY, Clock, dayOfSeason, hourNow, seasonOf, today, turnClock } from './clock.js';
 import { Farm, PLAYING, WAITING, itemInHand, startBag } from './farm.js';
 import { Farmer, plotsOf } from './farmer.js';
@@ -13,7 +14,7 @@ import { GroundView } from './groundView.js';
 import { Hud } from './hud.js';
 import { CAN, HOE, SCYTHE } from './items.js';
 import { Land, WORLD, makeLand } from './land.js';
-import { FRESH, LAND_SIDE, MAX_PLANTS, SEED, START_DAY } from './params.js';
+import { CLIMATE, FRESH, LAND_SIDE, MAX_PLANTS, SEED, START_DAY } from './params.js';
 import { findHome, layOut, placeAt } from './place.js';
 import { Fruits, Plant, Rain } from './plant.js';
 import { comeBack, keep } from './saves.js';
@@ -32,6 +33,15 @@ const VIEW = 480;
 const [NEAREST, FARTHEST] = [3, 0.75];
 /** How much of one and the next is alike in the first plants of a species. */
 const MUTATION = 0.12;
+
+/** How light it is by the hour: one can work from six till past eight. */
+const LIGHT = [[0, 0.05], [4.4, 0.05], [5.2, 0.5], [6, 0.9], [7, 1], [17, 1], [18.6, 0.86], [19.8, 0.52], [20.8, 0.2], [21.8, 0.05], [24, 0.05]];
+function daylight(hour) {
+  const k = LIGHT.findIndex(([at]) => at > hour);
+  if (k <= 0) return LIGHT[0][1];
+  const [[h0, a], [h1, b]] = [LIGHT[k - 1], LIGHT[k]];
+  return a + ((b - a) * (hour - h0)) / (h1 - h0);
+}
 
 const sound = (name, volume, low = 0.94, high = 1.06) => ({ src: `${HERE}sounds/${name}.mp3`, channel: 'sfx', volume, pitch: [low, high] });
 
@@ -58,10 +68,10 @@ export class FarmScene extends Scene {
       sun: {
         enabled: true, intensity: 1, startHour: 6, skyLight: 0.6, maxElevation: 1.1,
         dayCycle: { enabled: false },
-        night: { intensity: 0.34, color: 0x6c86d8, from: 0.4, to: 0.06 },
+        night: { intensity: 0.4, color: 0x7088d8, from: 0.45, to: 0.06 },
         colors: [
-          { hour: 0, color: 0x5a6cb0 }, { hour: 4.6, color: 0x6a78b4 }, { hour: 5.6, color: 0xd8a8a8 }, { hour: 6.6, color: 0xffdcb0 }, { hour: 8.5, color: 0xfff4e0 },
-          { hour: 12, color: 0xffffff }, { hour: 16.5, color: 0xfff0d4 }, { hour: 18.4, color: 0xffb880 }, { hour: 19.8, color: 0xa884b8 }, { hour: 21, color: 0x6878bc }, { hour: 24, color: 0x5a6cb0 },
+          { hour: 0, color: 0x5a6cb0 }, { hour: 4.6, color: 0x7a84b8 }, { hour: 5.6, color: 0xf0c0b0 }, { hour: 6.4, color: 0xffecd4 }, { hour: 8, color: 0xfff8ea },
+          { hour: 12, color: 0xffffff }, { hour: 16.5, color: 0xfff4dc }, { hour: 18.4, color: 0xffdcb4 }, { hour: 19.6, color: 0xf0b4a0 }, { hour: 21, color: 0x8080bc }, { hour: 24, color: 0x5a6cb0 },
         ],
       },
     },
@@ -97,7 +107,7 @@ export class FarmScene extends Scene {
   static assets = {
     spritesheets: {
       flora: { json: '/demos/ecosystemScene/img/flora.json', png: '/demos/ecosystemScene/img/flora.png' },
-      ...Object.fromEntries(['people', 'farmstead'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
+      ...Object.fromEntries(['people', 'farmstead', 'livestock'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
     },
   };
 
@@ -121,6 +131,8 @@ export class FarmScene extends Scene {
     [Placed, 256],
     [Lamp, 16],
     [Villager, 8],
+    [Beast, 12],
+    [Rabbit, 8],
   ];
 
   _hud = null;
@@ -129,7 +141,7 @@ export class FarmScene extends Scene {
   _seconds = 0;
 
   create() {
-    makeLand(Land.cells, LAND_SIDE, SEED, {}, 1);
+    makeLand(Land.cells, LAND_SIDE, SEED, CLIMATE, 1);
     makeSoil(Soil.ground, SEED, {}, 1);
     Layer.get('land').updateTexture('land', Land.cells);
     this._ground = new GroundView();
@@ -196,7 +208,9 @@ export class FarmScene extends Scene {
   update(dtRatio) {
     this._seconds += Math.min(6, dtRatio) / 60;
     this._ground.update();
-    Sun.hour = hourNow();
+    const hour = hourNow();
+    Sun.setTimeOfDay(hour);
+    Sun.intensity = daylight(hour) * (1 - 0.28 * Weather.falls[0]);
     const land = Layer.get('land');
     land.setUniform('uWarmer', Clock.warmer[0]);
     land.setUniform('uYear', (((Clock.year[0] - 0.08) % 1) + 1) % 1);

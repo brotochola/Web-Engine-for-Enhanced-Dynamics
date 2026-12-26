@@ -1,10 +1,11 @@
 // hud.js: what the page draws over the farm, and all one does in a panel. It reads what is yours from shared memory, and asks for
 // changes there (farm.js); it keeps by itself what only the page has to know: the crate, the notices and the journal.
 
+import { Beast, BeastState, KINDS } from './beasts.js';
 import { Clock, SEASONS, SEASON_DAYS, dayOfSeason, hourNow, seasonOf, today, yearOf } from './clock.js';
 import { FLORA } from './crops.js';
 import {
-  ASLEEP, ATE, BURN, CHOPPED, CUT, DAWN_CAME, EAT, ENERGY_MOST, FELLED, FILLED, FULL, Farm, GIVE, HOTBAR, LATE, LEVEL, NOT_HERE, NO_WATER, OPEN, PAY, PICKED, PLACED, PLAYING, ROT, SAPLING,
+  ADOPT, ASLEEP, ATE, BURN, CHOPPED, CUT, DAWN_CAME, EAT, ENERGY_MOST, FELLED, FILLED, FLEECED, FULL, Farm, GIVE, HOTBAR, LATE, LEVEL, NOT_HERE, NO_WATER, OPEN, PAY, PICKED, PLACED, PLAYING, RAID, ROT, SAPLING,
   SLEEP, SLOTS, SOWN, SPREAD, STRAIN, SWAP, TAKE, TAKE_HEAP, TILLED, TIRED, WAITING, WATERED, ask, countOf, itemInHand, read,
 } from './farm.js';
 import { PEOPLE } from './farmer.js';
@@ -12,8 +13,8 @@ import { GOALS, newOrder, wantsOf } from './goals.js';
 import { VIEWS } from './groundView.js';
 import { forgetIcon, iconOf, loadIcons, picture } from './icons.js';
 import {
-  ASH, CAN, COMPOST, GRADES, GREENS, HOLDS, LENS, LIME, LIME_PRICE, PACKETS, SPRINKLER, SPRINKLER_PRICE, TREES, UPGRADES, WOOD, cropOf, givesOf, isCrop, isSeed, isTool,
-  kindOf, nameOf, priceOf, seedsOf, tellOf,
+  ASH, CAN, COMPOST, GRADES, GREENS, HOLDS, LENS, LIME, LIME_PRICE, PACKETS, SCARECROW, SCARECROW_PRICE, SPRINKLER, SPRINKLER_PRICE, TREES, UPGRADES, WOOD, cropOf, isCrop, isSeed, isTool,
+  kindOf, nameOf, priceOf, seedsOf, sells, tellOf,
 } from './items.js';
 import { FRESH } from './params.js';
 import { FOLK, THINGS, placeAt } from './place.js';
@@ -25,7 +26,7 @@ import { CSS } from './style.js';
 import { Weather, chance, weatherOf } from './weather.js';
 import { lookAt } from './look.js';
 
-const { Camera, SoundManager } = WEED;
+const { Camera, SoundManager, Transform } = WEED;
 
 const BASE = [1280, 720];
 /** Tags: el('div.fm-day', { textContent }, child, ...). */
@@ -59,7 +60,7 @@ export class Hud {
     this.scene = scene;
     this.ground = ground;
     this.told = Farm.told.load();
-    this.counts = { watered: 0, nights: 0, looked: 0, sold: 0, rotted: 0, spread: 0, clover: 0, strains: 0, orders: 0, trees: 0, earned: 0 };
+    this.counts = { watered: 0, nights: 0, looked: 0, sold: 0, rotted: 0, spread: 0, clover: 0, strains: 0, orders: 0, trees: 0, earned: 0, beasts: 0 };
     this.done = [];
     this.crate = 0;
     this.orders = [];
@@ -100,8 +101,9 @@ export class Hud {
     this.lens = el('div.fm-lens', { hidden: true });
     this.by = el('div.fm-by', { hidden: true });
     this.night = el('div.fm-night', { hidden: true }, el('b'), el('span', { textContent: 'You sleep, and everything grows' }));
+    this.gifts = el('div.fm-ready');
     this.touch = this.thumbs();
-    this.always = [this.card, this.corner, this.goals, this.foot, this.says, this.lens, this.by, this.touch].filter(Boolean);
+    this.always = [this.card, this.corner, this.goals, this.foot, this.says, this.lens, this.by, this.gifts, this.touch].filter(Boolean);
     this.root.append(...this.always, this.night);
     for (const one of this.always) one.hidden = true;
     document.body.append(this.root);
@@ -313,6 +315,7 @@ export class Hud {
     }
     this.showLens(ms);
     this.showBy();
+    this.showReady();
     this.checkGoals();
   }
 
@@ -349,6 +352,21 @@ export class Hud {
     const text = kind === 'house' ? 'Go in' : kind === 'well' ? 'Fill the can' : name;
     this.set('by', k, () => this.by.replaceChildren(el('kbd', { textContent: this.touch ? 'Use' : 'E' }), text));
     this.by.style.transform = `translate(${screen.x}px, ${screen.y}px) translate(-50%, -100%)`;
+  }
+
+  /** Over each animal that has something for you, what it is. */
+  showReady() {
+    const mine = Farm.phase[0] === PLAYING && this.icons ? Beast.getAllActive().filter((i) => BeastState.ready[i] === 1) : [];
+    while (this.gifts.children.length < mine.length) this.gifts.append(img(''));
+    [...this.gifts.children].forEach((node, k) => {
+      node.hidden = k >= mine.length;
+      if (node.hidden) return;
+      const i = mine[k];
+      const { gives, picture: name } = KINDS[BeastState.kind[i]];
+      const { x, y } = Camera.worldToScreen(Transform.x[i], Transform.y[i] - (name === 'sheep' ? 40 : 30));
+      if (node.src !== iconOf(gives)) node.src = iconOf(gives);
+      node.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    });
   }
 
   showLens(ms) {
@@ -444,7 +462,11 @@ export class Hud {
       this.play('page');
       this.float(d, 0, img(iconOf(seedsOf(b), a)), `+${c}`);
       this.say(`${this.nameOfStrain(a)}: a line of your own. See it in the bag`);
-    } else if (what === OPEN) this.openThing(THINGS[a].kind);
+    } else if (what === FLEECED) {
+      this.play('pick');
+      this.float(b, 0, img(iconOf(a)), '+1');
+    } else if (what === RAID) this.say('Rabbits! They are after your crops. Chase them off', true);
+    else if (what === OPEN) this.openThing(THINGS[a].kind);
     else if (what === LATE) this.say('It is midnight. At two you will fall asleep where you stand', true);
     else if (what === DAWN_CAME) this.wake(a === 1);
   }
@@ -526,12 +548,20 @@ export class Hud {
   /** The same panel again, where it was scrolled to. */
   again(draw) {
     const at = this.panel?.body.scrollTop ?? 0;
-    // What was asked for is done on the worker's next frame.
-    setTimeout(() => {
-      if (!this.panel) return;
+    const { panel } = this;
+    if (!panel) return;
+    // Until the worker has done what was asked for, nothing here can be pressed again.
+    panel.veil.style.pointerEvents = 'none';
+    const wait = () => {
+      if (this.panel !== panel) return;
+      if (Farm.done.load() < Farm.asked.load()) {
+        setTimeout(wait, 16);
+        return;
+      }
       draw();
       this.panel.body.scrollTop = at;
-    }, 60);
+    };
+    wait();
   }
 
   openThing(kind) {
@@ -561,10 +591,20 @@ export class Hud {
     const draw = () => this.showShop(tab);
     const season = seasonOf();
     const left = SEASON_DAYS - dayOfSeason();
-    const tabs = el('div.fm-tabs', {}, ...[['seeds', 'Seeds'], ['trees', 'Saplings'], ['more', 'Supplies and tools']].map(([key, text]) => el(`button${key === tab ? '.on' : ''}`, { type: 'button', textContent: text, onclick: () => this.showShop(key) })));
+    const tabs = el('div.fm-tabs', {}, ...[['seeds', 'Seeds'], ['trees', 'Saplings'], ['beasts', 'Animals'], ['more', 'Supplies and tools']].map(([key, text]) => el(`button${key === tab ? '.on' : ''}`, { type: 'button', textContent: text, onclick: () => this.showShop(key) })));
     let rows;
-    if (tab === 'more') {
-      const goods = [[LIME, LIME_PRICE], [SPRINKLER, SPRINKLER_PRICE]].map(([item, price]) => this.row(iconOf(item), nameOf(item), tellOf(item),
+    if (tab === 'beasts') {
+      const tells = ['Eats weeds, and has an egg for you each morning it is well fed', 'Grazes on grass and clover, and has wool every third morning'];
+      rows = [el('p', { textContent: 'They go about by day, eat the weeds and leave what you sowed alone, and their dung feeds the soil.' }), ...KINDS.map(({ picture: name, name: called, price, most }, kind) => {
+        const mine = Beast.countOf(kind);
+        return this.row(picture('livestock', `${name}StillSide-0`), called, `${tells[kind]}. You have ${mine} of ${most}`, this.go(number(price), () => {
+          this.buy(price, () => ask(ADOPT, kind));
+          this.counts.beasts++;
+          this.again(draw);
+        }, { off: Farm.coins[0] < price || mine >= most }));
+      })];
+    } else if (tab === 'more') {
+      const goods = [[LIME, LIME_PRICE], [SCARECROW, SCARECROW_PRICE], [SPRINKLER, SPRINKLER_PRICE]].map(([item, price]) => this.row(iconOf(item), nameOf(item), tellOf(item),
         this.go(number(price), () => { this.buy(price, () => ask(GIVE, item, 1, 0, 0)); this.again(draw); }, { off: Farm.coins[0] < price })));
       const tools = Object.entries(UPGRADES).map(([tool, levels]) => {
         const at = Farm.levels[tool];
@@ -595,11 +635,11 @@ export class Hud {
       this.counts.sold += many;
       ask(TAKE, slot, many);
     };
-    const mine = Array.from({ length: SLOTS }, (_, k) => k).filter((k) => Farm.many[k] > 0 && isCrop(Farm.item[k]));
+    const mine = Array.from({ length: SLOTS }, (_, k) => k).filter((k) => Farm.many[k] > 0 && sells(Farm.item[k]));
     const rows = mine.map((k) => {
       const [many, grade] = [Farm.many[k], Farm.grade[k]];
       const each = Farm.worth[k] / many;
-      const name = [el('b', { textContent: `${givesOf(kindOf(Farm.item[k]))[0]}` }), grade > 0 ? el('span.fm-tag', { textContent: GRADES[grade][1] }) : null];
+      const name = [el('b', { textContent: nameOf(Farm.item[k]) }), grade > 0 ? el('span.fm-tag', { textContent: GRADES[grade][1] }) : null];
       return this.row(iconOf(Farm.item[k]), name, `${number(many)}, at ${number(each)} each`, this.go('1', () => { sell(k, 1); this.play('coin'); this.again(draw); }, { plain: true }),
         this.go(`All for ${number(Farm.worth[k])}`, () => { sell(k, many); this.play('coin'); this.again(draw); }));
     });

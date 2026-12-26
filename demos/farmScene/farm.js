@@ -57,9 +57,9 @@ export class Farm extends SharedResource {
 }
 
 /** What the page can ask for, and what the worker tells. */
-export const [GIVE, TAKE, SWAP, PAY, SLEEP, WAKE, EAT, ROT, BURN, TAKE_HEAP, LEVEL, SAPLING] = Array.from({ length: 12 }, (_, k) => k + 1);
-export const [PICKED, TILLED, WATERED, SOWN, CUT, CHOPPED, FELLED, TIRED, NO_WATER, FILLED, FULL, OPEN, SPREAD, STRAIN, NOT_HERE, PLACED, DAWN_CAME, LATE, ATE, DRY_SPELL] =
-  Array.from({ length: 20 }, (_, k) => k + 1);
+export const [GIVE, TAKE, SWAP, PAY, SLEEP, WAKE, EAT, ROT, BURN, TAKE_HEAP, LEVEL, SAPLING, ADOPT] = Array.from({ length: 13 }, (_, k) => k + 1);
+export const [PICKED, TILLED, WATERED, SOWN, CUT, CHOPPED, FELLED, TIRED, NO_WATER, FILLED, FULL, OPEN, SPREAD, STRAIN, NOT_HERE, PLACED, DAWN_CAME, LATE, ATE, FLEECED, RAID] =
+  Array.from({ length: 21 }, (_, k) => k + 1);
 
 function push(ring, head, values) {
   const at = (head.load() % QUEUE) * FIELDS;
