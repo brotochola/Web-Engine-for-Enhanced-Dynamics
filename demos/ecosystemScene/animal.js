@@ -51,9 +51,14 @@ const LEAP = 0.4;
 /** Two this near, edge to edge, are together, px. */
 const TOUCH = GAP + 6;
 /** How it smells what grows farther off when it sees nothing to eat: at these px, that way. */
-const SMELLS = [130, 210, 300, 410, 540];
+const SMELLS = [130, 210, 300, 430, 600, 850, 1200];
 /** The most seeds it carries. */
 const POUCH = 6;
+/** Between how many px off it looks for a new home, how near it is there, and with how many round it, it is too many. */
+const MOVES_FROM = 500;
+const MOVES_TO = 2400;
+const ARRIVED = 140;
+const CROWD = 4;
 /** px from its mother that a young one still gets to her milk: they come and go. */
 const MILK_REACH = 220;
 /** px/s from which it is on the move, to the eye. */
@@ -90,6 +95,7 @@ export class AnimalState extends Component {
     motherTag: Float32Array,
     homeX: Float32Array,
     homeY: Float32Array,
+    moves: Float32Array, // years it still has to get to a new home; 0: it lives in its own
     eats: Uint8Array, // 1 from when it gets hungry until it is full
     wants: Uint8Array, // 1 while it looks for a mate
     runs: Uint8Array, // 1: it ran since its last tick
@@ -147,8 +153,8 @@ const FROM_BODY = [
   'gives', 'hungry', 'spares', 'sweetTooth', 'minds', 'bold', 'fear', 'social', 'home', 'tint',
 ];
 
-export const DOES = ['resting', 'looking for food', 'going to eat', 'eating', 'chasing', 'running away', 'looking for a mate', 'keeping by its mother', 'sleeping', 'dead'];
-const [RESTS, LOOKS, GOES, EATS, CHASES, FLEES, COURTS, FOLLOWS, SLEEPS, IS_DEAD] = DOES.keys();
+export const DOES = ['resting', 'looking for food', 'going to eat', 'eating', 'chasing', 'running away', 'looking for a mate', 'keeping by its mother', 'leaving for a new place', 'sleeping', 'dead'];
+const [RESTS, LOOKS, GOES, EATS, CHASES, FLEES, COURTS, FOLLOWS, LEAVES, SLEEPS, IS_DEAD] = DOES.keys();
 
 /** The pictures of each species, by what it does and where it faces (art/fauna.py). */
 const POSES = FAUNA.map(({ picture }) => ['Still', 'Eat', 'Go'].flatMap((act) => ['Side', 'Down', 'Up'].map((view) => `${picture}${act}${view}`)));
@@ -189,7 +195,7 @@ export class Animal extends GameObject {
     S.heading[i] = rng() * Math.PI * 2;
     S.homeX[i] = Transform.x[i];
     S.homeY[i] = Transform.y[i];
-    S.vx[i] = S.vy[i] = S.eats[i] = S.wants[i] = S.runs[i] = S.pack[i] = S.knows[i] = S.dead[i] = S.flesh[i] = S.hurt[i] = S.seeds[i] = S.pose[i] = S.big[i] = 0;
+    S.vx[i] = S.vy[i] = S.eats[i] = S.wants[i] = S.runs[i] = S.pack[i] = S.moves[i] = S.knows[i] = S.dead[i] = S.flesh[i] = S.hurt[i] = S.seeds[i] = S.pose[i] = S.big[i] = 0;
     S.holdsN[i] = S.holdsP[i] = S.holdsK[i] = 0;
     S.does[i] = RESTS;
     S.food[i] = S.foe[i] = S.mother[i] = -1;
@@ -268,6 +274,9 @@ export class Animal extends GameObject {
         continue;
       }
       if (rng() < R.dungs * years) dung(i, plot);
+      if (S.moves[i] > 0) {
+        S.moves[i] = far2(S.homeX[i] - x, S.homeY[i] - y) < ARRIVED * ARRIVED ? 0 : Math.max(0, S.moves[i] - years);
+      } else if (share < R.poor && mother < 0 && grown[i] > R.weaned && S.pack[i] > CROWD && rng() < R.leaves * years) moveOut(i, x, y, card);
 
       const row = Grid.getNeighborOffset(i);
       const end = rows[row];
@@ -330,6 +339,11 @@ export class Animal extends GameObject {
         }
         wish = Math.atan2(dy, dx);
         stride = Math.min(runs ? Infinity : stride, Math.max(0, d - near));
+      } else if (S.moves[i] > 0) {
+        // On its way to a new home, it does not stop but to eat.
+        wish = Math.atan2(S.homeY[i] - y, S.homeX[i] - x);
+        stride *= 1.25;
+        does[i] = LEAVES;
       } else if (mother >= 0) {
         const dx = X[mother] - x;
         const dy = Y[mother] - y;
@@ -412,10 +426,36 @@ function nurse(i, burns, share, years) {
   const { mother, motherTag, tag, dead, grown, energy, kg } = AnimalState;
   const m = mother[i];
   milk = 0;
-  if (grown[i] >= (FAUNA[AnimalState.species[i]].hunts === true ? R.hunts : R.weaned) || Transform.active[m] === 0 || tag[m] !== motherTag[i] || dead[m] === 1) return (mother[i] = -1);
+  const card = FAUNA[AnimalState.species[i]];
+  if (grown[i] >= (card.hunts === true ? R.hunts : R.weaned)) {
+    // On its own: most go to look for a place of theirs, and those of one mind with their home stay round it.
+    if (rng() > AnimalState.home[i] * 0.6) moveOut(i, Transform.x[i], Transform.y[i], card);
+    return (mother[i] = -1);
+  }
+  if (Transform.active[m] === 0 || tag[m] !== motherTag[i] || dead[m] === 1) return (mother[i] = -1);
   const near = far2(Transform.x[m] - Transform.x[i], Transform.y[m] - Transform.y[i]) < MILK_REACH * MILK_REACH;
   if (near && share < 0.9 && energy[m] > R.holds * kg[m] * 0.35) energy[m] -= milk = R.milk * burns * years;
   return m;
+}
+
+/** It leaves for another place: of some it might go to, the one with the most to eat. */
+function moveOut(i, x, y, { flies }) {
+  const { homeX, homeY, moves, heading, species } = AnimalState;
+  let most = -1;
+  for (let n = 0; n < 7; n++) {
+    const a = rng() * Math.PI * 2;
+    const d = MOVES_FROM + rng() * (MOVES_TO - MOVES_FROM);
+    const hx = x + Math.cos(a) * d;
+    const hy = y + Math.sin(a) * d;
+    if (!inTheAir(hx, hy) || !walkable(hx, hy) || (flies !== true && !walkable((x + hx) / 2, (y + hy) / 2))) continue;
+    const good = plenty(hx, hy, FAUNA[species[i]]);
+    if (good <= most) continue;
+    most = good;
+    homeX[i] = hx;
+    homeY[i] = hy;
+    heading[i] = a;
+    moves[i] = R.moving;
+  }
 }
 
 /** It has young ones' weight at birth, and its own once it is grown. */
@@ -523,6 +563,9 @@ function suitsMe(i, j) {
 /** 0.65 to 1.35, always the same for these two. */
 const whim = (i, j) => 0.65 + (Math.imul(i ^ Math.imul(j, 0x9e3779b1), 0x85ebca6b) >>> 16) / 93622;
 
+/** What it has to get off a plant to go for it. The hungrier it is, the less it asks. */
+const least = (i) => R.mouthful * AnimalState.burns[i] * (AnimalState.moves[i] > 0 ? 1.6 : 1) * Math.min(1, (AnimalState.energy[i] / (R.holds * AnimalState.kg[i])) * 4);
+
 /** What plant j seems to be worth to it, by its own taste. */
 function tastes(i, j, { eats }) {
   const { digests, sweetTooth, minds } = AnimalState;
@@ -531,11 +574,9 @@ function tastes(i, j, { eats }) {
     worth = fruitOf(j) * eats.fruit * 0.85 * (0.7 + sweetTooth[i] * PlantState.sweet[j]) * (1 - minds[i] * fruitPoison(j));
   }
   if (eats.leaves > 0) {
-    const more = PlantState.life[j] - keepsOff(i, j, eats);
-    if (more > 0.06) {
-      const leaves = Math.min(70, leavesOf(j) * more) * eats.leaves * digests[i] * digestible(j, eats) * (1 - minds[i] * PlantState.poison[j]);
-      if (leaves > worth) worth = leaves;
-    }
+    const leaves = Math.min(70, leavesOf(j) * (PlantState.life[j] - keepsOff(i, j, eats))) * eats.leaves * digests[i] * digestible(j, eats) * (1 - minds[i] * PlantState.poison[j]);
+    // What is left of a plant that others ate of is not worth the walk: where there is only that, it goes elsewhere.
+    if (leaves > worth && leaves > least(i)) worth = leaves;
   }
   return worth;
 }
@@ -703,6 +744,17 @@ function strolls(i, x, y, wish) {
     uy += (hy / away) * home[i] * 1.6;
   }
   return Math.atan2(uy, ux);
+}
+
+/** How much there is to eat for it round a place: of who hunts, the same, for there will be the others. */
+function plenty(x, y, { eats }) {
+  let green = 0;
+  for (let n = 0; n < 14; n++) {
+    const plot = plotAt(x + (rng() - 0.5) * 520, y + (rng() - 0.5) * 520);
+    const j = plot < 0 ? -1 : plantOn(plot);
+    if (j >= 0) green += (1 - outOfReach(j, eats)) * digestible(j, eats) * PlantState.life[j];
+  }
+  return green;
 }
 
 /** How much of what grows that way is for it. */

@@ -132,25 +132,40 @@ export function dropSeed(plot, species, genes, row, years, line, rng) {
 
 /**
  * Fills the soil of a new land (on the page, after makeLand): what the rock and the climate made of it before anyone came, and
- * so many times as much of each thing (options.js); `ph` is added to its own.
+ * so many times as much of each thing (options.js); `ph` is added to its own. `every`: as makeLand's.
  */
-export function makeSoil(ground, seed = SEED, { nitrogen = 1, phosphorus = 1, potassium = 1, organic = 1, ph = 0 } = {}) {
+export function makeSoil(ground, seed, options, every) {
+  soilMaker(ground, seed, options, every)(0, PLOT_SIDE);
+}
+
+/** The same by parts: a function that makes the rows of plots from one to another. */
+export function soilMaker(ground, seed = SEED, { nitrogen = 1, phosphorus = 1, potassium = 1, organic = 1, ph = 0 } = {}, every = 1) {
   const times = [nitrogen, phosphorus, potassium];
   const rock = new Noise2D(seed * 7 + 1);
   const rich = [2, 3, 4].map((k) => new Noise2D(seed * 7 + k));
-  for (let plot = 0; plot < PLOTS; plot++) {
-    const u = (plot % PLOT_SIDE) / 90;
-    const v = Math.floor(plot / PLOT_SIDE) / 90;
-    const at = plot * NUMBERS;
-    // The water leaves its mud along the shore.
-    const good = Math.max(richness(plot), shore(plot) ? 0.35 : 0);
-    // Rain washes a soil sour; dry land is limy.
-    ground[at + ROCK] = Math.max(4.6, Math.min(8.4, 6.5 + ph + rock.fbm(u, v, 4) * 3.4 - (wetOf(plot) - 0.5) * 1.1));
-    ground[at + PH] = ground[at + ROCK];
-    for (let e = 0; e < 3; e++) {
-      const some = 0.16 + 0.46 * good + rich[e].fbm(u * 1.6, v * 1.6, 4) * 0.5;
-      ground[at + [N, P, K][e]] = good > 0 ? Math.max(0.03, some * [0.8, 1, 1][e]) * times[e] : 0;
-      ground[at + [OLD_N, OLD_P, OLD_K][e]] = 0.14 * good * organic;
+  return (first, end) => {
+    for (let plot = first * PLOT_SIDE; plot < end * PLOT_SIDE; plot++) {
+      const col = plot % PLOT_SIDE;
+      const row = Math.floor(plot / PLOT_SIDE);
+      if (row % every !== 0 || col % every !== 0) {
+        // Like the first of its square.
+        const like = ((row - (row % every)) * PLOT_SIDE + col - (col % every)) * NUMBERS;
+        ground.copyWithin(plot * NUMBERS, like, like + NUMBERS);
+        continue;
+      }
+      const u = col / 90;
+      const v = row / 90;
+      const at = plot * NUMBERS;
+      // The water leaves its mud along the shore.
+      const good = Math.max(richness(plot), shore(plot) ? 0.35 : 0);
+      // Rain washes a soil sour; dry land is limy.
+      ground[at + ROCK] = Math.max(4.6, Math.min(8.4, 6.5 + ph + rock.fbm(u, v, 4) * 3.4 - (wetOf(plot) - 0.5) * 1.1));
+      ground[at + PH] = ground[at + ROCK];
+      for (let e = 0; e < 3; e++) {
+        const some = 0.16 + 0.46 * good + rich[e].fbm(u * 1.6, v * 1.6, 4) * 0.5;
+        ground[at + [N, P, K][e]] = good > 0 ? Math.max(0.03, some * [0.8, 1, 1][e]) * times[e] : 0;
+        ground[at + [OLD_N, OLD_P, OLD_K][e]] = 0.14 * good * organic;
+      }
     }
-  }
+  };
 }

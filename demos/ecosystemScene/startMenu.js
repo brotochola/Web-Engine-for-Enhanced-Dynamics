@@ -8,7 +8,7 @@ import { CLIMATE, VIEWS } from './groundView.js';
 import { FLORA } from './herbarium.js';
 import { walkable } from './land.js';
 import { GROUPS, PRESETS, SIZES, fromUrl, homeFromUrl, keyOf, snap, urlOf, worldOf } from './options.js';
-import { LAND_SIDE } from './params.js';
+import { LAND_SIDE, MAX_PLANTS } from './params.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
 
 const ICON = 18;
@@ -72,12 +72,12 @@ const typed = (text) => Math.round(Number(text.replace(/\D/g, '')) || 0);
 
 export class StartMenu {
   /**
-   * `remake(world, redo)` makes the land again for a world ('land'), or only its soil ('soil'), and returns how many plots
-   * things can grow on; `best(seed, fits)` is the best place to begin on it, of those that fit; `paint(view)` shows a view on it, or null, its colours;
+   * `remake(world, redo)` sketches the land of a world ('land'), or only its soil ('soil'), and returns how many plots things can
+   * grow on; `finish(world, tell)` makes it for good, and tells how far it is; `best(seed, fits)` is the best place to begin on it, of those that fit; `paint(view)` shows a view on it, or null, its colours;
    * `start(world, home)` begins.
    */
-  constructor({ remake, best, paint, start }) {
-    Object.assign(this, { remake, best, paint, begin: start });
+  constructor({ remake, finish, best, paint, start }) {
+    Object.assign(this, { remake, finish, best, paint, begin: start });
     this.world = fromUrl();
     this.rows = new Map(); // of each option, what shows its value
     this.walkers = [];
@@ -292,7 +292,7 @@ export class StartMenu {
     const wide = right - left < innerWidth * 0.8;
     const best = this.best(this.world.seed, (x, y) => {
       const [px, py] = pageOf(x, y);
-      return wide ? px > right + 40 && px < innerWidth - 140 && py > 60 && py < innerHeight - 30 : py > 60 && py < top - 30;
+      return px > (wide ? right : 0) + 30 && px < innerWidth - 130 && py > 60 && py < (wide ? innerHeight : top) - 30;
     });
     return walkable(...best) ? best : this.best(this.world.seed);
   }
@@ -300,11 +300,12 @@ export class StartMenu {
   tellRoom() {
     if (this.plots === undefined) return;
     const plants = FLORA.reduce((sum, card) => sum + this.world[keyOf(card)], 0);
-    const tight = plants > this.plots * 0.95;
+    const room = Math.min(this.plots, MAX_PLANTS);
+    const tight = plants > room * 0.95;
     this.room.className = tight ? 'tight' : '';
     this.room.textContent = this.plots === 0 ? 'Nothing can grow on this land.'
-      : tight ? `Not all of them will fit: there is room for ${whole(this.plots)} plants.`
-        : `Room for ${whole(this.plots)} plants, and ${whole(plants)} to start with.`;
+      : tight ? `Not all of them will fit: there is room for ${whole(room)} plants.`
+        : `Room for ${whole(room)} plants, and ${whole(plants)} to start with.`;
     this.go.disabled = this.plots === 0;
   }
 
@@ -315,13 +316,12 @@ export class StartMenu {
     if (walkable(...place)) [this.home, this.chosen] = [place, true];
   }
 
-  start() {
-    if (this.pending !== null) {
-      clearTimeout(this.timers.settle);
-      this.pending = null;
-      this.remake(this.world, 'land');
-      if (!this.chosen || !walkable(...this.home)) this.home = this.nice();
-    }
+  /** Makes the land for good, and begins. */
+  async start() {
+    Object.values(this.timers).forEach(clearTimeout);
+    this.go.disabled = true;
+    await this.finish(this.world, (done) => { this.go.textContent = `${Math.round(done * 100)} %`; });
+    if (this.home === null || !walkable(...this.home)) this.home = this.nice();
     this.paint(null);
     history.replaceState(null, '', urlOf(this.world, this.home));
     this.remove();

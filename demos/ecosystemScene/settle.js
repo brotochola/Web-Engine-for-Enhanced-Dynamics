@@ -18,11 +18,12 @@ const { GameObject, rng } = WEED;
 /** Plants a patch has, and how far out it goes, px. */
 const PATCH = 80;
 const REACH = 11 * PLOT;
-/** The first patches of each species are this near the best place, px. */
+/** The first patches of each species are this near the best place, px; nearer, if there are few plants in all. */
 const HOME = 1100;
+const homeOf = (all) => Math.min(HOME, 260 + Math.sqrt(all) * 8);
 const HOMELY = 2;
 /** What it works a frame, ms. */
-const WORKS = 9;
+const WORKS = 12;
 /** How many other places it looks for those who found no room in theirs. */
 const AGAIN = 3;
 
@@ -33,21 +34,29 @@ export class Settler extends GameObject {
   onSpawned({ x = 0, y = 0 } = {}) {
     this.home = [x, y];
     this.patches = null;
+    this.all = 0;
+    this.near = HOME;
   }
 
   tick() {
-    this.patches ??= patches();
+    if (this.patches === null) {
+      this.patches = patches();
+      this.all = this.patches.length;
+      this.near = homeOf(Start.plants.reduce((sum, many) => sum + many, 0));
+    }
     const from = performance.now();
     while (this.patches.length > 0 && performance.now() - from < WORKS) this.plant(this.patches.pop());
+    Start.settled[0] = 1 - this.patches.length / (this.all + 1);
     if (this.patches.length > 0) return;
+    Start.settled[0] = 1;
     // With the table laid, the guests.
-    FAUNA.forEach(({ starts }, species) => release({ ...starts, species, many: Start.animals[species] }, this.home));
+    FAUNA.forEach(({ starts }, species) => release({ ...starts, species, usual: starts.many, many: Start.animals[species] }, this.home));
     this.despawn();
   }
 
   /** A patch of `many` of a species, of one line. */
   plant({ species, many, homely, tried = 0 }) {
-    const { x, y, genes } = place(species, homely, this.home);
+    const { x, y, genes } = place(species, homely, this.home, this.near);
     const much = Clock.mutation[0] * 0.5 * Math.min(1, Start.variety[0]);
     let left = many;
     for (let tries = many * 12; left > 0 && tries > 0; tries--) {
@@ -77,17 +86,22 @@ function patches() {
   return all;
 }
 
-/** Lets a species loose, in groups of a family each round (hx, hy). */
-function release({ species, many, together, from, to }, [hx, hy]) {
+/**
+ * Lets `many` of a species loose, in groups of a family each: round (hx, hy), as far out as leaves each group the room it has
+ * when there are `usual` of them; or all over the land, if Start says so.
+ */
+function release({ species, many, usual, together, from, to }, [hx, hy]) {
   const genes = new Uint8Array(ANIMAL_GENES);
+  const reach = to * Math.sqrt(Math.max(1, many / usual));
+  const all = Start.spread[0] === 1 || reach > WORLD * 0.45;
   let x = hx;
   let y = hy;
-  for (let made = 0, tries = many * 20; made < many && tries > 0; tries--) {
+  for (let made = 0, tries = many * 30; made < many && tries > 0; tries--) {
     if (made % together === 0) {
       const a = rng() * Math.PI * 2;
-      const d = from + rng() * (to - from);
-      x = hx + Math.cos(a) * d;
-      y = hy + Math.sin(a) * d;
+      const d = Math.sqrt((from / reach) ** 2 + rng() * (1 - (from / reach) ** 2)) * reach;
+      x = all ? rng() * WORLD : hx + Math.cos(a) * d;
+      y = all ? rng() * WORLD : hy + Math.sin(a) * d;
       typical(genes);
       for (let g = 0; g < Math.round((GENE_RULES.drift / 3) * Start.variety[0]); g++) mutate(genes, 0.3, rng);
     }
@@ -96,8 +110,8 @@ function release({ species, many, together, from, to }, [hx, hy]) {
     if (!walkable(px, py)) {
       // A whole group may have fallen in the water.
       if (made % together === 0) continue;
-      x += (hx - x) * 0.2;
-      y += (hy - y) * 0.2;
+      x += (rng() - 0.5) * 40;
+      y += (rng() - 0.5) * 40;
       continue;
     }
     nextAnimal.set(genes);
@@ -108,7 +122,7 @@ function release({ species, many, together, from, to }, [hx, hy]) {
 }
 
 /** Where to put a patch of a species, and its line: of some places and lines, the pair that goes together best. */
-function place(species, homely, [hx, hy]) {
+function place(species, homely, [hx, hy], within) {
   const body = {};
   const drift = Math.round(GENE_RULES.drift * Start.variety[0]);
   let best = null;
@@ -117,7 +131,7 @@ function place(species, homely, [hx, hy]) {
     // Round the best place there is some of each species that can live there; those that cannot go farther.
     const near = homely && (tries < 60 || most > 0.25);
     const a = rng() * Math.PI * 2;
-    const d = Math.sqrt(rng()) * HOME;
+    const d = Math.sqrt(rng()) * within;
     const x = near ? hx + Math.cos(a) * d : rng() * WORLD;
     const y = near ? hy + Math.sin(a) * d : rng() * WORLD;
     const plot = plotAt(x, y);

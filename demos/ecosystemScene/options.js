@@ -4,7 +4,7 @@
 
 import { FAUNA } from './fauna.js';
 import { FLORA } from './herbarium.js';
-import { LAND_SIDE, PLANTS, SEED, numberParam } from './params.js';
+import { AREA, LAND_SIDE, PLANTS, SEED, numberParam } from './params.js';
 
 const { SharedResource } = WEED;
 
@@ -14,7 +14,9 @@ export class Start extends SharedResource {
     animals: { type: Int32Array, length: FAUNA.length },
     variety: { type: Float32Array, length: 1 }, // how different the first of a species are, of what is normal
     growth: { type: Float32Array, length: 1 }, // the sugar that the leaves make, of what they would
+    spread: { type: Uint8Array, length: 1 }, // 1: the animals start all over the land, and not round one place
     cost: { type: Float32Array, length: 1 }, // what living costs the animals, of what it would
+    settled: { type: Float32Array, length: 1 }, // 0 to 1: how much of the land the Settler has gone over
   };
 }
 
@@ -53,11 +55,11 @@ export const GROUPS = [
   },
   {
     name: 'Animals', open: true,
-    options: FAUNA.map((card) => ({ key: keyOf(card), name: card.many, many: 'animals', least: 0, most: 3000, step: 1, at: card.starts.many, power: 2.6 })),
+    options: FAUNA.map((card) => ({ key: keyOf(card), name: card.many, many: 'animals', least: 0, most: 20_000, step: 1, at: card.starts.many, power: 3.2 })),
   },
   {
     name: 'Plants',
-    options: FLORA.map((card) => ({ key: keyOf(card), name: card.many, many: 'plants', least: 0, most: 60_000, step: 1, at: round((PLANTS * card.share) / allShares), power: 2.6 })),
+    options: FLORA.map((card) => ({ key: keyOf(card), name: card.many, many: 'plants', least: 0, most: Math.min(400_000, Math.round(60_000 * Math.max(1, AREA))), step: 1, at: round((PLANTS * card.share) / allShares), power: 2.6 })),
   },
   {
     name: 'Time and genes', options: [
@@ -70,6 +72,7 @@ export const GROUPS = [
   },
   {
     name: 'Rules', options: [
+      { key: 'spread', name: 'Animals start', least: 0, most: 1, step: 1, at: 0, say: (v) => (v === 0 ? 'round the pin' : 'all over') },
       { key: 'growth', name: 'Plants grow', least: 0.4, most: 2.5, step: 0.05, at: 1, say: percent },
       { key: 'cost', name: 'Living costs', least: 0.3, most: 2.5, step: 0.05, at: 1, say: percent },
     ],
@@ -78,7 +81,7 @@ export const GROUPS = [
 export const OPTIONS = GROUPS.flatMap(({ options }) => options);
 
 /** The sizes of land there are, in cells a side: another one takes another start of the engine, for all its memory hangs on it. */
-export const SIZES = [['Small', 512], ['Medium', 768], ['Large', 1024], ['Huge', 1536]];
+export const SIZES = [['Small', 512], ['Medium', 768], ['Large', 1024], ['Huge', 1536], ['Giant', 2048], ['Immense', 3072], ['A planet', 4096], ['The limit', 8192]];
 
 /** What the menu opens with: the URL's, or the usual. */
 export function fromUrl() {
@@ -94,6 +97,7 @@ export function homeFromUrl() {
 }
 
 const animals = (many) => Object.fromEntries(FAUNA.map((card) => [keyOf(card), many]));
+const plants = (many) => Object.fromEntries(FLORA.map((card) => [keyOf(card), many]));
 const HUNTERS = Object.fromEntries(FAUNA.filter(({ hunts }) => hunts).map((card) => [keyOf(card), 0]));
 
 /** Worlds to start from: what each changes of the usual one. `any`: something of everything, by chance. */
@@ -106,6 +110,13 @@ export const PRESETS = [
   { name: 'No hunters', set: HUNTERS },
   { name: 'Two of each', set: { ...animals(2), mutation: 0.4 } },
   { name: 'Only plants', set: animals(0) },
+  {
+    // Spent ground, one tree, some weeds and a handful of animals: whether it comes to anything.
+    name: 'One tree', set: {
+      ...plants(0), ...animals(0), 'apple-trees': 1, grass: 60, clover: 40, thistles: 20, rabbits: 6, thrushes: 4,
+      nitrogen: 0.15, phosphorus: 0.2, potassium: 0.2, organic: 0.05,
+    },
+  },
   { name: 'Surprise', any: true },
 ];
 
@@ -146,5 +157,5 @@ export function urlOf(world, home, side = LAND_SIDE) {
 export function writeStart(world) {
   FLORA.forEach((card, k) => { Start.plants[k] = world[keyOf(card)]; });
   FAUNA.forEach((card, k) => { Start.animals[k] = world[keyOf(card)]; });
-  for (const key of ['variety', 'growth', 'cost']) Start[key][0] = world[key];
+  for (const key of ['variety', 'growth', 'cost', 'spread']) Start[key][0] = world[key];
 }
