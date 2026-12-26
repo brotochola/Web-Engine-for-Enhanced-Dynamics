@@ -37,6 +37,7 @@ const scenes = [
   { name: '🧵 Custom workers', url: '/demos/customWorkerScene/customWorkerScene.js', export: 'CustomWorkerScene' },
   { name: '🔗 Constraints', url: '/demos/constraintsTestScene/constraintsTestScene.js' },
   { name: '⛰️ Destructible Terrain', url: '/demos/destructibleTerrainScene/destructibleTerrainScene.js' },
+  { name: '🌍 Ecosystem', url: '/demos/ecosystemScene/ecosystemScene.js', export: 'EcosystemScene' },
   { name: '🔦 Floor Relief', url: '/demos/floorReliefScene/floorReliefScene.js', export: 'FloorReliefScene' },
   { name: '⚙️ Gear Chain', url: '/demos/gearChainScene/gearChainScene.js' },
   { name: '🌌 GPU Galaxy', url: '/demos/gpuGalaxyScene/gpuGalaxyScene.js', export: 'GpuGalaxyScene' },
@@ -54,6 +55,7 @@ const scenes = [
   { name: '🔷 Mesh Gallery', url: '/demos/meshGalleryScene/meshGalleryScene.js' },
   { name: '🌫️ Misty Field', url: '/demos/mistyFieldScene/mistyFieldScene.js', export: 'MistyFieldScene' },
   { name: 'Oriented Boxes', url: '/demos/orientedBoxScene/orientedBoxScene.js' },
+  { name: '🍆 One Plant', url: '/demos/onePlantScene/onePlantScene.js', export: 'OnePlantScene' },
   { name: '🏗️ Parent Trees', url: '/demos/parentTreeScene/parentTreeScene.js', export: 'ParentTreeScene' },
   { name: '✨ Particle Lab', url: '/demos/particleLabScene/particleLabScene.js' },
   { name: '🪐 Planet', url: '/demos/planetScene/planetScene.js' },
@@ -90,6 +92,7 @@ game.loadScene = (source, options) => {
   const key = entry ? sceneKeys(entry).values().next().value : null;
   if (key && params.get('scene') !== key) {
     params.set('scene', key);
+    params.delete('save');
     history.replaceState(null, '', `${location.pathname}?${params}`);
   }
   return engineLoadScene(source, options);
@@ -188,12 +191,24 @@ function layoutSceneList() {
 const requested = params.get('scene');
 const direct = requested ? findScene(requested) : null;
 
+/** ?scene=<one>&save=<id>: from what was saved of it in this browser; without that save, from its start. */
+async function startSaved(entry, slot) {
+  try {
+    await game.loadScene(entry.url, { export: entry.export, restoreSlot: slot });
+  } catch (error) {
+    console.error(`The save ${slot} did not open:`, error);
+    params.delete('save');
+    location.replace(`${location.pathname}?${params}`);
+  }
+}
+
 // The debug bar's Scene tab: the overlay loads with the first scene, and the engine hands it the list then. The start
 // page shows no debug bar and loads no scene.
 game.registerScenes(scenes);
 
 if (direct) {
-  startScene(direct);
+  if (params.has('save')) startSaved(direct, params.get('save'));
+  else startScene(direct);
 } else {
   const list = document.getElementById('scene_list');
   const title = document.createElement('p');
