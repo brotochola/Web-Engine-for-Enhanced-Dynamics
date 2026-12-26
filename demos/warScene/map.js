@@ -304,6 +304,9 @@ export function buildMap() {
   restock();
 }
 
+/** A tree whose shadow lets the light through its leaves: a wood's would be one dark blot. */
+const plant = (tree) => Tree.spawn({ ...tree, lathe: false });
+
 /** As it was before the war: every tree, rock and patch back, for another. Returns the trees' and rocks' entities. */
 export function restock() {
   Nodes.count[0] = plan.nodes.length;
@@ -321,13 +324,13 @@ export function restock() {
     Nodes.backMs[k] = 0;
     Nodes.plant[k] = node.plant ?? 0;
     if (node.good === GOLD && !standing.has(k)) Nodes.entity[k] = Deposit.spawn({ x: node.x, y: node.y })?.index ?? -1;
-    else if (node.good === WOOD && !standing.has(k)) Nodes.entity[k] = Tree.spawn(plan.trees[node.tree])?.index ?? -1;
+    else if (node.good === WOOD && !standing.has(k)) Nodes.entity[k] = plant(plan.trees[node.tree])?.index ?? -1;
     else if (node.good === OIL) Nodes.entity[k] = -1;
     else if (node.good === FOOD && !first) regrow(k);
   });
   if (!first) return;
   const felled = new Set(plan.nodes.map((node) => node.tree));
-  plan.trees.forEach((tree, k) => !felled.has(k) && Tree.spawn(tree));
+  plan.trees.forEach((tree, k) => !felled.has(k) && plant(tree));
 }
 
 const _found = new Uint32Array(1024);
