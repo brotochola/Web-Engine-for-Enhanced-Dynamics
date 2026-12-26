@@ -10,6 +10,7 @@ import { walkable } from './land.js';
 import { GROUPS, PRESETS, SIZES, fromUrl, homeFromUrl, keyOf, snap, urlOf, worldOf } from './options.js';
 import { LAND_SIDE, MAX_PLANTS } from './params.js';
 import { canvasOf, icon, sheetOf, tinted } from './pictures.js';
+import { download, forget, open, saved, upload } from './saves.js';
 
 const ICON = 18;
 const PARADE_W = 372;
@@ -34,6 +35,13 @@ const CSS = `
 .eco-menu button:hover{background:#505050}
 .eco-menu button[aria-pressed=true]{background:#8fc63f;color:#16210a}
 .eco-menu :is(button,summary,input):focus-visible{outline:2px solid #8fc63f;outline-offset:1px}
+.eco-menu .saves{margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #3a3a3a}
+.eco-menu h3{margin:0 0 6px;font-size:14px;font-weight:600}
+.eco-menu .saved{display:grid;grid-template-columns:1fr auto auto;gap:5px;margin-top:5px}
+.eco-menu .saved button:first-child{display:grid;padding:7px 10px;text-align:left}
+.eco-menu .saved span{color:#d6d6d6}
+.eco-menu .saved small{color:#b4b4b4;font-size:12px}
+.eco-menu .saved button:disabled{opacity:.45;cursor:default}
 .eco-menu .some{display:flex;flex-wrap:wrap;gap:5px}
 .eco-menu .line{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:10px;margin-top:12px;color:#b4b4b4}
 .eco-menu details{margin-top:14px;padding-top:10px;border-top:1px solid #3a3a3a}
@@ -89,7 +97,9 @@ export class StartMenu {
 
     this.root = make('div', 'eco-menu');
     this.all = make('div', 'all');
-    this.all.append(this.presets(), this.size(), this.seed(), ...GROUPS.map((group) => this.group(group)));
+    this.saves = make('section', 'saves');
+    this.saves.hidden = true;
+    this.all.append(this.saves, this.presets(), this.size(), this.seed(), ...GROUPS.map((group) => this.group(group)), this.opener());
     this.root.append(make('style', '', CSS), this.header(), this.all, this.footer());
     this.pin = make('div', 'eco-home');
     this.pin.append(make('i'), make('i'), make('span', '', 'Life begins here'));
@@ -102,6 +112,7 @@ export class StartMenu {
     this.show();
     this.settle('land');
     this.gather();
+    this.list();
   }
 
   header() {
@@ -118,6 +129,48 @@ export class StartMenu {
     button.title = title;
     button.addEventListener('click', does);
     return button;
+  }
+
+  /** The worlds that were put away, to go on with them. */
+  async list() {
+    const all = await saved();
+    this.saves.hidden = all.length === 0;
+    this.saves.replaceChildren(make('h3', '', 'Go on with'), ...all.map((world) => {
+      const { id, when, animals, plants, size, savedAt, bytes, fits } = world;
+      const row = make('div', 'saved');
+      const go = this.button('', () => open(id), fits ? '' : 'It was made with other species than there are now');
+      const day = new Date(savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      go.append(make('b', '', when), make('span', '', `${whole(animals)} animals, ${whole(plants)} plants`), make('small', '', `${size === '' ? '' : `${size} land. `}Saved ${day}, ${whole(bytes / 1e6)} MB`));
+      go.disabled = !fits;
+      const drop = this.button('Delete', async () => {
+        if (drop.textContent === 'Delete') {
+          drop.textContent = 'Sure?';
+          setTimeout(() => { drop.textContent = 'Delete'; }, 3000);
+          return;
+        }
+        await forget(id);
+        this.list();
+      });
+      row.append(go, this.button('Download', () => download(world), 'As a file, to open it in another browser'), drop);
+      return row;
+    }));
+  }
+
+  /** Takes in a world from a file. */
+  opener() {
+    const input = Object.assign(make('input'), { type: 'file', accept: '.weedsave', hidden: true });
+    const button = this.button('Open a file', () => input.click(), 'A world that was downloaded');
+    input.addEventListener('change', async () => {
+      const [file] = input.files;
+      if (!file) return;
+      button.textContent = 'Opening…';
+      const id = await upload(file).catch(() => null);
+      if (id !== null) open(id);
+      else button.textContent = 'That file is not a world of these';
+    });
+    const line = this.line('Saved world', button);
+    line.append(input);
+    return line;
   }
 
   presets() {

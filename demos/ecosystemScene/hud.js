@@ -18,6 +18,7 @@ import { MiniMap } from './miniMap.js';
 import { OPTIONS, Start } from './options.js';
 import { canvasOf, icon, portrayed, sheetOf, tinted } from './pictures.js';
 import { Plant, PlantState } from './plant.js';
+import { SAVES, leave } from './saves.js';
 import { PLOTS, Soil } from './soil.js';
 
 const { Camera } = WEED;
@@ -48,7 +49,10 @@ const CSS = `
 .eco-hud{position:fixed;left:12px;top:44px;z-index:940;width:286px;box-sizing:border-box;padding:11px 14px;border-radius:8px;color:#efefef;
   background:rgba(25,25,25,.9);box-shadow:0 0 0 1px rgba(255,255,255,.1);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
   user-select:none;white-space:nowrap;max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin}
-.eco-hud header{display:flex;justify-content:space-between;align-items:baseline}
+.eco-hud header{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:6px}
+.eco-hud header .views{grid-column:1/-1}
+.eco-hud.shut header .views{display:none}
+.eco-hud button:disabled{opacity:.5;cursor:default}
 .eco-hud header b{font-size:15px;font-weight:600}
 .eco-hud button{font:inherit;color:#efefef;background:#3d3d3d;border:0;border-radius:5px;padding:3px 8px;cursor:pointer}
 .eco-hud button:hover{background:#505050}
@@ -116,24 +120,30 @@ const apartIn = ({ sides: [a, b] }) => (a === b ? 'they live together, and' : `t
 const rgb = (c) => `rgb(${c})`;
 
 export class Hud {
-  constructor(ground) {
+  /** `save()` puts the world away; `kept` is what `keeps` said when it was, of a world that comes back. */
+  constructor(ground, save, kept = null) {
     this.ground = ground;
+    this.save = save;
     this.nextMs = 0;
     this.looks = []; // the last WINDOW counts, for the rates
-    this.points = []; // the counts since the start
     this.studied = 0;
-    this.came = 0; // how many had come from elsewhere at the last look
     this.webs = []; // who ate whom (census.js), as it was in the last looks at it
-    this.step = 1; // looks a point stands for
-    this.waited = 0;
     this.chosen = null; // what the click was on
     this.open = null; // the species whose changes are shown, by its place in KINDS
-    this.began = null; // how each was when the land was settled (changes.js), and
-    this.now = null; // how it is
-    this.told = KINDS.map(() => ({ gone: false, colour: null, traits: {}, kinds: 0, split: false })); // what the news said of each
+    this.now = null; // how each is (changes.js)
+    Object.assign(this, {
+      points: [], // the counts since the start,
+      step: 1, // the looks that each stands for,
+      waited: 0, // and how many went by since the last one
+      came: 0, // how many had come from elsewhere at the last look
+      began: null, // how each was when the land was settled
+      told: KINDS.map(() => ({ gone: false, colour: null, traits: {}, kinds: 0, split: false })), // what the news said of each
+      said: [], // the last news, the latest first: { k, text, year }
+    }, kept);
     this.root = make('div', 'eco-hud');
     this.root.append(make('style', '', CSS), this.header(), this.news(), this.kinds(), this.rates(), this.soil(), this.controls(), this.closer());
     document.body.append(this.root);
+    for (const one of [...this.said].reverse()) this.print(one);
     // A click, not a drag.
     this.down = ({ clientX, clientY }) => {
       this.from = [clientX, clientY];
@@ -145,6 +155,12 @@ export class Hud {
     };
     addEventListener('pointerdown', this.down);
     addEventListener('click', this.click);
+  }
+
+  /** What a save has to have for the panel to go on from there. */
+  keeps() {
+    const { points, step, waited, came, began, told, said } = this;
+    return { points, step, waited, came, began, told, said };
   }
 
   header() {
@@ -160,19 +176,36 @@ export class Hud {
     again.type = 'button';
     again.addEventListener('click', () => {
       if (again.textContent !== 'New world') {
-        const url = new URL(location.href);
-        url.searchParams.delete('menu');
-        history.replaceState(null, '', url);
-        location.reload();
+        leave();
         return;
       }
       again.textContent = 'Leave this one?';
       setTimeout(() => { again.textContent = 'New world'; }, 3000);
     });
-    const buttons = make('div', 'views');
-    buttons.append(again, fold);
-    header.append(this.date, buttons);
+    this.keep = make('button', '', 'Save');
+    this.keep.type = 'button';
+    this.keep.title = 'Keep this world in this browser, to go on with it another day';
+    this.keep.addEventListener('click', () => this.putAway());
+    const worlds = make('div', 'views');
+    worlds.append(this.keep, again);
+    header.append(this.date, fold, worlds);
     return header;
+  }
+
+  async putAway() {
+    const { keep } = this;
+    if (keep.textContent !== 'Save') return;
+    keep.textContent = 'Saving…';
+    // For it to be seen: the page has work to do.
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    try {
+      if (SAVES) await this.save();
+      keep.textContent = SAVES ? 'Saved' : 'Too big a land to save';
+    } catch (error) {
+      console.error('The world was not saved:', error);
+      keep.textContent = 'It did not fit';
+    }
+    setTimeout(() => { keep.textContent = 'Save'; }, 2500);
   }
 
   kinds() {
@@ -246,12 +279,18 @@ export class Hud {
     return this.paper;
   }
 
-  /** The latest first, and the last few of them. */
   say(k, text) {
+    const one = { k, text, year: Math.floor(Clock.year[0] + 0.125) + 1 };
+    this.said = [one, ...this.said].slice(0, NEWS);
+    this.print(one);
+  }
+
+  /** The latest first, and the last few of them. */
+  print({ k, text, year }) {
     const line = make('p');
     const picture = canvasOf('', ICON, ICON);
     const words = make('span', '', `${text} `);
-    words.append(make('i', '', `Year ${Math.floor(Clock.year[0] + 0.125) + 1}`));
+    words.append(make('i', '', `Year ${year}`));
     line.append(picture, words);
     this.paint(picture, k);
     this.paper.hidden = false;
@@ -475,8 +514,10 @@ export class Hud {
     this.nextMs = now + EVERY_MS;
     const seen = { year: Clock.year[0], counts: count() };
     for (const key of Object.keys(Census.schema)) seen[key] = Census[key].load();
-    this.keep(seen);
+    this.note(seen);
     const { settled: [settled] } = Start;
+    // Half planted, nobody could go on with it.
+    this.keep.disabled = settled < 1;
     this.date.textContent = settled < 1 ? `Planting… ${Math.round(settled * 100)} %` : `Year ${Math.floor(seen.year + 0.125) + 1}, ${SEASONS[seasonNow()].toLowerCase()}`;
     const [before] = this.looks;
     const years = seen.year - before.year;
@@ -499,7 +540,7 @@ export class Hud {
     if (this.studied++ % STUDY === 0) this.study(seen.counts);
   }
 
-  keep(seen) {
+  note(seen) {
     this.looks.push(seen);
     if (this.looks.length > WINDOW + 1) this.looks.shift();
     if (++this.waited < this.step && this.points.length > 0) return;
