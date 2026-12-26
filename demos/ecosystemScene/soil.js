@@ -73,8 +73,23 @@ export function shore(plot) {
   return (col > 0 && freshAt(plot - 1)) || (col < PLOT_SIDE - 1 && freshAt(plot + 1)) || (plot >= PLOT_SIDE && freshAt(plot - PLOT_SIDE)) ||
     (plot < PLOTS - PLOT_SIDE && freshAt(plot + PLOT_SIDE));
 }
-/** Whether that species can have that plot: most want land, and some the water's edge. */
-export const has = (species, plot) => (species.shore === true ? shore(plot) : grows(plot));
+/** Whether it is bare rock, below where the snow is always. */
+export function rocky(plot) {
+  const height = Land.cells[cellOf(plot) + HEIGHT];
+  return height >= BARE && height < BARE + 14;
+}
+/** Whether that species can have that plot: most want land, and some the water's edge, the water, or the rock. */
+export const has = (species, plot) => (species.shore === true ? shore(plot) : species.floats === true ? freshAt(plot) : species.rocky === true ? rocky(plot) : grows(plot));
+/** Whether there is a species for it. */
+export const lives = (plot) => grows(plot) || shore(plot) || freshAt(plot) || rocky(plot);
+
+/** Who gets to a place: everybody on foot, who swims, or who climbs. Whoever flies gets to them all. */
+export const [LEVEL, DEEP, STEEP] = [0, 1, 2];
+export function placeOf(plot) {
+  if (plot < 0) return LEVEL;
+  const height = Land.cells[cellOf(plot) + HEIGHT];
+  return height < SEA ? DEEP : height >= BARE ? STEEP : LEVEL;
+}
 
 /** Takes the plot for one plant: false when another has it. Any worker may ask. */
 export const takePlot = (plot) => Soil.who.compareExchange(0, 1, plot) === 0;
@@ -166,7 +181,7 @@ export function soilMaker(ground, seed = SEED, { nitrogen = 1, phosphorus = 1, p
       const v = row / 90;
       const at = plot * NUMBERS;
       // The water leaves its mud along the shore.
-      const good = Math.max(richness(plot), shore(plot) ? 0.35 : 0);
+      const good = Math.max(richness(plot), shore(plot) ? 0.35 : freshAt(plot) ? 0.5 : rocky(plot) ? 0.12 : 0);
       // Rain washes a soil sour; dry land is limy.
       ground[at + ROCK] = Math.max(4.6, Math.min(8.4, 6.5 + ph + rock.fbm(u, v, 4) * 3.4 - (wetOf(plot) - 0.5) * 1.1));
       ground[at + PH] = ground[at + ROCK];
@@ -211,6 +226,23 @@ export function findWater() {
         // Back the way it was reached.
         toWater[to] = ((k + 4) % 8) + 1;
         waterFar[to] = Math.min(254, far);
+        next.push(to);
+      }
+    }
+    edge = next;
+  }
+  // From the rock, for who climbs, the way down to it.
+  for (let plot = 0; plot < PLOTS; plot++) if (toWater[plot] !== 0) edge.push(plot);
+  while (edge.length > 0) {
+    const next = [];
+    for (const plot of edge) {
+      const col = plot % PLOT_SIDE;
+      for (let k = 0; k < 8; k++) {
+        const c = col + ROUND[k][0];
+        const to = plot + ROUND[k][1] * PLOT_SIDE + ROUND[k][0];
+        if (c < 0 || c >= PLOT_SIDE || to < 0 || to >= PLOTS || toWater[to] !== 0 || cells[cellOf(to) + HEIGHT] < BARE) continue;
+        toWater[to] = ((k + 4) % 8) + 1;
+        waterFar[to] = Math.min(254, waterFar[plot] + 1);
         next.push(to);
       }
     }

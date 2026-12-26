@@ -3,14 +3,14 @@
 // it is limy; sand; and snow.
 
 import { Clock } from './clock.js';
-import { FRESH, HEIGHT, Land, SEA, SNOW, WET } from './land.js';
+import { FRESH, HEIGHT, Land, ROCK, SEA, SNOW, WET } from './land.js';
 import { N, NUMBERS, PH, litter } from './nutrients.js';
 import { Soil, cellOf, warmOf, wetOf } from './soil.js';
 
 /** Two colours this far apart are as easy to tell as they come. */
-const PLAIN = 0.34;
+const PLAIN = 0.2;
 /** Of the area that one in plain sight is seen from, what one is that looks just like its ground. */
-const HIDDEN = 0.28;
+const HIDDEN = 0.14;
 
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, v) => {
@@ -25,8 +25,10 @@ const TURF = [0.37, 0.53, 0.24];
 const YELLOW = [0.65, 0.57, 0.3];
 const FROZEN = [0.5, 0.5, 0.38];
 const SAND = [0.83, 0.75, 0.55];
+const STONE = [0.42, 0.4, 0.4];
 const WATER = [0.36, 0.6, 0.64];
-const WHITE = [0.9, 0.93, 0.97];
+// Not as white as it is painted: a white coat has its shades.
+const WHITE = [0.8, 0.82, 0.86];
 
 const at = new Float32Array(3);
 function mix(to, t) {
@@ -57,6 +59,7 @@ export function groundOf(plot) {
   }
   const cell = cellOf(plot);
   if (Land.cells[cell + WET] === FRESH) mix(WATER, 1);
+  else if (Land.cells[cell + HEIGHT] >= ROCK) mix(STONE, 1);
   else if (Land.cells[cell + HEIGHT] < SEA + 6) mix(SAND, 1);
   mix(WHITE, 1 - smooth(SNOW - 0.04, SNOW + 0.04, warmth));
   return at;

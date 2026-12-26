@@ -19,6 +19,9 @@ import { along, bodyOf } from './species.js';
  *   guards   they close ranks: to hunt one among its own takes a bigger one, or more of them
  *   roots    (in eats) whole plants, dug up: it leaves nothing of them
  *   flies    over water and rock, out of everybody's reach until it comes down
+ *   climbs   on the bare rock too, and swims, on any fresh water: neither who hunts it nor its rivals follow it there
+ *   dear     how much more being alive costs it than another of its weight
+ *   drawn    how big, of its picture
  *   sleeps   the winter through
  *   kilos    real ones for each of its weight: a year here is a minute, and there would not be plants enough, nor time to get to
  *            them, for a deer of seventy
@@ -184,8 +187,56 @@ export const thrush = like(rabbit, {
   },
 });
 
+/** A goat: it goes where the wolves do not, on the bare rock, and what grows there is enough for it. */
+export const goat = like(sheep, {
+  name: 'Goat', many: 'Goats', picture: 'goat', kilos: 10, diet: 'anything with leaves, on the rocks too',
+  eats: { leaves: 1.1, fruit: 0.7, meat: 0, fibre: 0.9 }, climbs: true,
+  starts: { many: 24, together: 6, from: 0, to: 3000 },
+  traits: {
+    weight: [4.8, 3, 8], speed: [42, 31, 57], sprint: [2.6, 1.9, 3.4], wind: [3, 1.6, 5.5], digests: [0.66, 0.48, 0.82], resists: [0.45, 0.1, 0.95], coat: [0.8, 0.3, 1],
+    adult: [0.6, 0.4, 1], old: [7, 4.5, 11], litter: [1.8, 1, 3.4], spares: [0.12, 0, 0.45], minds: [0.25, 0, 0.9], bold: [0.4, 0.05, 0.9], social: [0.75, 0.15, 1], home: [0.35, 0, 0.9],
+    coatHue: [0.09, 0.03, 0.15], coatStrong: [0.18, 0, 0.6], coatLight: [0.76, 0.2, 0.97],
+  },
+});
+
+/** A duck: it swims where nobody follows, and walks badly. */
+export const duck = like(rabbit, {
+  name: 'Duck', many: 'Ducks', picture: 'duck', kilos: 0.7, diet: 'water plants, seeds and grubs',
+  eats: { leaves: 0.8, fruit: 0.8, meat: 0, fibre: 0.3, seeds: true, grubs: 0.8 }, swims: true,
+  starts: { many: 40, together: 8, from: 0, to: 2600 },
+  traits: {
+    weight: [1.3, 0.8, 2.1], speed: [38, 28, 52], sprint: [2, 1.5, 2.8], wind: [2, 1, 4], sight: [112, 74, 130], digests: [0.6, 0.42, 0.78], coat: [0.75, 0.25, 1],
+    adult: [0.35, 0.22, 0.6], old: [3.4, 2.2, 5.6], litter: [4, 1.8, 7], spares: [0.25, 0, 0.55], fear: [0.8, 0.3, 1], social: [0.7, 0.1, 1], home: [0.6, 0, 1],
+    coatHue: [0.12, -0.05, 0.45], coatStrong: [0.35, 0, 0.8], coatLight: [0.66, 0.25, 0.97],
+  },
+});
+
+/** A hawk: all that is small and out in the open is food from up there. */
+export const hawk = like(fox, {
+  name: 'Hawk', many: 'Hawks', picture: 'hawk', kilos: 0.75, diet: 'mice, birds and rabbits',
+  eats: { leaves: 0, fruit: 0, meat: 1.1 }, flies: true, dear: 2.4,
+  starts: { many: 8, together: 2, from: 400, to: 3000 },
+  traits: {
+    weight: [1.4, 0.9, 2.3], speed: [92, 68, 124], sprint: [2.1, 1.5, 2.8], wind: [4.5, 2.4, 8], sight: [130, 100, 130], bite: [1.4, 0.9, 2], digests: [0.74, 0.56, 0.88], coat: [0.65, 0.2, 1],
+    adult: [1.1, 0.7, 1.7], old: [6, 4, 10], litter: [1.5, 1, 3], hungry: [0.62, 0.35, 0.9], bold: [0.5, 0.2, 0.9], fear: [0, 0, 0.3], social: [0.05, 0, 0.5], home: [0.35, 0, 0.9],
+    coatHue: [0.07, 0.02, 0.13], coatStrong: [0.45, 0.05, 0.8], coatLight: [0.55, 0.2, 0.95],
+  },
+});
+
+/** A mouse: it lives fast, on seeds and whatever crawls, and half the others live on it. */
+export const mouse = like(rabbit, {
+  name: 'Mouse', many: 'Mice', picture: 'mouse', drawn: 0.62, kilos: 0.06, diet: 'seeds, fruit and grubs',
+  eats: { leaves: 0, fruit: 0.8, meat: 0, seeds: true, grubs: 0.6 },
+  starts: { many: 160, together: 10, from: 0, to: 2600 },
+  traits: {
+    weight: [0.45, 0.27, 0.8], speed: [40, 29, 55], sprint: [2.6, 1.8, 3.4], wind: [1.6, 0.8, 3.2], sight: [84, 56, 120], digests: [0.62, 0.44, 0.8], coat: [0.5, 0.1, 0.95],
+    adult: [0.18, 0.12, 0.32], old: [1.5, 1, 2.6], litter: [5, 2, 7.8], spares: [0.3, 0, 0.6], fear: [0.8, 0.25, 1], social: [0.35, 0, 1], home: [0.6, 0, 1],
+    coatHue: [0.07, 0.02, 0.12], coatStrong: [0.28, 0, 0.7], coatLight: [0.55, 0.2, 0.96],
+  },
+});
+
 /** Their places here are what `species` is in the animals' columns: new ones go last. */
-export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush];
+export const FAUNA = [rabbit, fox, sheep, deer, boar, wolf, bear, thrush, goat, duck, hawk, mouse];
 
 /** The colour of a species, as it is with every gene in the middle. */
 export const typicalTint = ({ traits: { coatHue, coatStrong, coatLight } }) => colour(coatHue[0], coatStrong[0], Math.min(0.97, coatLight[0] + 0.06));
@@ -200,7 +251,7 @@ export function animalBody(kind, genes, at, out) {
   let sum = 0;
   for (const trait of DEAR) sum += along(card.traits[trait], out[trait]);
   sum += 1 - along(card.traits.adult, out.adult);
-  out.expense = 0.4 + (1.2 * sum) / (DEAR.length + 1);
+  out.expense = (card.dear ?? 1) * (0.4 + (1.2 * sum) / (DEAR.length + 1));
   out.burns = out.weight ** 0.75;
   out.radius = 4.6 * Math.cbrt(out.weight);
   out.sight = Math.min(SIGHT, out.sight);

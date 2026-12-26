@@ -5,7 +5,7 @@
 
 import { Animal } from './animal.js';
 import { Calls } from './calls.js';
-import { Census } from './census.js';
+import { Census, Web } from './census.js';
 import { Clock, Sky } from './clock.js';
 import { dragView } from './dragView.js';
 import { MOST_FRUITS } from './flora.js';
@@ -70,7 +70,7 @@ export class EcosystemScene extends Scene {
     spritesheets: Object.fromEntries(['flora', 'fauna'].map((name) => [name, { json: `${HERE}img/${name}.json`, png: `${HERE}img/${name}.png` }])),
   };
 
-  static sharedResources = [Land, Soil, Clock, Census, Calls, Genomes, Fruits, Start].map((Class) => [Class, Class.schema]);
+  static sharedResources = [Land, Soil, Clock, Census, Web, Calls, Genomes, Fruits, Start].map((Class) => [Class, Class.schema]);
 
   static entities = [
     [Plant, MAX_PLANTS],

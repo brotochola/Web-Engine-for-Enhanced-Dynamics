@@ -44,6 +44,11 @@ export function cellAt(x, y) {
 /** Under this warmth the ground is white and the rivers are ice (land.frag has it too). */
 export const SNOW = 0.17;
 
+/** Whether one that climbs can: there, or on the rock. */
+export const climbable = (x, y) => Land.cells[cellAt(x, y) * 4] >= ROCK || walkable(x, y);
+/** Whether one that swims can: there, or on any fresh water. */
+export const swimmable = (x, y) => Land.cells[cellAt(x, y) * 4 + WET] === FRESH || walkable(x, y);
+
 /** Whether an animal can stand at (x, y): neither water nor rock. A river can be crossed where it is shallow, or when it is ice. */
 export function walkable(x, y) {
   const { cells } = Land;

@@ -1,4 +1,8 @@
-// census.js: the comings and goings, counted as they happen, on whichever worker they do. The panel (hud.js) reads them.
+// census.js: the comings and goings, counted as they happen, on whichever worker they do; and who lives off whom, and dies of
+// what. The panel (hud.js) reads them.
+
+import { FAUNA } from './fauna.js';
+import { FLORA } from './herbarium.js';
 
 const { SharedResource } = WEED;
 
@@ -22,3 +26,22 @@ export class Census extends SharedResource {
     dropped: counter(), // seeds the animals left in their dung
   };
 }
+
+const MANY = FAUNA.length;
+/** Rows of Web.fed: what a species eats, first the animals, then the plants, and then what it digs up. */
+export const FOODS = MANY + FLORA.length + 1;
+export const foodOf = { animal: (species) => species, plant: (species) => MANY + species, grubs: FOODS - 1 };
+/** Rows of Web.fell: what a species dies of, first each of those who hunt, then hunger, and then age. */
+export const ENDS = MANY + 2;
+export const [HUNGER, AGE] = [MANY, MANY + 1];
+
+/** Who eats whom, since the start: a row for each species of animal. */
+export class Web extends SharedResource {
+  static schema = {
+    fed: { ...counter(), length: MANY * FOODS }, // energy
+    fell: { ...counter(), length: MANY * ENDS }, // bodies
+  };
+}
+
+export const eats = (species, food, energy) => Web.fed.add(Math.round(energy), species * FOODS + food);
+export const ends = (species, how) => Web.fell.add(1, species * ENDS + how);

@@ -60,7 +60,6 @@ export class GroundView {
 
   write(count) {
     const { ground, look } = Soil;
-    if (this.plot === 0) this.view?.begins?.();
     const until = Math.min(PLOTS, this.plot + count);
     for (let plot = this.plot; plot < until; plot++) {
       const at = plot * NUMBERS;
@@ -86,7 +85,7 @@ export class GroundView {
 
 function paint(view, ground, at, look, to) {
   const stops = scaleOf(view);
-  const v = clamp(view.of(ground, at, at / NUMBERS)) * (stops.length - 1);
+  const v = clamp(view.of(ground, at)) * (stops.length - 1);
   const k = Math.min(stops.length - 2, Math.floor(v));
   for (let c = 0; c < 3; c++) look[to + c] = stops[k][c] + (stops[k + 1][c] - stops[k][c]) * (v - k);
   look[to + 3] = 255;
