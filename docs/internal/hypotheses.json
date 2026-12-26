@@ -33648,6 +33648,27 @@
       "next": "A bucket as long as its share of the pool: ceil(pool / tickInterval)."
     },
     {
+      "date": "2026-12-26",
+      "refs": [
+        "LIGHTING_WORKER_PLAN.md"
+      ],
+      "records": [
+        "R-3091"
+      ],
+      "result": "Pixi takes the light slot before the newest when the newest is from a queue frame past the one it draws: 0 -> all of the map frames in five demos with a renderer slower than pre-render",
+      "kind": "bug",
+      "area": "lighting",
+      "status": "kept",
+      "id": "N-726",
+      "title": "A renderer slower than pre-render draws no shadow maps after the first frames at lighting.updateInterval 1: who walks leaves the shadow behind",
+      "aliases": [
+        "shadows stay behind",
+        "order rule starves"
+      ],
+      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest) in software rendering: soldiers walked off their shadows.",
+      "next": "Take the pack before the newest, which holds the rows of the frame drawn."
+    },
+    {
       "date": "2026-12-23",
       "refs": [],
       "records": [
@@ -62591,6 +62612,18 @@
       "text": "**kept: free lists hand out slots one after another (30eba58e).** 2026-12-25, against main a9cf5f1b, and the ecosystem demo's branch 548d5588 with and without the change. The owner's PC: installed Chrome headed on the GTX 1650, `--src --pool --full-rev`, ABAB from worktrees, detailed stats off. GitHub: 8 Linux and 8 ARM VMs a scene, 4 threads each, nothing drawn.\n\n**The form.** atomicFreeList.js `chainLinks` links each slot to the one before it. Entity pools were chained 8 apart since 2025, meant to keep the spawns of two workers off one line; no measurement of it was found for entities, and for particles and bullets, handed out in order, the sharing costs next to nothing (E-437, R-2152); decorations, bullets, joints and fixtures were already handed out in order (decorations went 8 apart only after a despawnAll). The parameter is gone. A freed slot is the next one taken, so a pool that turns over stays packed up to its peak.\n\n**Two effects.** (1) A line holds 16 values of 4 bytes: 8 apart leaves 2 of them living until an eighth of the pool is taken, 4 until two eighths. (2) A `tickInterval`'s phase is the id modulo the interval: ids 8 apart use 5 of 10 phases (double ticks on one frame, almost none on the next); ids one after another use them all.\n\nStep - wait, mean ms, the owner's PC:\n\n| scene, how full the pool is | logic | spatial | pre-render | pairs |\n| --- | --- | --- | --- | --- |\n| ecosystem demo, 20 000 animals, 200 000 plants | 5.48 -> 4.15 (-24 %); slowest worker's p95 10.98 -> 7.76 | 4.21 -> 2.74 (-35 %) | 6.26 -> 4.44 (-29 %) | 2, 0/2 worse |\n| ecosystem demo, 8 000 and 80 000, 2 logic, 1 spatial | 2.96 -> 2.90; p95 6.10 -> 5.42 (-11 %) | 2.15 -> 1.92 (-11 %) | 4.12 -> 2.99 (-27 %) | 3 |\n| balls, 45 % | 0.51 -> 0.40 (-21 %) | 0.95 -> 0.73 (-23 %) | 0.62 -> 0.42 (-32 %) | 4, 0/4 |\n| Predator, 60 to 67 % | 1.13 -> 0.96 (-15 %) | 5.00 -> 4.70 (-6 %) | 2.64 -> 2.41 (-9 %) | 4, 0/4 |\n| lpcBlast, 4 000 characters, a blast every 150 ms, 50 % | 1.97 -> 1.55 (-21 %) | 0.36 -> 0.29 | 1.03 -> 0.88 (1/4 worse) | 4, one pair exaggerates (-41 %) |\n| spawnStorm | 3.51 -> 2.92 (-17 %) | 0.18 -> 0.15 | 0.36 -> 0.33 | 4, 0/4 |\n| Predator `?crowd=2.5`, full | 1.99 -> 1.89 | 8.34 -> 8.03 (1/4 worse) | 5.28 -> 5.06 | 4, no difference |\n| BunnyMark 400 000, full | 5.60 -> 5.50 | none | 4.41 -> 4.30 | 4, no difference |\n| lpcCrowd 100 000, full | +5 % in one sitting, -23 % (0/6 worse) in a longer one | same | 8.80 -> 8.48 | 4 and 6; noise, no loss, no gain claimed |\n\nThe ecosystem demo's CPU a frame in the browser: 40.8 -> 31.3 ms. Most of these workers are under the 6 ms floor; the ecosystem demo's pre-render and slowest logic worker are the ones that decided. spawnStorm printed FAIL (load): its survivors stand off the camera on other frames (in view 1 531 -> 1 439 by a simulation), and BODY_COUNT is read in the middle of a logic tick.\n\n**GitHub** (Linux / ARM, B against A): Predator logic -18 / -13 %, spatial -12 / -6, pre-render -18 / -11, physics -9 / -13; boids logic -42 / -34, spatial -10 / -7, physics -17 / -20; balls logic -14 / -24, pre-render -13 / -10, physics -2 / -1; lpcCrowd logic -10 / -2, pre-render -1 / 0; BunnyMark, predatorCrowd and littleCity within their limits. The small ecosystem demo: pre-render 2.65 -> 1.79 ms (-34 %) and 2.15 -> 1.36 (-35 %), spatial -10 / -8 %, and **logic 2.81 -> 3.03 (+8.8 %) and 2.53 -> 2.79 (+10.6 %), 8 of 8 machines on both**.\n\n**That loss, taken apart.** The same demo with ids 9 apart (all the phases in use, the gaps still there) against 8 apart: logic +22 % (Linux) and +32 % (ARM), 8/8 each; on the owner's PC +31 % with the same p95. So the even ticks cost it, and the closed gaps give back all of it on the owner's PC and over half of it on GitHub. Bunched ticks were an accident of the ids: `tickInterval` staggers on purpose. Kept: the worker's 0.2 ms more against 0.8 ms less of pre-render, and lower peaks where they were measured (the owner's PC; GitHub's summary has no p95). What bunching could give on purpose is E-723.\n\n**Suites.** 5 429 node tests; hotReload.test.js and cpuClock.test.js failed with three parts of the suite side by side on a loaded PC and passed 12 of 12 alone. 272 demo tests. GitHub: Linux, ARM and Windows without a failure. atomicFreeList.test.js holds the new order: 160 ids of a pool of 1 024 fill 10 lines, both list widths.",
       "commits": [
         "30eba58e"
+      ]
+    },
+    {
+      "id": "R-3091",
+      "date": "2026-12-26",
+      "time": "15:37",
+      "timeFrom": "recorded",
+      "title": "N-726 kept: a renderer slower than pre-render draws its shadow maps again, from the light slot before the newest: 0 -> all of the map frames in five demos (software rendering)",
+      "verdict": "kept",
+      "text": "**kept: the shadow maps no longer starve behind the order rule.** 2026-12-26, against main fb0bf4c0.\n\n**Why.** Pre-render's backpressure lets it publish two queue frames past the one Pixi gave back. A renderer slower than pre-render finds them there at every frame: it draws D + 1 and the lighting worker has packed D + 2. The order rule (no rows newer than the queue frame drawn) then refuses the newest slot before the queue (lightTick.takeMapsEarly) and after it, the maps stand \"until the next frame\", and the next frame finds the same. LW-3's plan had the pick right (\"the newest if it was made from a frame no newer than the one Pixi draws, else the other one\"); LW-6 kept only the first half. At updateInterval 2 the worker packs every other frame and the newest fits, so Predator and the barrio do not show it.\n\n**The form.** The state word gets a bit, the slot that is not the newest written into since it was the newest (lightSlotToWrite sets it, the publish clears it, a torn pack leaves it), and the reader a take of the publish before the newest (lightSlotAcquireBefore). pixiWorker's _takeLightSlot(newest) takes the newest slot whose rows are no newer than that frame. The order rule itself stands.\n\n**Measured** in a container of 2 cores, headless Chrome on SwiftShader (it draws 4 to 9 frames a second), 1280 x 720, WebGL, 15 s after 9 s of warm-up, one run a side. Frames that drew the shadow maps (LIGHT_MAP_FRAMES) of the queue frames drawn, and MAPS_LATE:\n\n| demo | main | with the fix |\n| --- | --- | --- |\n| Survivors | 0 of 122, late 122 | 109 of 109, late 0 |\n| Predators LPC, lightInterval=1 | 0 of 118, late 118 | 124 of 124, late 0 |\n| Sun Street | 0 of 90, late 90 | 64 of 64, late 0 |\n| Headlights | 0 of 110, late 110 | 81 of 81, late 0 |\n| LPC Blast | 0 of 102, late 102 | 105 of 105, late 0 |\n| Predators LPC (interval 2) | 60 of 120, late 0 | 64 of 129, late 0 |\n\nNo pack held, dropped or forced in any of them; rows older than 2 frames: 0. Pictures of Predators LPC at interval 1: on main nobody has a shadow and dashes of the first frames' lie on the floor; with the fix each stands on its own.\n\n**What it costs.** A scene that starved now does the shadow maps' GPU work it was skipping. R-2940's Radeon, drawn at 30, read about 400 map frames in 25 s, about half of the frames. Not measured on a GPU here: a renderer that keeps up takes the newest slot as before, and the writer's mark is one compare-exchange a pack.\n\n**Tests.** lightSlots.test.js walks every interleaving with a reader that refuses the newest slot, and two threads; pixiLightEarly.test.js runs 12 frames of the real workers with two queue frames packed past the last one drawn (it fails on main).",
+      "commits": [
+        "b57b5597"
       ]
     }
   ],
