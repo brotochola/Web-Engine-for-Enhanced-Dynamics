@@ -398,7 +398,7 @@ function uses(item, plots, plot) {
   if (item === POUCH) return j < 0 ? false : offers(j) ? true : [NOT_HERE, 3];
   if (isSeed(item)) {
     if (!arable(plot) || Soil.who[plot] === 1) return false;
-    if (!free(plot)) return false;
+    if (!free(plot)) return [NOT_HERE, 6];
     const species = kindOf(item);
     if (TREES.includes(species) || FLORA[species].name === 'Clover') return Soil.trodden[plot] === 0;
     return Soil.tilled[plot] === 1 ? true : [NOT_HERE, 4];

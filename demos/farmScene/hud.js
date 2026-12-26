@@ -451,7 +451,7 @@ export class Hud {
     else if (what === TIRED) this.refuse('You are worn out. Eat something (F), or go to bed');
     else if (what === NO_WATER) this.refuse('The can is empty. Fill it at the well or in the river');
     else if (what === FULL) this.refuse('Your bag is full');
-    else if (what === NOT_HERE) this.refuse(['Nothing can grow just there', 'That needs the axe', 'You sowed that. Pick it, or wait until it is dry', 'Its fruit is not ripe yet', 'Till the earth first', 'Your seed book is full. Forget a line in it'][a]);
+    else if (what === NOT_HERE) this.refuse(['Nothing can grow just there', 'That needs the axe', 'You sowed that. Pick it, or wait until it is dry', 'Its fruit is not ripe yet', 'Till the earth first', 'Your seed book is full. Forget a line in it', 'Something grows there already'][a]);
     else if (what === ATE) {
       this.play('pick');
       this.say(`+${Math.round(a)} strength`);
