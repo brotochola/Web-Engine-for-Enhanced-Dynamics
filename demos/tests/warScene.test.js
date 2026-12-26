@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import '../../tests/helpers/registerWebRoot.mjs';
+import { decodeLpc } from '../../src/core/lpcFile.js';
 
 // Red Harvest: the map's layout, the numbers of the units and the buildings, and what the scene loads, as the game runs them.
 
@@ -87,4 +88,12 @@ test('every picture, sound and character the scene names is there', () => {
     '/demos/warScene/img/splash.webp',
   ];
   for (const file of files) assert.ok(existsSync(root + file.slice(1)), file);
+});
+
+test('a soldier is one picture a frame, and still comes apart', async () => {
+  for (const { url } of Object.values(WarScene.assets.LpcCharacters)) {
+    const { doc } = await decodeLpc(readFileSync(root + url.slice(1)));
+    for (const [name, { layers }] of Object.entries(doc.frames)) assert.equal(layers.length, 1, `${url} ${name}`);
+    for (const direction of ['up', 'left', 'down', 'right']) assert.ok(Object.keys(doc.parts.blown[direction]).length > 5, `${url} ${direction}`);
+  }
 });

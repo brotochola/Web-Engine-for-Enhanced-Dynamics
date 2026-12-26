@@ -5,7 +5,6 @@
 // second and moves every frame. Any logic worker may hurt one (unit.js's hurt); only its own tick kills it, so it dies once.
 
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
-import { allActionsBut } from '../img/lpc/fileActions.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
 import { pick } from './aim.js';
@@ -40,11 +39,12 @@ const POSES = SOLDIERS.map(({ gun, key }) => {
 });
 /** Every character: its asset's name, by side and kind; and what each loads. */
 const LOOKS = [BLUE, RED].map((side) => SOLDIERS.map(({ look }) => look.map((name) => `${side === BLUE ? 'blue' : 'red'}-${name}`)));
-const ACTIONS = [
-  'fall_backward', 'blast_launch', 'blast_fly', 'blast_land', ...DEATHS,
-];
-export const armyAssets = Object.fromEntries(LOOKS.flatMap((kinds) => kinds.flatMap((names, kind) => names.map((name) => [
-  name, { url: `/demos/warScene/lpc/${name}.lpc`, excludedActions: allActionsBut([...ACTIONS, ...Object.values(POSES[kind]).map(([action]) => action)]) },
+/**
+ * The files hold just what is played here, each frame one picture (tools/flatten_lpc.py), so a soldier is one quad and not a
+ * dozen; and the walk, for where the loose parts rest.
+ */
+export const armyAssets = Object.fromEntries(LOOKS.flatMap((kinds) => kinds.flatMap((names) => names.map((name) => [
+  name, { url: `/demos/warScene/lpc/${name}.lpc`, excludedActions: name.includes('-work') ? [] : ['walk'] },
 ]))));
 const CHARACTERS = Object.keys(armyAssets);
 
