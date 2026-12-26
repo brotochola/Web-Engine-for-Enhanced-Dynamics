@@ -204,6 +204,8 @@ export class WarScene extends Scene {
   _speed = 1;
   _solids = 0;
   _solidsAt = 0;
+  _solidsFrame = 0;
+  _mends = 0;
   _alarm = 0;
   _alarmAt = 0;
   _mapAt = 0;
@@ -537,9 +539,15 @@ export class WarScene extends Scene {
   mendGrid() {
     const now = performance.now();
     const solids = War.solids.load();
-    if (solids === this._solids || now - this._solidsAt < 450 || Building.activeCount + Tree.activeCount === 0) return;
-    this._solids = solids;
+    if (solids !== this._solids) {
+      this._solids = solids;
+      this._mends = 2;
+    }
+    if (this._mends === 0 || now - this._solidsAt < 450 || this._frame - this._solidsFrame < 8 || Building.activeCount + Tree.activeCount === 0) return;
+    // Twice: what was put a moment ago may not be in the lists yet.
+    this._mends--;
     this._solidsAt = now;
+    this._solidsFrame = this._frame;
     NavGrid.updateNavGrid([...solidThings(), ...Building.getAllActive()]);
   }
 
