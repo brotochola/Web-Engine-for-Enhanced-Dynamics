@@ -18,6 +18,7 @@ import { EntitiesPanel } from './panels/entitiesPanel.js';
 import { PoolsPanel } from './panels/poolsPanel.js';
 import { LayersPanel } from './panels/layersPanel.js';
 import { NavigationPanel } from './panels/navigationPanel.js';
+import { NetworkPanel } from './panels/networkPanel.js';
 import { LightPanel } from './panels/lightPanel.js';
 import { MemoryPanel } from './panels/memoryPanel.js';
 import { SavesPanel } from './panels/savesPanel.js';
@@ -36,6 +37,7 @@ const PANEL_DEFS = [
   // The Light tab holds the render views too (DBG-5): each is a buffer of the light pass or what feeds it.
   ['light', '☀', 'Light', LightPanel],
   ['navigation', '🧭', 'Nav', NavigationPanel],
+  ['network', '🌐', 'Network', NetworkPanel],
 ];
 
 /** The most particles the scene's layers hold, 0 without any: every thread's ring of each. */
@@ -279,8 +281,11 @@ export class DebugOverlay {
       nav: !!cfg?.navigation?.enabled,
       lighting: cfg?.lighting?.enabled === true,
       joints: physics && (cfg?.physics?.maxJoints | 0) > 0,
+      network: Boolean(this.gameEngine?._network),
     };
     this._applyNavTabCap();
+    // Only in a game with GameEngine's network: any other has no use for it.
+    if (this.sections?.network?.tab) this.sections.network.tab.style.display = this.caps.network ? '' : 'none';
   }
 
   _applyNavTabCap() {
