@@ -14,11 +14,12 @@ const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
 const { MOST_NODES, War } = await import('../warScene/war.js');
-const { CELL, WORLD_H, WORLD_W } = await import('../warScene/params.js');
+const { BLUE, CELL, RED, WORLD_H, WORLD_W } = await import('../warScene/params.js');
 const { COLUMNS, Gates, ROWS, forgetGrid, isFree, treads, viaNear, wayTo } = await import('../warScene/nav.js');
 const { Unit } = await import('../warScene/unit.js');
 const { Commander, TRAINED, slots } = await import('../warScene/commander.js');
 const { BaseState } = await import('../warScene/base.js');
+const { ARMY } = await import('../warScene/soldier.js');
 const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
 const { NARROW, Walls, gateLine, gatePicture, pictureOf, wallLine } = await import('../warScene/walls.js');
 const { WarScene } = await import('../warScene/warScene.js');
@@ -89,6 +90,10 @@ test('the kinds are numbered one after another, and each weapon hurts every skin
   // The bazooka is for tanks and the rifle for people.
   assert.ok(VERSUS[2][2] > VERSUS[2][0]);
   assert.ok(VERSUS[0][0] > VERSUS[0][2]);
+});
+
+test('a soldier is of its class\'s side, whatever it is spawned with', () => {
+  assert.deepEqual(ARMY.map((Soldier) => Soldier.side), [BLUE, RED]);
 });
 
 test('the missions open one after another, and say what to do', () => {

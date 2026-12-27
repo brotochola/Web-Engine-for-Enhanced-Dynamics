@@ -180,7 +180,9 @@ function setPose(i, pose) {
 class Soldier extends GameObject {
   static components = [Collider, LpcAnimComponent, ShadowCaster, Unit, Man];
 
-  static onSpawned(i, { side = BLUE, kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, facing = Math.PI / 2 } = {}) {
+  /** Its side is its class's, whoever spawns it. */
+  static onSpawned(i, { kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, facing = Math.PI / 2 } = {}) {
+    const { side } = this;
     const is = SOLDIERS[kind];
     enlist(i, side, kind, ARMOR.MAN, is.health * (0.9 + rng() * 0.2) * health, 5);
     if (goalX === goalX) {
@@ -1110,11 +1112,15 @@ function layDown(i) {
 const apart = (own) => ({ separation: { radius: 15, floor: 3, falloff: 'linear', ofType: own } });
 
 export class BlueSoldier extends Soldier {
+  static side = BLUE;
+
   static get neighborAggregates() {
     return apart(BlueSoldier);
   }
 }
 export class RedSoldier extends Soldier {
+  static side = RED;
+
   static get neighborAggregates() {
     return apart(RedSoldier);
   }

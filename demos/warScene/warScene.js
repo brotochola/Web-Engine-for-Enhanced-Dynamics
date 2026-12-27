@@ -420,9 +420,9 @@ export class WarScene extends Scene {
     goods.forEach((good, k) => {
       const px = x + (k - 5.5) * 17;
       const node = nearestNode(good, px, y + 100, 2200, 2);
-      Soldier.spawn({ x: px, y: y + 84, side: head.side, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
+      Soldier.spawn({ x: px, y: y + 84, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
     });
-    for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, side: head.side, kind: 1, facing: to > 0 ? 0 : Math.PI });
+    for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, kind: 1, facing: to > 0 ? 0 : Math.PI });
     Vehicle.spawn({ x: x + 250 * to, y: y - 50 * to, side: head.side, vehicle: 0, facing: to > 0 ? -0.6 : 2.5 });
   }
 
@@ -444,7 +444,7 @@ export class WarScene extends Scene {
           const column = Math.floor(placed / rows);
           const x = middle - to * (gap + column * MAN_ROOM);
           const y = WORLD_H / 2 + ((placed % rows) - rows / 2) * 16;
-          Soldier.spawn({ x: x + (column % 2) * 4, y: y + (column % 2) * 8, side: head.side, kind, health, facing: to > 0 ? 0 : Math.PI });
+          Soldier.spawn({ x: x + (column % 2) * 4, y: y + (column % 2) * 8, kind, health, facing: to > 0 ? 0 : Math.PI });
         }
       }
       const deep = Math.ceil(placed / rows) * MAN_ROOM;
