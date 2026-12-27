@@ -86,6 +86,11 @@ export class Network {
     this._joinTimeoutMs = config.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
     this._maxPeers = Math.max(1, config.maxPeers ?? 1);
     this._log = config.log === true;
+    // A page that closes says so: else the other one waits ten seconds and more for the link to be given up.
+    this._onPageHide = () => {
+      for (const link of this._peers.values()) link.pc.close();
+    };
+    globalThis.window?.addEventListener('pagehide', this._onPageHide);
 
     /** @type {'host' | 'client' | null} */
     this.role = null;
@@ -199,6 +204,7 @@ export class Network {
   /** leave(), and let go of the store and the handlers: the instance is done. */
   async destroy() {
     await this.leave();
+    globalThis.window?.removeEventListener('pagehide', this._onPageHide);
     if (this._store.close) this._store.close();
     for (const set of Object.values(this._listeners)) set.clear();
     this._handlers.clear();
