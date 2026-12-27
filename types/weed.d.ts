@@ -1773,6 +1773,11 @@ export interface BulletPresetConfig {
    * layer by default; an empty list is none.
    */
   hits?: readonly number[];
+  /**
+   * How many targets it hits and goes through before the one that stops it, 0 to 255 (0 by default). Each hears its
+   * onGotShot once. A wall stops it whatever is left: a chain and, with physics, a static body or a collider with no body.
+   */
+  pierce?: number;
   /** '_tracer' (the engine's tracer) by default; a texture or animation name, or a list (one drawn per shot). */
   texture?: string | string[];
   /** The streak's length in ms of flight: 100 by default; 0 draws the picture at its own size, facing its flight. */
@@ -6100,6 +6105,8 @@ export declare class BulletComponent extends Component {
     reach: typeof Float32Array;
     despawnAsked: typeof Uint8Array;
     hits: typeof Uint32Array;
+    pierce: typeof Uint16Array;
+    through: { type: typeof Uint32Array; length: 8 };
   };
   static active: Uint8Array;
   static startX: Float32Array;
@@ -6129,6 +6136,10 @@ export declare class BulletComponent extends Component {
   static despawnAsked: Uint8Array;
   /** The collision layers it hits, a bit each. */
   static hits: Uint32Array;
+  /** How many it can still go through, in the low byte, and 0x100 once it has gone through one. */
+  static pierce: Uint16Array;
+  /** Whom it has gone through, eight values a bullet: the tick's own. */
+  static through: Uint32Array;
   static bulletCount: number;
 }
 

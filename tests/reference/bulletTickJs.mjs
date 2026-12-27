@@ -6,6 +6,7 @@
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
@@ -110,8 +111,11 @@ function shapeDistance(e, x, y, dirX, dirY, maxDist) {
   return -1;
 }
 
-/** The first collider on a bullet's step, of the layers in `hits`, cell by cell: { entity (-1: none), distance }. */
-function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits) {
+/**
+ * The first collider on a bullet's step, of the layers in `hits`, cell by cell: { entity (-1: none), distance }. One that
+ * `leftOut(entity, distance)` tells is passed by.
+ */
+function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits, leftOut = () => false) {
   const { invCellSize, cellSize, gridWidth: cols, gridHeight: rows } = Grid;
   const endX = Math.floor((x + dirX * length) * invCellSize);
   const endY = Math.floor((y + dirY * length) * invCellSize);
@@ -134,11 +138,11 @@ function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits) {
         const e = Grid._gridEntities[base + k];
         // The shooter, unless it died since: its slot may be another entity's by now.
         if (e === shooter && (Transform.life[e] & 0xffff) === shooterLife) continue;
-        if (!Transform.active[e] || !Collider.active[e]) continue;
+        if (Transform.active[e] !== 1 || !Collider.active[e]) continue; // nor one whose despawn is running
         if ((hits & (1 << Collider.collisionLayer[e])) === 0) continue;
         const d = shapeDistance(e, x, y, dirX, dirY, distance);
         // A trigger blocks nothing: the bullet flies through it.
-        if (d >= 0 && d < distance && !Collider.isTrigger[e]) {
+        if (d >= 0 && d < distance && !Collider.isTrigger[e] && !leftOut(e, d)) {
           distance = d;
           entity = e;
         }
@@ -157,6 +161,68 @@ function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits) {
   return { entity, distance };
 }
 
+/** Whom a bullet remembers: an entity in one of its lives (the id's 20 bits, the life's low 12). */
+const lifeOf = (e) => (e | (Transform.life[e] << 20)) >>> 0;
+const NOBODY = 0xffffffff;
+/** How far ahead of a step's start its bits count, px: a bullet waits where a float32 can hold it. */
+const A_HAIR = 1 / 16;
+
+/** What a bullet never goes through: a chain, and what the physics holds still. */
+function isWall(e) {
+  if (Collider.shapeType[e] === SHAPE_CHAIN) return true;
+  return Boolean(RigidBody.static) && (RigidBody.static[e] !== 0 || RigidBody.active[e] === 0);
+}
+
+/**
+ * The step of a bullet that goes through what it hits: `tell(entity, x, y)` for each on its way, nearest first and none
+ * twice, while `hasRoom()`. Leaves the bullet where the step ended, and tells whether it is still in flight.
+ */
+function pierceStep(i, px, py, dx, dy, length, hasRoom, tell) {
+  const bc = BulletComponent;
+  const memory = bc.through.subarray(i * 8, i * 8 + 8); // the last seven it went through, then a bit for those before
+  let left = bc.pierce[i] & 0xff;
+  if (bc.pierce[i] < 0x100) memory.fill(NOBODY).fill(0, 7);
+  const now = new Set();
+  const before = memory.slice(); // as the step began: every cast of it is from there
+  let met = 0; // the bits of those who hold the bullet there
+  let held = -1; // those of them that stay: all, until a cast has seen everybody
+  let older = 0; // the bits of those who leave the last seven in this step
+  const wentThrough = (e, d) => {
+    if (now.has(e) || before.subarray(0, 7).includes(lifeOf(e))) return true;
+    const bit = d <= A_HAIR ? before[7] & (1 << (lifeOf(e) & 31)) : 0;
+    met |= bit;
+    return bit !== 0;
+  };
+  let flying = true;
+  let [toX, toY] = [px, py]; // its last hit of the step, where it waits when there is no room for the next one
+  for (;;) {
+    const { entity, distance } = castStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length, bc.ownerId[i], bc.ownerLife[i],
+      bc.hits[i], wentThrough);
+    if (entity < 0) {
+      [toX, toY] = [px + dx, py + dy];
+      held = met;
+    }
+    if (entity < 0 || !hasRoom()) break;
+    const t = Math.min(distance / length, 1);
+    [toX, toY] = [px + dx * t, py + dy * t];
+    tell(entity, toX, toY);
+    now.add(entity);
+    if (left === 0 || isWall(entity)) {
+      flying = false;
+      break;
+    }
+    left--;
+    if (memory[6] !== NOBODY) older |= 1 << (memory[6] & 31);
+    memory.copyWithin(1, 0, 6);
+    memory[0] = lifeOf(entity);
+    bc.pierce[i] = left | 0x100;
+  }
+  memory[7] = (before[7] & held) | older;
+  bc.x[i] = toX;
+  bc.y[i] = toY;
+  return flying;
+}
+
 /** BulletPool.tick in JS. */
 export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
   const bc = BulletComponent;
@@ -164,6 +230,10 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
   const cap = impactHeader ? maxImpacts | 0 : 0;
   let live = 0;
   let impacts = 0;
+  const writeImpact = (i, entity, x, y) => {
+    impactData.set([entity, bc.damage[i], x, y, bc.ownerId[i], bc.shooterEntityType[i] + bc.ownerLife[i] * 256], impacts * 6);
+    impacts++;
+  };
   for (let i = 0; i < BulletPool.maxCount; i++) {
     if (!bc.active[i]) continue;
     const px = bc.x[i];
@@ -182,18 +252,23 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
       activeData[++live] = i;
       continue;
     }
-    // No room for its impact: it stays where it was, and hits a frame later. (A cap of 0: nobody is told of a hit.)
-    if (cap > 0 && impacts === cap) {
-      activeData[++live] = i;
-      continue;
-    }
-    const t = Math.min(hit.distance / length, 1);
-    bc.x[i] = px + dx * t;
-    bc.y[i] = py + dy * t;
-    if (cap > 0) {
-      impactData.set([hit.entity, bc.damage[i], px + dx * t, py + dy * t, bc.ownerId[i],
-        bc.shooterEntityType[i] + bc.ownerLife[i] * 256], impacts * 6);
-      impacts++;
+    // A cap of 0 tells nobody of a hit, and nothing is gone through.
+    if (cap > 0 && bc.pierce[i] !== 0) {
+      const tell = (entity, x, y) => writeImpact(i, entity, x, y);
+      if (pierceStep(i, px, py, dx, dy, length, () => impacts < cap, tell)) {
+        activeData[++live] = i;
+        continue;
+      }
+    } else {
+      // No room for its impact: it stays where it was, and hits a frame later.
+      if (cap > 0 && impacts === cap) {
+        activeData[++live] = i;
+        continue;
+      }
+      const t = Math.min(hit.distance / length, 1);
+      bc.x[i] = px + dx * t;
+      bc.y[i] = py + dy * t;
+      if (cap > 0) writeImpact(i, hit.entity, px + dx * t, py + dy * t);
     }
     bc.active[i] = 0;
     BulletPool.returnToPool(i);

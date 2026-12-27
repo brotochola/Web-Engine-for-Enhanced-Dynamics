@@ -2221,8 +2221,9 @@ WEED.Flash.spawnPreset(MUZZLE_FLASH, this.x, this.y, 30);
 // positive up), vx, vy and the shooter's index (its entity type is read from it): nothing allocated per shot. The GPU
 // draws each as a particle: a tracer streak out of the muzzle, gone where it hit. BulletPool.DEFAULT is the engine's
 // (the '_tracer' texture, 1000 ms lifespan, 100 ms streak, unshaded). spawn({...}) stays the one-off form.
-// hits: the collision layers of what stops it, a list; it flies through every other collider (all of them without the key).
-const RIFLE_BULLET = WEED.BulletPool.define({ damage: 1, speedFactor: { min: 0.9, max: 1.1 }, hits: [ENEMY, WALL] });
+// hits: the collision layers of what it hits, a list; it flies through every other collider (all of them without the key).
+// pierce: how many of those it hits and goes through, each told once, before the one that stops it (0; a wall always does).
+const RIFLE_BULLET = WEED.BulletPool.define({ damage: 1, speedFactor: { min: 0.9, max: 1.1 }, hits: [ENEMY, WALL], pierce: 2 });
 WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, 30, aimX * 800, aimY * 800, this.index);
 
 // Query (same call from Scene and GameObject). Box2d.queryAABB is fixtures; Query.query is ECS.

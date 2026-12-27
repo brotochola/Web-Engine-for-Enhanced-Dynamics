@@ -41,7 +41,7 @@ export function bulletWorld({
     ['bVy', Float32Array, bullets], ['bSpeed', Float32Array, bullets], ['bRotC', Float32Array, bullets],
     ['bRotS', Float32Array, bullets], ['bDamage', Float32Array, bullets], ['bOwner', Ids, bullets],
     ['bShooter', Uint8Array, bullets], ['bOwnerLife', Uint16Array, bullets], ['bHits', Uint32Array, bullets],
-    ['bPierce', Uint16Array, bullets], ['bThrough', Uint32Array, bullets * 4],
+    ['bPierce', Uint16Array, bullets], ['bThrough', Uint32Array, bullets * 8],
     ['rActive', Uint8Array, bodies ? entities : 0], ['rStatic', Uint8Array, bodies ? entities : 0],
     ['tActive', Uint8Array, entities], ['tX', Float32Array, entities], ['tY', Float32Array, entities],
     ['tRotC', Float32Array, entities], ['tRotS', Float32Array, entities], ['tLife', Int32Array, entities],
