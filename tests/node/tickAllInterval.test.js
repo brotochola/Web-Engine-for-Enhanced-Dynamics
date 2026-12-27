@@ -170,7 +170,8 @@ test('an entity despawned this frame is left out; with a body, only the frame\'s
     frame(lw, 1, 1);
     const herd1 = log.find((e) => e.who === 'tickAll').ids;
     const cart1 = log.find((e) => e.who === 'cart').ids;
-    assert.equal(log.find((e) => e.who === 'cart').list, lw._tickAllScratch, 'a type with a body goes through the scratch');
+    const cartBuckets = lw.tickAllBucketTypes.find((type) => type.hasRigidBody)._buckets;
+    assert.equal(log.find((e) => e.who === 'cart').list.buffer, cartBuckets[1].buffer, 'with a body too, a view of the bucket');
     for (let i = PER_TYPE; i < 2 * PER_TYPE; i++) {
       const reset = RigidBody.ax[i] + RigidBody.ay[i] + RigidBody.angularAccel[i] === 0;
       assert.equal(reset, cart1.includes(i), `entity ${i}: reset only on its tick frame`);

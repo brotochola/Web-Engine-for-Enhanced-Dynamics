@@ -1338,119 +1338,82 @@ class LogicWorker extends AbstractWorker {
     return liveOwner !== null && liveOwner[e] !== this.workerIndex + 1;
   }
 
+  /**
+   * The tickAll types that tick every frame: each one's list, looked through for the first that died since the list was
+   * made or is another worker's by now. (`| 0` keeps the count and the flag integers for V8: 8 % less at 200 000.)
+   */
   _runTickAllTypes(dtRatio, alive, mine, rbAx, rbAy, rbAa) {
     const types = this.tickAllTypes;
     const typeCount = types.length;
     if (typeCount === 0) return 0;
+    const own = mine | 0;
     let packed = 0;
-
-    const scratch = this._tickAllScratch;
 
     for (let t = 0; t < typeCount; t++) {
       const typeInfo = types[t];
       const activeList = typeInfo.activeList;
-      const count = activeList[0];
-      const hasRigidBody = typeInfo.hasRigidBody;
+      const count = activeList[0] | 0;
       let n = 0;
-      // E-218: without a body to reset, a run of listed entities that are all active goes to tickAll as a view of the
-      // list, not copied into the scratch (a read of each entity's flag instead of a copy: BunnyMark's 200 000). One
-      // that is not (despawned this frame) and the copy filters as before.
-      let viewed = !hasRigidBody;
-      if (viewed) {
-        for (let idx = 0; idx < count; idx++) {
-          if (alive[activeList[1 + idx]] !== mine) {
-            viewed = false;
-            break;
-          }
-        }
-      }
-      if (viewed) {
-        n = count;
-      } else {
-        for (let idx = 0; idx < count; idx++) {
-          const entityIndex = activeList[1 + idx];
-          if (alive[entityIndex] !== mine) continue;
-          if (hasRigidBody) {
-            rbAx[entityIndex] = 0;
-            rbAy[entityIndex] = 0;
-            rbAa[entityIndex] = 0;
-          }
-          scratch[n++] = entityIndex;
-        }
-      }
-      if (n > 0) {
-        try {
-          typeInfo.ticker.tickAll(viewed ? typeInfo.view : scratch, n, dtRatio, typeInfo.EntityClass);
-        } catch (error) {
-          reportWorkerError(error, 'tickAll', typeInfo.EntityClass.name);
-        }
-      }
-      packed += n;
+      for (; n < count; n++) if (alive[activeList[1 + n]] !== own) break;
+      packed += this._tickAllOf(typeInfo, typeInfo.view, n, count, dtRatio, alive, own, rbAx, rbAy, rbAa);
     }
     return packed;
+  }
+
+  /**
+   * A type's tickAll, on a list of `count` whose first `n` live: the list itself when that is all of them (E-218: read,
+   * not copied, BunnyMark's 200 000), else a copy without the others. A body starts its tick with no acceleration.
+   */
+  _tickAllOf(typeInfo, list, n, count, dtRatio, alive, own, rbAx, rbAy, rbAa) {
+    if (n < count) {
+      const scratch = this._tickAllScratch;
+      for (let k = 0; k < n; k++) scratch[k] = list[k];
+      for (let k = n + 1; k < count; k++) {
+        const entityIndex = list[k];
+        if (alive[entityIndex] === own) scratch[n++] = entityIndex;
+      }
+      list = scratch;
+    }
+    if (n === 0) return 0;
+    if (typeInfo.hasRigidBody) {
+      for (let k = 0; k < n; k++) {
+        const entityIndex = list[k];
+        rbAx[entityIndex] = 0;
+        rbAy[entityIndex] = 0;
+        rbAa[entityIndex] = 0;
+      }
+    }
+    try {
+      typeInfo.ticker.tickAll(list, n, dtRatio, typeInfo.EntityClass);
+    } catch (error) {
+      reportWorkerError(error, 'tickAll', typeInfo.EntityClass.name);
+    }
+    return n;
   }
 
   /**
    * E-527: the tickAll types with tickInterval > 1. Each frame a type's tickAll gets the entities tick() would tick on
    * it: the frame's bucket of this worker's list (_freshTickBucket). It gets the frame's dtRatio, as tick() does.
    * Accelerations are reset only for the entities ticked this frame: the others keep their last steering, as off-tick
-   * tick() entities do. A copy of _runTickAllTypes' loops, so that one stays as it was (E-218); its views are the buckets.
+   * tick() entities do.
    */
   _runTickAllBucketTypes(frameNum, dtRatio, alive, mine, rbAx, rbAy, rbAa) {
     const types = this.tickAllBucketTypes;
     const typeCount = types.length;
+    const own = mine | 0;
     let packed = 0;
-
-    const scratch = this._tickAllScratch;
 
     for (let t = 0; t < typeCount; t++) {
       const typeInfo = types[t];
       const activeList = typeInfo.activeList;
       const interval = typeInfo.tickInterval;
       const phase = frameNum % interval;
-      const hasRigidBody = typeInfo.hasRigidBody;
       this._freshTickBucket(typeInfo, activeList, activeList[0], interval, phase);
       const bucket = typeInfo._buckets[phase];
-      const count = typeInfo._bucketCounts[phase];
-      let list = scratch;
+      const count = typeInfo._bucketCounts[phase] | 0;
       let n = 0;
-      if (hasRigidBody) {
-        for (let k = 0; k < count; k++) {
-          const entityIndex = bucket[k];
-          if (alive[entityIndex] !== mine) continue;
-          rbAx[entityIndex] = 0;
-          rbAy[entityIndex] = 0;
-          rbAa[entityIndex] = 0;
-          scratch[n++] = entityIndex;
-        }
-      } else {
-        // E-218's view: the bucket itself, when every entity of it is active.
-        let viewed = true;
-        for (let k = 0; k < count; k++) {
-          if (alive[bucket[k]] !== mine) {
-            viewed = false;
-            break;
-          }
-        }
-        if (viewed) {
-          n = count;
-          list = bucket;
-        } else {
-          for (let k = 0; k < count; k++) {
-            const entityIndex = bucket[k];
-            if (alive[entityIndex] !== mine) continue;
-            scratch[n++] = entityIndex;
-          }
-        }
-      }
-      if (n > 0) {
-        try {
-          typeInfo.ticker.tickAll(list, n, dtRatio, typeInfo.EntityClass);
-        } catch (error) {
-          reportWorkerError(error, 'tickAll', typeInfo.EntityClass.name);
-        }
-      }
-      packed += n;
+      for (; n < count; n++) if (alive[bucket[n]] !== own) break;
+      packed += this._tickAllOf(typeInfo, bucket, n, count, dtRatio, alive, own, rbAx, rbAy, rbAa);
     }
     return packed;
   }
