@@ -112,6 +112,35 @@ if (!isMainThread) {
     assert.deepEqual(taken, [...Array(capacity).keys(), 140, 141], 'and those are taken in their turn');
     assert.equal(drainCommandRing(new Int32Array(sab), f32View(sab), {}), 0, 'once');
   });
+
+  test('a drain of an empty ring writes nothing, one of 100 commands four times', () => {
+    const sab = createCommandRingSab(128);
+    bindCommandRing(sab);
+    const i32 = new Int32Array(sab);
+    const store = Atomics.store;
+    let stores = 0;
+    const drain = () => {
+      stores = 0;
+      Atomics.store = (array, at, value) => {
+        stores++;
+        return store(array, at, value);
+      };
+      try {
+        return drainCommandRing(i32, f32View(sab), {});
+      } finally {
+        Atomics.store = store;
+      }
+    };
+    // READ is in the line where the writers take their counts: on ARM a thread that wrote it on every look kept two
+    // writers from getting one, for seconds.
+    assert.equal(drain(), 0);
+    assert.equal(stores, 0);
+    for (let i = 0; i < 100; i++) enqueueSetVelocity(i, 0, 0);
+    assert.equal(drain(), 100);
+    assert.equal(stores, 4, 'at the 32nd, the 64th, the 96th and the end');
+    assert.equal(drain(), 0);
+    assert.equal(stores, 0);
+  });
 }
 
 function f32View(sab) {
