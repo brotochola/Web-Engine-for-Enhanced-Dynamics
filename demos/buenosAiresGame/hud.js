@@ -9,6 +9,7 @@ import { AutoState } from '../buenosAiresScene/town.js';
 import { ALLY_MODE, AMMO, MAX_STARS, PartidaState, partida } from './busqueda.js';
 import { JugadorState, ConduccionState } from './jugador.js';
 import { DanoState } from './vidaAuto.js';
+import { healthOf } from './vida.js';
 import { FISTS, WEAPONS } from './armas.js';
 import { alliesUp } from './aliados.js';
 import { MISSION, MISSION_NAMES, MisionState, NOTICE, misiones } from './misiones.js';
@@ -235,7 +236,7 @@ export class Hud {
       shown.stars = stars;
       for (let k = 0; k < MAX_STARS; k++) this.stars[k].style.color = k < stars ? STAR_ON : STAR_OFF;
     }
-    const health = Math.round(PartidaState.health[p] * 100);
+    const health = Math.round(healthOf(PartidaState.health, p) * 100);
     if (health !== shown.health) {
       shown.health = health;
       this.health.fill.style.width = `${health}%`;
@@ -248,7 +249,7 @@ export class Hud {
     const player = PartidaState.player[p];
     const alive = player >= 0 && Transform.active[player] === 1;
     const inCar = alive && AutoState.car[player] === 1;
-    const car = inCar ? Math.round(Math.max(0, DanoState.health[player]) * 100) : -1;
+    const car = inCar ? Math.round(healthOf(DanoState.health, player) * 100) : -1;
     if (car !== shown.car) {
       if ((car < 0) !== (shown.car < 0) || Number.isNaN(shown.car)) this.car.row.style.display = car < 0 ? 'none' : 'flex';
       shown.car = car;

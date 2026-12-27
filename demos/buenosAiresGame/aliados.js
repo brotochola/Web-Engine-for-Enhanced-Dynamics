@@ -32,6 +32,7 @@ import {
   ALLY_MODE, BandoState, LAYER, PartidaState, SQUAD, SQUAD_AMMO, WANTED_FOR, addMoney, partida, playerIndex, wanted,
 } from './busqueda.js';
 import { Plata, PlataState } from './plata.js';
+import { takeHealth } from './vida.js';
 
 const {
   Collider, Component, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
@@ -652,8 +653,7 @@ export class Aliado extends Civil {
     const i = this.index;
     if (PersonaState.person[i] !== 1) return;
     hitPerson(this.x, this.y, ownerId);
-    CivilState.health[i] -= TUNE.allyBulletHurts;
-    if (CivilState.health[i] > 0) return;
+    if (takeHealth(CivilState.health, i, TUNE.allyBulletHurts) > 0) return;
     const shooter = ownerId >= 0 && Transform.active[ownerId] === 1;
     killCivil(i, shooter ? this.x - Transform.x[ownerId] : 0, shooter ? this.y - Transform.y[ownerId] : 0, DEATH.SHOT, false);
   }

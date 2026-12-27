@@ -10,7 +10,7 @@ import { COLUMNS, Gates, freeNear, isFree } from './nav.js';
 import { wetAt } from './river.js';
 import { CELL, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
-import { ORDER, Unit, tell } from './unit.js';
+import { ORDER, Unit, hundredths, tell } from './unit.js';
 import {
   FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, MAN_ROOM, OIL, SOLDIERS, VEHICLES, VEHICLE_ROOM, WOOD, WORKER,
 } from './units.js';
@@ -445,8 +445,8 @@ export class Commander {
         const i = Walls.entity[at.cell];
         const worn = Unit.health[i] / Unit.full[i];
         Unit.kind[i] = FIRST_BUILDING + b;
-        Unit.full[i] = it.health;
-        Unit.health[i] = it.health * worn;
+        Unit.full[i] = hundredths(it.health);
+        Unit.health[i] = hundredths(it.health * worn);
         if (it.gate) {
           WallState.upward[i] = upward;
           Gates.of[at.cell] = this.side + 1;
@@ -631,7 +631,6 @@ export function demolish(head, i) {
   for (const piece of it.gate ? wholeOf(i) : [i]) {
     head.pay(it.cost.map((n) => Math.floor(n / 3)), true);
     Unit.health[piece] = 0;
-    Unit.flashMs[piece] = 1;
   }
 }
 

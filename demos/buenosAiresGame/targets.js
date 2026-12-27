@@ -15,6 +15,7 @@ import { AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { CAR_MODELS, POLICE_SHEET } from '../buenosAiresScene/carModels.js';
 import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from './danos.js';
 import { fromPlayer, rammedByPlayer } from './vidaAuto.js';
+import { WHOLE } from './vida.js';
 
 const { RigidBody, Transform, rng } = WEED;
 
@@ -55,7 +56,7 @@ export class FuenteJuego extends Fuente {
 /** The barrio's drivers go at this share of their old pace (facu, 2026-12-17: the cars went too fast). */
 
 function spawnHealthy(index, config) {
-  DanoState.health[index] = config.health ?? 1;
+  DanoState.health[index] = (config.health ?? 1) * WHOLE;
   DanoState.burning[index] = 0;
   DanoState.byPlayer[index] = 0;
 }

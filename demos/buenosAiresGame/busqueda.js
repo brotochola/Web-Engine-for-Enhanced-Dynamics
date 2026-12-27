@@ -5,8 +5,10 @@
 //
 // The stars follow what the player did (facu, 2026-12-18, STAR_RULES): crimes (a civilian killed, a car blown up) and
 // officers killed (or patrol cars blown up); with no officer seeing the player for UNSEEN_MS they cool down a star at a
-// time. Nothing here imports another of the game's modules: civil.js,
+// time. Nothing here imports another of the game's modules but vida.js, which imports none: civil.js,
 // jugador.js and policia.js all import this one.
+
+import { WHOLE, healthOf, takeHealth } from './vida.js';
 
 const { Component, GameObject, Transform } = WEED;
 
@@ -39,8 +41,8 @@ export class PartidaState extends Component {
     waveOfficers: Uint8Array,
     wavePatrols: Uint8Array,
     waveAtMs: Float32Array,
-    /** The player's health, 0 to 1 (on foot: in a car the car takes the bullets). */
-    health: Float32Array,
+    /** The player's health (vida.js; on foot: in a car the car takes the bullets). */
+    health: Int32Array,
     /** The entity the player is now (Jugador or the AutoJugador it drives), -1 none. */
     player: Int32Array,
     /** How long no officer has seen the player (ms). */
@@ -205,7 +207,8 @@ export function wanted(kind) {
 export function killed(officer) {
   const p = partida();
   if (p < 0) return;
-  PartidaState.kills[p]++;
+  // Two may fall at once by two logic workers' hands.
+  Atomics.add(PartidaState.kills, p, 1);
   wanted(officer ? WANTED_FOR.OFFICER : WANTED_FOR.CIVILIAN);
 }
 
@@ -223,19 +226,16 @@ export function setPlayer(index) {
   if (p >= 0) PartidaState.player[p] = index;
 }
 
-/** The player's health (1 when there is no station yet). */
+/** The player's health, 0 to 1 (1 when there is no station yet). */
 export function playerHealth() {
   const p = partida();
-  return p < 0 ? 1 : PartidaState.health[p];
+  return p < 0 ? 1 : healthOf(PartidaState.health, p);
 }
 
-/** The player on foot is hurt: its health after it, 0 dead. */
+/** The player on foot loses `damage` (of 1), from any thread. */
 export function hurtPlayer(damage) {
   const p = partida();
-  if (p < 0) return 1;
-  const health = Math.max(0, PartidaState.health[p] - damage);
-  PartidaState.health[p] = health;
-  return health;
+  if (p >= 0) takeHealth(PartidaState.health, p, damage);
 }
 
 /** The player's money (0 with no station yet). */
@@ -244,13 +244,13 @@ export function money() {
   return p < 0 ? 0 : PartidaState.money[p];
 }
 
-/** `amount` $ more (or less, never under 0): the money after it. */
+/** `amount` $ more, from any thread (the player and its allies pick it up at once), or less, never under 0. */
 export function addMoney(amount) {
   const p = partida();
-  if (p < 0) return 0;
-  const after = Math.max(0, Math.round(PartidaState.money[p] + amount));
-  PartidaState.money[p] = after;
-  return after;
+  if (p < 0) return;
+  const change = Math.round(amount);
+  if (change >= 0) Atomics.add(PartidaState.money, p, change);
+  else Atomics.sub(PartidaState.money, p, Math.min(-change, PartidaState.money[p]));
 }
 
 /**
@@ -267,7 +267,7 @@ export function startOver() {
   for (const column of SQUAD_AMMO) PartidaState[column][p] = 0;
   PartidaState.squadFists[p] = 0;
   PartidaState.survivors[p] = 0;
-  PartidaState.health[p] = 1;
+  PartidaState.health[p] = WHOLE;
   setStars(0);
   PartidaState.unseenMs[p] = 0;
   PartidaState.waveOn[p] = 0;

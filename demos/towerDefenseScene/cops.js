@@ -3,7 +3,7 @@
 // for it (NeighborAggregates). That costs half what Box2D's bodies did for the same crowd, and frees a thread: README.md
 // has the numbers.
 //
-// Any logic worker may hurt a cop (hurtCop); only its own tick kills it, so it dies once.
+// Any logic worker may hurt a cop (hurtCop), several at once; only its own tick kills it, so it dies once.
 
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { allActionsBut } from '../img/lpc/fileActions.js';
@@ -59,7 +59,7 @@ export class CopState extends Component {
     act: Uint8Array, // WALK, DYING, FLYING
     lookIn: Uint8Array, // frames till it turns its face to where it goes
     cause: Uint8Array, // CAUSE of its last hurt
-    health: Float32Array,
+    health: Int32Array, // in hundredths (hurtCop)
     speed: Float32Array, // px/s it walks at
     vx: Float32Array, // px/s it goes at
     vy: Float32Array,
@@ -74,12 +74,15 @@ export class CopState extends Component {
 }
 
 /**
- * Hurts cop `i`: from any logic worker. (kickX, kickY), px/s, pushes it, and throws it if it dies. Two hits of the same
- * instant on two workers may count as one.
+ * Hurts cop `i`: from any logic worker. (kickX, kickY), px/s, pushes it, and throws it if it dies.
+ *
+ * Two workers may hit it in the same instant. With `health[i] -= damage` both would read the same health, and one hit would
+ * be lost; Atomics.sub reads and writes in one step, so both count. It takes whole numbers only: hence the hundredths. The
+ * push is a plain +=: nobody sees one that is lost.
  */
 export function hurtCop(i, damage, kickX, kickY, cause) {
   if (CopState.alive[i] !== 1) return;
-  CopState.health[i] -= damage;
+  Atomics.sub(CopState.health, i, Math.round(damage * 100));
   CopState.kickX[i] += kickX;
   CopState.kickY[i] += kickY;
   CopState.cause[i] = cause;
@@ -103,7 +106,7 @@ export class Cop extends GameObject {
     CopState.kind[i] = kind;
     CopState.character[i] = character;
     CopState.size[i] = size;
-    CopState.health[i] = is.health * tough * (0.85 + rng() * 0.3);
+    CopState.health[i] = Math.round(is.health * tough * (85 + rng() * 30));
     CopState.speed[i] = is.speed * (0.86 + rng() * 0.28);
     CopState.act[i] = WALK;
     CopState.lookIn[i] = Math.floor(rng() * LOOK_EVERY);
@@ -156,14 +159,14 @@ export class Cop extends GameObject {
         continue;
       }
       if (alive[i] !== 1) continue;
+      if (health[i] <= 0) {
+        die(i, kickX[i], kickY[i]);
+        continue;
+      }
       if (flashMs[i] > 0) {
-        // Just hurt: pushed, red for a moment, or dead.
+        // Just hurt: pushed, and red for a moment.
         const kx = kickX[i];
         const ky = kickY[i];
-        if (health[i] <= 0) {
-          die(i, kx, ky);
-          continue;
-        }
         if (kx !== 0 || ky !== 0) {
           const { push } = COPS[CopState.kind[i]];
           vx[i] += kx * push;

@@ -16,6 +16,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PartidaState, addMoney, partida, playerHealth, playerIndex, setStars } from './busqueda.js';
 import { Civil, CivilState, STYLE } from './civil.js';
 import { DanoState } from './vidaAuto.js';
+import { WHOLE, healthOf } from './vida.js';
 import { AutoEstacionadoJuego } from './targets.js';
 
 const {
@@ -287,7 +288,7 @@ export class Central extends GameObject {
       return;
     }
     addMoney(-TALLER_COST);
-    DanoState.health[player] = 1;
+    DanoState.health[player] = WHOLE;
     DanoState.burning[player] = 0;
     SpriteRenderer.setTint(player, REPAINTS[Math.floor(rng() * REPAINTS.length)]);
     // A new colour: if no officer sees the player now, nobody knows the car.
@@ -398,7 +399,7 @@ export class Central extends GameObject {
         }
       }
       if (car === player) {
-        if (DanoState.health[car] < 0.3) return this.end(m, false);
+        if (healthOf(DanoState.health, car) < 0.3) return this.end(m, false);
         if (playerDistance(player, MisionState.goalX[m], MisionState.goalY[m]) < REACH_CAR_PX) this.end(m, true);
       } else if (Transform.active[car] !== 1 && MisionState.target[m] !== player) {
         this.end(m, false);

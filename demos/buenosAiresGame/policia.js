@@ -31,6 +31,7 @@ import { ENEMY_DOT, addDot } from './marcas.js';
 import {
   BandoState, LAYER, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
+import { WHOLE, takeHealth } from './vida.js';
 
 const {
   Camera, Collider, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time,
@@ -443,8 +444,7 @@ export class Policia extends Civil {
     const i = this.index;
     if (PoliciaState.riot[i] !== 1 || PersonaState.person[i] !== 1) return super.onGotShot(damage, hitX, hitY, ownerId);
     hitPerson(this.x, this.y, ownerId);
-    CivilState.health[i] -= RIOT_BULLET;
-    if (CivilState.health[i] > 0) return;
+    if (takeHealth(CivilState.health, i, RIOT_BULLET) > 0) return;
     super.onGotShot(damage, hitX, hitY, ownerId);
   }
 
@@ -527,7 +527,7 @@ export class Patrullero extends Auto {
     handleLikeCarScene(index);
     // It reads nobody's lane: it goes for the player.
     this.collider.visualRange = 0;
-    DanoState.health[index] = 1;
+    DanoState.health[index] = WHOLE;
     DanoState.burning[index] = 0;
     DanoState.byPlayer[index] = 0;
     PatrulleroState.phase[index] = 0;
@@ -619,7 +619,7 @@ export class Comisaria extends GameObject {
     const i = this.index;
     PartidaState.heat[i] = 0;
     PartidaState.stars[i] = 0;
-    PartidaState.health[i] = 1;
+    PartidaState.health[i] = WHOLE;
     PartidaState.player[i] = -1;
     PartidaState.unseenMs[i] = 0;
     PartidaState.kills[i] = 0;
