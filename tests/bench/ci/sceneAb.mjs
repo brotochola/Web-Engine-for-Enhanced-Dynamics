@@ -25,7 +25,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 import { ensureRevWorktree, repoRoot } from '../revWorktree.mjs';
 import { scenesOfBoth, changedModules } from './sceneList.mjs';
 import { publishedDist } from './publishedDist.mjs';
@@ -121,10 +121,7 @@ function main() {
   let scenes = args.set === 'all'
     ? scenesOfBoth(sides.a.root, sides.b.root)
     : SCENES.map((s) => ({ ...s, changed: changedModules(sides.a.root, sides.b.root, s.path) }));
-  if (args.scenes) {
-    const want = String(args.scenes).split(',');
-    scenes = scenes.filter((s) => want.includes(s.key));
-  }
+  scenes = pickNamed(scenes, args.scenes, (s) => s.key);
   if (typeof args.query === 'string') scenes = scenes.map((s) => ({ ...s, query: args.query }));
   // --bundle-side a|b: that side alone runs its bundle, the other its sources (--a and --b one revision: what its build
   // costs against its own sources, in the same VM).

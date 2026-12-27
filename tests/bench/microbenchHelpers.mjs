@@ -43,8 +43,8 @@ export function checksumFloats(arr, n = arr.length) {
 }
 
 /**
- * What --only names (a comma list, or an array), or everything without it. A name nobody has is an error: a run of
- * nothing reads as a good one.
+ * What --only or --scenes names (a comma list, or an array), or everything without it. A name nobody has is an error: a
+ * run of nothing reads as a good one.
  * @template T
  * @param {T[]} items
  * @param {string | string[] | null | undefined | true} only
@@ -55,7 +55,7 @@ export function pickNamed(items, only, nameOf = String) {
   if (!only || only.length === 0) return items;
   const names = (Array.isArray(only) ? only : String(only).split(',')).map((name) => name.trim()).filter(Boolean);
   const nobody = names.filter((name) => !items.some((item) => nameOf(item) === name));
-  if (nobody.length) throw new Error(`--only: nothing here is named ${nobody.join(', ')}`);
+  if (nobody.length) throw new Error(`nothing here is named ${nobody.join(', ')}`);
   return items.filter((item) => names.includes(nameOf(item)));
 }
 
