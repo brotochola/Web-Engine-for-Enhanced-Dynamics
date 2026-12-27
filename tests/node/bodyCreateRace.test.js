@@ -18,6 +18,7 @@ import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
+import { bodyPoses } from '../helpers/bodyPoses.mjs';
 import { bootBodySlotWorld } from '../helpers/bodySlotWorld.mjs';
 
 const ALL = 0xffffffff;
@@ -137,7 +138,7 @@ test('a create that fails on a live entity warns once, retries every step, and k
     assert.deepEqual(attempts, [E, E, E], 'kept: never made again');
     assert.ok(Transform.y[E] > y, 'and still falling');
     assert.equal(w.warnings.length, 1);
-    assert.deepEqual(w.calls('body_set_transform'), [], 'an unturned body is made where it stands');
+    assert.deepEqual(w.calls('body_teleport'), [], 'an unturned body is made where it stands');
   } finally {
     w.release();
   }
@@ -168,10 +169,13 @@ test('a body made turned takes the cosine and sine the entity had, not Box2D\'s 
       turn(e);
     });
     w.step();
-    assert.deepEqual(w.calls('body_set_transform'), [[TURNED, 100, 100, cos, sin]]);
+    // Where it was made (NaN: the body's own place).
+    assert.deepEqual(w.calls('body_teleport'), [[TURNED, NaN, NaN, cos, sin, 0]]);
     // Box2D keeps them as it normalises a rotation: within a float's rounding.
-    const off = Math.max(Math.abs(Transform.rotC[TURNED] - cos), Math.abs(Transform.rotS[TURNED] - sin));
+    const { rotC, rotS } = bodyPoses(w.fn, w.memory);
+    const off = Math.max(Math.abs(rotC[TURNED] - cos), Math.abs(rotS[TURNED] - sin));
     assert.ok(off < 1e-6, `the body's cosine and sine are ${off} off the entity's`);
+    assert.deepEqual([Transform.rotC[TURNED], Transform.rotS[TURNED]], [cos, sin], "and its columns are the entity's own");
     // A body of fixed rotation is made unturned, and stays so.
     assert.equal(w.calls('create_body_box').find((call) => call.at(-1) === FIXED)[4], 0, 'made at angle 0');
     assert.deepEqual([Transform.rotC[FIXED], Transform.rotS[FIXED]], [1, 0]);

@@ -24,7 +24,7 @@ import {
   worldToCell,
 } from './utils/badPiggiesGrid.js';
 
-const { Scene, GameObject, Mouse, Keyboard, Transform, RigidBody, Joint, Noise2D, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE, LAYER_SPLAT_FALLOFF } = WEED;
+const { Scene, GameObject, Mouse, Keyboard, Transform, Joint, Noise2D, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE, LAYER_SPLAT_FALLOFF } = WEED;
 
 const F = LIQUIDFUN_FLAGS;
 const GF = LIQUIDFUN_GROUP_FLAGS;
@@ -583,7 +583,6 @@ export class BadPiggiesScene extends Scene {
     view.angularVelocity = 0;
     if (rotation != null) view.rotation = rotation;
     else if (resetPose) view.rotation = 0;
-    RigidBody.sleeping[index] = 0;
   }
 
   _setStatic(index, isStatic) {
@@ -592,7 +591,6 @@ export class BadPiggiesScene extends Scene {
     view.rigidBody.static = isStatic ? 1 : 0;
     view.setVelocity(0, 0);
     view.angularVelocity = 0;
-    RigidBody.sleeping[index] = 0;
   }
 
   _enterPlay() {

@@ -26,7 +26,6 @@ export class OrientedBox extends GameObject {
         this.rigidBody.linearDamping = 0.001;
         this.rigidBody.angularDamping = 0.01;
         this.rigidBody.angularVelocity = 0;
-        this.rigidBody.sleeping = 0;
 
         this.rotation = spawnConfig.rotation ?? 0;
 

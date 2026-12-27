@@ -49,7 +49,8 @@ function roundsOf(world, log) {
       const i = log[1 + k * RECORD];
       const itsLife = log[2 + k * RECORD];
       const by = log[3 + k * RECORD];
-      order = Math.imul(Math.imul(order ^ i, 16777619) ^ itsLife, 16777619) >>> 0;
+      // The slot's first life, its second, its third: Transform.life counts them by twos (beginLife, endLife).
+      order = Math.imul(Math.imul(order ^ i, 16777619) ^ (itsLife >> 1), 16777619) >>> 0;
       if (tickedLife[i] !== itsLife) ticksNow[i] = 0; // the slot's next life, born in this round
       else if (tickedBy[i] !== by) wrong.movedWorker++;
       // The first tick of a slow class comes at any of its first rounds, the others three apart.

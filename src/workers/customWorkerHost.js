@@ -19,14 +19,11 @@ import { CustomWorker } from '../core/customWorker.js';
 import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Messages } from '../core/messages.js';
-import { DecorationPool } from '../core/decorationPool.js';
 import { Mouse } from '../core/mouse.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { addFrame } from '../util/frameTotals.js';
-import { takeSlot } from '../core/entityPool.js';
-import { reportPoolExhausted } from '../util/poolExhaustion.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { isSpawnCommandRingBound, tryPushDespawn, tryPushSpawn } from '../util/spawnCommandRing.js';
 import { spawnLogicWorker } from '../util/logicOwner.js';
@@ -229,16 +226,8 @@ class CustomWorkerHost extends AbstractWorker {
       return -1;
     }
     const owner = spawnLogicWorker(EntityClass, spawnConfig, this.totalLogicWorkers);
-    const index = takeSlot(EntityClass, owner);
-    if (index < 0) {
-      reportPoolExhausted(EntityClass);
-      return -1;
-    }
-    // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
-    Messages.reserveGeneration(index);
-    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
-    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
-    DecorationPool.clearAttachedAndDespawnAll(index);
+    const index = GameObject._reserveSlot(EntityClass, owner);
+    if (index < 0) return -1;
     const x = spawnConfig.x ?? 0;
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;

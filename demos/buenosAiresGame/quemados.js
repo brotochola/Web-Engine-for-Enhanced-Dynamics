@@ -174,7 +174,6 @@ export class Llamas extends GameObject {
     }
     const speed = (CivilState.maxSpeed[p] || 90) * PANIC_SPEED;
     RigidBody.setVelocity(p, dx * speed, dy * speed * META.SYN);
-    RigidBody.sleeping[p] = 0;
     LpcAnimComponent.setFacing(p, Math.atan2(dy, dx));
     playAction(p, PANIC_RUN);
     LpcAnimComponent.setPlaybackRate(p, Math.min(2.4, speed / 110));

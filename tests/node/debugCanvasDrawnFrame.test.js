@@ -106,8 +106,10 @@ test('a logic frame whose slot logic rewrote is not drawn: the live columns are'
 
 test('an entity whose life ended since the drawn frame is not drawn', () => {
   const { dc, capture, slot } = setup(140);
-  slot.life[0] = Transform.life[0] + 1;
-  Atomics.store(capture.sync, CAPTURE_SYNC.LIVES_0, Atomics.load(Transform.links, LINK_LIVES_ENDED) - 1);
+  slot.life[0] = Transform.life[0];
+  Atomics.store(capture.sync, CAPTURE_SYNC.LIVES_0, Atomics.load(Transform.links, LINK_LIVES_ENDED));
+  Transform.endLife(0);
+  Transform.beginLife(0); // another entity in the slot
   dc.physics._quad.fill(-1);
   dc.render();
   assert.equal(boxLeft(dc), -1);

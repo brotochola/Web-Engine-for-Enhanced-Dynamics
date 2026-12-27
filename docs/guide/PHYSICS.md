@@ -1,6 +1,6 @@
 # Physics pipeline
 
-WeedJS runs **Box2D 3.2.0** (the real C library, compiled to WebAssembly with SIMD and threads) in the scene's physics worker when `config.physics.enabled` is not `false` (the default). `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` read and write Box2D's own memory: nothing is copied between the engine and the solver each frame. **The facing is `Transform.rotC` / `Transform.rotS`** (the cosine and sine Box2D keeps); `Transform.rotation` is an angle derived from them (atan2), for convenience: hot code should not call `Math.cos/sin(rotation)`. The `rotation` setter takes radians; `setRotationCS(c, s)` writes the same from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`). For a body the angle follows after the next step. What gets drawn is the pose physics published after its last step, never a body halfway through one.
+WeedJS runs **Box2D 3.2.0** (the real C library, compiled to WebAssembly with SIMD and threads) in the scene's physics worker when `config.physics.enabled` is not `false` (the default). `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` are columns in Box2D's own memory, which it writes as each step ends: every worker reads them there, and nothing is copied between the engine and the solver each frame. They are for reading: what moves a body is a setter (`this.x = …`, `this.setVelocity(…)`, or by index `RigidBody.setVelocity(i, …)`; [Forces and impulses](#forces-and-impulses)). **The facing is `Transform.rotC` / `Transform.rotS`** (the cosine and sine Box2D keeps); `Transform.rotation` is an angle derived from them (atan2), for convenience: hot code should not call `Math.cos/sin(rotation)`. The `rotation` setter takes radians; `setRotationCS(c, s)` writes the same from a unit direction, with no trig (an entity facing its velocity: `this.setRotationCS(vx / speed, vy / speed)`). For a body the angle follows after the next step. What gets drawn is the pose physics published after its last step, never a body halfway through one.
 
 Scenes that never need a solver set `physics.enabled: false` and load no WebAssembly — see [Scenes without Box2D](#scenes-without-box2d).
 
@@ -169,6 +169,15 @@ body's y), so two setters in a row never undo each other. The velocity setters w
 the body's vy (its gravity included). A write computed from a read, `this.vx = this.vx * 0.9`, reads a value physics
 may be replacing as you read it; `scaleVelocity(0.9)` and `addVelocity` apply the change to the body's own velocity.
 
+**By index, the setters too.** Physics reads none of the columns it writes: `RigidBody.vx[i] = 0` or
+`RigidBody.sleeping[i] = 0` never reaches the body, and the next step writes over it. `RigidBody.setVelocity(i, vx, vy)`,
+`setVx`, `setVy`, `setAngularVelocity`, `addVelocity`, `scaleVelocity` and `setAwake` do by index what the entity's own
+methods do, and so do the component's setters (`this.rigidBody.vx = v`). The accelerations are the other way round:
+`RigidBody.ax[i] += ax` is how a tick pushes a body, and physics reads them each step.
+
+**In a spawn** (its config's keys, then `onSpawned`) the setters only write the columns: the body is made after it, where
+the spawn left the entity and with the velocity it left.
+
 ---
 
 ## Time scale
@@ -187,7 +196,7 @@ WEED.Time.scale = 1;
 
 ## Responsibilities (per frame)
 
-1. **Box2D step** — advances the bodies. `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping` are Box2D's own memory. World `maximumLinearSpeed` clamps in the solver. Body damping: `linearDamping` / `angularDamping`. Before the step, physics keeps the previous pose in `RigidBody.px/py/pRotation`. After the step, it **publishes** every body's pose for drawing (below).
+1. **Box2D step** — advances the bodies, and writes `Transform.x/y/rotation/rotC/rotS` and `RigidBody.vx/vy/angularVelocity/sleeping`, columns in its own memory. World `maximumLinearSpeed` clamps in the solver. Body damping: `linearDamping` / `angularDamping`. Before the step, physics keeps the previous pose in `RigidBody.px/py/pRotation`. After the step, it **publishes** every body's pose for drawing (below).
 2. **Contacts** — Box2D owns the narrow phase; a fixture's friction is `Collider.friction`.
 3. **Joints** — the engine's `Joint` pool (`addDistance` / `addRevolute` / `addPrismatic` / `addWeld` with body-local anchors) is synced to Box2D's joints each step. A prismatic joint does not spin: `axisAngle` is stored in the weld `linearHertz` column, translation limits reuse `lowerAngle` / `upperAngle`, and `maxMotorForce` reuses `maxMotorTorque`. Cap: `physics.maxJoints`, 65535 at most (the Joint lists hold 16-bit indices); Box2D's joint table is sized from it. Wheels stay `addRevolute` plus `motorSpeed`.
 4. **Stats** — counters and timings for the debug panel.
@@ -297,9 +306,9 @@ physics: {
 }
 ```
 
-`RigidBody.sleeping` follows Box2D (the debug Sleeping overlay and cell sleep read it). Statics can still mark spatial cells “asleep.” Per body: `RigidBody.sleepThreshold` (below).
+`RigidBody.sleeping` follows Box2D (the debug Sleeping overlay and cell sleep read it); `this.setAwake(false)` puts a body to sleep, with those it touches, and `this.setAwake()` wakes it. Statics can still mark spatial cells “asleep.” Per body: `RigidBody.sleepThreshold` (below).
 
-A nonzero velocity set (`setVelocity`, `angularVelocity`) wakes the body; a zero one on a sleeping body does nothing.
+An acceleration, a force, an impulse, a teleport or a nonzero velocity set (`setVelocity`, `angularVelocity`) wakes the body by itself; a zero velocity on a sleeping body does nothing.
 
 World `maximumLinearSpeed` (scene `physics.maximumLinearSpeed`) clamps in the solver.
 

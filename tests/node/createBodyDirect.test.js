@@ -200,8 +200,8 @@ test('the physics worker passes the wasm creators what the options API passed', 
       },
     });
     try {
-      for (let i = 0; i < N; i++) w.spawn(i, () => {});
       writeRandomComponents(seed);
+      for (let i = 0; i < N; i++) w.spawn(i, () => {});
       // Read before the step, which moves the bodies it makes.
       const wanted = Array.from({ length: N }, (_, i) => referenceCalls(optionApi(worldId), i));
       const since = w.wasmCalls.length;

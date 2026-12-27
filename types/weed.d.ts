@@ -4920,7 +4920,7 @@ export declare class RigidBody extends Component {
    * pushes the dynamic bodies it meets. Static and kinematic exclude each other.
    */
   static kinematic: Uint8Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading: physics writes it, in its memory, and does not read it (set it with `setVelocity`, `setVx`, `addVelocity`...). */
   static vx: Float32Array;
   static vy: Float32Array;
   static ax: Float32Array;
@@ -4928,7 +4928,7 @@ export declare class RigidBody extends Component {
   static px: Float32Array;
   static py: Float32Array;
   static pRotation: Float32Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading, as `vx` (set it with `setAngularVelocity`). */
   static angularVelocity: Float32Array;
   static angularAccel: Float32Array;
   static mass: Float32Array;
@@ -4943,7 +4943,7 @@ export declare class RigidBody extends Component {
    * type sets `static deriveSpeed = true`, else 0.
    */
   static speed: Float32Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading, as `vx`: 1 for a body Box2D has asleep (`setAwake` wakes it or puts it to sleep). */
   static sleeping: Uint8Array;
   static sleepThreshold: Float32Array;
   static syncMassFromCollider(index: number): boolean;

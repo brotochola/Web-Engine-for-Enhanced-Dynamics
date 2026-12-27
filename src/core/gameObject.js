@@ -21,7 +21,8 @@ import {
   bodyKinematicAt,
   moveKinematicAt,
   awakeAt,
-  sendSpawnedMotion,
+  keepSavedVelocity,
+  keepSpawnVelocity,
 } from '../components/rigidBody.js';
 import { poseXMovedAt, poseYMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
 import {
@@ -30,7 +31,6 @@ import {
   isSpawningHere,
   abortSpawnHere,
   innermostSpawnAborted,
-  spawnOverBodyHere,
 } from './spawningHere.js';
 import { Collider } from '../components/collider.js';
 import {
@@ -97,6 +97,7 @@ import {
   advanceBodyGeneration,
   bumpBodyGeneration,
   bodyLifecyclePending,
+  waitForLastBody,
   markBodyDirty,
   beginBodyDirtyDeferred,
   endSpawnDirtyWindow,
@@ -1176,7 +1177,11 @@ export class GameObject {
     GameObject._typeListChanged(EntityClass);
   }
 
-  /** Entity i is active, for every other thread that lists the living (livingList.js): a release store too. */
+  /**
+   * Entity i is active, for every other thread, and with it all that its spawn wrote: a release store too. Those that list
+   * the living read it (livingList.js), and physics, which may be looking at the slot already by the mark its last entity
+   * left (N-744).
+   */
   static _putActive(i) {
     Atomics.store(Transform.active, i, 1);
   }
@@ -3458,10 +3463,9 @@ export class GameObject {
     // Check _hasComponents which is set in constructor based on entity's component list
     // The class's flags: its instance's (on its prototype), or the class's own with no instance (E-534).
     const has = instance !== null ? instance._hasComponents : plan.has;
-    // Physics has not read the despawn of the slot's last entity: that one's body is still there (sendSpawnedMotion).
-    // Not in a load, whose world does not step.
-    const overLastBody =
-      has.RigidBody && Transform.life[i] !== 0 && !spawnConfig._saveRestore && bodyLifecyclePending(i);
+    // N-744: physics may still have the body of the slot's last entity, and be at the end of a step with it (life 1: it is
+    // the slot's first).
+    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 1) waitForLastBody(i, Transform.links);
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);
@@ -3491,12 +3495,6 @@ export class GameObject {
       // finds the entity where its parent puts it.
       if (linkKeys) applySpawnLink(i, spawnConfig);
 
-      // Before onSpawned, whose impulses add to it.
-      if (overLastBody) {
-        if (spawnSlot) spawnOverBodyHere();
-        sendSpawnedMotion(i);
-      }
-
       // A hot reload puts the entity back as it was: its saved components already
       // hold what onSpawned did, and onSpawned again would spawn children twice.
       if (spawnConfig._hotRestore !== true) GameObject._runOnSpawned(EntityClass, i, instance, spawnConfig, logicWorkerCtx);
@@ -3517,6 +3515,7 @@ export class GameObject {
     } finally {
       // E-487: a spawn that set up keeps its own marks for its activation's LIFECYCLE (one publish, below).
       endSpawnDirtyWindow(spawnSetUp ? i : -1);
+      if (has.RigidBody) keepSpawnVelocity(i, spawnSlot);
       if (spawnSlot) {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
@@ -3569,40 +3568,18 @@ export class GameObject {
    * @returns {number}
    */
   static _takeSpawnSlot(EntityClass, preAssignedIndex, pinned) {
-    let i;
     if (preAssignedIndex >= 0) {
-      // Use pre-assigned index from main thread (already acquired atomically there)
-      // Skip freeList operations - index was already removed from freeList
-      i = preAssignedIndex;
-      if (Messages.isCalledOff(i)) {
-        GameObject._undoSpawn(EntityClass, i); // despawned before it got here
-        return -1;
-      }
-    } else {
-      // ATOMIC SPAWN: Any worker can spawn directly using atomic free list operations
-      if (!EntityClass.freeList || !EntityClass.freeListTop) {
-        console.error(
-          `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
-        );
-        return -1;
-      }
-
-      // Lock-free CAS pop (Treiber stack) - safe against concurrent
-      // spawns/despawns from any worker or the main thread
-      i = takeSlot(EntityClass, pinned);
-
-      if (i < 0) {
-        // Pool exhausted: one warning per type per scene, the rest are counted
-        reportPoolExhausted(EntityClass);
-        return -1;
-      }
-      // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
-      Messages.reserveGeneration(i);
-      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
-      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
-      DecorationPool.clearAttachedAndDespawnAll(i);
+      if (!Messages.isCalledOff(preAssignedIndex)) return preAssignedIndex;
+      GameObject._undoSpawn(EntityClass, preAssignedIndex); // despawned before it got here
+      return -1;
     }
-    return i;
+    if (!EntityClass.freeList || !EntityClass.freeListTop) {
+      console.error(
+        `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
+      );
+      return -1;
+    }
+    return GameObject._reserveSlot(EntityClass, pinned);
   }
 
   /**
@@ -3712,6 +3689,7 @@ export class GameObject {
     const spriteUsers = has.SpriteRenderer ? SpriteRenderer.usersOfRow(i) : 0;
     const colliderLayers = has.Collider && Collider.layerMask ? Collider.layerMask[i] : 0;
     applyEntitySaveRestore(i, EntityClass, saveRestore);
+    if (has.RigidBody) keepSavedVelocity(i);
     if (has.SpriteRenderer) SpriteRenderer.recountRow(i, spriteUsers);
     // And the compute layers' lists of bodies follow the collider's mask.
     if (has.Collider && Collider.layerMask) syncColliderFeed(i, colliderLayers, Collider.layerMask[i]);
@@ -3775,6 +3753,28 @@ export class GameObject {
     GameObject._deactivateSlotComponents(i);
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
     if (EntityClass.freeList && EntityClass.freeListTop) giveSlot(EntityClass, i);
+  }
+
+  /**
+   * A slot of the class's pool for a new entity, on any thread (a logic worker's spawn, the page's, a custom worker's):
+   * −1 with none left. The life of the entity begins here, reserved until a logic worker sets it up (N-507): what is sent
+   * to it meanwhile waits for it, and what the slot's last entity is still sent is not for it (N-751).
+   * @param {Function} EntityClass
+   * @param {number} pinned the logic worker the entity is pinned to, or -1
+   * @returns {number}
+   */
+  static _reserveSlot(EntityClass, pinned) {
+    const i = takeSlot(EntityClass, pinned);
+    if (i < 0) {
+      reportPoolExhausted(EntityClass); // one warning a type a scene, the rest are counted
+      return -1;
+    }
+    Transform.beginLife(i);
+    Messages.reserveGeneration(i);
+    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+    DecorationPool.clearAttachedAndDespawnAll(i);
+    return i;
   }
 
   /**

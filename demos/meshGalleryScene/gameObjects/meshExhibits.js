@@ -169,7 +169,6 @@ export class MeshBody extends GameObject {
     this.rigidBody.static = spawnConfig.static ? 1 : 0;
     this.rigidBody.linearDamping = 0.08;
     this.rigidBody.angularDamping = 0.05;
-    this.rigidBody.sleeping = 0;
 
     if (spawnConfig.kind === 'floor') this._floor();
     else if (spawnConfig.kind === 'crate') this._crate();
