@@ -2,7 +2,8 @@
  * The bullet tick kernel (E-76 W19, wasm/bulletTick.c), shared by its test and its bench.
  *
  * `bulletWorld` lays every column BulletPool.tick reads and writes in one shared WebAssembly.Memory, as the engine block
- * holds them: the bullets, Transform, Collider with `fixtures` pieces and `chainPoints` points (none by default), the
+ * holds them: the bullets, Transform, RigidBody's `active` and `static` with `bodies` (a scene with physics; none by
+ * default), Collider with `fixtures` pieces and `chainPoints` points (none by default), the
  * spatial grid (16-bit ids, or 32-bit with `idBytes` 4, the owners too), and the kernel's own regions (the active list at
  * the pool's slot width, u32 past 65 535 bullets, and impacts it writes, the returned list, its stamps, results and
  * table; and the ray casts' table, rayClient.js). It binds them where the shipped code reads them, so the
@@ -12,6 +13,7 @@
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
 import { Grid } from '../../src/core/grid.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
@@ -25,10 +27,10 @@ const NO_FIXTURE = 0xffff;
 
 /**
  * @param {{ bullets: number, entities: number, cols: number, rows: number, cellSize: number, perCell: number,
- *   impacts: number, idBytes?: number, fixtures?: number, chainPoints?: number }} size
+ *   impacts: number, idBytes?: number, fixtures?: number, chainPoints?: number, bodies?: boolean }} size
  */
 export function bulletWorld({
-  bullets, entities, cols, rows, cellSize, perCell, impacts, idBytes = 2, fixtures = 0, chainPoints = 0,
+  bullets, entities, cols, rows, cellSize, perCell, impacts, idBytes = 2, fixtures = 0, chainPoints = 0, bodies = false,
 }) {
   const Ids = idBytes === 4 ? Uint32Array : Uint16Array;
   const Slots = bullets > 65535 ? Uint32Array : Uint16Array;
@@ -39,6 +41,8 @@ export function bulletWorld({
     ['bVy', Float32Array, bullets], ['bSpeed', Float32Array, bullets], ['bRotC', Float32Array, bullets],
     ['bRotS', Float32Array, bullets], ['bDamage', Float32Array, bullets], ['bOwner', Ids, bullets],
     ['bShooter', Uint8Array, bullets], ['bOwnerLife', Uint16Array, bullets], ['bHits', Uint32Array, bullets],
+    ['bPierce', Uint16Array, bullets], ['bThrough', Uint32Array, bullets * 4],
+    ['rActive', Uint8Array, bodies ? entities : 0], ['rStatic', Uint8Array, bodies ? entities : 0],
     ['tActive', Uint8Array, entities], ['tX', Float32Array, entities], ['tY', Float32Array, entities],
     ['tRotC', Float32Array, entities], ['tRotS', Float32Array, entities], ['tLife', Int32Array, entities],
     ['cActive', Uint8Array, entities], ['cShape', Uint8Array, entities], ['cLayer', Uint8Array, entities],
@@ -57,7 +61,7 @@ export function bulletWorld({
     ['grid', Uint8Array, cols * rows * cellByteSize],
     ['activeOut', Slots, bullets + 1], ['impacts', Float32Array, impacts * 6],
     ['returned', Uint32Array, bullets], ['stamp', Uint32Array, entities],
-    ['results', Int32Array, 4], ['table', Uint32Array, BULLET_TICK_SLOTS.length],
+    ['results', Int32Array, 8], ['table', Uint32Array, BULLET_TICK_SLOTS.length],
     ['rayTable', Uint32Array, RAY_TABLE_BYTES / 4],
   ];
   let top = 64;
@@ -94,6 +98,10 @@ export function bulletWorld({
     bc.shooterEntityType = v.bShooter;
     bc.ownerLife = v.bOwnerLife;
     bc.hits = v.bHits;
+    bc.pierce = v.bPierce;
+    bc.through = v.bThrough;
+    RigidBody.active = bodies ? v.rActive : null;
+    RigidBody.static = bodies ? v.rStatic : null;
     Transform.active = v.tActive;
     Transform.x = v.tX;
     Transform.y = v.tY;

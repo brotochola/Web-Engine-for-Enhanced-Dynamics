@@ -10,6 +10,12 @@
  *   pieces   40 000 live bullets against compound polygons of three pieces and chains
  *   crowd    40 000 live bullets against 8 000 circles and boxes, a crowd: many of them in each cell
  *   storm64  40 000 live bullets against bulletStormScene's 64 props: two thirds of the steps stay in one empty cell
+ *   layers   crowd's, one collider in two in a layer the bullets fly through (E-725's `hits`)
+ *   volley   40 000 live bullets at the foot of 957 rows of nine circles, a step as long as a row: each hits the first
+ *   through1, through2, through8   volley's bullets, through that many of their row before the one that stops them, all in
+ *            the step (E-725's `pierce`)
+ *
+ * An engine before E-725 knows neither key: layers is crowd's work there, and the three last are volley's.
  *
  *   js            the tick in JS
  *   wasm          bullet_tick
@@ -48,6 +54,11 @@ const WALL = 48;
 const INTERIOR = 240;
 const SPEED = 1500;
 const SEED = 0xb011e7;
+/** volley's rows, along x: `circles` of them `pitch` apart both ways, after a `gap` where the row's bullets start. */
+const ROW = { circles: 9, pitch: 32, radius: 10, gap: 40 };
+const ROW_SPAN = ROW.gap + ROW.circles * ROW.pitch;
+const ROWS_ACROSS = Math.floor((WORLD_W - 4 * WALL) / ROW_SPAN);
+const ROWS = ROWS_ACROSS * Math.floor((WORLD_H - 4 * WALL) / ROW.pitch);
 
 const CASES = {
   storm: { live: POOL },
@@ -55,26 +66,29 @@ const CASES = {
   pieces: { live: POOL, pieces: true },
   crowd: { live: POOL, props: 8000 },
   storm64: { live: POOL, props: 64 },
+  layers: { live: POOL, props: 8000, layers: true },
+  volley: { live: POOL, rows: true },
+  through1: { live: POOL, rows: true, pierce: 1 },
+  through2: { live: POOL, rows: true, pierce: 2 },
+  through8: { live: POOL, rows: true, pierce: 8 },
 };
 
 /** `--pool`: the pool's slots and each case's live bullets. */
 function usePool(slots) {
   if (!(slots > 0 && slots <= 65535)) throw new Error(`--pool ${slots}: 1 to 65 535 slots`);
   POOL = slots;
-  CASES.storm.live = slots;
+  for (const c of Object.values(CASES)) c.live = slots;
   CASES.sparse.live = Math.round(slots / 10);
-  CASES.pieces.live = slots;
-  CASES.crowd.live = slots;
-  CASES.storm64.live = slots;
 }
 
 export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_tick') {
   const c = CASES[caseName];
-  const props = c.props ?? INTERIOR;
+  const props = c.rows ? ROWS * ROW.circles : (c.props ?? INTERIOR);
+  // Room for every hit of the frame: what a tick does with a hit past its cap (a bullet that waits, or one that is gone)
+  // is no part of what two revisions are timed on.
+  const room = POOL * (1 + (c.pierce ?? 0));
   const size = {
-    // As many impacts as bullets: every hit of the frame is written, so what a tick does with a hit past its cap (a
-    // bullet that waits, or one that is gone) is no part of what two revisions are timed on.
-    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: POOL,
+    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: room,
     ...(c.pieces ? { fixtures: props * 3, chainPoints: props * 5 } : null),
   };
   const w = bulletWorld(size);
@@ -97,9 +111,27 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   box(1, WORLD_W * 0.5, WORLD_H - WALL * 0.5, WORLD_W, WALL);
   box(2, WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
   box(3, WORLD_W - WALL * 0.5, WORLD_H * 0.5, WALL, WORLD_H);
+  const circle = (e, x, y, radius) => {
+    v.tActive[e] = 1;
+    v.tX[e] = x;
+    v.tY[e] = y;
+    v.tRotC[e] = 1;
+    v.tRotS[e] = 0;
+    v.cActive[e] = 1;
+    v.cShape[e] = 1;
+    v.cRadius[e] = radius;
+    w.insert(e, x, y, radius);
+  };
   const inner = WALL * 2;
+  /** Where row r begins: its gap's left end, and the line its circles are on. */
+  const rowAt = (r) => [inner + (r % ROWS_ACROSS) * ROW_SPAN, inner + (Math.floor(r / ROWS_ACROSS) + 0.5) * ROW.pitch];
   for (let k = 0; k < props; k++) {
     const e = 4 + k;
+    if (c.rows) {
+      const [x, y] = rowAt(Math.floor(k / ROW.circles));
+      circle(e, x + ROW.gap + ((k % ROW.circles) + 0.5) * ROW.pitch, y, ROW.radius);
+      continue;
+    }
     const x = inner + rng() * (WORLD_W - 2 * inner);
     const y = inner + rng() * (WORLD_H - 2 * inner);
     if (c.pieces) {
@@ -117,15 +149,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     } else if (rng() >= 0.7) {
       box(e, x, y, 12 + rng() * 28, 8 + rng() * 28);
     } else {
-      v.tActive[e] = 1;
-      v.tX[e] = x;
-      v.tY[e] = y;
-      v.tRotC[e] = 1;
-      v.tRotS[e] = 0;
-      v.cActive[e] = 1;
-      v.cShape[e] = 1;
-      v.cRadius[e] = 6 + rng() * 18;
-      w.insert(e, x, y, v.cRadius[e]);
+      circle(e, x, y, 6 + rng() * 18);
     }
   }
   for (let i = 0; i < POOL; i++) {
@@ -140,8 +164,24 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     v.bSpeed[i] = SPEED;
     v.bDamage[i] = 1;
     v.bOwner[i] = 4 + (i % 8);
+    if (c.rows) {
+      const [x, y] = rowAt(i % ROWS);
+      v.bX[i] = x + rng() * ROW.gap;
+      v.bY[i] = y + (rng() * 2 - 1) * 0.6 * ROW.radius;
+      v.bRotC[i] = 1;
+      v.bRotS[i] = 0;
+      v.bVx[i] = v.bSpeed[i] = ROW_SPAN * 60;
+      v.bVy[i] = 0;
+      v.bOwner[i] = 0;
+    }
   }
-  const start = ['bActive', 'bX', 'bY', 'bPrevX', 'bPrevY'].map((k) => [v[k], v[k].slice()]);
+  if (c.layers) {
+    for (let k = 1; k < props; k += 2) v.cLayer[4 + k] = 1;
+    v.bHits.fill(1); // layer 0 alone
+  }
+  if (c.pierce) v.bPierce.fill(c.pierce);
+  const changed = ['bActive', 'bX', 'bY', 'bPrevX', 'bPrevY', ...(c.pierce ? ['bPierce'] : [])];
+  const start = changed.map((k) => [v[k], v[k].slice()]);
   const restore = () => {
     for (const [a, s] of start) a.set(s);
   };
@@ -151,7 +191,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   };
   const active = new Uint16Array(POOL + 1);
   const header = new Int32Array(2);
-  const impacts = new Float32Array(POOL * 6);
+  const impacts = new Float32Array(room * 6);
   const k = await bindBullets(w, kernel);
 
   // Several worlds share the components' statics (Chrome runs every variant in one page): each run binds its own.
@@ -165,11 +205,11 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     BulletPool.maxCount = POOL;
     return active[0];
   };
-  const jsTick = () => bulletTickJs(1, active, header, impacts, POOL);
+  const jsTick = () => bulletTickJs(1, active, header, impacts, room);
   const wasmTick = (bullets) => {
     BulletPool._wasm = k;
     readyBulletStamps(k, bullets);
-    BulletPool.tick(1, active, header, impacts, POOL);
+    BulletPool.tick(1, active, header, impacts, room);
   };
   const js = (bullets = POOL) => run(jsTick, bullets);
   const wasm = (bullets = POOL) => run(wasmTick, bullets);
@@ -292,12 +332,14 @@ if (typeof process !== 'undefined' && process.versions?.node) {
       const op = variant === 'js' ? s.js : s.wasm;
       s.resetReturned();
       const left = op();
-      checksum = Math.imul(checksum ^ s.hash(), 16777619) >>> 0;
+      const work = s.hash();
+      checksum = Math.imul(checksum ^ work, 16777619) >>> 0;
       // Normal compiles, not OSR: short calls over the first 64 slots.
       if (variant !== 'js') tier = await warmWasm(s.k.tick, () => op(64));
       else warmNormalCompile(() => op(64));
       cases[name] = timeIt(`bullet tick ${variant} ${name} (${CASES[name].live} live, ${left} left)`, () => op(), { iterations: 10, warmup: 3 });
       cases[name].left = left;
+      cases[name].checksum = work;
     }
     const report = {
       feature: 'bullet-tick-wasm',
@@ -313,7 +355,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
     if (args.output) writeReport(String(args.output), report);
     else {
       console.log(`checksum ${checksum}${tier ? ` tier ${tier}` : ''}`);
-      for (const [name, c] of Object.entries(cases)) console.log(`  ${name}: ${c.opsPerSec.toFixed(1)} ops/s (${c.left} left)`);
+      for (const [name, c] of Object.entries(cases)) console.log(`  ${name}: ${c.opsPerSec.toFixed(1)} ops/s (${c.left} left, checksum ${c.checksum})`);
     }
   }
 }
