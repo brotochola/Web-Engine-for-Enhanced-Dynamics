@@ -31,9 +31,11 @@
  * revision from before the load marks (SST-0) compares with one that has them: a waterfall of the old side has only its
  * first frame and the workers' longest steps.
  *
- * --visits: `cold` is a fresh browser context (empty HTTP and code caches); `warm` is a second load of the same page in
- * that context (its caches filled by the cold visit). Each run makes the visits in that order. Medians over runs are
- * printed for the milestones. From Git Bash set MSYS_NO_PATHCONV=1 (the scene path) and give --output a Windows path.
+ * --visits: `cold` is a fresh browser (its HTTP, code and shader caches empty, as on a player's first visit); `warm` is a
+ * second load of the same page in it (its caches filled by the cold visit). Each run makes the visits in that order.
+ * Until 2026-12-27 the runs shared one browser, whose GPU process kept the scene's linked programs: every cold visit but
+ * the first read about 0.8 s short here. Medians over runs are printed for the milestones. From Git Bash set
+ * MSYS_NO_PATHCONV=1 (the scene path) and give --output a Windows path.
  * Headed by default: a headless Chrome draws on a software path, whose start is not the real one.
  * --cpu-trace <file>: the first visit's CPU trace, every thread (loadCpuTrace.mjs reads where each one's time goes). Its
  * times are dearer than an untraced visit's.
@@ -352,7 +354,7 @@ async function main() {
   const url = `${server.baseUrl ?? `http://127.0.0.1:${server.port}`}/tests/bench/integratedWorkerBenchmark.html${qs.length ? `?${qs.join('&')}` : ''}`;
   // --channel as glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium
   // Playwright's, the integrated one.
-  const browser = await chromium.launch({
+  const launch = () => chromium.launch({
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
     headless: !headed,
     args: [
@@ -371,8 +373,10 @@ async function main() {
     ],
   });
   const results = [];
+  let browser = null;
   try {
     for (let r = 0; r < runs; r++) {
+      browser = await launch();
       const context = await browser.newContext({ viewport: null });
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
@@ -400,10 +404,10 @@ async function main() {
         );
       }
       if (headed) await rememberBenchWindow(page).catch(() => {});
-      await context.close();
+      await browser.close();
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     await server.close();
   }
 
