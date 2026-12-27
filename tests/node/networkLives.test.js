@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { SEATS } from '../../src/core/network/networkPlayers.js';
 import { netPair } from '../helpers/netPair.mjs';
 
 // Units that are born, move and die on the host, and what its clients have of them, over a wire that delays and reorders
@@ -70,6 +71,40 @@ test('what both pages made the same is not told: a scene that stands still costs
   pair.step(600);
   assert.equal(pair.host.misc.report().units, 2, 'that it goes, and that it stands');
   assertSame(pair.host, client, 'after a step');
+});
+
+test('one who comes in the middle is told who came and who went since create(), and until then it is joining', async (t) => {
+  const pair = await netPair(t, { classes: CLASSES, late: () => 30 });
+  const { host } = pair;
+  create(host);
+  pair.step(100);
+  // Of every block somebody goes; two places are another's; one is born.
+  for (let i = 45; i < 240; i += 30) host.despawn(i);
+  for (const i of [46, 200]) {
+    host.despawn(i);
+    host.spawn(i, { x: 900 + i, y: 77, team: 5 });
+  }
+  host.spawn(300, { x: 1, y: 2, team: 3 });
+  host.transform.x[60] += 50;
+  pair.step(3000);
+  const client = await pair.client(create);
+  const joining = () => Atomics.load(client.seats.ints, SEATS.JOINING);
+  const during = [];
+  const { spawn, despawn } = client;
+  client.spawn = (...args) => during.push(joining()) && spawn.apply(client, args);
+  client.despawn = (i) => during.push(joining()) && despawn.call(client, i);
+  pair.connect(client);
+  assert.equal(joining(), 1);
+  pair.step(1000);
+  assertSame(host, client, 'the late one');
+  const { born, gone } = host.misc.report();
+  assert.deepEqual([born, gone], [3, 7], 'only what is not as create() made it');
+  assert.deepEqual([client.born, client.ended], [3, 9]);
+  assert.ok(during.length === 12 && during.every((on) => on === 1), 'all of it while it joins');
+  assert.equal(joining(), 0);
+  host.despawn(61);
+  pair.step(500);
+  assert.equal(during.at(-1), 0, 'and this happened now');
 });
 
 test('with births, deaths and moves over a bad wire, every page ends with the same units', async (t) => {

@@ -276,6 +276,11 @@ export declare class Network {
 
   /** Whether this page runs the game: the room's host, or a page alone. */
   static readonly isHost: boolean;
+  /**
+   * On a client, from its scene's start until it has all that there was on the host when it came. What spawns and despawns
+   * meanwhile did not happen now: `if (!Network.isJoining)` before the noise and the smoke of an onSpawned or an onDespawned.
+   */
+  static readonly isJoining: boolean;
   /** This page's player. */
   static readonly me: NetworkPlayer;
   /** Everyone who plays, this page's player too, by their ids. The same list every frame, until one comes or goes. */

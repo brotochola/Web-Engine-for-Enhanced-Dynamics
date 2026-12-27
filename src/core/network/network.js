@@ -165,6 +165,14 @@ export class Network {
     return !this._client;
   }
 
+  /**
+   * On a client, from its scene's start until it has all that there was on the host when it came. What spawns and despawns
+   * meanwhile did not happen now: `if (!Network.isJoining)` before the noise and the smoke of an onSpawned or an onDespawned.
+   */
+  static get isJoining() {
+    return this._client && this._seats !== null && Atomics.load(this._seats.ints, SEATS.JOINING) === 1;
+  }
+
   /** This page's player. */
   static get me() {
     return this._me;

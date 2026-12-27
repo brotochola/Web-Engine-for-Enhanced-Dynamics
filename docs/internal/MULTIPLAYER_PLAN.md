@@ -71,9 +71,11 @@ told of it goes in packets that wait there for the one it was told in (**young**
 Every life of a place has its number, and the older one never wins, whatever comes first.
 
 **What `create()` makes is on both pages already**, when nothing in it is random but the engine's `rng`. The client says a hash of
-each block of 64 places (who is there, what it was given, where it began); what is the same on the host is not told, and a
-block that differs is cleared and told. So a scene costs nothing to begin, one who comes late gets what changed, and a
-`create()` that is not the same on both is mended and not refused. From then on a synced class's `spawn` and `despawn` do nothing on
+each block of 64 places (who is there, what it was given, where it began); what is the same on the host is not told. Where the
+host's own `create()` made the same (it keeps who that was) it tells only who went and who came since; any other block is cleared
+and told. So a scene costs nothing to begin, one who comes late gets what changed, and a `create()` that is not the same on both
+is mended and not refused. Until one who comes has all of that, `Network.isJoining` is true on its page: what spawns and despawns
+there meanwhile did not happen now, so an `onDespawned` asks it before its smoke and its noise. From then on a synced class's `spawn` and `despawn` do nothing on
 a client, and say what to do instead.
 
 **The same index on both sides.** Both pages load the same scene with the same pools, so the host's index names the unit.
@@ -93,6 +95,7 @@ What goes in it is connecting, players and messages, and nothing else.
 | `await Network.host()` | makes a room; its code, `'K7F2-Q9MX'` |
 | `await Network.join(code)`, `Network.leave()` | |
 | `Network.isHost` | whether this page runs the game |
+| `Network.isJoining` | on a client, until it has all that there was when it came |
 | `Network.me` | this page's player |
 | `Network.players` | everyone who plays, oneself too, to go through |
 | `Network.state`, `Network.code`, `Network.inRoom` | for the page's menu: how it goes, the room's code, how many pages are in |
@@ -128,7 +131,7 @@ class Sheep extends GameObject {
     if (keyboard.d) this.addAcceleration(500, 0);
   }
 
-  clientTick() {} // optional, on a client: effects, animation
+  clientTick() {} // optional, on a client: effects, animation; or static clientTickAll(list, count, dtRatio)
 }
 
 class Field extends Scene {
@@ -342,3 +345,4 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 2, fields | 27 Dec 2026 | Components' fields and SharedResources by field, `changed` (`tests/node/networkFields.test.js`: 120 runs with births, deaths, late and crossed packets end with the same fields; a hole of 437 cells of 5 bytes costs 2.25 KB; a grid that changes whole on every frame shares a link of 400 kbit/s with the units and is whole when it stops). `demos/digTogetherScene/`. |
 | 3 | 27 Dec 2026 | One's own character with no body (`netPredict.js`, `tests/bench/netOwn.mjs`: a runner among pillars whose player presses keys at random, 25 s). At 100 ms with 1 % lost it answers in the frame that reads the key, where it took 11 (184 ms); it goes 0.11 px a frame from what its keys ask on average, for 3.2, is put right 31 times by 0.5 px, and ends 0.1 px from where the host has it. At 200 ms with 3 % lost, the same frame too. In a wire of 45 to 60 ms a way, a minute of turns is never over 2 px off (10 before the host held each key for as long as its page did). |
 | 4 | 27 Dec 2026 | Came with stage 2: four pages in `netRoom.mjs`, 64 seats at most. |
+| 2, late | 27 Dec 2026 | One who comes in the middle is told who went and who came since `create()`, not the whole blocks they are in, and `Network.isJoining` until it has it. |

@@ -316,6 +316,7 @@ export class NetworkPage {
     this._seats = new Seats(payload);
     const me = this.mySeat;
     Atomics.store(this._seats.ints, SEATS.ME, me);
+    Atomics.store(this._seats.ints, SEATS.JOINING, me > 0 ? 1 : 0);
     this._seats.seat(0, true);
     if (me !== 0) this._seats.seat(me, true);
     return payload;

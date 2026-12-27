@@ -17,6 +17,8 @@ export const SEATS = Object.freeze({
   WANTED: 2,
   /** On a client, the number of the last change of its controls (netControls.js ControlsWatcher). */
   NUMBER: 3,
+  /** On a client, 1 until it has all that there was on the host when it came (Network.isJoining). */
+  JOINING: 4,
 });
 const HEADER = 16;
 

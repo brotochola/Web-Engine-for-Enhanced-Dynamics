@@ -139,6 +139,19 @@ export class SpawnBook {
     this._ids = new Map();
     /** @type {number[][]} */
     this._ofWorker = [];
+    /**
+     * Who was there once create() was over: each one's life (-1, nobody) and where it began, and the blocks' numbers. One who
+     * comes later made the same.
+     * @type {{ life: Int32Array, pose: Float32Array, blocks: Float64Array } | null}
+     */
+    this.made = null;
+  }
+
+  /** Every spawn of create()'s is here: those alive in `lives` are who it made. */
+  keepMade(spans, lives) {
+    const life = this.life.slice();
+    for (let e = 0; e < life.length; e++) if (lives.active[e + this.first] !== 1 || lives.life[e + this.first] !== life[e]) life[e] = -1;
+    this.made = { life, pose: this.pose.slice(), blocks: this.blockHashes(spans, lives) };
   }
 
   /** What SpawnRecorder.flush gave on logic worker `worker`. */

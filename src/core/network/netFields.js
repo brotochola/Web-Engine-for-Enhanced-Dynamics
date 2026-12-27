@@ -178,6 +178,12 @@ export class FieldTeller {
     });
   }
 
+  /** Whether there are cells that it has not been told since it came. */
+  isBehind() {
+    for (let s = 0; s < this.unknowns.length; s++) if (this.unknowns[s] > 0) return true;
+    return false;
+  }
+
   /** What write() takes for place `i`. */
   bytesAt(i) {
     let bytes = 0;

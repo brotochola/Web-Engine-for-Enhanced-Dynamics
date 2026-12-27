@@ -68,6 +68,7 @@ class Side {
     this.frames = 0;
     this.seats = new Seats(createSeats(KEYS, players));
     Atomics.store(this.seats.ints, SEATS.ME, me);
+    Atomics.store(this.seats.ints, SEATS.JOINING, me > 0 ? 1 : 0);
     this.recorder = new SpawnRecorder();
     /** What each entity alive was given. */
     this.given = new Array(n).fill(null);

@@ -36,12 +36,16 @@ const UNIT_BYTES = 8;
 /** The kinds of record, a packet each. */
 const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS, RECORD_YOUNG];
 /** What logic0 takes besides the units. */
-const FOR_LOGIC = [STATE_PACKET.GONE, STATE_PACKET.NEW, STATE_PACKET.CLEAR, STATE_PACKET.FIELD, STATE_PACKET.OWN];
+const FOR_LOGIC = [STATE_PACKET.GONE, STATE_PACKET.NEW, STATE_PACKET.CLEAR, STATE_PACKET.FIELD, STATE_PACKET.OWN, STATE_PACKET.MET];
+/** Those that wait for the packets up to the number in EXTRA. */
+const WAIT = [STATE_PACKET.UNITS + RECORD_YOUNG, STATE_PACKET.FIELD, STATE_PACKET.MET];
 /** An OWN packet's: before its units, and each unit. */
 const OWN_HEAD_BYTES = 8;
 const OWN_UNIT_BYTES = 16;
 /** Of a send's room, what the new units may take when there are others to tell of. */
 const NEW_SHARE = 0.7;
+/** Of a block of places, that a client has what create() made there, and not what is there now. */
+const MADE = 2;
 /** And the fields, of what is left then. */
 const FIELD_SHARE = 0.5;
 /** The frames a unit's own logic worker has to set it up; past them its spawn was called off there. */
@@ -127,6 +131,8 @@ class ClientLogic {
   constructor(net, Transform, worker) {
     this.watcher = new ControlsWatcher(net.seats, net.buffers);
     this.puppets = net.views !== null ? new NetPuppets(net, Transform, worker) : null;
+    // With nothing of the host's to come it has it all.
+    if (this.puppets === null) Atomics.store(net.seats.ints, SEATS.JOINING, 0);
     this.worker = worker;
     this.stats = this.puppets !== null ? this.puppets.stats : {};
   }
@@ -218,6 +224,9 @@ class ClientLink {
     this.lastNew = 0;
     /** And of the last with new units or fields: the fields' go in their order. */
     this.lastTold = 0;
+    /** Whether it was told of all that there was when it came (MET); and whether a new unit did not fit in this send. */
+    this.met = false;
+    this.behind = false;
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
     /** Whether the client was told of the unit that is at a place now. */
@@ -241,6 +250,7 @@ class ClientLink {
     this.unitBytes = UNIT_BYTES;
     this.lastNew = 0;
     this.lastTold = 0;
+    this.met = false;
     this.fields.forget();
     this.taker.forget();
     this.wanted = 0;
@@ -286,18 +296,20 @@ class ClientLink {
   }
 
   /**
-   * It is there, and says what its create() made, block by block (SpawnBook.blockHashes). Where that is what is here now,
-   * it has those units where they began; where it is not, it clears the block, and those here are new to it.
+   * It is there, and says what its create() made, block by block (SpawnBook.blockHashes). Where that is what is here now, or
+   * what create() made here (SpawnBook.made), it has those units where they began, and is told who went and who came since.
+   * Where it is neither, it clears the block, and those here are new to it.
    */
   _meet(theirs) {
     const { host, kernel } = this;
     const lives = host.lives();
-    const { first, pose } = host.book;
+    const { first, pose, made } = host.book;
     const ours = lives !== null ? host.book.blockHashes(host.spans, lives) : [];
     const clear = [];
     const same = new Uint8Array(ours.length);
     for (let block = 0; block < ours.length; block++) {
       if (theirs[block] === ours[block]) same[block] = 1;
+      else if (made !== null && theirs[block] === made.blocks[block]) same[block] = MADE;
       else if (theirs[block] > 0) clear.push(block);
     }
     if (lives !== null) {
@@ -306,10 +318,12 @@ class ClientLink {
     }
     for (let k = 0; lives !== null && k < host.spans.length; k += 2) {
       for (let i = host.spans[k]; i < host.spans[k + 1]; i++) {
-        const block = Math.floor(i / BLOCK_UNITS);
-        if (lives.active[i] !== 1 || same[block] === 0) continue;
+        const has = same[Math.floor(i / BLOCK_UNITS)];
+        const life = has === MADE ? made.life[i - first] : has === 1 && lives.active[i] === 1 ? lives.life[i] : -1;
+        if (life < 0) continue;
         const p = (i - first) * 4;
-        kernel.made(i, lives.life[i], pose[p], pose[p + 1], pose[p + 2], pose[p + 3]);
+        const began = has === MADE ? made.pose : pose;
+        kernel.made(i, life, began[p], began[p + 1], began[p + 2], began[p + 3]);
       }
     }
     for (let from = 0; from < clear.length; from += PACKET_BYTES / 4) {
@@ -357,9 +371,16 @@ class ClientLink {
       const left = this.room - this._used;
       this._used += left - this._sendFields(time, marked > 0 ? left * FIELD_SHARE : left, left);
       if (marked > 0) this._sendUnits(lives, marked, this.room - this._used);
+      if (!this.met && !this.behind && !this.fields.isBehind()) this._sendMet(time);
     }
     if (this.number === before) this._post(STATE_PACKET.UNITS, time, 0, 0, this.host.staging, 0, 0);
     this.unheard.push({ last: this.number, born: this.born, times: this.host.sources.map((source, i) => (Number.isNaN(source.time) ? this.acked[i] : source.time)) });
+  }
+
+  _sendMet(time) {
+    this.met = true;
+    const last = new Uint8Array(new Uint32Array([this.number]).buffer);
+    this._post(STATE_PACKET.MET, time, 1, 0, last, 0, EXTRA_BYTES);
   }
 
   /** Where the units that its player drives were, and after which change of its controls. */
@@ -395,6 +416,7 @@ class ClientLink {
     const { kernel, stats, acked } = this;
     const { sources } = this.host;
     this._used = 0;
+    this.behind = false;
     let marked = 0;
     for (let i = 0; i < sources.length; i++) {
       const { fresh, spans, pose, which, interval, time } = sources[i];
@@ -495,7 +517,10 @@ class ClientLink {
       spawns.begin();
       for (; k < found; k++) {
         const i = list[k];
-        if (!book.has(i, lives.life[i])) continue;
+        if (!book.has(i, lives.life[i])) {
+          this.behind = true;
+          continue;
+        }
         const more = NEW_UNIT_BYTES + spawns.sizeOf(book, i, fields !== null ? fields.bytesAt(i) : 0);
         // One larger than a packet goes in one of its own, as long as the browser takes it.
         if (count > 0 && bytes + more > size) break;
@@ -523,6 +548,7 @@ class ClientLink {
       stats.born += count;
       room -= STATE_HEADER_BYTES + EXTRA_BYTES + poses + second.length;
     }
+    if (from < to) this.behind = true;
   }
 
   /** The least mark that goes in `room`, and in kernel.quota how many of it. */
@@ -667,6 +693,10 @@ export class NetSender {
 
   /** Each frame of the misc worker. */
   frame(now) {
+    if (this.book.made === null && this.makers.size === this.logicWorkers) {
+      const lives = this.lives();
+      if (lives !== null) this.book.keepMade(this.spans, lives);
+    }
     const { links } = this;
     const wanted = Atomics.load(this.seats.ints, SEATS.WANTED);
     let any = false;
@@ -818,7 +848,7 @@ export class NetReceiver {
       return;
     }
     const type = view.getUint8(0);
-    const waits = type === STATE_PACKET.UNITS + RECORD_YOUNG || type === STATE_PACKET.FIELD;
+    const waits = WAIT.includes(type);
     if (data.byteLength < STATE_HEADER_BYTES + (waits ? EXTRA_BYTES : 0) || !(FOR_LOGIC.includes(type) || KINDS.includes(type - STATE_PACKET.UNITS))) {
       this.stats.refused++;
       return;
@@ -897,6 +927,7 @@ export class NetPuppets {
       world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
     });
     this.clock = new HostClock(settings.delayMs);
+    this.met = () => Atomics.store(seats.ints, SEATS.JOINING, 0);
     const me = Atomics.load(seats.ints, SEATS.ME);
     this.ping = () => seats.floats[seats.at(me) + SEAT.PING];
     /** The units this page's player drives, which go by themselves here; null where no class has networkPredict. */
@@ -969,6 +1000,7 @@ export class NetPuppets {
       else if (header.type === STATE_PACKET.NEW) this._new(this.bytes.slice(byte, byte + length), byte, header);
       else if (header.type === STATE_PACKET.FIELD) this._field(this.bytes.slice(byte + STATE_HEADER_BYTES + EXTRA_BYTES, byte + length), header);
       else if (header.type === STATE_PACKET.OWN) this._own(byte + STATE_HEADER_BYTES, header, arrival);
+      else if (header.type === STATE_PACKET.MET) this.coming.push({ time: header.time, i: -1, field: null, met: true });
       else if (header.type === STATE_PACKET.GONE) this._gone(this.bytes.subarray(byte + STATE_HEADER_BYTES, byte + length), header);
       else this._clear(new Uint16Array(this.memory.buffer, byte + STATE_HEADER_BYTES, header.count), header);
     } catch (error) {
@@ -1116,6 +1148,7 @@ export class NetPuppets {
       }
       if (one.i < 0) {
         if (one.field) this._takeField(one.field, now);
+        else if (one.met) this.met();
         continue;
       }
       const { i, life, config, values } = one;

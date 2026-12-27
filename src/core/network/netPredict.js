@@ -249,7 +249,9 @@ export class Prediction {
     // Of a frame before or after too: a value steps, and the two pages' frames fall apart by a part of one.
     const near = smooth === 'angle' ? Math.max(LEAST_ANGLE * 2, tolerance) : Math.max(1e-4, tolerance);
     let [least, most] = [Infinity, 0];
-    for (let k = Math.max(0, own.count - KEPT, at.k - 1); k <= Math.min(own.count - 1, at.k + 2); k++) {
+    // Until the host has read a control of this page's, when `then` was here is a guess: any of its moments will do.
+    const [before, after] = this._used === 0 ? [KEPT, KEPT] : [1, 2];
+    for (let k = Math.max(0, own.count - KEPT, at.k - before); k <= Math.min(own.count - 1, at.k + after); k++) {
       const d = smooth === 'angle' ? Math.abs(halfTurn(had - column[k % KEPT])) : Math.abs(had - column[k % KEPT]);
       least = Math.min(least, d);
       const step = k > 0 && k > own.count - KEPT ? Math.abs(column[k % KEPT] - column[(k - 1) % KEPT]) : 0;

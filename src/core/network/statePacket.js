@@ -24,6 +24,8 @@ export const STATE_PACKET = Object.freeze({
    * the change and then for how long the host had read it (i32, eighths of a ms); each unit its place (u32), x, y and angle (f32).
    */
   OWN: 9,
+  /** Host to client: with the packets up to the number in EXTRA it has all that there was when it came. */
+  MET: 10,
   /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE, RECORD_YOUNG), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 64,
 });
@@ -40,7 +42,7 @@ export const RECORD_FINE = 4;
  * every one up to the number in EXTRA.
  */
 export const RECORD_YOUNG = 8;
-/** What a NEW packet, one of young units and one of fields have after the header, before the rest: a u32. */
+/** What a NEW packet, one of young units, one of fields and MET have after the header, before the rest: a u32. */
 export const EXTRA_BYTES = 4;
 /** How many places a block of the client's answer to READY has (netSpawns.js blockHashes). */
 export const BLOCK_UNITS = 64;
