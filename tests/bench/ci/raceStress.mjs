@@ -48,7 +48,7 @@ import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tr
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
 import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
-import { pickNamed } from '../microbenchHelpers.mjs';
+import { parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -915,13 +915,10 @@ if (!isMainThread) {
   });
   parentPort.postMessage('up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {
-  const arg = (k, d) => {
-    const i = process.argv.indexOf(`--${k}`);
-    return i >= 0 ? process.argv[i + 1] : d;
-  };
-  const seconds = Number(arg('seconds', 10));
-  const rounds = Number(arg('rounds', 1));
-  const names = pickNamed(Object.keys(CASES), arg('only', null));
+  const args = parseArgs();
+  const seconds = Number(args.seconds ?? 10);
+  const rounds = Number(args.rounds ?? 1);
+  const names = pickNamed(Object.keys(CASES), args.only);
   const rows = [];
   for (let r = 0; r < rounds; r++) {
     for (const name of names) {
@@ -936,7 +933,7 @@ if (!isMainThread) {
   const idle = rows.filter((x) => x.accepted < 100).map((x) => x.name);
   const out = { arch: os.arch(), platform: os.platform(), cpu: os.cpus()[0]?.model, node: process.version, rows,
     broken: [...new Set(broken.map((x) => x.name))], idle };
-  const file = arg('output', null);
+  const file = args.output;
   if (file) {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(out, null, 1) + '\n');

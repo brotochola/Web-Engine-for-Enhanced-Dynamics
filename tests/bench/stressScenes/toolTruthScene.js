@@ -2,17 +2,17 @@
  * What the tracing tools are asked about when the answer is known already: toolTruthCheck.mjs runs each of them on this scene
  * and compares. Every frame, on the logic worker (toolTruth/knownWork.js):
  *
- *   3.5 ms of arithmetic, in functions of 2 ms and of 1 + 0.5 ms (two lines), and 2 ms more only while the scene warms up
+ *   4 ms of arithmetic, in functions of 0.5, 2 and 1 + 0.5 ms (two lines), and 2 ms more only while the scene warms up
  *   2 000 objects of 28 bytes and 1 000 boxed doubles of 12
  *   20 000 calls of a function that is inlined and 20 000 of one that is too big, which boxes the numbers past 31 bits
  *   a read of eight shapes; and every 60th frame one deopt, at one place
  *
- * A worker of the game's own waits 5 ms of every frame and does nothing else; its deopts come before the scene starts. One lamp
+ * A worker of the game's own waits 6 ms of every frame and does nothing else; its deopts come before the scene starts. One lamp
  * with shadows, so that the lighting worker runs. SPRITES sprites of one picture stand still, all of them in view.
  *
- * ?bootMs=5500: until when the warm-up's own work runs, ms from the first tick. ?leak=1: the logic worker keeps 1 024 bytes
- * more at each tick, and 16 KB of shared memory at every 60th. ?createMs=400: the page works so long in create(). ?workerMs=800:
- * the game's own worker is ready so much later. ?trouble=1: what toolTruth/knownTrouble.js does wrong.
+ * ?bootMs=5500: until when the warm-up's own work runs, ms from the first tick. ?leak=1: the logic worker keeps 60 KB more a
+ * second, and 16 KB of shared memory. ?createMs=2000: the page works so long in create(). ?workerMs=2000: the game's own worker
+ * is ready so much later. ?trouble=1: what toolTruth/knownTrouble.js does wrong.
  */
 import { StressLamp } from './lampShadow/lampShadowEntities.js';
 import { troubleOnThePage } from './toolTruth/knownTrouble.js';
@@ -50,7 +50,8 @@ export class ToolTruthScene extends Scene {
   static entities = [[TruthEntity, 1], [TruthSprite, SPRITES], [StressLamp, 1]];
 
   static sharedResources = [[TruthCounts, {
-    ticks: { type: Int32Array, length: 1 }, deopts: { type: Int32Array, length: 1 }, tickMs: { type: Float64Array, length: 1 },
+    ticks: { type: Int32Array, length: 1 }, deopts: { type: Int32Array, length: 1 },
+    ticked: { type: Int32Array, length: 1 }, tickedMs: { type: Float64Array, length: 1 },
     waits: { type: Int32Array, length: 1 }, waitedMs: { type: Float64Array, length: 1 },
   }]];
 
@@ -69,8 +70,8 @@ export class ToolTruthScene extends Scene {
   /** In a bench run's metadata.sceneProbe. */
   benchProbe() {
     return {
-      ticks: TruthCounts.ticks[0], deopts: TruthCounts.deopts[0], tickMs: TruthCounts.tickMs[0],
-      waitMs: TruthCounts.waitedMs[0] / TruthCounts.waits[0],
+      ticks: TruthCounts.ticks[0], deopts: TruthCounts.deopts[0],
+      tickMs: TruthCounts.tickedMs[0] / TruthCounts.ticked[0], waitMs: TruthCounts.waitedMs[0] / TruthCounts.waits[0],
     };
   }
 }

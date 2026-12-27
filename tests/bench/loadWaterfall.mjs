@@ -389,7 +389,10 @@ async function main() {
           });
         }
         const { marks, steps, series } = await visitOnce(page, url, opts);
-        if (traceFile) await browser.stopTracing();
+        if (traceFile) {
+          await browser.stopTracing();
+          console.log(`  CPU trace: loadCpuTrace.mjs ${traceFile}${serveRoot === repoRoot ? '' : ` --root ${serveRoot}`}`);
+        }
         if (opts.series) {
           const rows = longFrames(series, marks.firstFrameAt);
           console.log(`  ${opts.series} frames over 20 ms (ms after the first frame drawn, frame, own step ms, frames in the read): ${rows.length ? rows.map((r) => `[${r.join(', ')}]`).join(' ') : 'none'}`);

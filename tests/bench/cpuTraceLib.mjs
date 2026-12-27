@@ -11,7 +11,10 @@
  * V8 counts a thread that waits for another as one that works. Here its time
  * is apart, in no function's: the samples on a line that calls Atomics.wait,
  * and those in a wasm function that holds the instruction (Box2D's pool
- * threads between two steps).
+ * threads between two steps). A trace names files and lines and holds no text:
+ * it is read in the tree the page was served from (`root`), and a summary
+ * lists the files that are not the ones that ran (`otherFiles`). A bundle has
+ * no lines to tell a wait by: there it counts as work.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,11 +71,12 @@ function median(arr) {
   return arr.length ? upperMedian(arr) : 0;
 }
 
-function newProfile(id, pid, tid) {
+function newProfile(id, pid, tid, root) {
   return {
     id,
     pid,
     tid,
+    root,
     startTime: null,
     t: null,
     nodes: new Map(),
@@ -103,20 +107,71 @@ function frameKey(node) {
   return node.key;
 }
 
+const isSource = (url) => /^\/(src|demos|tests)\/.*\.m?js$/.test(url);
+
 const _fileLines = new Map();
-/** The text of a line of a file this tree served, or null. */
-function textOf(url, line) {
-  if (!/^\/(src|demos|tests)\/.*\.m?js$/.test(url)) return null;
-  let text = _fileLines.get(url);
-  if (text === undefined) {
+/** The lines of a source file in the tree `root`, or null. */
+function linesOfFile(root, url) {
+  if (!isSource(url)) return null;
+  const file = path.join(root, url);
+  let lines = _fileLines.get(file);
+  if (lines === undefined) {
     try {
-      text = fs.readFileSync(path.join(repoRoot, url), 'utf8').split(/\r?\n/);
+      lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
     } catch {
-      text = null;
+      lines = null;
     }
-    _fileLines.set(url, text);
+    _fileLines.set(file, lines);
   }
-  return text ? (text[line - 1] ?? '') : null;
+  return lines;
+}
+
+/** The text of a line of a source file in the tree `root`, or null. */
+function textOf(root, url, line) {
+  const lines = linesOfFile(root, url);
+  return lines ? (lines[line - 1] ?? '') : null;
+}
+
+/** Of a file's functions, how many may miss their line before it is another version's: V8 makes up a name now and then. */
+const MISSED_SHARE = 0.1;
+
+/**
+ * The source files of a trace that are not in `root` as they ran: missing, or with functions that are not on the line the
+ * trace gives them. A wait of theirs counts as work, and their hot lines show another text.
+ */
+function otherFiles(root, profiles) {
+  const files = new Map();
+  for (const prof of profiles) {
+    for (const node of prof.nodes.values()) {
+      if (!isSource(node.url)) continue;
+      let functions = files.get(node.url);
+      if (!functions) files.set(node.url, (functions = new Map()));
+      functions.set(`${node.name}:${node.line}`, node);
+    }
+  }
+  const other = [];
+  for (const [url, functions] of files) {
+    const lines = linesOfFile(root, url);
+    let there = 0;
+    let missed = 0;
+    for (const { name, line } of functions.values()) {
+      // "get zoom" is on its line as zoom; a class's constructor and its static fields go by the class's name. "(anonymous)" and
+      // "<static_initializer>" are no names.
+      const word = /^[(<]/.test(name) ? null : /[\w$]+$/.exec(name)?.[0];
+      const text = lines?.[line];
+      // Past the end: what the runner adds to a file it serves.
+      if (!word || text === undefined) continue;
+      if (text.includes(word) || /\b(constructor|class|static)\b/.test(text)) there++;
+      else missed++;
+    }
+    if (lines === null || missed > (there + missed) * MISSED_SHARE) other.push(url);
+  }
+  return other.sort();
+}
+
+/** What a report says of a summary's otherFiles, '' when it has none. */
+export function otherFilesText(files, root) {
+  return files.length === 0 ? '' : `NOT the code that ran, in ${root}: ${files.join(', ')}. Their waits count as work and their lines show another text: --root <the tree the page was served from>`;
 }
 
 /**
@@ -144,13 +199,13 @@ export function waitingFunctions(bytes) {
 
 const _waitingIn = new Map();
 /** Whether a sample's innermost frame waits for another thread. */
-function isWait(node, line) {
-  if (!node.url.endsWith('.wasm')) return line > 0 && (textOf(node.url, line)?.includes('Atomics.wait(') ?? false);
-  let waiting = _waitingIn.get(node.url);
+function isWait(root, node, line) {
+  if (!node.url.endsWith('.wasm')) return line > 0 && (textOf(root, node.url, line)?.includes('Atomics.wait(') ?? false);
+  const file = path.join(root, node.url);
+  let waiting = _waitingIn.get(file);
   if (waiting === undefined) {
-    const file = path.join(repoRoot, node.url);
     waiting = fs.existsSync(file) ? waitingFunctions(fs.readFileSync(file)) : new Set();
-    _waitingIn.set(node.url, waiting);
+    _waitingIn.set(file, waiting);
   }
   return waiting.has(Number(/^wasm-function\[(\d+)\]$/.exec(node.name)?.[1] ?? -1));
 }
@@ -163,7 +218,7 @@ function account(prof, nodeId, line, us) {
     prof.idleUs += us;
     return;
   }
-  if (node.url && isWait(node, line)) {
+  if (node.url && isWait(prof.root, node, line)) {
     prof.waitUs += us;
     bump(prof.waits, frameKey(node), us);
     return;
@@ -208,9 +263,11 @@ async function markedWindow(file) {
  * The window is the one the page marked. fromMs and durationMs ask for another, from the trace's start; warmupMs is where a
  * trace without marks begins (an older revision's page), counted from the trace's start too, so the end of its load is in it.
  * @param {string} file
- * @param {{ fromMs?: number, durationMs?: number, warmupMs?: number }} [opts]
+ * @param {{ fromMs?: number, durationMs?: number, warmupMs?: number, root?: string }} [opts] root: the tree the page was served
+ *   from (this one)
  */
 export async function readCpuTrace(file, opts = {}) {
+  const root = opts.root ?? repoRoot;
   const marked = opts.fromMs === undefined && opts.durationMs === undefined ? await markedWindow(file) : null;
   let fromMs = opts.fromMs ?? opts.warmupMs ?? DEFAULT_WARMUP_MS;
   let durationMs = opts.durationMs ?? Infinity;
@@ -234,7 +291,7 @@ export async function readCpuTrace(file, opts = {}) {
     if (ev.name !== 'Profile' && ev.name !== 'ProfileChunk') continue;
     const key = `${ev.pid}:${ev.id ?? ev.tid}`;
     let prof = profiles.get(key);
-    if (!prof) profiles.set(key, (prof = newProfile(key, ev.pid, ev.tid)));
+    if (!prof) profiles.set(key, (prof = newProfile(key, ev.pid, ev.tid, root)));
     const data = ev.args?.data || {};
     if (ev.name === 'Profile') {
       if (data.startTime != null) {
@@ -287,7 +344,7 @@ export async function readCpuTrace(file, opts = {}) {
     prof.stamp = null;
   }
 
-  return { file, events, traceStartUs, fromMs, durationMs, marked: marked !== null, threadName, profiles };
+  return { file, root, events, traceStartUs, fromMs, durationMs, marked: marked !== null, threadName, profiles };
 }
 
 /**
@@ -307,8 +364,8 @@ function sorted(map, denomUs) {
 }
 
 /** A line's text for a report, cut short. Vendored files hold thousands of characters a line. */
-export function sourceLine(url, line) {
-  return urlCategory(url) === 'vendor' ? null : (textOf(url, line)?.trim().slice(0, 160) ?? null);
+function sourceLine(root, url, line) {
+  return urlCategory(url) === 'vendor' ? null : (textOf(root, url, line)?.trim().slice(0, 160) ?? null);
 }
 
 /**
@@ -349,7 +406,7 @@ export function summarizeCpuTrace(trace, opts = {}) {
           line: r.line,
           ms: r.us / 1000,
           pctOfFn: fn.ms > 0 ? (100 * r.us) / 1000 / fn.ms : 0,
-          text: sourceLine(url, r.line),
+          text: sourceLine(trace.root, url, r.line),
         })),
       });
       const cm = prof.callers.get(fn.key);
@@ -401,6 +458,7 @@ export function summarizeCpuTrace(trace, opts = {}) {
   }
   return {
     file: trace.file,
+    otherFiles: otherFiles(trace.root, trace.profiles.values()),
     events: trace.events,
     window: { fromMs: trace.fromMs, durationMs: Number.isFinite(trace.durationMs) ? trace.durationMs : null, marked: trace.marked },
     medianDeltaUs: median(threads.map((t) => t.medianDeltaUs)),

@@ -33,21 +33,9 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { loadWorker } from './workerHarness.mjs';
 import { attachWorkers } from './workerCdp.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) continue;
-    const key = a.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) out[key] = true;
-    else out[key] = argv[++i];
-  }
-  return out;
-}
 
 // Runs inside each worker: own typed-array fields of the worker objects on self, and their number fields (and those
 // of the plain objects they hold) that hold a non-integer: NaN and Infinity count, as they are doubles too.
@@ -85,7 +73,7 @@ function isSmi(x) {
   return Number.isInteger(x) && !Object.is(x, -0) && x >= -(2 ** 30) && x < 2 ** 30;
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs();
 if (!args.scene || !args['scene-export']) {
   console.error('usage: fieldTypeAudit.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--probes N] [--probe-gap-ms N] [--output file]');
   process.exit(2);

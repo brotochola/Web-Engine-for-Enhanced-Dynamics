@@ -680,7 +680,10 @@ hear both: a check that opens a scene uses one of them.
   `pnpm trace:summary <engine_trace.json>` writes busy time and GC per thread, self and inclusive time,
   the hottest source lines and callers (`--from-ms` skips warm-up; `--vs <other cpu-summary.json>` prints
   the delta per function).
-  V8 looks about every half millisecond on Windows: a function of 2 ms a frame reads within 10 %, a worker's total within 3.
+  V8 looks about every half millisecond on Windows: a function of 2 ms a frame reads within 10 %, a worker's total within 3. On
+  4 cores (GitHub's machines) it comes late to workers that wake together, and what a worker runs first in its frame reads 0.1 to
+  0.3 ms short. A trace holds lines and no text: one of another tree, or of this one before an edit, is read with `--root <that
+  tree>`, or a wait counts as work; the summary names the files that are not the ones that ran.
 - **Inlining:** the profiler maps inlined code back to its source function, so a helper in the list may
   well be inlined; `--trace-turbo-inlining` says. Compare **inclusive** times when work moves into or out
   of an inlined callee (E-62: self time alone said −60 % where the merge as a whole went −33 %).
@@ -813,6 +816,8 @@ waited for and its longest phase, the renderer's first draw) and each worker's l
   bundle, cold and warm, WebGL and WebGPU, both machines), both sides from worktrees, for the total.
 
 ## Commands
+
+`--help` tells how a tool is used and runs nothing; a tool that ends well names the options it was given and never read.
 
 ```bash
 # Kernels

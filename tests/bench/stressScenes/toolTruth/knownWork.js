@@ -4,6 +4,19 @@
 /** Turns of a loop between two looks at the clock: a few µs. */
 const TURNS = 3000;
 
+/**
+ * 0.5 ms, before all the rest of a frame. The workers wake together, and on a machine of 4 cores V8's own thread, which looks at
+ * what each one runs, comes late to it: it tells short what runs first, by a tenth of a ms or two on average.
+ */
+export function wakes() {
+  const end = performance.now() + 0.5;
+  let x = 1;
+  do {
+    for (let k = 0; k < TURNS; k++) x = (Math.imul(x, 48271) + k) | 0;
+  } while (performance.now() < end);
+  return x;
+}
+
 let lastSpin = null;
 /** 2 ms of arithmetic, after one object literal: the one allocating bytecode of a hot function here. */
 export function spinsTwoMs() {

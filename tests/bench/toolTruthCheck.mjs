@@ -13,7 +13,7 @@
  * read again. Exits with 1 when an answer is wrong.
  * Seven are no pass of the sweep: turbo, TurboFan's own trace of the scene (summarizeTurboSites.mjs); phase, which worker ends the
  * frame (runFramePhase.mjs; it needs a screen, as warnings does); soak, the scene with two leaks in it (soak.mjs); load, its start
- * with a page and a worker that take longer (loadWaterfall.mjs); warnings, four things that go wrong (demoWarnings.mjs); d8, the
+ * with a page and a worker that take longer (loadWaterfall.mjs); warnings, five things that go wrong (demoWarnings.mjs); d8, the
  * machine code of stressScenes/toolTruth/knownCode.mjs, as d8/runD8.mjs summarizes it; node, the garbage of knownGarbage.mjs
  * (heapSampleNode.mjs).
  */
@@ -55,13 +55,22 @@ const KINDS = ['custom', 'lighting', 'logic', 'main', 'misc', 'pixi', 'preRender
 const SAMPLED_KINDS = KINDS.filter((k) => k !== 'misc');
 /** How far a function's self time may be: V8 looks every half millisecond on Windows, so 2 ms are three looks or four. */
 const SELF_ERROR = 0.12;
-/** And a sum of thousands of samples: a thread's time, or the bytes a function makes. */
+/** What a thread loses at the start of its frame, ms (knownWork.js, wakes). */
+const WAKE_ERROR_MS = 0.3;
+/** How far a sum of thousands of samples may be: the bytes a function makes. */
 const SAMPLED_ERROR = 0.05;
-/** A leak's rate over 12 s of play, a second of which goes in the census. */
-const LEAK_ERROR = 0.15;
-/** What the scene's load is given to do, ms: the page in create(), and the game's own worker before it is ready. */
-const CREATE_MS = 400;
-const WORKER_MS = 800;
+/** A leak's rate over 12 s of play. */
+const LEAK_ERROR = 0.05;
+/** The heap's classes that V8 makes for itself: compiled code and what hangs from it, still growing in so short a soak. */
+const V8S_OWN = /^\(|^native system \//;
+/**
+ * What the scene's load is given to do, ms: the page in create(), and the game's own worker before it is ready (the renderer
+ * takes a second by itself, linking its programs for a new profile).
+ */
+const CREATE_MS = 2000;
+const WORKER_MS = 2000;
+/** Of Linux on ARM V8 publishes the release build alone, which shows no machine code (d8/runD8.mjs). */
+const NO_D8 = process.platform === 'linux' && process.arch === 'arm64' && !process.env.WEED_D8_DEBUG;
 
 export function cpuRows(stress, cpu) {
   const logic = cpu.threads.find((t) => t.kind === 'logic');
@@ -80,7 +89,7 @@ export function cpuRows(stress, cpu) {
     near('the window', windowMs, logic?.windowMs, windowMs * 0.02, ' ms'),
     near('spinsTwoMs, self ms a frame', 2, msAFrame(logic, 'spinsTwoMs', frames), 2 * SELF_ERROR),
     near('spinsOnTwoLines, self ms a frame', 1.5, msAFrame(logic, 'spinsOnTwoLines', frames), 1.5 * SELF_ERROR),
-    near('all of logic\'s work, ms a frame, against its STEP_MS', exact.stepMs, (logic?.busyMs + logic?.waitMsPerS * (logic?.windowMs / 1000)) / frames, exact.stepMs * SAMPLED_ERROR),
+    near('all of logic\'s work, ms a frame, against its STEP_MS', exact.stepMs, (logic?.busyMs + logic?.waitMsPerS * (logic?.windowMs / 1000)) / frames, WAKE_ERROR_MS),
     near('its first loop\'s line, share', 66.7, hot?.lines[0]?.pctOfFn, 5, ' %'),
     near('spinsAtBoot, which stops before the window: ms', 0, msAFrame(logic, 'spinsAtBoot', 1), 0.5),
     near('logic\'s STEP_MS less WAIT_MS against the tick\'s own clock', stress.metadata.sceneProbe.tickMs, exact.workMs, 0.35, ' ms'),
@@ -160,14 +169,14 @@ export function turboRowsOf(sites) {
   ];
 }
 
-/** The truth scene's workers in runFramePhase.mjs's summary: the one that waits 5 ms ends each frame, logic is next, nobody is late for one. */
+/** The truth scene's workers in runFramePhase.mjs's summary: the one that waits 6 ms ends each frame, logic is next, nobody is late for one. */
 export function phaseRowsOf({ summary, workers, criticalPath }) {
   const by = (name) => criticalPath.workers.find((w) => w.worker === name);
   const skipped = criticalPath.workers.reduce((n, w) => n + w.skipped, 0);
   return [
     yes('who ends the frame', 'custom0, in 9 of 10 or more', criticalPath.workers[0]?.worker, by('custom0')?.gateShare >= 0.9),
-    yes('when it does: ms, half the frames', '5 to 7', by('custom0')?.finishP50Ms?.toFixed(2), by('custom0')?.finishP50Ms >= 5 && by('custom0').finishP50Ms < 7),
-    yes('logic0\'s step, ms', '3.5 of known loops and 0.2 to 2.5 more', workers.logic0?.durationMs?.toFixed(2), workers.logic0?.durationMs > 3.7 && workers.logic0.durationMs < 6),
+    yes('when it does: ms, half the frames', '6 to 8', by('custom0')?.finishP50Ms?.toFixed(2), by('custom0')?.finishP50Ms >= 6 && by('custom0').finishP50Ms < 8),
+    yes('logic0\'s step, ms', '4 of known loops and 0.2 to 2.5 more', workers.logic0?.durationMs?.toFixed(2), workers.logic0?.durationMs > 4.2 && workers.logic0.durationMs < 6.5),
     yes('frames skipped, all the workers', 0, skipped, skipped === 0),
     yes('all wake with the frame: the verdict', 'wake-together', summary.verdict, summary.verdict === 'wake-together'),
     yes('the worker the scene has not', 'physics', summary.absent?.join(' '), summary.absent?.join(' ') === 'physics'),
@@ -177,16 +186,17 @@ export function phaseRowsOf({ summary, workers, criticalPath }) {
 export function soakRowsOf(play) {
   const rows = play?.grown ?? [];
   const inLogic = (what) => rows.find((r) => r.where === 'logicWorker.js' && r.what === what)?.perStep ?? 0;
-  const elsewhere = rows.filter((r) => r.where !== 'logicWorker.js').map((r) => `${r.where} ${r.what}`);
+  const compiledOnly = (r) => r.what === 'heapBytes' && (play.classes?.[r.where] ?? []).every((c) => V8S_OWN.test(c.name));
+  const elsewhere = rows.filter((r) => r.where !== 'logicWorker.js' && !compiledOnly(r)).map((r) => `${r.where} ${r.what}`);
   const classes = play?.classes?.['logicWorker.js']?.map((c) => c.name) ?? [];
   const leaked = ['ArrayBuffer', 'Uint8Array', 'SharedArrayBuffer'];
   return [
     near('the leak in the logic worker: buffers a minute', 3600, inLogic('ArrayBuffer'), 3600 * LEAK_ERROR),
     near('their KB a minute', 3600, inLogic('bufferBytes') / 1024, 3600 * LEAK_ERROR),
-    near('shared buffers a minute', 60, inLogic('SharedArrayBuffer'), 60 * 2 * LEAK_ERROR),
-    near('their KB a minute', 960, inLogic('sharedBytes') / 1024, 960 * 2 * LEAK_ERROR),
+    near('shared buffers a minute', 240, inLogic('SharedArrayBuffer'), 240 * LEAK_ERROR),
+    near('their KB a minute', 960, inLogic('sharedBytes') / 1024, 960 * LEAK_ERROR),
     yes('the classes that grew there', `${leaked.join(', ')} among them`, classes.slice(0, 6).join(', '), leaked.every((c) => classes.includes(c))),
-    yes('what grew elsewhere', 'nothing', elsewhere.join(', ') || 'nothing', play && elsewhere.length === 0),
+    yes('what grew elsewhere, V8\'s own code left out', 'nothing', elsewhere.join(', ') || 'nothing', play && elsewhere.length === 0),
   ];
 }
 
@@ -205,10 +215,13 @@ export function loadRowsOf(loads) {
     return marks[at].ms - marks[at - 1].ms;
   };
   const last = [...new Set(loads.worker.map((r) => r.waterfall.lastWorker?.name))].join(', ');
+  // Its first frame with light links two programs, 250 ms, and counts before them or after: by chance, in every load.
+  const drawn = middle('page', toFirstDraw);
   return [
-    near('create() with 400 ms more: ms to its mark', CREATE_MS, middle('page', create) - middle('plain', create), 20),
-    near('and from the workers ready to the first frame drawn', CREATE_MS, middle('page', toFirstDraw) - middle('plain', toFirstDraw), 60),
-    yes('a worker 800 ms late: the last one ready', 'TruthWaiter0', last, last === 'TruthWaiter0'),
+    near('create() with 2 s more: ms to its mark', CREATE_MS, middle('page', create) - middle('plain', create), 20),
+    yes('and from the workers ready to the first frame drawn: ms', `${CREATE_MS} and 0 to 600 more`, drawn.toFixed(0),
+      drawn >= CREATE_MS && drawn <= CREATE_MS + 600),
+    yes('a worker 2 s late: the last one ready', 'TruthWaiter0', last, last === 'TruthWaiter0'),
     near('ms more it took to get ready', WORKER_MS, middle('worker', phaseOf('TruthWaiter0')) - middle('plain', phaseOf('TruthWaiter0')), 60),
     near('ms more until all were', WORKER_MS, middle('worker', (w) => w.workersReady - w.initSent) - middle('plain', (w) => w.workers.TruthWaiter0.at(-1).ms - w.initSent), 100),
   ];
@@ -233,14 +246,14 @@ export function warningRowsOf(text) {
   ];
 }
 
-/** heapSampleNode.mjs prints a table: `  108.3 MB  makesObjects tests/…`. */
+/** heapSampleNode.mjs prints a table: `  108.3 MB  makesObjects tests/…`. A row of 0.0 MB is what running a function costs once. */
 export function nodeRowsOf(text) {
   const mb = (name) => Number(new RegExp(`([\\d.]+) MB  ${name} `).exec(text)?.[1] ?? NaN);
   const made = (count, bytes) => (count * bytes) / 1048576;
   return [
     near('makesObjects', made(NODE_GARBAGE.objects, NODE_GARBAGE.objectBytes), mb('makesObjects'), made(NODE_GARBAGE.objects, NODE_GARBAGE.objectBytes) * SAMPLED_ERROR, ' MB'),
     near('boxesDoubles', made(NODE_GARBAGE.doubles, NODE_GARBAGE.doubleBytes), mb('boxesDoubles'), made(NODE_GARBAGE.doubles, NODE_GARBAGE.doubleBytes) * SAMPLED_ERROR, ' MB'),
-    yes('makesNothing', 'nothing', / makesNothing /.test(text) ? 'something' : 'nothing', / MB sampled /.test(text) && !/ makesNothing /.test(text)),
+    yes('makesNothing', 'under 0.1 MB', `${mb('makesNothing') || 0} MB`, / MB sampled /.test(text) && !(mb('makesNothing') >= 0.1)),
   ];
 }
 
@@ -252,10 +265,12 @@ export function d8RowsOf(codes) {
   const only = (o, text) => Object.keys(o ?? {}).length > 0 && Object.keys(o).every((k) => k.startsWith(text));
   const [adds, checks, calls, shapes, makes, map] = KNOWN_CODE.map(whole);
   const turns = adds?.overflow.loop;
-  const nothing = adds && { ...adds.builtins, ...adds.calls, ...adds.mega, ...adds.allocs };
+  // Before its loop and after it V8 may do as it likes: the newest d8 puts even a small number it returns in a box.
+  const inLoop = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k.includes('[loop]')));
+  const nothing = adds && inLoop({ ...adds.builtins, ...adds.calls, ...adds.mega, ...adds.allocs });
   return [
     yes('loopsOnce: its code', 'its loop\'s alone (OSR)', once.map((c) => (c.osr ? 'OSR' : 'whole')).join(', ') || 'nothing', once.length > 0 && once.every((c) => c.osr)),
-    yes('onlyAdds: calls, objects', 'nothing', said(nothing), nothing && Object.keys(nothing).length === 0),
+    yes('onlyAdds: calls, objects, in its loop', 'nothing', said(nothing), nothing && Object.keys(nothing).length === 0),
     yes('checksOverflow: twice onlyAdds\' checks in the loop, or more', `${2 * turns}, or ${3 * turns}`, checks?.overflow.loop, turns > 0 && checks?.overflow.loop >= 2 * turns),
     yes('callsInLoop: the call left out', 'neverInlined, in the loop', said(calls?.calls), only(calls?.calls, 'neverInlined ') && calls.calls['neverInlined [loop]'] > 0),
     yes('readsManyShapes: the property read', 'megamorphic, far, in the loop', said({ ...shapes?.builtins, ...shapes?.mega }),
@@ -379,7 +394,9 @@ function main() {
     node: () => nodeRowsOf(fs.readFileSync(path.join(out, 'node.txt'), 'utf8')),
   };
   const result = { kind: 'toolTruth', rows: [] };
-  for (const pass of typeof args.pass === 'string' ? args.pass.split(',') : PASSES.filter((p) => !HEADED.includes(p) || !o.headless)) {
+  const here = (p) => (!HEADED.includes(p) || !o.headless) && (p !== 'd8' || !NO_D8);
+  if (typeof args.pass !== 'string') console.log(`left out on this machine: ${PASSES.filter((p) => !here(p)).join(', ') || 'nothing'}`);
+  for (const pass of typeof args.pass === 'string' ? args.pass.split(',') : PASSES.filter(here)) {
     const failed = args['read-only'] ? '' : runPass(pass, out, o);
     let rows;
     try {

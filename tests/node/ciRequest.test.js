@@ -21,16 +21,23 @@ test('a task of its own keeps every argument', () => {
   assert.deepEqual(scriptOf('sceneAb', { pairs: 6 }), { script: 'tests/bench/ci/sceneAb.mjs', args: { pairs: 6 }, words: [] });
 });
 
-test('the summary names the jobs that were asked for and left no result', (t) => {
+test('a word of a job that nobody reads is an error', () => {
+  const job = { task: 'sceneAb', machines: ['linux'], vm: 8 };
+  assert.throws(() => expandRequest({ jobs: [job] }), /job sceneAb: nobody reads vm$/);
+});
+
+test('the summary names the jobs that were asked for and left no result, and the options that a script never read', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-out-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const job = (id) => {
+  const job = (id, more = {}) => {
     fs.mkdirSync(path.join(dir, id));
-    fs.writeFileSync(path.join(dir, id, 'job.json'), JSON.stringify({ id, task: 'tests', status: 0 }));
+    fs.writeFileSync(path.join(dir, id, 'job.json'), JSON.stringify({ id, task: 'tests', status: 0, ...more }));
   };
   fs.writeFileSync(path.join(dir, 'ci-request.json'), JSON.stringify({ name: 'two', jobs: [{ task: 'tests', machines: ['linux', 'mac'] }] }));
   job('tests-linux-1');
   assert.match(summarize(dir).md, /no result came: tests-mac-1\./);
   job('tests-mac-1');
-  assert.doesNotMatch(summarize(dir).md, /no result came/);
+  assert.doesNotMatch(summarize(dir).md, /no result came|never read/);
+  job('sceneAb-linux-1', { unread: ['--pair'] });
+  assert.match(summarize(dir).md, /never read: sceneAb-linux-1 --pair\./);
 });
