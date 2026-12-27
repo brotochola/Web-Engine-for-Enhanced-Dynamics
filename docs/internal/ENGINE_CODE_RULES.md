@@ -28,6 +28,19 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   bulletStressScene's 14 s (E-668), spatial's rebuilt rows 246 to 285 times a worker (N-466). Let the loop write each
   item's slot unconditionally and count it only when kept (no store waits on a path that rarely runs), return the
   count, and do the rare work from a caller with no loop (BulletPool's `_findSpent` and `_endFound`).
+  When the function's first call may go over thousands (a scene's first step moves every body), it need not be rare: V8
+  compiles the loop during that call, before the lines after it have run once (N-735: `publishMovedBodies` left its code
+  107 times in 8 s of one run and never in the next, by when the compiler's thread was done). There the loop is alone in
+  its function. The `deoptScenes` task ([CI_MEASURE.md](CI_MEASURE.md)) finds these in every scene, and V8's
+  `--no-concurrent-osr` with `--trace-deopt` in Node, both without that luck.
+  That function is not to be a tiny one: Maglev takes one of 100 bytecode bytes or less into its caller, and an inlined
+  loop's turns do not count for the caller's tier. Under a caller with no loop, one call a frame, it runs as Maglev code
+  for the first 16 000 calls, four minutes and more (a loop of 32 bytes over 8 000 words in Chrome 159: 10 to 15 µs, then
+  4). `summarizeV8Code.mjs` lists these as `inside` their caller. Time such a loop with one call a turn of the event loop,
+  as the engine calls it: in a tight loop of calls the caller is compiled at once, and nothing shows.
+- **A plain copy is `dst.set(view)`, not a loop,** the view made once; where the count changes, a block of 1 024 at a time
+  (`copyMovedBodies`). It is the browser's own copy from the first call: 2.4 µs for 8 000 words, where the loop took 6 to 8
+  in its first four minutes and 4 after (N-735). For sixty words the loop wins by 0.2 µs.
 - **No doubles across a call TurboFan may leave out.** Inlining is transitive and has a budget
   (920 bytecode bytes per function), so splitting a callee into small integer-argument functions
   only moves the boxed call deeper. On a hot path, write the doubles into a module `Float64Array`
