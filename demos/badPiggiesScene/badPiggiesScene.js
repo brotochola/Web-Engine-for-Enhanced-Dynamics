@@ -38,6 +38,8 @@ const MOTOR_SPEED = 1000;
 const MOTOR_TORQUE = 80e8;
 /** Alive at once in the fire's layer and in the smoke's: a lit rocket keeps some 200 puffs of smoke and 40 of fire. */
 const ROCKET_PARTICLES = 8192;
+/** Held down, a tool whose every burst is a group of its own (jelly, ice) drops one each so many ms; the loose ones pour every frame. */
+const GROUP_EVERY_MS = 250;
 const MODE_EDITOR = 'editor';
 const MODE_PLAY = 'play';
 
@@ -673,9 +675,8 @@ export class BadPiggiesScene extends Scene {
       return;
     }
 
-    const interval = tool.grouped ? 0.25 : 0.05;
     this.spawnTimer += deltaTime;
-    if (!justDown && this.spawnTimer < interval) return;
+    if (tool.grouped && !justDown && this.spawnTimer < GROUP_EVERY_MS) return;
     this.spawnTimer = 0;
 
     const emit = {

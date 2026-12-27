@@ -25,6 +25,7 @@
 //     +2 x, +3 y, +4 z, +5 radius, +6 volume before the distance (Float32), +7 followed entity, +8 its generation (Int32)
 
 import { AUDIO_DEFAULTS } from '../util/configDefaults.js';
+import { nearestKey } from '../util/configKeys.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { fetchAssetRead } from '../util/fetchAsset.js';
 import { acquireWordLock, releaseWordLock } from '../util/wordLock.js';
@@ -198,6 +199,8 @@ export class SoundManager {
   static _channelNameToIndex = new Map();
   static _channelHandles = new Map();
   static _channelWarned = new Set();
+  /** What play() was given that names no declared sound, each said once (_unknownSound). */
+  static _soundWarned = new Set();
   static _channelCount = 1;
   static _channelRev = 0;
 
@@ -836,7 +839,7 @@ export class SoundManager {
   static _playIn(name) {
     if (!this._enabled) return -1;
     const s = typeof name === 'number' ? (name < SoundTable.names.length ? name | 0 : -1) : SoundTable.find(name);
-    if (s < 0) return -1;
+    if (s < 0) return this._unknownSound(name);
 
     const ints = SoundTable.ints;
     const b = s * SOUND_INTS;
@@ -864,6 +867,28 @@ export class SoundManager {
     f[5] = doubles[d + 2];
     f[11] = doubles[d + 4];
     return this._playAssetIn(SoundTable.variants[ints[b + SOUND_START] + pick], ints[b + SOUND_LOOP], ints[b + SOUND_CHANNEL], s);
+  }
+
+  /**
+   * N-733: a play of what no `static audios` declares: silence, and once per name a warning with the declared one it looks
+   * like. A sound unloaded since (SoundManager.unload) is quiet: its name is still the scene's.
+   * @returns {number} -1, play's "nothing plays"
+   */
+  static _unknownSound(name) {
+    const names = SoundTable.names;
+    if (names.includes(name) || this._soundWarned.has(name)) return -1;
+    this._soundWarned.add(name);
+    if (typeof name !== 'string') {
+      console.warn(`[SoundManager] play(${String(name)}): it takes the name of a sound in static audios, or its getSoundId`);
+      return -1;
+    }
+    if (names.length === 0) {
+      console.warn(`[SoundManager] play("${name}"): the scene declares no static audios, or they are still loading`);
+      return -1;
+    }
+    const near = nearestKey(name, names);
+    console.warn(`[SoundManager] play("${name}"): static audios declares no such sound${near ? ` (did you mean "${near}"?)` : ''}`);
+    return -1;
   }
 
   /**

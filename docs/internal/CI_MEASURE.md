@@ -30,9 +30,13 @@ SwiftShader (`--software-gl`: the VM has no GPU) the scene cycle (`sceneCycleSmo
 `--min-drawn`: neither picture black or empty). A red check means the change does not merge; it measures nothing.
 
 **The nightly** ([`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml), DX-CI phase 5) needs no request:
-every night at 04:17 UTC, or by hand from the Actions tab, it runs the node suite and six fast kernels (kernelSmoke:
-they load, run and write a report) on main, on Linux x64 and Linux ARM, one VM each. It fails when a test fails or a
-kernel does not run; it measures nothing. GitHub shows a red run and mails the owner.
+every night at 04:17 UTC, or by hand from the Actions tab, on main. On Linux x64 and Linux ARM, one VM each: the node
+suite, five fast kernels (kernelSmoke: they load, run and write a report) and every cross-thread protocol under real
+threads (`raceStress.mjs`, three seconds a case). On a third VM, one capture drawn with WebGPU (`compareCaptures.mjs`, as
+the checks' own, which draw with WebGL alone), in a window on a virtual screen: a headless Chromium there loses its
+WebGPU device at the first frame (`E-671`). It fails when a test fails, a kernel does not run, a protocol hands out a
+mixed record, or the picture is black, empty or not the same both ways; it measures nothing. GitHub shows a red run and
+mails the owner.
 
 ## Machines
 

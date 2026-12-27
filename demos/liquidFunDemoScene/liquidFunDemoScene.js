@@ -13,6 +13,11 @@ const GF = LIQUIDFUN_GROUP_FLAGS;
 
 const LAYER = 'dulceDeLeche';
 
+/** Held down, a tool whose every burst is a group of its own (jelly, ice) drops one each so many ms; the loose ones pour every frame. */
+const GROUP_EVERY_MS = 250;
+/** How much viscousScale M takes from each group a second, down to 1. */
+const MELT_PER_SECOND = 3;
+
 // Keys avoid WASD. Jelly is elastic (a group per burst) so it sprays slower.
 // Ice = rigid+solid particle group (Google groupFlags), not a Box2D body.
 const LIQUID_TOOLS = [
@@ -278,7 +283,7 @@ export class LiquidFunDemoScene extends WEED.Scene {
       for (let i = 0; i < groups.length; i++) {
         const g = groups[i];
         if (g.viscousScale > 1.05) {
-          const next = g.viscousScale - deltaTime * 3
+          const next = Math.max(1, g.viscousScale - (deltaTime / 1000) * MELT_PER_SECOND);
           LiquidFun.setGroupViscousScale(g.id, next);
           this._meltGroupId = g.id;
           this._meltScale = next;
@@ -308,9 +313,8 @@ export class LiquidFunDemoScene extends WEED.Scene {
       return;
     }
 
-    const interval = tool.grouped ? 0.25 : 0.05;
     this.spawnTimer += deltaTime;
-    if (!justDown && this.spawnTimer < interval) return;
+    if (tool.grouped && !justDown && this.spawnTimer < GROUP_EVERY_MS) return;
     this.spawnTimer = 0;
 
     const emit = {
