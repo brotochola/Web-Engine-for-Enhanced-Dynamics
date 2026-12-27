@@ -34258,6 +34258,26 @@
       ],
       "statusText": "Found 2026-12-27 with programLinkProbe.mjs, as N-739 was cured on WebGL. WebGPU, Hold the Barn: _buildPipelinesAhead knows the entities' batch, the halos', the particles', the decals' and the light pass; a draw makes Pixi's batch, the five of weed-light-edges, the sun map's three (keyed, columns, lathes), gbufWhole-rows, unshaded, unshadedMask, unshadedEdge, rows-edge and rows-mark: ready at 4.34 s, the first drawn frame at 4.62, and the GPU 1 041 ms late with its submit. WebGL: Pixi's batch (every sprite of its own: the light on the canvas, a layer's picture) links at its first draw, 106 to 112 ms, and then again (it is no GLSL ES 3.00, so Pixi links it a second time to fix its attributes); and ANGLE compiles a program of two targets a second time at its first draw (N-563), most of a first drawn frame of 305 ms.",
       "next": "WebGPU: weedPipelineAhead for those passes (their geometry, state, target, stencil and colour mask are part of the key). WebGL: make Pixi's batch at boot (renderPipes.batch.buildStart), linked with the rest and finished before the first frame; one draw of the G-buffer while the scene loads. Then programLinkProbe.mjs --demos on both, so the next late one is seen."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3115"
+      ],
+      "result": "It threw in Pixi's worker and that frame was not drawn; now it shows nowhere and takes no other with it",
+      "id": "N-743",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "kept",
+      "title": "A decoration whose x or y is not a number takes a frame, and the ones filed with it, away",
+      "aliases": [
+        "decoration NaN position",
+        "DecorationChunks.update TypeError",
+        "Cannot read properties of undefined reading length"
+      ],
+      "statusText": "Found 2026-12-27 reading decorationChunks.js for E-728; there since E-203. DecorationPool.spawn({ x: 200, y: NaN }) (or an x that is NaN) gives _chunkAt a chunk that does not exist, and DecorationChunks.update throws in Pixi's worker (\"Cannot read properties of undefined (reading 'length')\"). The loop goes on, but that frame is not drawn and the decorations that came after it in the same frame are never filed: they do not show until something marks them again. An infinite one was fine.",
+      "next": ""
     }
   ],
   "records": [
@@ -63393,6 +63413,18 @@
       "title": "Which piece of the particles' shader D3D takes long with",
       "verdict": "answered",
       "text": "What a first visit waits for is not one slow program: it is one slow shader compiled again for each program that uses it.\n\nA throwaway probe (the installed Chrome 159, GTX 1650, D3D11, an empty cache, each program linked alone, two rounds in mirrored order) took one construct at a time out of gpuParticle.vert.glsl. The program as it is: 724 and 711 ms. Without the walk on the floor for the streak's tail 605 and 600; without any walk 444 and 445; without the Newton steps 677 and 677; with them written out 749 and 737; one flight and no loop over the bounces 661 and 649; that loop up to a constant with a break 785 and 767; without the easings 586 and 349 (two readings that far apart decide nothing).\n\nSo the suspicion filed with this row (a loop inside a loop, twice) explains 0.28 s of 0.72, and no loop is the culprit by itself: it is the amount of code.\n\nIn Hold the Barn's load (programLinkProbe.mjs, WebGL) 38 programs are linked at once, the browser compiles them on its threads, and all are done 3.1 s later. Nine are the particles', seven of them with this whole vertex shader (gore solid, soft and unshaded, blastFire soft and unshaded, glow, the landing stamps), and those seven are done between 2.8 and 3.1 s. None of the nine is drawn in the first ten seconds. ANGLE compiles the vertex shader again for each program.\n\nWhat could be proposed, cheapest first: (1) \"ready\" does not wait for a program nobody has something to draw with yet, and a layer draws from the frame its program is done; (2) one walk on the floor that gives the particle and its tail; (3) fewer programs, with what differs between them moved to a uniform. Outside the architecture review's plan: for the owner to decide."
+    },
+    {
+      "id": "R-3115",
+      "date": "2026-12-27",
+      "time": "11:48",
+      "timeFrom": "recorded",
+      "title": "A decoration whose place is not a number is filed as at 0 and shows nowhere",
+      "verdict": "kept",
+      "text": "Cured (c0c8446a): DecorationChunks files a decoration whose place is not a number in the first chunk with key 0 (_chunkAt's tests turned round, so that what is no number falls at 0; _file's key checked). No view shows it, the others of its chunk stay in order, and once it is put somewhere it shows there. The test fails on the engine before (the TypeError) and passes on this one, one by one (3 beside them) and in a burst that files whole chunks (1 500).\n\nFiling costs the same (decorationGatherMicrobench, before, after, after, before): 300 000 at once 67.2, 70.6, 70.3, 70.4 ms; 64 taken out and 64 put in a frame 346, 361, 354, 359 us. Suites 5 579 tests, 0 failures, here.",
+      "commits": [
+        "c0c8446a"
+      ]
     }
   ],
   "leads": [
