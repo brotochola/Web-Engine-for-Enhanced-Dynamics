@@ -43,23 +43,9 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { benchWindowArgs } from './benchWindow.mjs';
 import { attachWorkers } from './workerCdp.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) continue;
-    const key = a.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) out[key] = true;
-    // --query given more than once keeps every pair (microbenchHelpers.mjs parseArgs's rule).
-    else if (key === 'query' && typeof out.query === 'string') out.query = `${out.query}&${argv[++i]}`;
-    else out[key] = argv[++i];
-  }
-  return out;
-}
 
 // Runs inside each worker: the engine worker object on self and its workerIndex (the physics host has none).
 const WORKER_ID_PROBE = `(() => {
@@ -99,7 +85,7 @@ function readFrameTotals(page) {
   }).catch(() => null);
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs();
 if (!args.scene || !args['scene-export'] || !args.workers) {
   console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--callers N] [--output file]');
   process.exit(2);

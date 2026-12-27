@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 import { repoRoot } from '../revWorktree.mjs';
 import { parseCodeDeopt, readLogWindow, windowOfLog } from '../summarizeV8Deopt.mjs';
 import { ALL_SCENE_PATHS, exportedScene, sceneName } from './sceneList.mjs';
@@ -107,8 +107,7 @@ function main() {
     least: Number(args.least ?? 3), asChrome: Boolean(args['as-chrome']), query: typeof args.query === 'string' ? args.query : '',
     warmupMs: Number(args['warmup-ms'] ?? 5000), durationMs: Number(args['duration-ms'] ?? 5000),
   };
-  let scenes = [...ALL_SCENE_PATHS];
-  if (typeof args.scenes === 'string') scenes = scenes.filter((f) => args.scenes.split(',').includes(sceneName(f)));
+  let scenes = pickNamed([...ALL_SCENE_PATHS], args.scenes, sceneName);
   if (typeof args.shard === 'string') {
     const [k, n] = args.shard.split('/').map(Number);
     scenes = scenes.filter((_, i) => i % n === k - 1);

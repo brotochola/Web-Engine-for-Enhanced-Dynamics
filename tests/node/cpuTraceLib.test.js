@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { normalizeUrl, readCpuTrace, summarizeCpuTrace, waitingFunctions } from '../bench/cpuTraceLib.mjs';
+import { normalizeUrl, otherFilesText, readCpuTrace, summarizeCpuTrace, waitingFunctions } from '../bench/cpuTraceLib.mjs';
 import { repoRoot } from '../bench/revWorktree.mjs';
 
 const START = 5_000_000;
@@ -87,6 +87,39 @@ test('the time a thread waits for another is no work of the function that waits'
   assert.deepEqual([t.busyMs, Math.round(t.waitMsPerS)], [25, 700]);
   assert.deepEqual(t.self.map((f) => f.ms), [15, 10]);
   assert.deepEqual(t.waits.map((w) => w.ms), [40, 30]);
+});
+
+test('a trace of another tree is read in that tree\'s text; in this one\'s, its files are named', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'other-tree-'));
+  const [older, wasm] = ['/src/util/wordLock.js', '/src/box2d/box2dWasm.wasm'];
+  try {
+    fs.mkdirSync(path.join(root, 'src/util'), { recursive: true });
+    fs.writeFileSync(path.join(root, older), ['export function parks(i32) {', '  Atomics.wait(i32, 0, 0);', '}', 'export class Word {', '  constructor() {}', '}'].join('\n'));
+    const frames = [
+      node(1, undefined, 'parks', older, 0), node(2, undefined, 'Word', older, 4), node(3, undefined, '(anonymous)', older, 2),
+      // What the runner adds to a file it serves, and a wasm file: no evidence.
+      node(4, undefined, 'added', older, 90), node(5, undefined, 'wasm-function[1]', wasm, 0),
+    ];
+    const trace = traceOf(frames, [[0, 1, 2], [30, 2, 5], [35, 3, 3], [40, 4, 91], [50, 5, 1], [60, 1, 1]]);
+    const window = { fromMs: 0, durationMs: 60 };
+    const there = await summaryOf(trace, { ...window, root });
+    assert.deepEqual(there.otherFiles, []);
+    assert.equal(there.threads[0].waits[0].ms, 30);
+    assert.equal(there.threads[0].hotLines.find((h) => h.fn.startsWith('Word ')).lines[0].text, 'constructor() {}');
+
+    const here = await summaryOf(trace, window);
+    assert.deepEqual(here.otherFiles, [older]);
+    assert.equal(here.threads[0].waits.length, 0);
+    assert.match(otherFilesText(here.otherFiles, 'D:/here'), /^NOT the code that ran, in D:\/here: \/src\/util\/wordLock\.js\. .*--root/);
+    assert.equal(otherFilesText(there.otherFiles, root), '');
+
+    fs.rmSync(path.join(root, older));
+    fs.mkdirSync(path.join(root, 'src/workers'));
+    fs.writeFileSync(path.join(root, 'src/workers/spatialWorker.js'), 'export {};');
+    assert.deepEqual((await summaryOf(traceOf(nodes, samples), { fromMs: 0, root })).otherFiles, ['/src/workers/nearestSearch.js'], 'a file it has not');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('the functions of a wasm file that hold a wait instruction', () => {

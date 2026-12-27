@@ -64,12 +64,17 @@ export function readRequest(file) {
   return req;
 }
 
+/** What a job of a request may say: a word mistyped (`vm: 8`) ran one VM and said nothing. */
+const JOB_WORDS = new Set(['task', 'label', 'machines', 'vms', 'shards', 'minutes', 'args']);
+
 /** The matrix's entries: one a VM and shard. GitHub takes 256 a workflow run. */
 export function expandRequest(req) {
   const out = [];
   for (const job of req.jobs) {
     const task = TASKS[job.task];
     if (!task) throw new Error(`unknown task ${job.task}`);
+    const strange = Object.keys(job).filter((word) => !JOB_WORDS.has(word));
+    if (strange.length > 0) throw new Error(`job ${job.label ?? job.task}: nobody reads ${strange.join(', ')}`);
     const args = job.args || {};
     scriptOf(job.task, args);
     const label = job.label || job.task;

@@ -43,6 +43,20 @@ In the next release (since v0.24.0):
 - **A type with `static isStatic` costs only what changes** (E-720, E-721). The spatial workers leave its sprites in their
   cells, and pre-render looks again only at the blocks of 64 ids where one was born, died, moved or was resized. 200 000
   still sprites with 300 births and 300 deaths a second: spatial 10.0 → 6.9 ms, pre-render 8.8 → 0.6. No API change.
+- **Two logic workers may despawn the same decoration** (N-730). With `logic.numberOfLogicWorkers` above 1, a decoration that two
+  workers despawned at once (two blasts that reach one tuft) went back to the pool twice, and the pool then gave its place to two
+  decorations for the rest of the scene. Now one of them takes it and the other is told `false`. The rows of the decorations attached
+  to an entity had the same fault. No API change.
+- **A moving lamp's shadows start at what casts them** (N-731). They lay beside it, as far off as the lamp moves in a step: 20 px
+  at 1 200 px/s. No API change.
+- **A contact, a hit or a broken joint is never two events mixed** (N-732). With logic more than a whole ring behind physics, a
+  callback could get the bodies of one event and the point of another (2 in 55 million in a stress test). What is that late is now
+  lost as a whole, and counted. Telling an event also costs less than it did: 22 → 3 ns where a step has thousands, 22 → 13 where it has four.
+- **`SoundManager.play` warns of a name no scene audio has** (N-733), once a name, with the one it looks like. It was silent. No API
+  change.
+- **The memory report charges the bullets their own block** (N-733), not the whole render-queue memory. No API change.
+- **The guide says how to step physics at 30 and draw at 60** (N-733): `physics.fixedFps: 30` with `preRender.interpolation: true`,
+  what it saves and what to watch ([PHYSICS.md](../guide/PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
 
 In v0.24.0 (since v0.23.0):
 

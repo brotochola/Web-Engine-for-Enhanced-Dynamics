@@ -43,8 +43,8 @@ export function checksumFloats(arr, n = arr.length) {
 }
 
 /**
- * What --only names (a comma list, or an array), or everything without it. A name nobody has is an error: a run of
- * nothing reads as a good one.
+ * What --only or --scenes names (a comma list, or an array), or everything without it. A name nobody has is an error: a
+ * run of nothing reads as a good one.
  * @template T
  * @param {T[]} items
  * @param {string | string[] | null | undefined | true} only
@@ -55,7 +55,7 @@ export function pickNamed(items, only, nameOf = String) {
   if (!only || only.length === 0) return items;
   const names = (Array.isArray(only) ? only : String(only).split(',')).map((name) => name.trim()).filter(Boolean);
   const nobody = names.filter((name) => !items.some((item) => nameOf(item) === name));
-  if (nobody.length) throw new Error(`--only: nothing here is named ${nobody.join(', ')}`);
+  if (nobody.length) throw new Error(`nothing here is named ${nobody.join(', ')}`);
   return items.filter((item) => names.includes(nameOf(item)));
 }
 
@@ -150,7 +150,7 @@ export function timeIt(label, fn, opts = {}) {
  * ignored.
  * Numbers coerced when the string is purely numeric.
  * A query key given more than once (--query, --query-a, --query-b: a scene's k=v pairs) keeps every value, joined
- * with &; any other key keeps its last.
+ * with &; any other key keeps its last. This process's own command line is watched (watchOptions).
  */
 const QUERY_KEYS = new Set(['query', 'query-a', 'query-b']);
 
@@ -181,7 +181,59 @@ export function parseArgs(argv = process.argv.slice(2)) {
       out[key] = next;
     }
   }
-  return out;
+  const own = process.argv.slice(2);
+  return argv.length === own.length && argv.every((a, i) => a === own[i]) ? watchOptions(out) : out;
+}
+
+/** The comment that opens the script node was started with: how it is used. */
+function openingComment() {
+  const text = fs.readFileSync(process.argv[1], 'utf8').replace(/^#!.*\r?\n/, '');
+  const block = /^\s*\/\*\*([\s\S]*?)\*\//.exec(text);
+  return (block ? block[1].replace(/^ *\* ?/gm, '') : /^(\/\/.*\r?\n)*/.exec(text)[0].replace(/^\/\/ ?/gm, '')).trim();
+}
+
+/** This command line's options that nothing has read yet: some scripts ask for them twice. */
+let unreadOptions = null;
+
+/**
+ * A command line's options, by name. `--help` tells how the script is used and runs nothing, and a script that ends well says
+ * which options nothing read: a name mistyped was left out in silence, and something else was measured than was asked for.
+ * @template {object} T
+ * @param {T} options
+ * @returns {T}
+ */
+export function watchOptions(options) {
+  // A kernel's own thread has its command line too.
+  if (process.getBuiltinModule?.('worker_threads')?.isMainThread === false) return options;
+  if (options.help === true) {
+    console.log(openingComment());
+    process.exit(0);
+  }
+  if (unreadOptions === null) {
+    unreadOptions = new Set(Object.keys(options));
+    process.on('exit', (code) => {
+      if (code !== 0 || unreadOptions.size === 0) return;
+      console.error(`WARNING: nothing here read ${[...unreadOptions].map((name) => `--${name}`).join(', ')} (--help)`);
+    });
+  }
+  for (const name of Object.keys(options)) {
+    let value = options[name];
+    // A plain field again from its first use on: a timed loop may read it.
+    const settle = () => {
+      unreadOptions.delete(name);
+      Object.defineProperty(options, name, { value, writable: true, enumerable: true, configurable: true });
+      return value;
+    };
+    Object.defineProperty(options, name, { get: settle, set: (v) => { value = v; settle(); }, enumerable: true, configurable: true });
+  }
+  return options;
+}
+
+/** The last word of a reader that knows its options one by one: `--help`, or an error for one that it does not know. */
+export function refuseOption(arg) {
+  if (arg !== '--help') throw new Error(`unknown option ${arg} (--help)`);
+  console.log(openingComment());
+  process.exit(0);
 }
 
 /** Write a JSON report under tests/results/ (or absolute path). */

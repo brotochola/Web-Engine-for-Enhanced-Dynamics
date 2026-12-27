@@ -18,7 +18,7 @@ import readline from 'node:readline';
 
 import { DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
 import { normalizeUrl } from './cpuTraceLib.mjs';
-import { isCli } from './microbenchHelpers.mjs';
+import { isCli, refuseOption } from './microbenchHelpers.mjs';
 import { kindOfUrls } from './workerKinds.mjs';
 
 const NOISE_URL = /(?:chrome-extension:|chrome:\/\/|devtools:\/\/|node:internal)/i;
@@ -47,6 +47,7 @@ function parseArgs(argv) {
     else if (a === '--limit' && argv[i + 1]) out.limit = Math.max(1, parseInt(argv[++i], 10) || 40);
     else if (a === '--warmup-ms' && argv[i + 1]) out.warmupMs = Number(argv[++i]);
     else if (!a.startsWith('--') && !out.dir) out.dir = path.resolve(a);
+    else refuseOption(a);
   }
   return out;
 }

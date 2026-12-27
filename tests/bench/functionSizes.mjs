@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 
+import { parseArgs } from './microbenchHelpers.mjs';
+
 /** TurboFan's --max-inlined-bytecode-size. */
 export const INLINE_LIMIT = 460;
 /** How much longer than Chrome's a function's bytecode may be here. */
@@ -110,13 +112,13 @@ function sizesOfRevision(rev) {
   }
 }
 
-function main(args) {
-  const value = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
-  const rev = value('--vs', null);
-  if (rev === null) throw new Error('functionSizes: --vs <revision> is the one to compare with');
-  const limit = Number(value('--limit', INLINE_LIMIT));
+function main() {
+  const args = parseArgs();
+  if (args.vs === undefined) throw new Error('functionSizes: --vs <revision> is the one to compare with');
+  const rev = String(args.vs);
+  const limit = Number(args.limit ?? INLINE_LIMIT);
   const before = sizesOfRevision(rev);
-  const after = functionSizes(path.join(path.resolve(value('--root', REPO)), 'src'));
+  const after = functionSizes(path.join(path.resolve(args.root ?? REPO), 'src'));
   const crossed = [];
   const fresh = [];
   for (const [key, size] of after) {
@@ -130,8 +132,8 @@ function main(args) {
   }
   console.log(`${after.size} functions; across ${limit} bytes since ${rev} (OUT: no longer inlined):`);
   console.log(crossed.sort().join('\n') || '  none');
-  if (args.includes('--all')) console.log(`new and over ${limit}:\n${fresh.sort().join('\n') || '  none'}`);
+  if (args.all) console.log(`new and over ${limit}:\n${fresh.sort().join('\n') || '  none'}`);
 }
 
 if (process.argv[2] === '--child') compileAll(JSON.parse(readFileSync(0, 'utf8')));
-else if (process.argv[1] === SELF) main(process.argv.slice(2));
+else if (process.argv[1] === SELF) main();

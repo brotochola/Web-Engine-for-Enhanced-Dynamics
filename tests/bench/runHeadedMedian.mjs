@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { workerLoadPct } from '../../src/util/workersUtils.js';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
 import { median } from './benchMath.js';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 function formatLoadPct(stepMs) {
   return `${workerLoadPct(stepMs).toFixed(0)}%`;
@@ -52,6 +53,7 @@ function parseArgs(argv) {
     else if (a === '--src') out.src = true;
     else if (a === '--query' && argv[i + 1]) out.query = argv[++i];
     else if (a === '--no-collect-detailed-stats') out.noDetailed = true;
+    else refuseOption(a);
   }
   return out;
 }

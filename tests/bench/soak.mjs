@@ -72,6 +72,8 @@ const COUNT_PER_STEP = 0.25;
  * compiled code grow a little for a while.
  */
 const BYTES_PER_STEP = { play: 256 * 1024, resize: 4 * 1024, switch: 192 * 1024 };
+/** What Chrome says the DOM holds goes up and down by 200 KB from one census to the next, however short the phase. */
+const DOM_BYTES = 256 * 1024;
 /** The GPU process's memory a step may grow: the driver's own pools move by some hundreds of KB. */
 const GPU_BYTES_PER_STEP = 1024 * 1024;
 /** Cycles before the switch phase's first census: modules, compiled wasm, the atlas cache and the load's code fill. */
@@ -98,6 +100,8 @@ const keepChunk = (session, method, params) => {
 };
 /** Each isolate's live objects by class at a census: Map(name -> { count, bytes }), by the census's row of it. */
 const classesAt = new WeakMap();
+/** When each was read, ms, by the same row: the scene plays on while a slow machine reads the others for seconds. */
+const readAt = new WeakMap();
 
 /**
  * What one isolate (the page, or a worker) still holds after a full collection: { name: number }. `session` is the worker's,
@@ -109,6 +113,7 @@ async function censusOf(session, send, saveAs = null) {
   await send('HeapProfiler.collectGarbage');
   await send('HeapProfiler.collectGarbage');
   const heap = await send('Runtime.getHeapUsage');
+  const at = Date.now();
   chunksOf.set(session, []);
   await send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
   const text = chunksOf.get(session).join('');
@@ -124,6 +129,7 @@ async function censusOf(session, send, saveAs = null) {
     out[name] = (classes.get(short)?.count ?? 0) + (classes.get(`native ${short}`)?.count ?? 0);
   }
   classesAt.set(out, classes);
+  readAt.set(out, at);
   return out;
 }
 
@@ -210,7 +216,10 @@ async function census(cdp, workers, gpuPid = 0, saveAs = null) {
   }));
   // Last, after every isolate's collections: a context the collections finalized has given its memory back by now.
   const gpu = await gpuMemoryOf(gpuPid);
-  if (gpu) out[GPU] = gpu;
+  if (gpu) {
+    out[GPU] = gpu;
+    readAt.set(gpu, Date.now());
+  }
   return out;
 }
 
@@ -218,15 +227,20 @@ const isBytes = (what) => what.endsWith('Bytes');
 const show = (what, v) => (isBytes(what) ? `${(v / 1024).toFixed(1)} KB` : String(Math.round(v * 100) / 100));
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
-/** What grew in both halves of a phase: [{ where, what, start, middle, end, perStep }], the steps counted in `steps`. */
-function grown(kind, steps, start, middle, end) {
+/** The minutes of play between two censuses of one isolate. */
+const minutesBetween = (from, to) => (readAt.get(to) - readAt.get(from)) / 60000;
+
+/** What grew in both halves of a phase: [{ where, what, start, middle, end, perStep }]. `phaseSteps`: NaN for minutes, each isolate's own. */
+function grown(kind, phaseSteps, start, middle, end) {
   const rows = [];
-  const half = steps / 2;
   for (const where of Object.keys(end)) {
     if (!start[where] || !middle[where]) continue;
+    const steps = phaseSteps || minutesBetween(start[where], end[where]);
+    const half = steps / 2;
     for (const what of Object.keys(end[where])) {
       const [a, b, c] = [start[where][what], middle[where][what], end[where][what]];
-      const least = (where === GPU ? GPU_BYTES_PER_STEP : isBytes(what) ? BYTES_PER_STEP[kind] : COUNT_PER_STEP) * half;
+      const aStep = where === GPU ? GPU_BYTES_PER_STEP : isBytes(what) ? BYTES_PER_STEP[kind] : COUNT_PER_STEP;
+      const least = what === 'domBytes' ? Math.max(aStep * half, DOM_BYTES) : aStep * half;
       if (b - a >= least && c - b >= least) rows.push({ where, what, start: a, middle: b, end: c, perStep: (c - a) / steps });
     }
   }
@@ -293,8 +307,9 @@ try {
   const takeCensus = (when = null) => census(cdp, workers, gpuPid, when && snapshots ? path.join(snapshots, when) : null);
 
   /** The end of a phase: what grew in both halves, printed and kept in the report. */
-  const endPhase = (kind, steps, unit, started, start, middle, end, extra = {}) => {
-    const rows = grown(kind, steps, start, middle, end);
+  const endPhase = (kind, phaseSteps, unit, started, start, middle, end, extra = {}) => {
+    const rows = grown(kind, phaseSteps, start, middle, end);
+    const steps = phaseSteps || minutesBetween(start[PAGE], end[PAGE]);
     const classes = Object.fromEntries([...new Set(rows.map((r) => r.where))].filter((where) => where !== GPU)
       .map((where) => [where, grownClasses(start[where], middle[where], end[where]).slice(0, 12)]));
     report.phases[kind] = { steps, unit, start, middle, end, grown: rows, classes, ...extra };
@@ -318,13 +333,10 @@ try {
     if (steps <= 0) return;
     const started = Date.now();
     const start = await takeCensus(`${kind}-start`);
-    const from = Date.now();
     await step(0, 0.5);
     const middle = await takeCensus();
     await step(0.5, 1);
-    const end = await takeCensus(`${kind}-end`);
-    // The scene plays on during a census: its minutes are those between the first and the last.
-    endPhase(kind, unit === 'minute' ? (Date.now() - from) / 60000 : steps, unit, started, start, middle, end);
+    endPhase(kind, unit === 'minute' ? NaN : steps, unit, started, start, middle, await takeCensus(`${kind}-end`));
   };
 
   await loadMain();

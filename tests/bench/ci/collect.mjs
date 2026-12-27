@@ -305,6 +305,8 @@ export function summarize(dir) {
     jobs.map((j) => [j.id, j.machine?.image || j.machine?.platform, j.machine?.cpu, j.machine?.threads, j.status, j.minutes]))];
   const missing = missingJobs(dir, jobs);
   if (missing.length) md.push(`**Asked for, and no result came: ${missing.join(', ')}.**`, '');
+  const unread = jobs.filter((j) => j.unread);
+  if (unread.length) md.push(`**Options that the script never read: ${unread.map((j) => `${j.id} ${j.unread.join(', ')}`).join('; ')}.**`, '');
   const tests = jobs.filter((j) => j.result?.kind === 'tests');
   if (tests.length) {
     md.push('## Tests', '', table(['job', 'suite', 'tests', 'pass', 'fail', 's'], tests.flatMap((j) => Object.entries(j.result.suites)

@@ -8,15 +8,12 @@
 // What it must say of functions that are known: stressScenes/toolTruth/knownCode.mjs (toolTruthCheck.mjs --pass d8).
 import fs from 'node:fs';
 
-const argv = process.argv.slice(2);
-const file = argv[0];
-const opt = (k, d) => {
-  const i = argv.indexOf(`--${k}`);
-  return i > 0 ? argv[i + 1] : d;
-};
-const min = Number(opt('min', 300));
-const filter = opt('filter') ? new RegExp(opt('filter')) : null;
-const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+import { parseArgs } from '../microbenchHelpers.mjs';
+
+const args = parseArgs();
+const min = Number(args.min ?? 300);
+const filter = args.filter ? new RegExp(args.filter) : null;
+const text = fs.readFileSync(process.argv[2], 'utf8').replace(/\r\n/g, '\n');
 const NAMED = /<String\[\d+\]: #([^>]+)>|<SharedFunctionInfo ([^>]+)>|<JSFunction ([^ >(]+)/;
 
 const out = [];
@@ -105,5 +102,5 @@ for (const r of out) {
   if (Object.keys(r.allocs).length) console.log(`   allocations: ${fmt(r.allocs)}`);
   console.log(`   overflow checks: loop ${r.overflow.loop}, other ${r.overflow.other}`);
 }
-const j = opt('json');
+const j = args.json;
 if (j) fs.writeFileSync(j, JSON.stringify(out, null, 2));

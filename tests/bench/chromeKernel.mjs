@@ -26,23 +26,12 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-function parse(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) continue;
-    const eq = a.indexOf('=');
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else out[a.slice(2)] = argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? argv[++i] : true;
-  }
-  return out;
-}
-
 async function main() {
-  const args = parse(process.argv.slice(2));
+  const args = parseArgs();
   if (typeof args.module !== 'string') throw new Error('usage: chromeKernel.mjs --module /path/served/module.mjs [--args json]');
   const root = path.resolve(typeof args.root === 'string' ? args.root : repoRoot);
   const jsFlags = typeof args['js-flags'] === 'string' ? args['js-flags'] : null;
