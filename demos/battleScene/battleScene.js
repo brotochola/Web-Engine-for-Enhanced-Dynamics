@@ -42,6 +42,8 @@ const HURRY = 1800;
 const ACT = Object.freeze({ STAND: 0, GO: 1, FIRE: 2 });
 /** On the ground at once. */
 const MOST_FALLEN = 600;
+/** Those of this frame, which its list has on the next. */
+let fellNow = 0;
 const TAU = Math.PI * 2;
 
 export class Unit extends Component {
@@ -143,7 +145,8 @@ class Soldier extends GameObject {
 
   /** On every page too: it falls here. One who comes late does not see those who fell before. */
   static onDespawned(i) {
-    if (Network.isJoining || Fallen.getAllActive().length >= MOST_FALLEN) return;
+    if (Network.isJoining || Fallen.getAllActive().length + fellNow >= MOST_FALLEN) return;
+    fellNow++;
     Fallen.spawn({ x: Transform.x[i], y: Transform.y[i], side: this.side, facing: LpcAnimComponent.facing[i] });
   }
 
@@ -372,6 +375,7 @@ export class Fallen extends GameObject {
   }
 
   static tickAll(list, count, dtRatio) {
+    fellNow = 0;
     for (let k = 0; k < count; k++) {
       const i = list[k];
       const left = (Mark.ms[i] -= dtRatio * 16.67);
