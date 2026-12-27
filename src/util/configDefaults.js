@@ -1142,6 +1142,11 @@ export const NETWORK_DEFAULTS = Object.freeze({
   maxSpeed: 1000,
   /** A correction past this (px) is a jump: the unit does not walk there. */
   snapDistance: 200,
+  /**
+   * An entity with a PlayerInput answers its own player at once: on that player's page its tick() runs too, with its page's
+   * controls, and what the host says of it later puts it right. False: it is drawn where the host has it, as all the rest.
+   */
+  predictOnClient: true,
 });
 
 // ============================================================================

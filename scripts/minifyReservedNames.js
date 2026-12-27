@@ -8,7 +8,7 @@ export const MINIFY_RESERVED_NAMES = [
     // Components - CRITICAL: these names are used for identification
     'Transform', 'RigidBody', 'Collider', 'SpriteRenderer',
     'DecorationComponent', 'LightEmitter',
-    'ShadowCaster', 'FlashComponent',
+    'ShadowCaster', 'FlashComponent', 'PlayerInput',
     // Systems
     'ParticleEmitter', 'DecorationPool', 'Flash', 'QuerySystem',
     'Box2d', 'Decal', 'Query', 'LiquidFun', 'Decoration',

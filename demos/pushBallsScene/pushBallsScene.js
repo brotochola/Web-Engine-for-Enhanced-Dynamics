@@ -1,9 +1,9 @@
 // Push the Balls: physics for two over the network (demos/network/), or for one on its own page. Hold the button to pull what
 // is around your hand, the right one to push it. Box2D runs on the host's page alone; the other's has no physics, and draws
-// where the host has each ball and box. The hands read their players' mice where they tick: the engine brings the other
-// page's. ?balls= how many, ?kbps= the most the host sends.
+// where the host has each ball and box. A hand's PlayerInput has its player's mouse, wherever that player
+// is. ?balls= how many, ?kbps= the most the host sends.
 
-const { Scene, GameObject, SpriteRenderer, RigidBody, Collider, Transform, Component, Camera, Network, enums, params, rng } = WEED;
+const { Scene, GameObject, SpriteRenderer, RigidBody, Collider, Transform, Component, PlayerInput, Camera, Network, enums, params, rng } = WEED;
 
 const number = (name, fallback, least, most) => {
   const value = Number(params.get(name) ?? fallback);
@@ -20,19 +20,18 @@ const COLORS = [0x4aa3ff, 0xff6152, 0x9be564, 0xffd166, 0xc79bff, 0x5fe0d0, 0xf4
 const clamp = (v, most) => Math.min(most, Math.max(0, v));
 const BALL_COLORS = [0xffd166, 0x9be564, 0xf4a6d7, 0xd8d8e8];
 
-/** Whose hand it is, and what it does (0; 1: it pulls; -1: it pushes). */
+/** What a hand does (0; 1: it pulls; -1: it pushes). */
 export class Grip extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array, does: Int8Array };
+  static ARRAY_SCHEMA = { does: Int8Array };
 }
 
 export class Hand extends GameObject {
-  static components = [SpriteRenderer, Grip];
+  // PlayerInput: whose it is, and that player's mouse. Its own player sees it under the mouse at once; what it pulls comes from
+  // the host, a moment later.
+  static components = [SpriteRenderer, PlayerInput, Grip];
   static networkSync = true;
-  // Its own player sees it under the mouse at once; what it pulls comes from the host, a moment later.
-  static networkPredict = { Grip: 'player' };
 
   onSpawned({ playerId }) {
-    this.grip.player = playerId;
     this.grip.does = 0;
     this.setSprite('_whiteCircle_64x64');
     this.setAnchor(0.5, 0.5);
@@ -42,8 +41,7 @@ export class Hand extends GameObject {
   }
 
   tick() {
-    // Its player's mouse: this page's for the host's hand, and the other page's for the other.
-    const { mouse } = Network.getPlayerInput(this.grip.player);
+    const { mouse } = this.playerInput;
     if (!mouse.isPresent) {
       this.grip.does = 0;
       return;

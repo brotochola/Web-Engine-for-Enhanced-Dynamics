@@ -14,7 +14,7 @@ import { ViewTeller, heardView } from './netView.js';
 import { FieldTaker, FieldTeller, fieldHashes, stripsOf } from './netFields.js';
 import { SpawnBook, SpawnReader, SpawnWriter } from './netSpawns.js';
 import { MOST_OWN, Prediction } from './netPredict.js';
-import { driven, networkPredictField, syncedFields, syncedSpans } from './netSync.js';
+import { driven, isPredicted, playerInputOf, syncedFields, syncedSpans } from './netSync.js';
 import { AWAY, SEAT, SEATS, Seats } from './networkPlayers.js';
 import {
   ACK_BYTES, BLOCK_UNITS, EXTRA_BYTES, HEARD_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, RECORD_YOUNG,
@@ -95,10 +95,8 @@ async function netStateOf(data, scope) {
     views: units ? netStateViews(memory.buffer, collect.netStateByte, role, collect.entities, players) : null,
     spans,
     strips,
-    predicted: data.registeredClasses.flatMap((info) => {
-      const whose = scope[info.name] && networkPredictField(scope[info.name]);
-      return whose && info.endIndex > info.startIndex ? [{ first: info.startIndex, end: info.endIndex, whose: whose.component[whose.name] }] : [];
-    }),
+    predicted: data.registeredClasses.filter((info) => info.endIndex > info.startIndex && scope[info.name] && isPredicted(scope[info.name], config.network))
+      .map((info) => ({ first: info.startIndex, end: info.endIndex, whose: playerInputOf(scope[info.name]).playerId })),
     bodySpans: spansOf(hasBody),
     restSpans: spansOf((info) => !hasBody(info)),
     pose: data.posePublish,
@@ -353,7 +351,7 @@ class ClientLink {
     }
   }
 
-  /** Whether unit `i` is one that its player drives (networkPredict). */
+  /** Whether unit `i` is one that its player drives, and goes by itself on its page (isPredicted). */
   _drives(i) {
     for (const { first, end, whose } of this.host.predicted) if (i >= first && i < end) return whose[i] === this.seat;
     return false;
@@ -988,7 +986,7 @@ export class NetPuppets {
     this.met = () => Atomics.store(seats.ints, SEATS.CATCHING_UP, 0);
     const me = Atomics.load(seats.ints, SEATS.ME);
     this.ping = () => seats.floats[seats.at(me) + SEAT.PING];
-    /** The units this page's player drives, which go by themselves here; null where no class has networkPredict. */
+    /** The units this page's player drives, which go by themselves here; null where no class does (isPredicted). */
     this.prediction = predicted.length > 0
       ? new Prediction({ classes: predicted, strips, seats, me, transform: Transform, kernel: this.kernel, state: views.state, snap: settings.snapDistance })
       : null;

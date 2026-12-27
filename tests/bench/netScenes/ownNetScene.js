@@ -1,7 +1,7 @@
 // One's own character over the network (tests/bench/netOwn.mjs): a runner for each player who comes, among pillars that every
-// page knows. ?predict=0 without networkPredict; ?push= every how many seconds the host alone shoves player 1's.
+// page knows. ?predict=0 with predictOnClient off; ?push= every how many seconds the host alone shoves player 1's.
 
-const { Scene, GameObject, SpriteRenderer, Component, SharedResource, Network, Transform, params } = WEED;
+const { Scene, GameObject, SpriteRenderer, Component, PlayerInput, SharedResource, Network, Transform, params } = WEED;
 
 const PREDICT = params.get('predict') !== '0';
 const PUSH = Number(params.get('push')) || 0;
@@ -15,32 +15,30 @@ export class Trail extends SharedResource {
 }
 
 export class Legs extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array, aim: Float32Array, shove: Float32Array };
+  static ARRAY_SCHEMA = { aim: Float32Array, shove: Float32Array };
 }
 
 const isPillar = (x, y) => Math.abs((((x % 160) + 160) % 160) - 80) < 22 && Math.abs((((y % 160) + 160) % 160) - 80) < 22;
 
 export class Runner extends GameObject {
-  static components = [SpriteRenderer, Legs];
+  static components = [SpriteRenderer, PlayerInput, Legs];
   static networkSync = { Legs: { aim: { smooth: 'angle' } } };
-  static networkPredict = PREDICT ? { Legs: 'player' } : undefined;
 
-  onSpawned({ playerId }) {
-    this.legs.player = playerId;
+  onSpawned() {
     this.legs.aim = 0;
     this.legs.shove = 0;
     this.setSprite('_whiteCircle');
   }
 
   tick(dtRatio) {
-    const { keyboard } = Network.getPlayerInput(this.legs.player);
+    const { keyboard } = this.playerInput;
     const ms = dtRatio * 16.67;
     const x = this.x + ((keyboard.d ? 1 : 0) - (keyboard.a ? 1 : 0)) * SPEED * ms;
     if (!isPillar(x, this.y)) this.x = x;
     const y = this.y + ((keyboard.s ? 1 : 0) - (keyboard.w ? 1 : 0)) * SPEED * ms;
     if (!isPillar(this.x, y)) this.y = y;
     if (keyboard.d || keyboard.a) this.legs.aim += (keyboard.d ? 1 : -1) * 0.002 * ms;
-    if (PUSH > 0 && Network.isHost && this.legs.player === 1) {
+    if (PUSH > 0 && Network.isHost && this.playerInput.playerId === 1) {
       this.legs.shove += ms;
       if (this.legs.shove > PUSH * 1000) {
         this.legs.shove = 0;
@@ -56,7 +54,7 @@ export class Recorder extends GameObject {
 
   tick() {
     let i = Runner.startIndex;
-    while (i < Runner.endIndex && !(Transform.active[i] === 1 && Legs.player[i] === 1)) i++;
+    while (i < Runner.endIndex && !(Transform.active[i] === 1 && PlayerInput.playerId[i] === 1)) i++;
     if (i === Runner.endIndex) return;
     const { keyboard } = Network.getPlayerInput(1);
     const at = (Trail.count[0] % KEPT) * ROW;
@@ -80,6 +78,7 @@ export class OwnNetScene extends Scene {
     lighting: { enabled: false },
     logic: { numberOfLogicWorkers: 1 },
     renderer: { backend: 'webgl' },
+    network: { predictOnClient: PREDICT },
   };
 
   static sharedResources = [[Trail, Trail.schema]];

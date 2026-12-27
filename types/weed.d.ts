@@ -775,6 +775,12 @@ export type SceneConfig = Record<string, unknown> & {
     maxSpeed?: number;
     /** A correction past this (px) is a jump: the unit does not walk there (200). */
     snapDistance?: number;
+    /**
+     * An entity with a {@link PlayerInput} answers its own player at once: on that player's page its tick() runs too, with that
+     * page's controls, and what the host says of it later puts it right (true). False: it is drawn where the host has it, as all the
+     * rest: a round trip and `delayMs` late.
+     */
+    predictOnClient?: boolean;
   };
   /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
   spatial?: Record<string, unknown> & {
@@ -985,6 +991,7 @@ export interface QuerySystemPrecomputeComponentMap {
   CameraInOutListener: typeof CameraInOutListener;
   CollisionListener: typeof CollisionListener;
   Grab: typeof Grab;
+  PlayerInput: typeof PlayerInput;
 }
 
 export interface QuerySystemSharedBuffersResult {
@@ -2193,13 +2200,6 @@ export declare class GameObject {
    * click).
    */
   static networkSync?: boolean | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
-  /**
-   * For what answers to one player's keys, as its own character: the field of one of its components that says which player
-   * (`player.id`) drives each entity, `{ Control: 'player' }`. On that player's page it runs its tick() too, at once and with
-   * that page's controls; the host says where it has it, and what differs is taken off little by little. So such a tick asks
-   * Network.isHost before what is of everybody (a spawn, a door, the ground). Needs networkSync, and takes no RigidBody.
-   */
-  static networkPredict?: Record<string, string>;
   /** The classes a network client's host thinks for (the engine's). */
   static networkPuppets: Set<typeof GameObject>;
   /** False if the type has no tick override or tickInterval is 0. */
@@ -2284,6 +2284,7 @@ export declare class GameObject {
   get lightEmitter(): LightEmitter | null;
   get flashComponent(): FlashComponent | null;
   get shadowCaster(): ShadowCaster | null;
+  get playerInput(): PlayerInput | null;
   get active(): number;
   set active(value: number);
   get entityType(): number;
@@ -2692,7 +2693,7 @@ export declare class GameObject {
   tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
   /**
    * On a network client, in place of tick() for a class with networkSync: effects and animation. Its place is the host's to
-   * say, so it does not move the entity. One that this page's player drives runs tick() there (networkPredict).
+   * say, so it does not move the entity. One that this page's player drives runs tick() there ({@link PlayerInput}).
    */
   clientTick?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }
@@ -6272,6 +6273,28 @@ export declare class JointBreakListener extends Component {}
 /** Marker: enables main-thread mouse grab on the entity class. No SoA schema. */
 export declare class Grab extends Component {}
 
+/**
+ * Which player drives an entity, and what that player presses. Said in the spawn, `Sheep.spawn({ playerId, x, y })`, and read in
+ * tick(): `this.playerInput.keyboard.d`. On a page alone the player is 0, and its keyboard this computer's. In a scene played over
+ * the network the host reads every player's, and on the page of the player who drives it the entity runs its tick() too, at once
+ * (config.network.predictOnClient; not one with a RigidBody). What that tick spawns, despawns or says to the network there is left
+ * to the host's, which does the same; before it writes what is of everybody (a door, the ground, another's health) it asks
+ * Network.isHost.
+ */
+export declare class PlayerInput extends Component {
+  static readonly ARRAY_SCHEMA: { playerId: typeof Int8Array };
+  /** By entity: 0 to 63, as {@link Network.playerIds}; -1, nobody. */
+  static playerId: Int8Array;
+  /** Who drives it. Write it on the host to give it to another (a car somebody gets into); -1, nobody. */
+  get playerId(): number;
+  set playerId(value: number);
+  /** That player's keyboard: `keyboard.w`, `keyboard.isPressed(' ')`. */
+  get keyboard(): typeof Keyboard;
+  /** That player's mouse: x and y in the world, wherever its own camera looks. */
+  get mouse(): typeof Mouse;
+  get gamepad(): typeof Gamepad;
+}
+
 export declare class BulletComponent extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
@@ -7116,6 +7139,7 @@ export interface WeedNamespace extends WeedEnums {
   CollisionListener: typeof CollisionListener;
   JointBreakListener: typeof JointBreakListener;
   Grab: typeof Grab;
+  PlayerInput: typeof PlayerInput;
   ParticleEmitter: typeof ParticleEmitter;
   LiquidFun: typeof LiquidFun;
   LIQUIDFUN_FLAGS: typeof LIQUIDFUN_FLAGS;

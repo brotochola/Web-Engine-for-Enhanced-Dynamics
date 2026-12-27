@@ -758,7 +758,7 @@ class LogicWorker extends AbstractWorker {
     const netClient = netRole === NET_ROLE.CLIENT;
     if (netClient) {
       const { bindNetworkTicks, closeNetworkPuppets } = await import('../core/network/netSync.js');
-      bindNetworkTicks(data.registeredClasses.map((info) => self[info.name]), true);
+      bindNetworkTicks(data.registeredClasses.map((info) => self[info.name]), data.config.network);
       this._closePuppets = closeNetworkPuppets;
     }
     if (netRole > 0) {

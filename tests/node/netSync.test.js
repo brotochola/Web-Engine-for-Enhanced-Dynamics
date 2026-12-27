@@ -3,9 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Component, GameObject, RigidBody, SpriteRenderer, Transform } from '../../src/index.js';
-import { bindNetworkTicks, driven, fingerprintDifference, networkPredictField, networkSyncFields, resourceSyncFields, sceneFingerprint, syncedSpans } from '../../src/core/network/netSync.js';
+import { Component, GameObject, PlayerInput, RigidBody, SpriteRenderer, Transform } from '../../src/index.js';
+import { bindNetworkTicks, driven, fingerprintDifference, isPredicted, networkSyncFields, resourceSyncFields, sceneFingerprint, syncedFields, syncedSpans } from '../../src/core/network/netSync.js';
 import { HostClock } from '../../src/core/network/hostClock.js';
+import { Network } from '../../src/core/network/network.js';
 import { resetEngineModules } from '../../src/util/engineModuleReset.js';
 
 class Health extends Component {
@@ -106,14 +107,14 @@ test('two pages with another pool, another field or another class are told which
 test('on a client the synced classes run clientTick or nothing, until the scene ends', () => {
   const ticks = () => [Soldier, Captain, Tree].map((C) => C.prototype.tick.call({}));
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
-  bindNetworkTicks([Soldier, Captain, Crowd, Tree], false);
+  bindNetworkTicks([Soldier, Captain, Crowd, Tree], null);
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
-  bindNetworkTicks([Soldier, Captain, Crowd, Tree], true);
+  bindNetworkTicks([Soldier, Captain, Crowd, Tree], {});
   assert.deepEqual(ticks(), ['client', 'client', 'tree']);
   assert.equal(GameObject.typeNeedsLogicTick(Soldier), true);
   assert.equal(GameObject.typeHasTickAll(Crowd), false);
   assert.equal(GameObject.typeNeedsLogicTick(Crowd), false);
-  bindNetworkTicks([Soldier, Captain, Crowd, Flock, Tree], true); // the next scene, with none between
+  bindNetworkTicks([Soldier, Captain, Crowd, Flock, Tree], {}); // the next scene, with none between
   assert.equal(Flock.tickAll, Flock.clientTickAll);
   assert.equal(GameObject.typeHasTickAll(Flock), true);
   assert.deepEqual(ticks(), ['client', 'client', 'tree']);
@@ -124,20 +125,10 @@ test('on a client the synced classes run clientTick or nothing, until the scene 
   assert.ok(!Object.hasOwn(Crowd.prototype, 'tick'));
 });
 
-test('networkPredict: the one field that says whose; its ticks on a client are the host\'s for those, by tick or tickAll', () => {
-  const of = (networkPredict, more = {}) => networkPredictField(Object.assign(class Wrong extends Soldier {}, { networkPredict, ...more }));
-  assert.equal(networkPredictField(Soldier), null);
-  assert.deepEqual(of({ Health: 'armor' }), { component: Health, name: 'armor' });
-  assert.throws(() => of(true), /Wrong\.networkPredict: the field that says which player drives each one: \{ Control/);
-  assert.throws(() => of({ Health: 'armor', Transform: 'x' }), /the field that says/);
-  assert.throws(() => of({ Health: 'armour' }), /Health has no field armour\. Did you mean armor\?/);
-  assert.throws(() => of({ Helth: 'armor' }), /Wrong has no component Helth\. Did you mean Health\?/);
-  assert.throws(() => of({ Health: 'armor' }, { networkSync: undefined }), /Wrong has no networkSync/);
-  assert.throws(() => of({ Health: 'armor' }, { components: [RigidBody, Health] }), /has a RigidBody, and a client has no physics/);
-
-  const ran = [];
+test("what a PlayerInput makes of a class: its playerId travels, and on its player's page it runs its own tick, by tick or tickAll", (t) => {
+  const network = { predictOnClient: true };
   class Hero extends Soldier {
-    static networkPredict = { Health: 'armor' };
+    static components = [SpriteRenderer, Health, PlayerInput];
     tick(dtRatio) {
       ran.push(`hero ${dtRatio}`);
     }
@@ -145,16 +136,34 @@ test('networkPredict: the one field that says whose; its ticks on a client are t
       ran.push('client');
     }
   }
-  const herd = [];
   class Herd extends GameObject {
-    static components = [Health];
+    static components = [PlayerInput];
     static networkSync = true;
-    static networkPredict = { Health: 'armor' };
     static tickAll(list, count, dtRatio) {
       herd.push([...list].slice(0, count).concat(dtRatio));
     }
   }
-  bindNetworkTicks([Hero, Herd], true);
+  class Boat extends Hero {
+    static components = [RigidBody];
+  }
+  class Sign extends GameObject {
+    static components = [PlayerInput];
+    static networkSync = true;
+  }
+  class Mine extends GameObject {
+    static components = [PlayerInput];
+    tick() {}
+  }
+  const all = [Soldier, Hero, Herd, Boat, Sign, Mine];
+  assert.deepEqual(all.map((C) => isPredicted(C, network)), [false, true, true, false, false, false], 'not without a PlayerInput, with a RigidBody, with nothing to run, or not synced');
+  assert.deepEqual(all.map((C) => isPredicted(C, { predictOnClient: false })), all.map(() => false));
+  const { classes } = syncedFields(all.map((C, i) => ({ C, startIndex: i, endIndex: i + 1 })), (info) => info.C, []);
+  assert.deepEqual(classes.map(({ startIndex, fields }) => [startIndex, fields.map((f) => `${f.component.name}.${f.name}`).join()]),
+    [[0, 'Health.hp'], [1, 'Health.hp,PlayerInput.playerId'], [2, 'PlayerInput.playerId'], [3, 'Health.hp,PlayerInput.playerId'], [4, 'PlayerInput.playerId']]);
+  const ran = [];
+  const herd = [];
+  bindNetworkTicks([Hero, Herd], network);
+  assert.equal(isPredicted(Hero, network), true, 'asked again with its tick taken out');
   driven.here = (i) => i === 7;
   Hero.prototype.tick.call({ index: 7 }, 1.5);
   Hero.prototype.tick.call({ index: 8 }, 1.5);
@@ -163,12 +172,39 @@ test('networkPredict: the one field that says whose; its ticks on a client are t
   Herd.prototype.tick.call({ index: 7 }, 2);
   assert.deepEqual(herd, [[7, 2]], 'and nothing where there is no clientTick');
   assert.equal(Hero.forceProcessOnLogicWorker, 0);
+  // What its tick says, spawns or despawns there is nothing, and nothing is said of it: the host's tick of the same one does it.
+  class Talker extends Hero {
+    tick() {
+      Network.sendToHost('a');
+      Network.sendToAllPlayers('b');
+      Network.sendToPlayer(1, 'c');
+      ran.push(Soldier._isHostsToDo(Soldier, 'spawn'));
+      if (ran.length > 100) throw new Error('bad');
+    }
+  }
+  bindNetworkTicks([Talker, Soldier], network);
+  driven.here = (i) => i === 7;
+  const sent = t.mock.method(Network, '_go', () => {});
+  const said = t.mock.method(console, 'warn', () => {});
+  Talker.prototype.tick.call({ index: 7 }, 1);
+  assert.deepEqual([sent.mock.callCount(), said.mock.callCount(), ran.at(-1)], [0, 0, true]);
+  Network.sendToHost('d');
+  assert.equal(sent.mock.callCount(), 1, 'and outside of it all is as ever');
+  ran.length = 101;
+  assert.throws(() => Talker.prototype.tick.call({ index: 7 }, 1), /bad/);
+  Network.sendToHost('d');
+  assert.equal(sent.mock.callCount(), 2, 'after a tick that throws too');
+  ran.length = 0;
   resetEngineModules([], [], null);
   assert.equal(driven.here(7), false);
   Hero.prototype.tick.call({ index: 8 }, 1);
   assert.equal(ran.at(-1), 'hero 1');
   assert.ok(!Object.hasOwn(Hero, 'forceProcessOnLogicWorker'));
   assert.equal(GameObject.typeHasTickAll(Herd), true);
+  bindNetworkTicks([Hero], { predictOnClient: false });
+  Hero.prototype.tick.call({ index: 7 }, 1);
+  assert.equal(ran.at(-1), 'client', 'drawn where the host has it, as the rest');
+  resetEngineModules([], [], null);
 });
 
 test("the client's clock draws the host's time a delay ago, evenly, whatever the packets do", () => {

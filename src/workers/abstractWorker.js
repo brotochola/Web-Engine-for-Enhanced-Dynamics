@@ -97,6 +97,7 @@ import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { bindPoolExhaustion } from '../util/poolExhaustion.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { reportWorkerError } from '../util/errorReport.js';
@@ -1216,6 +1217,7 @@ export class AbstractWorker {
       DirectionalSprite,
       FlashComponent,
       LightOccluder,
+      PlayerInput,
     ];
     for (const ComponentClass of optionalComponents) {
       const name = ComponentClass.name;

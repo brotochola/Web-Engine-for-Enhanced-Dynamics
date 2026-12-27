@@ -1,24 +1,23 @@
 // A room of several (tests/bench/netRoom.mjs): a sheep for each player who comes, which its own keyboard and mouse move where it
 // ticks, on the host; and messages every way there is, from the page and from a worker.
 
-const { Scene, GameObject, SpriteRenderer, Component, Network } = WEED;
+const { Scene, GameObject, SpriteRenderer, Component, PlayerInput, Network } = WEED;
 
 export class Wool extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array, jumps: Int32Array, clicks: Int32Array, atX: Float32Array };
+  static ARRAY_SCHEMA = { jumps: Int32Array, clicks: Int32Array, atX: Float32Array };
 }
 
 export class Sheep extends GameObject {
-  static components = [SpriteRenderer, Wool];
+  static components = [SpriteRenderer, PlayerInput, Wool];
   static networkSync = true;
 
-  onSpawned({ playerId }) {
-    this.wool.player = playerId;
+  onSpawned() {
     this.wool.jumps = this.wool.clicks = 0;
     this.setSprite('_whiteCircle');
   }
 
   tick(dtRatio) {
-    const { playerId, keyboard, mouse } = Network.getPlayerInput(this.wool.player);
+    const { playerId, keyboard, mouse } = this.playerInput;
     if (keyboard.d) this.x += 2 * dtRatio;
     if (keyboard.a) this.x -= 2 * dtRatio;
     if (keyboard.isPressed(' ')) {

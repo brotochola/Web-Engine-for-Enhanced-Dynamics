@@ -61,10 +61,11 @@ try {
     const there = await host.evaluate(() => [...net.scene().sheep].map(([id, sheep]) => [id, sheep.index]));
     await until(page, ([sheep, n]) => {
       const { Transform } = WEEDOf();
-      const { Sheep, Wool } = net.module;
+      const { Sheep } = net.module;
+      const { PlayerInput } = window.WEEDOf();
       let alive = 0;
       for (let i = Sheep.startIndex; i < Sheep.endIndex; i++) alive += Transform.active[i];
-      return alive === n && sheep.every(([id, i]) => Transform.active[i] === 1 && Wool.player[i] === id);
+      return alive === n && sheep.every(([id, i]) => Transform.active[i] === 1 && PlayerInput.playerId[i] === id);
     }, [there, ids], what);
   };
   for (const [seat, page] of all.entries()) await flock(page, CLIENTS + 1, `player ${seat} sees the ${CLIENTS + 1} sheep`);

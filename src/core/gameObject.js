@@ -64,6 +64,7 @@ import { ShadowCaster, restoreCasterWall } from '../components/shadowCaster.js';
 import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaster.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Layer } from './layer.js';
@@ -123,6 +124,7 @@ import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBat
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
 import { setEntityCodec } from './network/messageCodec.js';
+import { Network } from './network/network.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
@@ -889,6 +891,7 @@ export class GameObject {
   /** Whether EntityClass's entities come and go by the host's word alone now, said once for each class. */
   static _isHostsToDo(EntityClass, what) {
     if (GameObject._puppetHand || !GameObject.networkPuppets.has(EntityClass)) return false;
+    if (Network._predicting) return true; // the host's tick of the same entity does it
     const { name } = EntityClass;
     warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what}ed on the host, and appears and goes here by itself. Ask for it with Network.sendToHost, or do it only where Network.isHost`);
     return true;
@@ -3531,6 +3534,7 @@ export class GameObject {
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);
+    if (has.PlayerInput) PlayerInput._spawned(i, spawnConfig.playerId, EntityClass);
 
     // Save markBodyDirty from setters/onSpawned. Physics must not
     // see want=1 with spawn-reset Box 0×0. The outermost window publishes the

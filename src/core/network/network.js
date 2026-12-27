@@ -110,6 +110,11 @@ export class Network {
   static _seats = null;
   static _version = 0;
   static _client = false;
+  /**
+   * On a client, while the tick of an entity that its player drives runs (netSync.js bindNetworkTicks). The host runs that tick too:
+   * what it says to the others, spawns or despawns happens there, once, and here it is nothing, with no word about it.
+   */
+  static _predicting = false;
   /** The page's: its room (networkPage.js) in a game made with a `network`, and its messages. */
   static _page = null;
   static _inbox = new Inbox();
@@ -233,12 +238,14 @@ export class Network {
    */
   static sendToHost(name, data) {
     assertName(name, 'Network.sendToHost');
+    if (this._predicting) return;
     this._go(name, data, 'host', 0);
   }
 
   /** From the host to every page, its own too. */
   static sendToAllPlayers(name, data) {
     assertName(name, 'Network.sendToAllPlayers');
+    if (this._predicting) return;
     if (this._client) throw new Error(`Network.sendToAllPlayers('${name}'): only the host's page speaks to everyone. From a client, Network.sendToHost, and the host tells the rest`);
     this._go(name, data, 'all', 0);
   }
@@ -247,6 +254,7 @@ export class Network {
   static sendToPlayer(playerId, name, data) {
     if (!Number.isInteger(playerId)) throw new TypeError(`Network.sendToPlayer(playerId, name, data): a player's id, one of Network.playerIds; not ${String(playerId)}`);
     assertName(name, 'Network.sendToPlayer');
+    if (this._predicting) return;
     if (this._client) throw new Error(`Network.sendToPlayer(${playerId}, '${name}'): only the host's page speaks to a player. From a client, Network.sendToHost`);
     this._go(name, data, 'player', playerId);
   }
@@ -383,6 +391,7 @@ export class Network {
   }
 
   static _sceneEnds() {
+    this._predicting = false;
     this._counts.clear();
     this._countedAt = 0;
     this._version = 0;

@@ -87,11 +87,14 @@ class Side {
     for (const { fields = {} } of classes) {
       for (const [name, schema] of Object.entries(fields)) parts[name] ??= partOf(name, schema, n);
     }
-    this.scope = Object.fromEntries(classes.map(({ name, fields = {}, networkSync = true, networkPredict }) => [name, { [name]: class extends GameObject {
+    this.scope = Object.fromEntries(classes.map(({ name, fields = {}, networkSync = true, ticks = false }) => {
+      const C = { [name]: class extends GameObject {
       static components = Object.keys(fields).map((part) => parts[part]);
       static networkSync = networkSync;
-      static networkPredict = networkPredict;
-    } }[name]]));
+    } }[name];
+      if (ticks) C.prototype.tick = () => {}; // the test's own, in step(): that there is one
+      return [name, C];
+    }));
     this.data.sharedResources = resources.map(({ name, schema }) => ({ name, schema }));
     for (const { name, schema, networkSync } of resources) {
       const Resource = { [name]: class extends SharedResource {
@@ -140,7 +143,7 @@ class Side {
 /**
  * @param {{ mock: any }} t the test's: performance.now is the pair's clock
  * @param {{ classes: { name: string, count: number, components?: string[], fields?: Record<string, object>, networkSync?: any,
- *   networkPredict?: any }[],
+ *   ticks?: boolean }[],
  *   resources?: { name: string, schema: object, networkSync?: any }[], spawned?: (side: any, i: number, config: any) => void, world?: number, players?: number,
  *   network?: object, seed?: number, late?: (rnd: () => number) => number }} options late: how long a packet takes, ms
  */

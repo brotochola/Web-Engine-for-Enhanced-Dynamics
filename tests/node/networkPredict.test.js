@@ -10,14 +10,14 @@ import { netPair } from '../helpers/netPair.mjs';
 
 const KEYS = { d: 0, a: 1, s: 2, w: 3 };
 const CLASSES = [{
-  name: 'Miner', count: 8, fields: { Drive: { player: Uint8Array, hp: Uint8Array, aim: Float32Array } },
-  networkSync: { Drive: { hp: true, aim: { smooth: 'angle' } } }, networkPredict: { Drive: 'player' },
+  name: 'Miner', count: 8, fields: { PlayerInput: { playerId: Int8Array }, Drive: { hp: Uint8Array, aim: Float32Array } },
+  networkSync: { Drive: { hp: true, aim: { smooth: 'angle' } } }, ticks: true,
 }, { name: 'Tree', count: 40 }];
 const SPEED = 0.2;
 
 const spawned = (side, i, config) => {
   if (i >= 8) return;
-  side.parts.Drive.player[i] = config.player;
+  side.parts.PlayerInput.playerId[i] = config.playerId;
   side.parts.Drive.hp[i] = 100;
   side.parts.Drive.aim[i] = 0;
 };
@@ -37,13 +37,13 @@ async function game(t, options = {}) {
   const pair = await netPair(t, { classes: CLASSES, spawned, seed: 3, late: (rnd) => 45 + rnd() * 15, ...options });
   const { host } = pair;
   for (let i = 8; i < 48; i++) host.spawn(i, { x: i * 9, y: 9 });
-  host.spawn(0, { x: 500, y: 500, player: 0 });
+  host.spawn(0, { x: 500, y: 500, playerId: 0 });
   const client = await pair.client((side) => {
     for (let i = 8; i < 48; i++) side.spawn(i, { x: i * 9, y: 9 });
-    side.spawn(0, { x: 500, y: 500, player: 0 });
+    side.spawn(0, { x: 500, y: 500, playerId: 0 });
   });
   pair.connect(client);
-  host.spawn(3, { x: 1000, y: 1000, player: 1 });
+  host.spawn(3, { x: 1000, y: 1000, playerId: 1 });
   const keys = new Int32Array(client.data.buffers.inputData);
   const walls = { host: Infinity, client: Infinity };
   /** Every frame's distance between where the client has it and where the host will. */
@@ -185,18 +185,26 @@ test('one that is another\'s from now on goes where the host has it, and one tha
   g.step(1000);
   g.hold('d', true);
   g.step(500);
-  // It gets out of one and into another.
-  host.parts.Drive.player[3] = 0;
-  client.parts.Drive.player[3] = 0;
+  // It gets out of one and into another: said on the host alone, it is the client's news as any field is.
+  host.parts.PlayerInput.playerId[3] = 0;
   let most = 0;
   let last = client.transform.x[3];
   g.step(800, () => {
     most = Math.max(most, Math.abs(client.transform.x[3] - last));
     last = client.transform.x[3];
   });
+  assert.equal(client.parts.PlayerInput.playerId[3], 0);
   assert.equal(client.puppets.prediction.has(3), false);
   assert.ok(most < 12, `${most.toFixed(1)} px in a frame at most`);
   g.hold('d', false);
   g.step(500);
   assert.ok(Math.abs(client.transform.x[3] - host.transform.x[3]) < 1.2);
+  // And back: it goes by itself here again.
+  host.parts.PlayerInput.playerId[3] = 1;
+  g.step(800);
+  assert.equal(client.puppets.prediction.has(3), true);
+  g.hold('d', true);
+  const at = client.transform.x[3];
+  g.step(10);
+  assert.ok(Math.abs(client.transform.x[3] - at - 2) < 0.3, 'at once');
 });

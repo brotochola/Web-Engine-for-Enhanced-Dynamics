@@ -62,6 +62,7 @@ export { CameraInOutListener } from './components/cameraInOutListener.js';
 export { CollisionListener } from './components/collisionListener.js';
 export { JointBreakListener } from './components/jointBreakListener.js';
 export { Grab } from './components/grab.js';
+export { PlayerInput } from './components/playerInput.js';
 export { ParticleEmitter, DECAL_STAMPS_BLEND_MODE } from './core/particleEmitter.js';
 export { LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS } from './core/liquidFun.js';
 export { Box2d } from './core/box2d.js';

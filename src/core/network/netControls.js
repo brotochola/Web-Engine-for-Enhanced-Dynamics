@@ -222,7 +222,7 @@ const LEAST_SHARE = 0.005;
 const WORDS_A_MS = 16;
 
 /**
- * The host's, on the misc worker: a client's packets (STATE_PACKET.CONTROLS) into its seat. In a scene with networkPredict each
+ * The host's, on the misc worker: a client's packets (STATE_PACKET.CONTROLS) into its seat. In a scene with something that isPredicted each
  * change is read from a time on, as long after the one before as on its own page: a key held for 200 ms there is held for
  * 200 here, whatever the packets took, and what its page made of it is what happens here.
  */

@@ -37,7 +37,7 @@ export function networkText(now, last, seconds, { isHost, players }) {
       if (mine.prediction) {
         const right = since('corrections', mine.prediction, before?.prediction);
         const px = right > 0 ? since('corrected', mine.prediction, before?.prediction) / right : 0;
-        lines.push(`Its own (networkPredict): put right ${count(right)} times, ${px.toFixed(1)} px each; ${mine.prediction.snaps} jumps`);
+        lines.push(`What it drives: put right ${count(right)} times, ${px.toFixed(1)} px each; ${mine.prediction.snaps} jumps`);
       }
     }
     const refused = to.refused + (mine?.refused ?? 0);

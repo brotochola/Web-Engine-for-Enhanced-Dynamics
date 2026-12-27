@@ -6,7 +6,7 @@
  *   node tests/bench/netOwn.mjs [--rtt 100] [--loss 0.01] [--seconds 20] [--query push=3] [--query predict=0] [--json]
  *                               [--chromium path] [--headed] [--log]
  *
- * It fails (exit code 1) when, with networkPredict, it does not answer in the frame that reads the key, or ends elsewhere than
+ * It fails (exit code 1) when, with prediction on, it does not answer in the frame that reads the key, or ends elsewhere than
  * where the host has it.
  */
 import { makePages, sleep } from './netPages.mjs';

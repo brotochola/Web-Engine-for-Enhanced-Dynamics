@@ -43,6 +43,7 @@ import { DirectionalSprite } from '../components/directionalSprite.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
@@ -603,6 +604,8 @@ class Scene extends SceneCore {
     FlashComponent.clearArrays();
     LightOccluder.componentId = null;
     LightOccluder.clearArrays();
+    PlayerInput.componentId = null;
+    PlayerInput.clearArrays();
 
     // Typed array views
     this.views = {

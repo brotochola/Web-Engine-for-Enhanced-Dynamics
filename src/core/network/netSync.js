@@ -6,6 +6,7 @@ import { onSceneReset } from '../../util/sceneReset.js';
 import { componentSchemaFingerprint } from '../save/entitySaveSnapshot.js';
 import { GameObject } from '../gameObject.js';
 import { SharedResource } from '../sharedResource.js';
+import { Network } from './network.js';
 
 /** Whether the host's entities of this class are on the client too. */
 export function isNetworkSynced(EntityClass) {
@@ -86,6 +87,14 @@ export function resourceSyncFields(Resource, schema) {
   });
 }
 
+/** A class's fields that travel: its networkSync's, and who drives each one, which nobody has to say. */
+function fieldsThatGo(EntityClass) {
+  const fields = networkSyncFields(EntityClass).flatMap(([component, all]) => all.map((field) => ({ component, ...field })));
+  const input = playerInputOf(EntityClass);
+  if (input !== null && !fields.some((f) => f.component === input)) fields.push({ component: input, name: 'playerId', tolerance: 0, smooth: false });
+  return fields;
+}
+
 /**
  * What travels of a scene besides where its units are, for netFields.js stripsOf: every synced class's fields and every
  * SharedResource's.
@@ -97,9 +106,7 @@ export function syncedFields(registered, classOf, resources) {
   const classes = registered
     .map((info) => [info, classOf(info)])
     .filter(([info, C]) => C && isNetworkSynced(C) && info.endIndex > info.startIndex)
-    .map(([{ startIndex, endIndex }, C]) => ({
-      startIndex, endIndex, fields: networkSyncFields(C).flatMap(([component, fields]) => fields.map((field) => ({ component, ...field }))),
-    }));
+    .map(([{ startIndex, endIndex }, C]) => ({ startIndex, endIndex, fields: fieldsThatGo(C) }));
   return {
     classes: classes.filter((c) => c.fields.length > 0),
     resources: resources.map(({ class: resource, schema }) => ({ resource, fields: resourceSyncFields(resource, schema) })).filter((r) => r.fields.length > 0),
@@ -135,16 +142,14 @@ const BEFORE_CLASSES = 2;
  */
 export function sceneFingerprint(scene) {
   const { worldWidth, worldHeight, entityIdWidth } = scene._rawConfig || scene.config;
-  const { tolerance, maxSpeed, players } = scene.config.network ?? {};
+  const { tolerance, maxSpeed, players, predictOnClient = true } = scene.config.network ?? {};
   const out = [
     ['the world', `${worldWidth} x ${worldHeight}, ${entityIdWidth}-bit ids`],
-    ['config.network', `a tolerance of ${tolerance} px, a maxSpeed of ${maxSpeed} px a second, ${players} players at most`],
+    ['config.network', `a tolerance of ${tolerance} px, a maxSpeed of ${maxSpeed} px a second, ${players} players at most, predictOnClient ${predictOnClient}`],
   ];
   for (const { class: EntityClass, count, startIndex, components } of scene.registeredClasses) {
     const parts = components.map((c) => `${c.name}:${componentSchemaFingerprint(c).toString(36)}`);
     const sync = networkSyncFields(EntityClass).map(([c, fields]) => `${c.name}(${fields.map(sayField).join(',')})`);
-    const whose = networkPredictField(EntityClass);
-    if (whose !== null) sync.push(`predicted by ${whose.component.name}.${whose.name}`);
     out.push([EntityClass.name, `${count} from ${startIndex}; ${parts.join(' ')}; ${isNetworkSynced(EntityClass) ? `synced ${sync.join(' ')}` : 'not synced'}`]);
   }
   for (const { class: Resource, name, schema } of SharedResource.parseRows(scene.constructor.sharedResources)) {
@@ -170,7 +175,7 @@ export function fingerprintDifference(host, client) {
 
 // --- The client's ticks ---
 
-/** @type {Map<Function, Record<'tick' | 'tickAll' | 'owner', PropertyDescriptor | undefined>>} */
+/** @type {Map<Function, { tick?: PropertyDescriptor, tickAll?: PropertyDescriptor, owner?: PropertyDescriptor, predicted: boolean }>} */
 const hostTicks = new Map();
 
 function put(target, name, descriptor) {
@@ -178,24 +183,24 @@ function put(target, name, descriptor) {
   else delete target[name];
 }
 
+/** A class's PlayerInput, which says who drives each of its entities; null for a class without one. */
+export function playerInputOf(EntityClass) {
+  return GameObject._collectComponents(EntityClass).find((c) => c.name === 'PlayerInput') ?? null;
+}
+
 /**
- * A class's networkPredict, the field of one of its components that says which player drives each: { Miner: 'player' }.
- * @returns {{ component: any, name: string } | null}
+ * Whether the entities of a class run their tick() on the page of the player who drives them too, at once (netPredict.js): those
+ * with a PlayerInput, unless the scene says no (config.network.predictOnClient). Not with a RigidBody: a client has no physics, so
+ * what a body does comes from the host.
+ * @param {Function} EntityClass
+ * @param {{ predictOnClient?: boolean }} network the scene's config.network
  */
-export function networkPredictField(EntityClass) {
-  const predict = EntityClass.networkPredict;
-  if (!predict) return null;
-  const at = `${EntityClass.name}.networkPredict`;
-  const example = "the field that says which player drives each one: { Control: 'player' }";
-  if (typeof predict !== 'object' || Object.keys(predict).length !== 1) throw new TypeError(`${at}: ${example}`);
-  if (!isNetworkSynced(EntityClass)) throw new Error(`${at}: ${EntityClass.name} has no networkSync, so no other page knows of it`);
-  const components = GameObject._collectComponents(EntityClass);
-  const [[part, name]] = Object.entries(predict);
-  const component = components.find((c) => c.name === part);
-  if (!component) throw new Error(`${at}: ${EntityClass.name} has no component ${part}.${hint(part, components.map((c) => c.name))}`);
-  if (typeof name !== 'string' || !(name in (component.ARRAY_SCHEMA || {}))) throw new Error(`${at}: ${part} has no field ${name}.${hint(String(name), Object.keys(component.ARRAY_SCHEMA || {}))}`);
-  if (components.some((c) => c.name === 'RigidBody')) throw new Error(`${at}: ${EntityClass.name} has a RigidBody, and a client has no physics: what a body does is the host's to say`);
-  return { component, name };
+export function isPredicted(EntityClass, network) {
+  const bound = hostTicks.get(EntityClass);
+  if (bound !== undefined) return bound.predicted; // as it was before its tick was taken out
+  if (network.predictOnClient === false || !isNetworkSynced(EntityClass) || playerInputOf(EntityClass) === null) return false;
+  if (GameObject._collectComponents(EntityClass).some((c) => c.name === 'RigidBody')) return false;
+  return EntityClass.prototype.tick !== GameObject.prototype.tick || typeof EntityClass.tickAll === 'function';
 }
 
 /** On a client's logic0: whether entity i goes by itself there (netPredict.js Prediction.has). */
@@ -213,21 +218,30 @@ function tickOf(EntityClass, one, all, plain) {
 }
 
 /**
- * What a class ticks on a client: its clientTickAll or its clientTick, or nothing. With networkPredict the entities that this
- * page's player drives run the host's, with its controls and at once (netPredict.js), one by one, and the others that.
+ * What a class ticks on a client: its clientTickAll or its clientTick, or nothing. Of a class that isPredicted, the entities that
+ * this page's player drives run the host's, with its controls and at once (netPredict.js), one by one, and the others that.
  * @returns {{ tick: Function, tickAll: Function | undefined }}
  */
-function clientTicks(EntityClass, plain) {
+function clientTicks(EntityClass, plain, predicted) {
   const { tick, clientTick = plain } = EntityClass.prototype;
   const { tickAll, clientTickAll } = EntityClass;
-  if (networkPredictField(EntityClass) === null) {
+  if (!predicted) {
     return { tick: clientTick, tickAll: clientTick === plain ? clientTickAll : undefined };
   }
   const own = tickOf(EntityClass, tick, tickAll, plain);
   const theirs = tickOf(EntityClass, clientTick, clientTickAll, plain);
   return {
     tick(dtRatio, deltaTime, accumulatedTime, frameNumber) {
-      (driven.here(this.index) ? own : theirs).call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
+      if (!driven.here(this.index)) {
+        theirs.call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
+        return;
+      }
+      Network._predicting = true;
+      try {
+        own.call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
+      } finally {
+        Network._predicting = false;
+      }
     },
     tickAll: undefined,
   };
@@ -237,23 +251,25 @@ function clientTicks(EntityClass, plain) {
  * On a client, the synced classes of `classes` run their clientTick() or clientTickAll() in place of tick() and tickAll(), or
  * nothing: the host thinks for them. A scene change gives the classes their ticks back, on the page and in every worker kept for the next scene.
  * @param {Function[]} classes
- * @param {boolean} client
+ * @param {{ predictOnClient?: boolean } | null} network a client's config.network; null on the host and on a page alone
  */
-export function bindNetworkTicks(classes, client) {
+export function bindNetworkTicks(classes, network) {
   unbindNetworkTicks();
-  if (!client) return;
+  if (network === null) return;
   const plain = GameObject.prototype.tick;
   const synced = classes.filter((C) => C && isNetworkSynced(C));
   // Every class's own first: a subclass must not read its parent's as already bound.
-  const ticks = synced.map((C) => clientTicks(C, plain));
+  const predicted = synced.map((C) => isPredicted(C, network));
+  const ticks = synced.map((C, i) => clientTicks(C, plain, predicted[i]));
   synced.forEach((C, i) => {
     hostTicks.set(C, {
       tick: Object.getOwnPropertyDescriptor(C.prototype, 'tick'),
       tickAll: Object.getOwnPropertyDescriptor(C, 'tickAll'),
       owner: Object.getOwnPropertyDescriptor(C, 'forceProcessOnLogicWorker'),
+      predicted: predicted[i],
     });
     // Those this page drives tick on logic0, which moves them where the host says besides.
-    if (networkPredictField(C) !== null) Object.defineProperty(C, 'forceProcessOnLogicWorker', { value: 0, configurable: true, writable: true });
+    if (predicted[i]) Object.defineProperty(C, 'forceProcessOnLogicWorker', { value: 0, configurable: true, writable: true });
     Object.defineProperty(C.prototype, 'tick', { value: ticks[i].tick, configurable: true, writable: true });
     Object.defineProperty(C, 'tickAll', { value: ticks[i].tickAll, configurable: true, writable: true });
     GameObject.networkPuppets.add(C);

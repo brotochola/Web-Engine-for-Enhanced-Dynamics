@@ -2,10 +2,10 @@
 // aims, its button digs. ?mine= the cells of its width, ?kbps= the most the host sends each one.
 //
 // What the network asks of it: `networkSync` on the Digger (which fields go besides where it is) and on the Earth (which of its
-// arrays go), and a digger for each player who comes. What each one presses is on the host: Network.getPlayerInput(playerId).keyboard.
-// And `networkPredict`, so that one's own digger does not wait for the host: its tick runs on its player's page too.
+// arrays go), and a digger for each player who comes, with a PlayerInput: what that player presses. One's own digger does not wait for
+// the host: its tick runs on its player's page too.
 
-const { Scene, GameObject, SpriteRenderer, Component, SharedResource, Layer, Camera, Network, Transform, enums, params } = WEED;
+const { Scene, GameObject, SpriteRenderer, Component, PlayerInput, SharedResource, Layer, Camera, Network, Transform, enums, params } = WEED;
 
 const number = (name, fallback, least, most) => {
   const value = Number(params.get(name) ?? fallback);
@@ -52,18 +52,17 @@ export class Earth extends SharedResource {
 }
 
 export class Miner extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array, aim: Float32Array, digs: Uint8Array, dug: Float32Array };
+  static ARRAY_SCHEMA = { aim: Float32Array, digs: Uint8Array, dug: Float32Array };
 }
 
 export class Digger extends GameObject {
-  static components = [SpriteRenderer, Miner];
+  // PlayerInput: whose it is, and what that player presses. On that player's page it moves at once, and the host puts it right
+  // where it was wrong.
+  static components = [SpriteRenderer, PlayerInput, Miner];
   // Where it is goes by itself. Its aim turns all the time, so there it turns smoothly between one send and the next.
   static networkSync = { Miner: { aim: { smooth: 'angle' }, digs: true, dug: true } };
-  // The field that says whose each digger is: that page moves it at once, and the host puts it right where it was wrong.
-  static networkPredict = { Miner: 'player' };
 
   onSpawned({ playerId }) {
-    this.miner.player = playerId;
     this.miner.aim = 0;
     this.miner.digs = 0;
     this.miner.dug = 0;
@@ -78,7 +77,7 @@ export class Digger extends GameObject {
 
   /** On the host, for every one, each with its own player's keys and mouse; and on each player's page, for their own. */
   tick(dtRatio) {
-    const { keyboard, mouse } = Network.getPlayerInput(this.miner.player);
+    const { keyboard, mouse } = this.playerInput;
     const ms = dtRatio * 16.67;
     let dx = (keyboard.d || keyboard.arrowright ? 1 : 0) - (keyboard.a || keyboard.arrowleft ? 1 : 0);
     let dy = (keyboard.s || keyboard.arrowdown ? 1 : 0) - (keyboard.w || keyboard.arrowup ? 1 : 0);

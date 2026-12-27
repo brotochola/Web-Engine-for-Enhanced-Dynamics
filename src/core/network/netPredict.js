@@ -1,5 +1,5 @@
-// netPredict.js: on a client, the entities its own player drives (`static networkPredict = { Miner: 'player' }`: the field that
-// says whose each is). Everything else is drawn as it was on the host a moment ago; these run their tick() here, at once, with
+// netPredict.js: on a client, the entities its own player drives (their PlayerInput says whose each is; netSync.js isPredicted).
+// Everything else is drawn as it was on the host a moment ago; these run their tick() here, at once, with
 // this page's controls. The host says where each one was, and after which change of the controls and how long into it; what is
 // compared is where this one was then, not where it is now. What differs is what happened on the host alone (somebody pushed
 // it, a wall that was not here yet) and is taken off over a few frames. Nothing is run again, so any tick will do.
@@ -71,8 +71,8 @@ export class Prediction {
   /**
    * @param {{ classes: { first: number, end: number, whose: any }[], strips: import('./netFields.js').Strip[],
    *   seats: import('./networkPlayers.js').Seats, me: number, transform: any, kernel: import('./netStateKernel.js').ClientKernel,
-   *   state: Uint8Array, snap: number }} options classes: the places of each one with networkPredict, and its field that says
-   *   whose; state: the kernel's, by which it moves a unit
+   *   state: Uint8Array, snap: number }} options classes: the places of each one that isPredicted, and its
+   *   playerIds; state: the kernel's, by which it moves a unit
    */
   constructor({ classes, strips, seats, me, transform, kernel, state, snap }) {
     this.classes = classes;
@@ -115,7 +115,7 @@ export class Prediction {
       for (let i = first; i < end; i++) {
         if (active[i] !== 1 || whose[i] !== this.me || this.own.has(i)) continue;
         if (this.own.size < MOST_OWN) this._take(i);
-        else warnOnce('Network', 'networkPredict-most', `networkPredict: a player drives over ${MOST_OWN} entities. The rest go as the host says, a moment later: it is for the few that answer to one's keys`);
+        else warnOnce('Network', 'predict-most', `player ${this.me} drives over ${MOST_OWN} entities (PlayerInput). The rest go as the host says, a moment later: a PlayerInput is for the few that answer to one's keys, and an army takes its orders from messages (Network.sendToHost)`);
       }
     }
     const part = Number.isNaN(this._last) ? 0 : 1 - 0.5 ** ((local - this._last) / HALF_MS);
@@ -140,7 +140,8 @@ export class Prediction {
   _take(i) {
     const fields = [];
     this.strips.forEach((strip, s) => {
-      if (strip.component !== null && strip.stride === 1 && i >= strip.first && i < strip.end) fields.push(s);
+      // Who drives it is the host's to say, whatever this page's tick thinks.
+      if (strip.component !== null && strip.stride === 1 && i >= strip.first && i < strip.end && strip.component.name !== 'PlayerInput') fields.push(s);
     });
     this.own.set(i, new Own(i, fields));
     this.taken(i);
