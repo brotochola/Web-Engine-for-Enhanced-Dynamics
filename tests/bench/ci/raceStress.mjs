@@ -41,7 +41,8 @@ import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '
 import { bindImpactRing, createImpactRing, drainImpacts, IMPACT_FLOATS, publishImpacts } from '../../../src/util/impactRing.js';
 import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
   markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
-import { listLive, wordsOf } from '../../../src/util/liveList.js';
+import { LivingList, LivingSource, newLivingFrame } from '../../../src/core/livingList.js';
+import { listLive } from '../../../src/util/liveList.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
 import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
@@ -592,9 +593,18 @@ export const CASES = {
       return { reads: accepted, accepted, bad };
     },
   },
-  // E-726: a logic worker lists who lives (LogicWorker._listOwnEntities) while another one's spawns end (_entityBorn).
-  bornList: bornListCase('engine', (i) => GameObject._entityBorn({ entityType: 0 }, i), memoryFence),
-  bornListPlain: bornListCase('control', (i) => { GameObject._liveOwner[i] = GameObject._logicOwner[i] + 1; }, () => {}),
+  // E-726: a logic worker lists who lives (LivingList) while another one's spawns end (GameObject._entityBorn); and with
+  // a plain store of the byte and no fence after the scan.
+  bornList: bornListCase('engine', (i) => GameObject._entityBorn({ entityType: 0 }, i), (list) => {
+    newLivingFrame();
+    return list.look().ids;
+  }),
+  bornListPlain: bornListCase('control', (i) => { GameObject._liveOwner[i] = GameObject._logicOwner[i] + 1; }, (list) => {
+    const { bytes, words, value } = list.source;
+    const ids = list.reserve();
+    ids[0] = listLive(bytes, words, value, 0, BORN, ids, 0);
+    return ids;
+  }),
   listUpdateRing: {
     kind: 'engine',
     writers: 1,
@@ -699,12 +709,13 @@ export const CASES = {
 const IMPACT_VALUES = 0xfffff;
 
 /**
- * E-726: births on one thread, `born(i)` the end of each, and another that lists who lives, then `settle()`, and reads the
- * fields of everyone it listed. Round r writes r in every field of an entity and then ends its birth with a byte of the
- * round's own (its owner's index moves with r), so the reader knows whom it is after and nobody has to die between two
- * rounds. A field under r in an entity listed for r is one of the life before; one over it, of a round begun since.
+ * E-726: births on one thread, `born(i)` the end of each, and another that lists who lives (`look(list)`: the ids after
+ * their count) and reads the fields of everyone it listed. Round r writes r in every field of an entity and then ends its
+ * birth with a byte of the round's own (its owner's index moves with r), so the reader knows whom it is after and nobody
+ * has to die between two rounds. A field under r in an entity listed for r is one of the life before; one over it, of a
+ * round begun since.
  */
-function bornListCase(kind, born, settle) {
+function bornListCase(kind, born, look) {
   const OWNERS = 200;
   return {
     kind,
@@ -734,11 +745,11 @@ function bornListCase(kind, born, settle) {
       });
     },
     read(shared, until) {
-      const live = new Uint8Array(shared.live);
-      const words = wordsOf(live);
       const fields = new Int32Array(shared.fields);
       const round = new Int32Array(shared.round);
-      const ids = new Uint16Array(1 + BORN);
+      const source = new LivingSource(new Uint8Array(shared.live), 0);
+      const list = new LivingList([{ entityType: 0, startIndex: 0, poolSize: BORN }], source);
+      GameObject.typeListVersions = null; // made at every look
       let reads = 0;
       let accepted = 0;
       let bad = 0;
@@ -746,8 +757,9 @@ function bornListCase(kind, born, settle) {
         for (let turn = 0; turn < 256; turn++) {
           reads++;
           const r = Atomics.load(round, 0);
-          const n = listLive(live, words, 1 + (r % OWNERS), 0, BORN, ids);
-          settle();
+          source.value = 1 + (r % OWNERS);
+          const ids = look(list);
+          const n = ids[0];
           accepted += n;
           // The last ones first, and of each the field written last: the latest stores.
           for (let k = n; k > 0; k--) {

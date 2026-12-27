@@ -61,7 +61,7 @@ export async function run({ pool = 100000, workers = 1, holes = 200, churn = 40,
         bytes[dead] = 0;
       }
       let t = performance.now();
-      const n = listLive(bytes, words, 1, 0, pool, ids);
+      const n = listLive(bytes, words, 1, 0, pool, ids, 0);
       spent[name] += performance.now() - t;
       t = performance.now();
       const plain = plainList(bytes, 1, 0, pool, plainIds);

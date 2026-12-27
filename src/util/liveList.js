@@ -1,6 +1,7 @@
 /**
- * The ids of a pool whose byte in a column says one value, going up: how a logic worker lists the entities it runs
- * (LogicWorker._listOwnEntities), from Transform.active (value 1) with one worker, from GameObject._liveOwner with more.
+ * The ids of a stretch of slots whose byte in a column says one value, going up: how a thread lists who is alive
+ * (core/livingList.js), from Transform.active (value 1), or, a logic worker among several, its own, from
+ * GameObject._liveOwner.
  *
  * Four bytes a step. A pool is mostly long stretches of slots that are all listed or all not (it hands out its slots from
  * the last one down), and each such word is one test; a mixed one is written without a branch a slot, since whether a slot
@@ -51,23 +52,23 @@ function listBytes(bytes, value, from, to, ids, n) {
 }
 
 /**
- * The slots in [from, to) whose byte in `bytes` is `value`, into `ids`: how many in its entry 0, then the ids.
+ * The slots in [from, to) whose byte in `bytes` is `value`, into `ids` after the `n` it has. Its entry 0 is the caller's,
+ * for how many.
  * @param {Uint8Array} bytes
  * @param {Int32Array} words the same memory, four slots a word (wordsOf)
  * @param {number} value
  * @param {number} from
  * @param {number} to
- * @param {Uint16Array|Uint32Array} ids room for 1 + (to - from)
- * @returns {number} how many
+ * @param {Uint16Array|Uint32Array} ids room for 1 + n + (to - from)
+ * @param {number} n
+ * @returns {number} how many `ids` has now
  */
-export function listLive(bytes, words, value, from, to, ids) {
+export function listLive(bytes, words, value, from, to, ids, n) {
   const firstWord = Math.min((from + 3) >> 2, to >> 2);
   const lastWord = to >> 2;
-  let n = listBytes(bytes, value, from, Math.min(firstWord << 2, to), ids, 0);
-  n = listWords(words, value, firstWord, lastWord, ids, n);
-  n = listBytes(bytes, value, Math.max(lastWord << 2, from), to, ids, n);
-  ids[0] = n;
-  return n;
+  const before = listBytes(bytes, value, from, Math.min(firstWord << 2, to), ids, n);
+  const whole = listWords(words, value, firstWord, lastWord, ids, before);
+  return listBytes(bytes, value, Math.max(lastWord << 2, from), to, ids, whole);
 }
 
 /** A byte column four slots a word. A column starts on a cache line (nextColumnByte), so on a word. */

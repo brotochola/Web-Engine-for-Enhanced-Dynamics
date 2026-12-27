@@ -950,6 +950,12 @@ export class GameObject {
   // Neighbor data (from spatial worker)
   static neighborData = null;
 
+  /**
+   * This thread's list of the class's living entities (livingList.js), set on each class of the scene.
+   * @type {import('./livingList.js').LivingList|null}
+   */
+  static _living = null;
+
   // Active entity list, maintained incrementally on spawn/despawn (logic0 owns list updates)
   // Layout: [count, entityIdx0, entityIdx1, ...]
   static activeEntitiesData = null;

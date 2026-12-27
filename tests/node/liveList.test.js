@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 
 import { listLive, wordsOf } from '../../src/util/liveList.js';
 
-// E-726: a logic worker's list of its own entities (src/util/liveList.js), four slots a step, against its definition: the
-// ids of a pool whose byte has the worker's value, going up, their count before them, and nothing written past its room.
+// E-726: the scan that lists who is alive (src/util/liveList.js), four slots a step, against its definition: the ids of a
+// stretch of slots whose byte has the value, going up, after those the list has, and nothing written past its room.
 
 function numbers(seed) {
   let s = seed;
@@ -38,12 +38,13 @@ for (const Ids of [Uint16Array, Uint32Array]) {
       const to = from + Math.floor(rng() * (n - from + 1));
       const want = [];
       for (let i = from; i < to; i++) if (bytes[i] === value) want.push(i);
-      const memory = new Ids(1 + (to - from) + 2).fill(NOTHING);
-      const ids = memory.subarray(0, 1 + (to - from));
-      const count = listLive(bytes, wordsOf(bytes), value, from, to, ids);
-      assert.equal(count, want.length);
-      assert.equal(ids[0], want.length);
-      assert.deepEqual([...ids.subarray(1, 1 + count)], want, `${from}..${to} of ${n}, value ${value}`);
+      const had = round % 3;
+      const memory = new Ids(1 + had + (to - from) + 2).fill(NOTHING);
+      const ids = memory.subarray(0, 1 + had + (to - from));
+      const count = listLive(bytes, wordsOf(bytes), value, from, to, ids, had);
+      assert.equal(count, had + want.length);
+      assert.deepEqual([...ids.subarray(0, 1 + had)], new Array(1 + had).fill(NOTHING), 'what it had, as it was');
+      assert.deepEqual([...ids.subarray(1 + had, 1 + count)], want, `${from}..${to} of ${n}, value ${value}`);
       assert.deepEqual([...memory.subarray(ids.length)], [NOTHING, NOTHING], 'nothing past its room');
     }
   });
@@ -53,11 +54,10 @@ test('a pool all alive, one empty, one with a free slot every so often', () => {
   const n = 4099;
   const bytes = new Uint8Array(new SharedArrayBuffer((n + 3) & ~3), 0, n).fill(1);
   const ids = new Uint32Array(1 + n);
-  assert.equal(listLive(bytes, wordsOf(bytes), 1, 0, n, ids), n);
+  assert.equal(listLive(bytes, wordsOf(bytes), 1, 0, n, ids, 0), n);
   assert.ok(ids.subarray(1).every((id, k) => id === k));
   for (let i = 0; i < n; i += 97) bytes[i] = 0;
-  assert.equal(listLive(bytes, wordsOf(bytes), 1, 3, n, ids), n - 3 - Math.floor((n - 1) / 97));
+  assert.equal(listLive(bytes, wordsOf(bytes), 1, 3, n, ids, 0), n - 3 - Math.floor((n - 1) / 97));
   bytes.fill(0);
-  assert.equal(listLive(bytes, wordsOf(bytes), 1, 0, n, ids), 0);
-  assert.equal(ids[0], 0);
+  assert.equal(listLive(bytes, wordsOf(bytes), 1, 0, n, ids, 0), 0);
 });

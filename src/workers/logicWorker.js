@@ -79,8 +79,7 @@ import {
   fillTickBucket,
 } from '../util/logicOwner.js';
 
-import { listLive, wordsOf } from '../util/liveList.js';
-import { memoryFence } from '../util/memoryFence.js';
+import { LivingList, LivingSource, bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
@@ -591,15 +590,12 @@ class LogicWorker extends AbstractWorker {
     // E-528: the types without tick() that list CameraInOutListener; their screen hooks run after the ticks
     // (_runScreenTypes), a tickAll type's too.
     this.screenTypes = [];
-    // E-726: the types those loops walk, each with this worker's list of its entities, { ids: [count, id, id, ...],
-    // entityType, from, to } (_listOwnEntities), and by type the version (GameObject.typeListVersions) it was made at.
+    // E-726: this worker's lists of its living entities, one a type (_listOwnEntities). @type {LivingList[]}
     this._ownLists = [];
-    this._listVersions = new Int32Array(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT);
     this._typesMoved = new Uint8Array(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT); // GameObject._typesMoved in a frame
-    // The column that says who is alive here, also four slots a word, and its value for this worker's entities:
-    // Transform.active and 1 with one logic worker, GameObject._liveOwner and the worker's index + 1 with more.
+    // The column that says who is alive here, and its value for this worker's entities: Transform.active and 1 with one
+    // logic worker, GameObject._liveOwner and the worker's index + 1 with more.
     this._alive = new Uint8Array(0);
-    this._aliveWords = new Int32Array(0);
     this._mine = 1;
 
     // ========================================
@@ -874,7 +870,11 @@ class LogicWorker extends AbstractWorker {
     this.animEndListenerByType = new Uint8Array(numTypes);
     this.markActiveTypes = [];
     this._ownLists = [];
-    this._listVersions.fill(-1);
+    // E-726: with one logic worker its lists are the ones getAllActive() and the queries give, so it has every type's;
+    // among several, those of the types its loops walk, of its own entities.
+    const alone = GameObject._liveOwner === null;
+    bindLivingLists(this.registeredClasses, alone);
+    const ownSource = alone ? null : new LivingSource(GameObject._liveOwner, this.workerIndex + 1);
     this._entityClassByType = [];
     clearStaticHookTables(this.staticHooks);
     // DX-TWEENEND: the types whose tweens tell their end (this worker's Tween.tick finds ends of any entity's tweens).
@@ -893,6 +893,7 @@ class LogicWorker extends AbstractWorker {
         EntityClass.entityType = entityType; // Auto-assigned entity type ID
         this._entityClassByType[entityType] = EntityClass;
         GameObject.classByType[entityType] = EntityClass;
+        EntityClass._living = livingOf(entityType);
         noteEntityType(entityType, EntityClass);
         resolveStaticHooks(this.staticHooks, EntityClass, entityType, GameObject);
         this.gotShotMethodByType[entityType] = definesMethodBelow(EntityClass, GameObject, 'onGotShot') ? 1 : 0;
@@ -906,9 +907,10 @@ class LogicWorker extends AbstractWorker {
           EntityClass.entityIndices[j] = startIndex + j;
         }
 
-        // E-726: this worker's list of the type's entities, one for all its loops, made if there is any.
-        let ownIds = null;
-        const listed = () => (ownIds ??= this._ownListOf(entityType, startIndex, poolSize));
+        // This worker's list of the type's entities, one for all its loops.
+        let living = null;
+        const listed = () => (living ??= this._ownListOf(classInfo, ownSource));
+        if (alone) listed();
 
         GameObject._assignComponentClassMap(EntityClass);
         const components = GameObject._collectComponents(EntityClass);
@@ -969,18 +971,18 @@ class LogicWorker extends AbstractWorker {
           // decimated: as directionalEntry's (its entities' ends are found on their tick frames). WS-4: scanSkip and
           // scanWait, the end scan's back-off (_scanEnds), as directionalEntry's.
           if (hasSprite && poolSize > 0) {
-            animEndEntry = { activeList: listed(), entityType, decimated: null, adobe: false, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
+            animEndEntry = { activeList: listed().ids, entityType, decimated: null, adobe: false, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(animEndEntry);
           }
           if (hasAdobe && poolSize > 0) {
-            adobeEndEntry = { activeList: listed(), entityType, decimated: null, adobe: true, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
+            adobeEndEntry = { activeList: listed().ids, entityType, decimated: null, adobe: true, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(adobeEndEntry);
           }
         }
         // DX-GPUANIM phase 5: a .lpc character's ends and its steps' events, in one entry.
         const listensEvents = definesHook(EntityClass, GameObject, 'onAnimationEvent');
         if (hasLpc && poolSize > 0 && (listensEnd || listensEvents)) {
-          lpcEntry = { activeList: listed(), entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents, scanSkip: 0, scanWait: 1 };
+          lpcEntry = { activeList: listed().ids, entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents, scanSkip: 0, scanWait: 1 };
           this.animEndTypes.push(lpcEntry);
         }
         if (EntityClass.reportMarkActive) {
@@ -1025,7 +1027,7 @@ class LogicWorker extends AbstractWorker {
           const needsScreenCallbacks = hasCameraListener && needsTick;
           if (hasCameraListener && !needsTick) {
             // WS-5: the scan's back-off (_scanScreenList): chunks left to look at without the kernel, and the next wait.
-            this.screenTypes.push({ activeList: listed(), entityType, countsVisits: !hasTickAll, scanSkip: 0, scanWait: 1 });
+            this.screenTypes.push({ activeList: listed().ids, entityType, countsVisits: !hasTickAll, scanSkip: 0, scanWait: 1 });
           }
           if (hasTickAll && !needsTick) {
             const rawInterval = EntityClass.tickInterval;
@@ -1036,7 +1038,8 @@ class LogicWorker extends AbstractWorker {
               this.tickAllBucketTypes.push({
                 EntityClass,
                 ticker,
-                activeList: listed(),
+                living: listed(),
+                activeList: listed().ids,
                 tickInterval,
                 startIndex,
                 entityType,
@@ -1045,20 +1048,19 @@ class LogicWorker extends AbstractWorker {
                 _bucketCounts: new Int32Array(0),
                 _bucketInterval: 0,
                 _bucketCap: 0,
-                _bucketStampCount: -1,
-                _bucketStampVer: -1,
+                _bucketsOf: -1,
                 _bucketStale: new Uint8Array(0),
               });
             } else {
               this.tickAllTypes.push({
                 EntityClass,
                 ticker,
-                activeList: listed(),
+                activeList: listed().ids,
                 startIndex,
                 entityType,
                 hasRigidBody,
                 // E-218: the list from its first id.
-                view: listed().subarray(1),
+                view: listed().ids.subarray(1),
               });
             }
           } else if (!needsTick) {
@@ -1070,10 +1072,11 @@ class LogicWorker extends AbstractWorker {
             if (tickInterval > 1 && GameObject.nextTick) {
               // E-349: the bucket fields _tickIntervalBucket and _freshTickBucket keep are declared here, so the
               // literal keeps one map; added on the first frame, they gave it a second and the bucket loop compiled
-              // twice. A stamp count of -1 makes the first frame rebuild; an interval of 0 makes it allocate.
+              // twice. _bucketsOf -1 makes the first frame rebuild; an interval of 0 makes it allocate.
               const decimated = {
                 EntityClass,
-                activeList: listed(),
+                living: listed(),
+                activeList: listed().ids,
                 tickInterval,
                 startIndex,
                 entityType,
@@ -1085,8 +1088,7 @@ class LogicWorker extends AbstractWorker {
                 _bucketCounts: new Int32Array(0),
                 _bucketInterval: 0,
                 _bucketCap: 0,
-                _bucketStampCount: -1,
-                _bucketStampVer: -1,
+                _bucketsOf: -1,
                 _bucketStale: new Uint8Array(0),
               };
               this.decimatedTypes.push(decimated);
@@ -1097,7 +1099,7 @@ class LogicWorker extends AbstractWorker {
             } else {
               this.nonDecimatedTypes.push({
                 EntityClass,
-                activeList: listed(),
+                activeList: listed().ids,
                 startIndex,
                 entityType,
                 needsScreenCallbacks,
@@ -1118,10 +1120,11 @@ class LogicWorker extends AbstractWorker {
   }
 
   /** E-726: this worker's list of a type's entities, empty until the next frame lists them (_listOwnEntities). */
-  _ownListOf(entityType, startIndex, poolSize) {
-    const ids = new (EntityIdArray())(1 + poolSize);
-    this._ownLists.push({ ids, entityType, from: startIndex, to: startIndex + poolSize });
-    return ids;
+  _ownListOf(classInfo, source) {
+    const own = source === null ? livingOf(classInfo.entityType) : new LivingList([classInfo], source);
+    own.reserve();
+    this._ownLists.push(own);
+    return own;
   }
 
   // ========================================
@@ -1846,35 +1849,20 @@ class LogicWorker extends AbstractWorker {
     Mouse.snapshotPreviousFrame();
   }
 
+  /** Its lists are those of the last frame until _listOwnEntities, after the frame's spawn commands. */
+  _beginLivingFrame() {}
+
   /**
-   * E-726: this worker's lists for the frame that begins, one a type its loops walk: the type's entities that are alive
-   * and its own, going up. A type's is made again when one of its entities was born or died, on any thread, since it was
-   * made (GameObject.typeListVersions, read first: what changes meanwhile moves it again, for the next frame). It is no
-   * other thread's to write, and no loop of the frame sees it change: who is born from here on ticks from the next one.
+   * E-726: this worker's lists for the frame that begins (livingList.js), one a type: the entities that are alive and its
+   * own, going up. No loop of the frame sees one change: who is born from here on ticks from the next frame.
    */
   _listOwnEntities() {
+    newLivingFrame();
     const liveOwner = GameObject._liveOwner;
-    const alive = liveOwner !== null ? liveOwner : Transform.active;
-    if (alive !== this._alive) {
-      this._alive = alive;
-      this._aliveWords = wordsOf(alive);
-    }
-    const mine = this._mine = liveOwner !== null ? this.workerIndex + 1 : 1;
-    const versions = GameObject.typeListVersions;
-    const listed = this._listVersions;
+    this._alive = liveOwner !== null ? liveOwner : Transform.active;
+    this._mine = liveOwner !== null ? this.workerIndex + 1 : 1;
     const lists = this._ownLists;
-    let made = 0;
-    for (let t = 0; t < lists.length; t++) {
-      const { ids, entityType, from, to } = lists[t];
-      const version = versions !== null ? Atomics.load(versions, entityType) : listed[entityType] + 1;
-      if (version === listed[entityType]) continue;
-      listed[entityType] = version;
-      listLive(alive, this._aliveWords, mine, from, to, ids);
-      made++;
-    }
-    // Another worker may have ended a spawn while this one looked: its byte was seen, so what the spawn wrote before it
-    // is seen from here on too (GameObject._entityBorn).
-    if (made !== 0 && liveOwner !== null) memoryFence();
+    for (let t = 0; t < lists.length; t++) lists[t].look();
   }
 
   /**
@@ -2175,10 +2163,9 @@ class LogicWorker extends AbstractWorker {
    * walk that builds them all (TICK_BUCKET_SEARCH): on a long interval in a pool that is not nearly empty.
    */
   _freshTickBucket(typeInfo, activeList, count, interval, phase) {
-    const ver = this._listVersions[typeInfo.entityType];
-    if (typeInfo._bucketStampCount !== count || typeInfo._bucketStampVer !== ver) {
-      typeInfo._bucketStampCount = count;
-      typeInfo._bucketStampVer = ver;
+    const { made } = typeInfo.living;
+    if (typeInfo._bucketsOf !== made) {
+      typeInfo._bucketsOf = made;
       this._staleTickBuckets(typeInfo, activeList, interval);
     }
     if (typeInfo._bucketStale[phase] === 0) return;

@@ -59,6 +59,7 @@ import { ChainPoints } from '../core/chainPoints.js';
 import { SoundManager } from '../core/soundManager.js';
 import { QuerySystem } from '../core/querySystem.js';
 import { Query } from '../core/query.js';
+import { bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
 import { Box2d } from '../core/box2d.js';
 import { Decal } from '../core/decal.js';
 import { bindSpawnCommandRing } from '../util/spawnCommandRing.js';
@@ -466,6 +467,7 @@ export class AbstractWorker {
    */
   _runFrame(resuming = false) {
     this.frameNumber++;
+    this._beginLivingFrame();
     // Two clock reads a frame, its start and its end (N-158: each performance.now() returns a new heap number, and the
     // frame read it five times). updateFrameTiming reads the start and leaves it in lastFrameTime; the idle gap, the
     // frame clock's stamp and STEP_MS all start from it.
@@ -511,6 +513,11 @@ export class AbstractWorker {
 
     // Reset per-frame diagnostics after subclasses publish them.
     this.messageTimeThisFrame = 0;
+  }
+
+  /** Who is alive, asked in this frame, is looked at again (livingList.js). A logic worker does it later in its frame. */
+  _beginLivingFrame() {
+    newLivingFrame();
   }
 
   /**
@@ -1037,6 +1044,12 @@ export class AbstractWorker {
       this._weedPoseBound = true;
     } else {
       this._weedPoseBound = false;
+    }
+
+    // Who is alive, as this thread lists it (livingList.js): each class's own list, for getAllActive(), and the queries'.
+    bindLivingLists(this.registeredClasses);
+    for (const { name, entityType } of this.registeredClasses) {
+      if (self[name]) self[name]._living = livingOf(entityType);
     }
 
     // Attach per-type active list views to EntityClasses

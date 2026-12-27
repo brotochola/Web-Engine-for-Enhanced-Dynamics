@@ -65,7 +65,7 @@ export async function run({ frames = 600, rounds = 5 } = {}) {
       gameObjects[start + k] = new C();
       activeList[1 + k] = start + k;
     }
-    infos.push({ info: { entityType: t, hasRigidBody: true }, activeList, interval, C });
+    infos.push({ info: { living: { made: 0 }, entityType: t, hasRigidBody: true }, activeList, interval, C });
   }
   const reset = () => {
     for (let i = 0; i < total; i++) gameObjects[i].n = 0;

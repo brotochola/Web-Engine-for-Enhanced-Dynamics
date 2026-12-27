@@ -24,6 +24,7 @@ export function resetEngineModules(entityClasses, componentClasses, rng) {
     EntityClass.freeList = null;
     EntityClass.freeListTop = null;
     EntityClass._activeList = null;
+    EntityClass._living = null;
     EntityClass.entityIndices = null;
     EntityClass.startIndex = undefined;
     EntityClass.endIndex = undefined;
