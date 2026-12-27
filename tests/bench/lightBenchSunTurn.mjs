@@ -26,6 +26,7 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng } from '../helpers/visualPngCompare.mjs';
 import { ensureOverlayWorktree, ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -50,7 +51,7 @@ function parseCli(argv) {
     else if (arg === '--query') opts.query.push(next());
     else if (arg === '--settle-ms') opts.settleMs = Number(next());
     else if (arg === '--fine-map') opts.fineMap = true;
-    else throw new Error(`lightBenchSunTurn: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   if (!opts.out) throw new Error('lightBenchSunTurn: --out <dir> is required');
   if (!(opts.step > 0) || !(opts.to >= opts.from)) throw new Error('lightBenchSunTurn: --from, --to and --step make no steps');

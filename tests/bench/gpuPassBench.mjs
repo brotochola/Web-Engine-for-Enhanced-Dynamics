@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -111,10 +112,7 @@ function parseCli(argv) {
     else if (a === '--headless') opts.headless = true;
     else if (a === '--channel') opts.channel = next();
     else if (a === '--output') opts.output = next();
-    else if (a === '--help' || a === '-h') {
-      console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0]);
-      process.exit(0);
-    } else throw new Error(`gpuPassBench: unknown argument ${a}`);
+    else refuseOption(a);
   }
   if (!['webgl', 'webgpu', 'both'].includes(opts.backend)) throw new Error('gpuPassBench: --backend webgl|webgpu|both');
   if (!opts.passes && !SUITES[opts.suite]) throw new Error(`gpuPassBench: no suite ${opts.suite} (${Object.keys(SUITES).join(', ')})`);

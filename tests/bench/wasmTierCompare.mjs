@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const benchDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(benchDir, '../..');
@@ -31,7 +32,7 @@ function parseCli(argv) {
     else if (a === '--threshold') opts.threshold = Number(argv[++i]);
     else if (a === '--output') opts.output = argv[++i];
     else if (a === '--timeout-min') opts.timeoutMs = Number(argv[++i]) * 60 * 1000;
-    else if (a.startsWith('--')) throw new Error(`wasmTierCompare: unknown argument ${a}`);
+    else if (a.startsWith('--')) refuseOption(a);
     else opts.filters.push(a);
   }
   return opts;

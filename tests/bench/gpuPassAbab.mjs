@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 function parseCli(argv) {
   const opts = { vs: null, hypRev: 'HEAD', passes: null, query: [], backend: 'both', pairs: 4, samples: 12, targetMs: 25, channel: 'chrome', output: null };
@@ -34,7 +35,7 @@ function parseCli(argv) {
     else if (a === '--target-ms') opts.targetMs = Number(next());
     else if (a === '--channel') opts.channel = next();
     else if (a === '--output') opts.output = next();
-    else throw new Error(`gpuPassAbab: unknown argument ${a}`);
+    else refuseOption(a);
   }
   if (!opts.vs || !opts.passes) throw new Error('gpuPassAbab: --vs and --passes are required');
   if (!(opts.pairs >= 1)) throw new Error('gpuPassAbab: --pairs is a whole number from 1');

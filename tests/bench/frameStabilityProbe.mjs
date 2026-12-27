@@ -19,6 +19,7 @@ import { chromium } from './benchChromium.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const argv = process.argv.slice(2);
@@ -32,7 +33,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--channel') opts.channel = argv[++i];
   else if (a === '--frames') opts.frames = Number(argv[++i]);
   else if (a === '--loads') opts.loads = Number(argv[++i]);
-  else throw new Error(`frameStabilityProbe: unknown argument ${a}`);
+  else refuseOption(a);
 }
 if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v] [--frames n] [--loads n]');
 

@@ -38,7 +38,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { isCli } from './microbenchHelpers.mjs';
+import { isCli, refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SAMPLE_RATE = 48000;
@@ -445,7 +445,7 @@ function parseArgs(argv) {
     else if (a === '--out') o.out = v();
     else if (a === '--match-rms') o.matchRms = +v();
     else if (a === '--json') o.json = true;
-    else throw new Error(`unknown option ${a}`);
+    else refuseOption(a);
   }
   return o;
 }
