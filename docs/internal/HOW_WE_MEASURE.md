@@ -853,6 +853,10 @@ node tests/bench/runFramePhase.mjs --query "crowd=2.5&light3d=1&hour=22"
 MSYS_NO_PATHCONV=1 node tests/bench/soak.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene   --query "light3d=1&hour=22" --resizes 60 --switches 12 --snapshots <dir> --output <file>
 node tests/bench/heapSnapshotDiff.mjs <dir>/reload-start.heapsnapshot <dir>/reload-end.heapsnapshot [--retainers "<class>"]
 
+# One tick a frame for every living entity of a type that is born and dies, with 1, 2 and 3 logic workers (a count, not
+# a time: exit 1 when an entity has another count than its worker's frames)
+node tests/bench/tickOnceCheck.mjs [--logic 1,2,3] [--mode tickAll|tick|both]
+
 # Engine-wide: this PC, then two revisions on GitHub's machines
 pnpm bench:scoreboard --vs <rev>
 npm run measure:all -- --a v0.15.0 --b HEAD
