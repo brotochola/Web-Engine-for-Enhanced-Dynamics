@@ -249,7 +249,7 @@ function heapPass(file, dir, opts) {
   const run = spawn([
     bench('heapSampleWorkers.mjs'), '--scene', file, '--scene-export', sceneExport(file), '--workers', 'Worker,box2d',
     '--warmup-ms', String(opts.warmupMs), '--sample-ms', String(opts.durationMs), '--output', path.join(dir, 'heap.json'),
-    ...(opts.channel ? ['--channel', opts.channel] : []), ...sceneArgs(name, opts),
+    ...(opts.channel ? ['--channel', opts.channel] : []), ...(opts.headless ? ['--no-draw'] : []), ...sceneArgs(name, opts),
   ], opts);
   fs.writeFileSync(path.join(dir, 'run.log'), `${run.stdout || ''}\n${run.stderr || ''}`);
   return run.status === 0 && fs.existsSync(path.join(dir, 'heap.json')) ? '' : failed(run);
