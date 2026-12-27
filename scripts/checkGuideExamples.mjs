@@ -36,6 +36,7 @@ const IGNORED = {
 const GAME_OWN = new Set([
   'health', 'coinsLeft', 'level', 'score', 'spin', 'fade', 'vz', 'flag', 'version',
   'collect', 'bounce', 'flee', 'applyDamage', 'buildLevel', 'spawnLevel', 'startQuest', 'pauseExpensiveAI',
+  'control', 'gold', 'left', 'show',
 ]);
 
 /** A fragment's `this` is a GameObject's or a Scene's; a member must exist on one of them. */
