@@ -18,7 +18,7 @@ import { Building } from './base.js';
 import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { CROWD, GORE, GUNS, WORK } from './tuning.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
+import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen, mend } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
 import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
@@ -246,13 +246,13 @@ class Soldier extends GameObject {
         continue;
       }
       if (alive[i] !== 1) continue;
+      if (health[i] <= 0) {
+        die(i, kickX[i], kickY[i]);
+        continue;
+      }
       if (flashMs[i] > 0) {
         const kx = kickX[i];
         const ky = kickY[i];
-        if (health[i] <= 0) {
-          die(i, kx, ky);
-          continue;
-        }
         if (kx !== 0 || ky !== 0) {
           vx[i] += kx * 0.8;
           vy[i] += ky * 0.8;
@@ -408,7 +408,7 @@ function think(i, ms) {
     board(i, x, y);
     return;
   }
-  if (Unit.rank[i] === 2 && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + ms * 0.0025);
+  if (Unit.rank[i] === 2) mend(i, ms * 0.0025);
   const { mends, weapon } = SOLDIERS[kind];
   if (mends && order !== ORDER.MOVE && tend(i, x, y, side, order, mends)) return;
   let target = Unit.target[i];
@@ -650,7 +650,7 @@ function tend(i, x, y, side, order, mends) {
 
 /** Gives `j` some of its health back. */
 function cure(j, amount, what) {
-  Unit.health[j] = Math.min(Unit.full[j], Unit.health[j] + amount);
+  mend(j, amount);
   const x = Transform.x[j];
   const y = Transform.y[j];
   if (!watched(x, y)) return;
@@ -743,7 +743,7 @@ function ride(i) {
   ghost(i, false);
   veil(i, Unit.side[i], toX, toY);
   // A burning one lets go of few unhurt.
-  if (!lives) hurt(i, Unit.full[i] * (0.5 + rng() * 2.6), ARM.SHELL, Math.cos(angle) * 160, Math.sin(angle) * 160, CAUSE.BLAST);
+  if (!lives) hurt(i, (Unit.full[i] / 100) * (0.5 + rng() * 2.6), ARM.SHELL, Math.cos(angle) * 160, Math.sin(angle) * 160, CAUSE.BLAST);
 }
 
 function arrive(i) {

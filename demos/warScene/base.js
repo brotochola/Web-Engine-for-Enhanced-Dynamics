@@ -114,11 +114,11 @@ export class Building extends GameObject {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;
       const b = is(i);
+      if (Unit.health[i] <= 0) {
+        fall(i, b);
+        continue;
+      }
       if (Unit.flashMs[i] > 0) {
-        if (Unit.health[i] <= 0) {
-          fall(i, b);
-          continue;
-        }
         Unit.kickX[i] = Unit.kickY[i] = 0;
         SpriteRenderer.setTint(i, (Unit.flashMs[i] -= ms) > 0 ? 0xffd8cc : 0xffffff);
       }
