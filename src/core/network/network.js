@@ -5,6 +5,7 @@
 
 import { onSceneReset } from '../../util/sceneReset.js';
 import { warnOnce } from '../../util/dxWarn.js';
+import { poseTimeOf } from '../../util/poseSlots.js';
 import { MessageReader, MessageWriter } from './messageCodec.js';
 import { NetworkPlayer, SEATS, Seats } from './networkPlayers.js';
 
@@ -320,11 +321,12 @@ export class Network {
     this._bind(null);
   }
 
-  /** The start of this thread's frame. `resuming`: the first one after a pause. */
-  static _beginFrame(resuming = false) {
+  /** The start of this thread's frame, at `began` (ms, epoch). `resuming`: the first one after a pause. */
+  static _beginFrame(resuming, began) {
     if (this._seats === null) return;
+    const time = poseTimeOf(began);
     if (Atomics.load(this._seats.ints, SEATS.VERSION) !== this._version) this._relist();
-    for (let i = 0; i < this._list.length; i++) this._list[i]._beginFrame(resuming);
+    for (let i = 0; i < this._list.length; i++) this._list[i]._beginFrame(resuming, time);
   }
 
   /** The page's, before the scene's update: who left and who came, on the host and on a page alone; then the messages. */

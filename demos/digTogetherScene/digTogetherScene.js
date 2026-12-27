@@ -3,6 +3,7 @@
 //
 // What the network asks of it: `networkSync` on the Digger (which fields go besides where it is) and on the Earth (which of its
 // arrays go), and a digger for each player who comes. What each one presses is on the host: Network.getPlayer(id).keyboard.
+// And `networkPredict`, so that one's own digger does not wait for the host: its tick runs on its player's page too.
 
 const { Scene, GameObject, SpriteRenderer, Component, SharedResource, Layer, Camera, Network, Transform, enums, params } = WEED;
 
@@ -58,6 +59,8 @@ export class Digger extends GameObject {
   static components = [SpriteRenderer, Miner];
   // Where it is goes by itself. Its aim turns all the time, so there it turns smoothly between one send and the next.
   static networkSync = { Miner: { aim: { smooth: 'angle' }, digs: true, dug: true } };
+  // The field that says whose each digger is: that page moves it at once, and the host puts it right where it was wrong.
+  static networkPredict = { Miner: 'player' };
 
   onSpawned({ player }) {
     this.miner.player = player;
@@ -73,7 +76,7 @@ export class Digger extends GameObject {
     if (player === Network.me.id) Camera.followEntity(this.index);
   }
 
-  /** On the host, for every one: each with its own player's keys and mouse. */
+  /** On the host, for every one, each with its own player's keys and mouse; and on each player's page, for their own. */
   tick(dtRatio) {
     const { keyboard, mouse } = Network.getPlayer(this.miner.player);
     const ms = dtRatio * 16.67;
@@ -91,7 +94,8 @@ export class Digger extends GameObject {
 
     this.miner.aim = Math.atan2(mouse.y - this.y, mouse.x - this.x);
     this.miner.digs = mouse.isButton0Down ? 1 : 0;
-    if (this.miner.digs) {
+    // What is of all is the host's to change: the earth opens here when its word comes.
+    if (this.miner.digs && Network.isHost) {
       const { aim } = this.miner;
       this.miner.dug += Earth.dig(this.x + Math.cos(aim) * REACH, this.y + Math.sin(aim) * REACH, HOLE, 0.9 * ms);
     }

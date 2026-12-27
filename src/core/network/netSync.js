@@ -143,6 +143,8 @@ export function sceneFingerprint(scene) {
   for (const { class: EntityClass, count, startIndex, components } of scene.registeredClasses) {
     const parts = components.map((c) => `${c.name}:${componentSchemaFingerprint(c).toString(36)}`);
     const sync = networkSyncFields(EntityClass).map(([c, fields]) => `${c.name}(${fields.map(sayField).join(',')})`);
+    const whose = networkPredictField(EntityClass);
+    if (whose !== null) sync.push(`predicted by ${whose.component.name}.${whose.name}`);
     out.push([EntityClass.name, `${count} from ${startIndex}; ${parts.join(' ')}; ${isNetworkSynced(EntityClass) ? `synced ${sync.join(' ')}` : 'not synced'}`]);
   }
   for (const { class: Resource, name, schema } of SharedResource.parseRows(scene.constructor.sharedResources)) {
@@ -168,12 +170,54 @@ export function fingerprintDifference(host, client) {
 
 // --- The client's ticks ---
 
-/** @type {Map<Function, { tick: PropertyDescriptor | undefined, tickAll: PropertyDescriptor | undefined }>} */
+/** @type {Map<Function, Record<'tick' | 'tickAll' | 'owner', PropertyDescriptor | undefined>>} */
 const hostTicks = new Map();
 
 function put(target, name, descriptor) {
   if (descriptor) Object.defineProperty(target, name, descriptor);
   else delete target[name];
+}
+
+/**
+ * A class's networkPredict, the field of one of its components that says which player drives each: { Miner: 'player' }.
+ * @returns {{ component: any, name: string } | null}
+ */
+export function networkPredictField(EntityClass) {
+  const predict = EntityClass.networkPredict;
+  if (!predict) return null;
+  const at = `${EntityClass.name}.networkPredict`;
+  const example = "the field that says which player drives each one: { Control: 'player' }";
+  if (typeof predict !== 'object' || Object.keys(predict).length !== 1) throw new TypeError(`${at}: ${example}`);
+  if (!isNetworkSynced(EntityClass)) throw new Error(`${at}: ${EntityClass.name} has no networkSync, so no other page knows of it`);
+  const components = GameObject._collectComponents(EntityClass);
+  const [[part, name]] = Object.entries(predict);
+  const component = components.find((c) => c.name === part);
+  if (!component) throw new Error(`${at}: ${EntityClass.name} has no component ${part}.${hint(part, components.map((c) => c.name))}`);
+  if (typeof name !== 'string' || !(name in (component.ARRAY_SCHEMA || {}))) throw new Error(`${at}: ${part} has no field ${name}.${hint(String(name), Object.keys(component.ARRAY_SCHEMA || {}))}`);
+  if (components.some((c) => c.name === 'RigidBody')) throw new Error(`${at}: ${EntityClass.name} has a RigidBody, and a client has no physics: what a body does is the host's to say`);
+  return { component, name };
+}
+
+/** On a client's logic0: whether entity i goes by itself there (netPredict.js Prediction.has). */
+const NONE = () => false;
+export const driven = { here: NONE };
+
+/**
+ * On a client, the tick of a class with networkPredict: the entities that this page's player drives run the host's, with its
+ * controls and at once (netPredict.js); the others, their clientTick() if there is one.
+ */
+function predictedTick(EntityClass, plain, theirs) {
+  const { tick } = EntityClass.prototype;
+  const { tickAll } = EntityClass;
+  const one = new Int32Array(1);
+  return function predicted(dtRatio, ...rest) {
+    if (!driven.here(this.index)) {
+      if (theirs !== plain) theirs.call(this, dtRatio, ...rest);
+    } else if (typeof tickAll === 'function') {
+      one[0] = this.index;
+      tickAll.call(EntityClass, one, 1, dtRatio);
+    } else tick.call(this, dtRatio, ...rest);
+  };
 }
 
 /**
@@ -188,12 +232,18 @@ export function bindNetworkTicks(classes, client) {
   const plain = GameObject.prototype.tick;
   const synced = classes.filter((C) => C && isNetworkSynced(C));
   // Every class's own first: a subclass must not read its parent's as already bound.
-  const ticks = synced.map((C) => (typeof C.prototype.clientTick === 'function' ? C.prototype.clientTick : plain));
+  const ticks = synced.map((C) => {
+    const theirs = typeof C.prototype.clientTick === 'function' ? C.prototype.clientTick : plain;
+    return networkPredictField(C) === null ? theirs : predictedTick(C, plain, theirs);
+  });
   synced.forEach((C, i) => {
     hostTicks.set(C, {
       tick: Object.getOwnPropertyDescriptor(C.prototype, 'tick'),
       tickAll: Object.getOwnPropertyDescriptor(C, 'tickAll'),
+      owner: Object.getOwnPropertyDescriptor(C, 'forceProcessOnLogicWorker'),
     });
+    // Those this page drives tick on logic0, which moves them where the host says besides.
+    if (networkPredictField(C) !== null) Object.defineProperty(C, 'forceProcessOnLogicWorker', { value: 0, configurable: true, writable: true });
     Object.defineProperty(C.prototype, 'tick', { value: ticks[i], configurable: true, writable: true });
     Object.defineProperty(C, 'tickAll', { value: undefined, configurable: true, writable: true });
     GameObject.networkPuppets.add(C);
@@ -210,10 +260,12 @@ export function closeNetworkPuppets() {
 }
 
 function unbindNetworkTicks() {
+  driven.here = NONE;
   for (const [EntityClass, was] of hostTicks) {
     if (typeof EntityClass !== 'function') continue; // sceneResetComplete.test.js's marker
     put(EntityClass.prototype, 'tick', was.tick);
     put(EntityClass, 'tickAll', was.tickAll);
+    put(EntityClass, 'forceProcessOnLogicWorker', was.owner);
     GameObject.networkPuppets.delete(EntityClass);
   }
   hostTicks.clear();

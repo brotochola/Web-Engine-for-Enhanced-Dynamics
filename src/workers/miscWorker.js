@@ -441,6 +441,11 @@ class MiscWorker extends AbstractWorker {
         break;
       }
 
+      case 'NETWORK_CONTROLS': {
+        if (this._net !== null) this._net.controlsChanged(performance.now());
+        break;
+      }
+
       case 'NETWORK_SPAWNS': {
         if (this._net !== null) this._net.takeSpawns(data);
         break;

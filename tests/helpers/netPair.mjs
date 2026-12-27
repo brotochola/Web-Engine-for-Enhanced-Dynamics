@@ -3,14 +3,16 @@
 // test's: `step(ms)`.
 
 import { Component } from '../../src/core/component.js';
+import { Gamepad } from '../../src/core/gamepad.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { Mouse } from '../../src/core/mouse.js';
 import { SharedResource } from '../../src/core/sharedResource.js';
 import { CAPTURE_HEADER_BYTES, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf } from '../../src/util/logicCapture.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
 import { NET_ROLE, netStateBytes } from '../../src/core/network/netStateLayout.js';
-import { SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
+import { NetworkPlayer, SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
 import { SpawnRecorder } from '../../src/core/network/netSpawns.js';
-import { createNetChannelSide, createNetPuppets } from '../../src/core/network/netWorker.js';
+import { createNetChannelSide, createNetLogicSide } from '../../src/core/network/netWorker.js';
 
 const KEYS = 4;
 const line = (byte) => Math.ceil(byte / 64) * 64;
@@ -77,16 +79,17 @@ class Side {
       renderQueueMemory: this.memory,
       renderQueueLayout: { collect: { netStateByte: 64, logicPoseHeaderByte: header, logicPoseBytes: slots, entities: n } },
       registeredClasses: this.registered,
-      buffers: { networkSeats: { sab: this.seats.ints.buffer, keys: KEYS, players }, inputData: new SharedArrayBuffer(KEYS * 8), mouseData: new SharedArrayBuffer(400), gamepadData: new SharedArrayBuffer(4 * 39 * 4) },
+      buffers: { networkSeats: { sab: this.seats.ints.buffer, keys: KEYS, players }, inputData: new SharedArrayBuffer(KEYS * 8), mouseData: new SharedArrayBuffer(Mouse.BUFFER_SIZE), gamepadData: new SharedArrayBuffer(Gamepad.BUFFER_SIZE) },
     };
     // Each page's own classes, by the same names: here the two are in one realm.
     const parts = (this.parts = {});
     for (const { fields = {} } of classes) {
       for (const [name, schema] of Object.entries(fields)) parts[name] ??= partOf(name, schema, n);
     }
-    this.scope = Object.fromEntries(classes.map(({ name, fields = {}, networkSync = true }) => [name, { [name]: class extends GameObject {
+    this.scope = Object.fromEntries(classes.map(({ name, fields = {}, networkSync = true, networkPredict }) => [name, { [name]: class extends GameObject {
       static components = Object.keys(fields).map((part) => parts[part]);
       static networkSync = networkSync;
+      static networkPredict = networkPredict;
     } }[name]]));
     this.data.sharedResources = resources.map(({ name, schema }) => ({ name, schema }));
     for (const { name, schema, networkSync } of resources) {
@@ -135,7 +138,8 @@ class Side {
 
 /**
  * @param {{ mock: any }} t the test's: performance.now is the pair's clock
- * @param {{ classes: { name: string, count: number, components?: string[], fields?: Record<string, object>, networkSync?: any }[],
+ * @param {{ classes: { name: string, count: number, components?: string[], fields?: Record<string, object>, networkSync?: any,
+ *   networkPredict?: any }[],
  *   resources?: { name: string, schema: object, networkSync?: any }[], spawned?: (side: any, i: number, config: any) => void, world?: number, players?: number,
  *   network?: object, seed?: number, late?: (rnd: () => number) => number }} options late: how long a packet takes, ms
  */
@@ -149,6 +153,8 @@ export async function netPair(t, { world = 4000, players = 2, seed = 1, late = (
   const all = { ...options, world, players };
   const host = new Side(NET_ROLE.HOST, 0, all);
   host.misc = await createNetChannelSide(host.data, host.scope);
+  host.logic = await createNetLogicSide(host.data, host.scope, host.transform, {});
+  host.players = Array.from({ length: players }, (_, id) => new NetworkPlayer(id, id === 0, host.seats, () => {}));
   const clients = [];
 
   /** Two ends of a channel. */
@@ -183,7 +189,8 @@ export async function netPair(t, { world = 4000, players = 2, seed = 1, late = (
       side.misc = await createNetChannelSide(side.data, side.scope);
       side.born = 0;
       side.ended = 0;
-      side.puppets = await createNetPuppets(side.data, side.scope, side.transform, {
+      side.logic = await createNetLogicSide(side.data, side.scope, side.transform, {
+        controlsChanged: () => side.misc.controlsChanged(now),
         spawn: (i, config) => {
           if (side.transform.active[i] === 1) throw new Error(`a second one at ${i}`);
           side.spawn(i, config, false);
@@ -194,6 +201,7 @@ export async function netPair(t, { world = 4000, players = 2, seed = 1, late = (
           side.ended++;
         },
       });
+      side.puppets = side.logic.puppets;
       make(side);
       clients.push(side);
       return side;
@@ -207,12 +215,15 @@ export async function netPair(t, { world = 4000, players = 2, seed = 1, late = (
       side.misc.attach(b, 1);
       side.channel = a;
     },
-    /** `ms` of frames of 10 ms: `each()` moves the host's game before each. */
-    step(ms, each = () => {}) {
+    /** `ms` of frames of 10 ms: `each()` is the host's game's, `theirs(side)` each client's. */
+    step(ms, each = () => {}, theirs = () => {}) {
       for (const until = now + ms; now < until;) {
         now += 10;
+        const time = poseTimeOf(performance.timeOrigin + now);
+        for (const player of host.players) player._beginFrame(false, time);
+        host.logic.frame(performance.timeOrigin + now, time);
         each(now);
-        host.captureFrame(now);
+        host.captureFrame(performance.timeOrigin + now);
         // What is due, in its order of coming.
         for (;;) {
           const due = wire.filter((w) => w.at <= now).sort((a, b) => a.at - b.at || a.order - b.order)[0];
@@ -223,8 +234,10 @@ export async function netPair(t, { world = 4000, players = 2, seed = 1, late = (
         host.misc.frame(now);
         for (const side of clients) {
           side.misc.frame(now);
-          side.puppets.frame(performance.timeOrigin + now);
-          side.captureFrame(now);
+          side.logic.frame(performance.timeOrigin + now, 0);
+          theirs(side, now);
+          side.logic.frameEnd(performance.timeOrigin + now);
+          side.captureFrame(performance.timeOrigin + now);
         }
       }
     },

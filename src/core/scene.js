@@ -2940,7 +2940,7 @@ class Scene extends SceneCore {
     Gamepad.updateEdgeFlags();
 
     // Who came and who left the room, and the messages.
-    Network._beginFrame(resuming);
+    Network._beginFrame(resuming, TIME_ORIGIN + performance.now());
     Network._hear();
 
     // Call user's update hook

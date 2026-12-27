@@ -15,8 +15,8 @@ export const SEATS = Object.freeze({
   ME: 1,
   /** On the host, which controls its game has read of the others' (CONTROLS): those they send. On a client, the host's word. */
   WANTED: 2,
-  /** On a client, the number of the last change of its controls that it sent. */
-  SAID: 3,
+  /** On a client, the number of the last change of its controls (netControls.js ControlsWatcher). */
+  NUMBER: 3,
 });
 const HEADER = 16;
 
@@ -30,8 +30,22 @@ export const SEAT = Object.freeze({
   HEARD: 2,
   /** Goes up each time somebody sits down or gets up: what a thread knew of its keys was of another. */
   TIMES: 3,
+  /**
+   * On the host, of its last USED_FRAMES logic frames: when each began (a TIME word), the number of the change of its controls that
+   * it read, and when the first frame that read it began (netControls.js ControlsUsed).
+   */
+  USED: 4,
 });
+export const USED_FRAMES = 4;
+export const USED_WORDS = 3;
 const META = 16;
+/**
+ * A seat's controls are the last KEPT states of them, as its page's packets said, each with the number of its change and from
+ * when on it is to be read (a TIME word, poseSlots.js poseTimeOf; 0, at once): every thread's frame that begins then reads the
+ * same one (Seats.pick), and none half of the next.
+ */
+const KEPT = 8;
+const STATE_HEAD = 2;
 
 export const CONTROLS = Object.freeze({ KEYBOARD: 1, MOUSE: 2, GAMEPAD: 4 });
 
@@ -52,11 +66,15 @@ export function controlWords(keys) {
   return { keyboard: [0, mouse], mouse: [mouse, gamepad], gamepad: [gamepad, gamepad + PAD_WORDS], words: gamepad + PAD_WORDS };
 }
 
-const seatWords = (keys) => Math.ceil((META + controlWords(keys).words) / LINE) * LINE;
+/** On a client: how many of the last changes of its controls it knows when its logic began to read them. */
+export const TIMES_KEPT = 256;
 
-/** The seats' memory: what a scene's buffers have of them. */
+const seatWords = (keys) => Math.ceil((META + KEPT * (STATE_HEAD + controlWords(keys).words)) / LINE) * LINE;
+
+/** The seats' memory: what a scene's buffers have of them. After the seats, a client's own controls as it says them. */
 export function createSeats(keys, players) {
-  return { sab: new SharedArrayBuffer((HEADER + seatWords(keys) * players) * 4), keys, players };
+  const words = HEADER + seatWords(keys) * players + controlWords(keys).words * 2 + TIMES_KEPT * 2 + 2;
+  return { sab: new SharedArrayBuffer(words * 4), keys, players };
 }
 
 /** The seats of createSeats' `payload`, on any thread. */
@@ -68,6 +86,13 @@ export class Seats {
     this.floats = new Float32Array(sab);
     this.controls = controlWords(keys);
     this._words = seatWords(keys);
+    const n = this.controls.words;
+    const mine = HEADER + this._words * players;
+    /** A client's: each word of its controls as last said, and the number of the change that was in. */
+    this.said = this.ints.subarray(mine, mine + n);
+    this.since = this.ints.subarray(mine + n, mine + n * 2);
+    /** When its logic began to read change k (netNow's clock): saidAt[k % TIMES_KEPT]. */
+    this.saidAt = new Float64Array(sab, Math.ceil((mine + n * 2) / 2) * 8, TIMES_KEPT);
   }
 
   /** Where seat `id`'s words begin. */
@@ -75,13 +100,52 @@ export class Seats {
     return HEADER + id * this._words;
   }
 
-  /**
-   * Its words of a kind of control, or all of them.
-   * @param {Int32Array | Float32Array} words this.ints or this.floats
-   * @param {[number, number]} [kind] one of controlWords' */
-  of(id, words, kind = [0, this.controls.words]) {
-    const from = this.at(id) + META;
-    return words.subarray(from + kind[0], from + kind[1]);
+  /** Where the state of change `number` of its controls is, or goes: its number, from when on, its words. */
+  stateAt(id, number) {
+    return this.at(id) + META + (number % KEPT) * (STATE_HEAD + this.controls.words);
+  }
+
+  /** The host's: change `number` of its controls, to be read from `due` on: the last one's words, to write what changed in. */
+  put(id, number, due) {
+    const { ints, controls } = this;
+    const heard = this.at(id) + SEAT.HEARD;
+    const [last, at] = [this.stateAt(id, ints[heard] >>> 0), this.stateAt(id, number)];
+    // Not itself, for as long as it is written.
+    Atomics.store(ints, at, -1);
+    if (last !== at) ints.copyWithin(at + STATE_HEAD, last + STATE_HEAD, last + STATE_HEAD + controls.words);
+    ints[at + 1] = due;
+    return at + STATE_HEAD;
+  }
+
+  /** put()'s is whole. */
+  done(id, number) {
+    Atomics.store(this.ints, this.stateAt(id, number), number | 0);
+    Atomics.store(this.ints, this.at(id) + SEAT.HEARD, number | 0);
+  }
+
+  /** The newest change of its controls that a frame which began at `time` (a TIME word) reads. */
+  pick(id, time) {
+    const { ints } = this;
+    const newest = Atomics.load(ints, this.at(id) + SEAT.HEARD) >>> 0;
+    for (let number = newest; number > 0 && newest - number < KEPT - 1; number--) {
+      const at = this.stateAt(id, number);
+      if (Atomics.load(ints, at) !== (number | 0)) continue; // a change that no packet said
+      const due = ints[at + 1];
+      if (due === 0 || ((time - due) << 2) >> 2 >= 0) return number;
+    }
+    return 0;
+  }
+
+  /** The words of change `number` into `out`; none pressed for 0. False when they are another's already. */
+  read(id, number, out) {
+    const { ints, controls } = this;
+    if (number === 0) {
+      out.fill(0);
+      return true;
+    }
+    const at = this.stateAt(id, number);
+    out.set(ints.subarray(at + STATE_HEAD, at + STATE_HEAD + controls.words));
+    return Atomics.load(ints, at) === (number | 0);
   }
 
   present(id) {
@@ -93,6 +157,7 @@ export class Seats {
     const from = this.at(id);
     this.ints.fill(0, from + META, from + this._words);
     this.ints[from + SEAT.HEARD] = 0;
+    this.ints.fill(0, from + SEAT.USED, from + SEAT.USED + USED_FRAMES * USED_WORDS);
     this.floats[from + SEAT.PING] = NaN;
     Atomics.store(this.ints, from + SEAT.PRESENT, present ? 1 : 0);
     Atomics.add(this.ints, from + SEAT.TIMES, 1);
@@ -160,8 +225,14 @@ export class NetworkPlayer {
     this._keyboard = null;
     this._mouse = null;
     this._gamepad = null;
+    /** Its controls as they were when this thread's frame began, for all of it: its page's packets come at any moment. */
+    this._ints = null;
+    this._floats = null;
+    this._number = 0;
     /** Which of those who sat there this thread knows (SEAT.TIMES). */
     this._times = seats === null ? 0 : seats.ints[seats.at(id) + SEAT.TIMES];
+    /** When this thread's frame began, a TIME word. */
+    this._time = 0;
   }
 
   /** Whether it plays now. One that left has nothing pressed. */
@@ -207,8 +278,21 @@ export class NetworkPlayer {
   }
 
   _table(kind) {
-    const { ints, floats, controls } = this._seats;
-    return this._seats.of(this.id, kind === 'keyboard' ? ints : floats, controls[kind]);
+    const { controls } = this._seats;
+    if (this._ints === null) {
+      this._ints = new Int32Array(controls.words);
+      this._floats = new Float32Array(this._ints.buffer);
+      this._latch();
+    }
+    return (kind === 'keyboard' ? this._ints : this._floats).subarray(...controls[kind]);
+  }
+
+  /** The controls that a frame which began at `time` reads; the last one's time when none is given. */
+  _latch(time = this._time) {
+    this._time = time;
+    // Never back to an older one: a change that is late is read when it comes.
+    const number = Math.max(this._number, this._seats.pick(this.id, time));
+    if (this._seats.read(this.id, number, this._ints)) this._number = number;
   }
 
   /** Somebody sat down there or got up: what was pressed before is of nobody. */
@@ -217,14 +301,18 @@ export class NetworkPlayer {
     const times = Atomics.load(this._seats.ints, this._seats.at(this.id) + SEAT.TIMES);
     if (times === this._times) return;
     this._times = times;
+    this._number = 0;
+    if (this._ints !== null) this._latch();
     if (this._keyboard !== null) settle(this._keyboard);
     if (this._gamepad !== null) settle(this._gamepad);
     if (this._mouse !== null) this._mouse.initialize(this._mouse._data);
   }
 
   /** The start of this thread's frame: what was pressed since its last one. */
-  _beginFrame(resuming) {
-    if (this.isMe) return;
+  _beginFrame(resuming, time) {
+    this._time = time;
+    if (this.isMe || this._ints === null) return;
+    this._latch(time);
     const { _keyboard, _mouse, _gamepad } = this;
     if (_keyboard !== null) {
       if (resuming) _keyboard.updateEdgeFlags();

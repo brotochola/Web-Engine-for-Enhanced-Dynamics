@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Component, GameObject, SpriteRenderer, Transform } from '../../src/index.js';
-import { bindNetworkTicks, fingerprintDifference, networkSyncFields, resourceSyncFields, sceneFingerprint, syncedSpans } from '../../src/core/network/netSync.js';
+import { Component, GameObject, RigidBody, SpriteRenderer, Transform } from '../../src/index.js';
+import { bindNetworkTicks, driven, fingerprintDifference, networkPredictField, networkSyncFields, resourceSyncFields, sceneFingerprint, syncedSpans } from '../../src/core/network/netSync.js';
 import { HostClock } from '../../src/core/network/hostClock.js';
 import { resetEngineModules } from '../../src/util/engineModuleReset.js';
 
@@ -116,6 +116,53 @@ test('on a client the synced classes run clientTick or nothing, until the scene 
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
   assert.equal(GameObject.typeHasTickAll(Crowd), true);
   assert.ok(!Object.hasOwn(Crowd.prototype, 'tick'));
+});
+
+test('networkPredict: the one field that says whose; its ticks on a client are the host\'s for those, by tick or tickAll', () => {
+  const of = (networkPredict, more = {}) => networkPredictField(Object.assign(class Wrong extends Soldier {}, { networkPredict, ...more }));
+  assert.equal(networkPredictField(Soldier), null);
+  assert.deepEqual(of({ Health: 'armor' }), { component: Health, name: 'armor' });
+  assert.throws(() => of(true), /Wrong\.networkPredict: the field that says which player drives each one: \{ Control/);
+  assert.throws(() => of({ Health: 'armor', Transform: 'x' }), /the field that says/);
+  assert.throws(() => of({ Health: 'armour' }), /Health has no field armour\. Did you mean armor\?/);
+  assert.throws(() => of({ Helth: 'armor' }), /Wrong has no component Helth\. Did you mean Health\?/);
+  assert.throws(() => of({ Health: 'armor' }, { networkSync: undefined }), /Wrong has no networkSync/);
+  assert.throws(() => of({ Health: 'armor' }, { components: [RigidBody, Health] }), /has a RigidBody, and a client has no physics/);
+
+  const ran = [];
+  class Hero extends Soldier {
+    static networkPredict = { Health: 'armor' };
+    tick(dtRatio) {
+      ran.push(`hero ${dtRatio}`);
+    }
+    clientTick() {
+      ran.push('client');
+    }
+  }
+  const herd = [];
+  class Herd extends GameObject {
+    static components = [Health];
+    static networkSync = true;
+    static networkPredict = { Health: 'armor' };
+    static tickAll(list, count, dtRatio) {
+      herd.push([...list].slice(0, count).concat(dtRatio));
+    }
+  }
+  bindNetworkTicks([Hero, Herd], true);
+  driven.here = (i) => i === 7;
+  Hero.prototype.tick.call({ index: 7 }, 1.5);
+  Hero.prototype.tick.call({ index: 8 }, 1.5);
+  assert.deepEqual(ran, ['hero 1.5', 'client']);
+  Herd.prototype.tick.call({ index: 8 }, 2);
+  Herd.prototype.tick.call({ index: 7 }, 2);
+  assert.deepEqual(herd, [[7, 2]], 'and nothing where there is no clientTick');
+  assert.equal(Hero.forceProcessOnLogicWorker, 0);
+  resetEngineModules([], [], null);
+  assert.equal(driven.here(7), false);
+  Hero.prototype.tick.call({ index: 8 }, 1);
+  assert.equal(ran.at(-1), 'hero 1');
+  assert.ok(!Object.hasOwn(Hero, 'forceProcessOnLogicWorker'));
+  assert.equal(GameObject.typeHasTickAll(Herd), true);
 });
 
 test("the client's clock draws the host's time a delay ago, evenly, whatever the packets do", () => {

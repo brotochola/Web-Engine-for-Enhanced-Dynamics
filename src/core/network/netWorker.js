@@ -6,13 +6,14 @@
 import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
 import { POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
 import { HostClock } from './hostClock.js';
-import { ControlsSender, heardPacket, takeControls } from './netControls.js';
+import { ControlsSender, ControlsTaker, ControlsUsed, ControlsWatcher, controlsUsedAt, heardPacket } from './netControls.js';
 import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from './netStateKernel.js';
 import { LIST_UNITS, NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, RING_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
 import { netNow } from './netProtocol.js';
 import { FieldTaker, FieldTeller, fieldHashes, stripsOf } from './netFields.js';
 import { SpawnBook, SpawnReader, SpawnWriter } from './netSpawns.js';
-import { syncedFields, syncedSpans } from './netSync.js';
+import { MOST_OWN, Prediction } from './netPredict.js';
+import { driven, networkPredictField, syncedFields, syncedSpans } from './netSync.js';
 import { SEAT, SEATS, Seats } from './networkPlayers.js';
 import {
   ACK_BYTES, BLOCK_UNITS, EXTRA_BYTES, HEARD_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, RECORD_YOUNG,
@@ -35,7 +36,10 @@ const UNIT_BYTES = 8;
 /** The kinds of record, a packet each. */
 const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS, RECORD_YOUNG];
 /** What logic0 takes besides the units. */
-const FOR_LOGIC = [STATE_PACKET.GONE, STATE_PACKET.NEW, STATE_PACKET.CLEAR, STATE_PACKET.FIELD];
+const FOR_LOGIC = [STATE_PACKET.GONE, STATE_PACKET.NEW, STATE_PACKET.CLEAR, STATE_PACKET.FIELD, STATE_PACKET.OWN];
+/** An OWN packet's: before its units, and each unit. */
+const OWN_HEAD_BYTES = 8;
+const OWN_UNIT_BYTES = 16;
 /** Of a send's room, what the new units may take when there are others to tell of. */
 const NEW_SHARE = 0.7;
 /** And the fields, of what is left then. */
@@ -75,6 +79,10 @@ async function netStateOf(data, scope) {
     views: units ? netStateViews(memory.buffer, collect.netStateByte, role, collect.entities, players) : null,
     spans,
     strips,
+    predicted: data.registeredClasses.flatMap((info) => {
+      const whose = scope[info.name] && networkPredictField(scope[info.name]);
+      return whose && info.endIndex > info.startIndex ? [{ first: info.startIndex, end: info.endIndex, whose: whose.component[whose.name] }] : [];
+    }),
     bodySpans: spansOf(hasBody),
     restSpans: spansOf((info) => !hasBody(info)),
     pose: data.posePublish,
@@ -88,10 +96,49 @@ export async function createNetChannelSide(data, scope) {
   return net.settings.role === NET_ROLE.HOST ? new NetSender(net) : new NetReceiver(net);
 }
 
-/** @param {{ spawn: (i: number, config: object) => void, despawn: (i: number) => void }} lives how logic0 makes and ends a unit */
-export async function createNetPuppets(data, scope, Transform, lives) {
+/**
+ * logic0's side for this scene's role: frame(local, time) at the start of each of its frames, which began at `local` (netNow's
+ * clock; `time` the same as a TIME word), before its ticks; frameEnd(local) after them.
+ * @param {{ spawn: (i: number, config: object) => void, despawn: (i: number) => void, controlsChanged: () => void }} worker how
+ *   a client's makes and ends a unit, and tells the misc worker that its player's controls changed
+ */
+export async function createNetLogicSide(data, scope, Transform, worker) {
   const net = await netStateOf(data, scope);
-  return net.views !== null ? new NetPuppets(net, Transform, lives) : null;
+  if (net.settings.role === NET_ROLE.HOST) return new HostLogic(net);
+  return new ClientLogic(net, Transform, worker);
+}
+
+/** The host's, on logic0. */
+class HostLogic {
+  constructor({ seats }) {
+    this.used = new ControlsUsed(seats);
+    this.stats = {};
+  }
+
+  frame(local, time) {
+    this.used.frame(time);
+  }
+
+  frameEnd() {}
+}
+
+/** The client's, on logic0: its player's controls as this frame reads them, and the units. */
+class ClientLogic {
+  constructor(net, Transform, worker) {
+    this.watcher = new ControlsWatcher(net.seats, net.buffers);
+    this.puppets = net.views !== null ? new NetPuppets(net, Transform, worker) : null;
+    this.worker = worker;
+    this.stats = this.puppets !== null ? this.puppets.stats : {};
+  }
+
+  frame(local) {
+    if (this.watcher.frame(local)) this.worker.controlsChanged();
+    if (this.puppets !== null) this.puppets.frame(local);
+  }
+
+  frameEnd(local) {
+    if (this.puppets !== null) this.puppets.frameEnd(local);
+  }
 }
 
 /**
@@ -172,12 +219,13 @@ class ClientLink {
     /** And of the last with new units or fields: the fields' go in their order. */
     this.lastTold = 0;
     this.fields = new FieldTeller(host.strips);
+    this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
     /** Whether the client was told of the unit that is at a place now. */
     this._knows = (i) => host.now.active[i] === 1 && (this.kernel.keyOf(i) & 3) !== 0 && this.kernel.keyOf(i) >> 2 === host.now.life[i];
     /** What it was last told: the controls the game reads, and the newest change of them that is here. */
     this.wanted = 0;
     this.controls = 0;
-    this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0 };
+    this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0, own: 0 };
   }
 
   /** Its state channel, in the task that brought it. */
@@ -194,6 +242,7 @@ class ClientLink {
     this.lastNew = 0;
     this.lastTold = 0;
     this.fields.forget();
+    this.taker.forget();
     this.wanted = 0;
     this.controls = 0;
     this.room = this.host.mostBytes;
@@ -219,7 +268,7 @@ class ClientLink {
       if (this.kernel !== null) this._meet(new Uint32Array(data, 4));
     }
     else if (type === STATE_PACKET.CONTROLS && data.byteLength >= ACK_BYTES) {
-      if (takeControls(data, this.host.seats, this.seat)) this.stats.controls++;
+      if (this.taker.take(data, poseTimeOf(netNow()))) this.stats.controls++;
     } else if (type === STATE_PACKET.ACK && data.byteLength === ACK_BYTES) this._acked(new DataView(data).getUint32(4, true));
   }
 
@@ -303,6 +352,7 @@ class ClientLink {
     this.born = null;
     const before = this.number;
     if (lives !== null) {
+      this._sendOwn(lives);
       const marked = this._sendLives(lives);
       const left = this.room - this._used;
       this._used += left - this._sendFields(time, marked > 0 ? left * FIELD_SHARE : left, left);
@@ -310,6 +360,34 @@ class ClientLink {
     }
     if (this.number === before) this._post(STATE_PACKET.UNITS, time, 0, 0, this.host.staging, 0, 0);
     this.unheard.push({ last: this.number, born: this.born, times: this.host.sources.map((source, i) => (Number.isNaN(source.time) ? this.acked[i] : source.time)) });
+  }
+
+  /** Where the units that its player drives were, and after which change of its controls. */
+  _sendOwn(lives) {
+    const { host, seat } = this;
+    if (host.predicted.length === 0) return;
+    const word = host.capture.sync[CAPTURE_SYNC.TIME_0 + host.capture.slots.indexOf(lives)];
+    const used = controlsUsedAt(host.seats, seat, word);
+    if (used === null) return;
+    let count = 0;
+    let at = OWN_HEAD_BYTES;
+    const view = host.ownView;
+    for (const { first, end, whose } of host.predicted) {
+      for (let i = first; i < end && count < MOST_OWN; i++) {
+        if (whose[i] !== seat || !this._knows(i)) continue;
+        view.setUint32(at, i, true);
+        view.setFloat32(at + 4, lives.x[i], true);
+        view.setFloat32(at + 8, lives.y[i], true);
+        view.setFloat32(at + 12, Math.atan2(lives.rotS[i], lives.rotC[i]), true);
+        at += OWN_UNIT_BYTES;
+        count++;
+      }
+    }
+    if (count === 0) return;
+    view.setUint32(0, used.number, true);
+    view.setInt32(4, ((word - used.since) << 2) >> 3, true);
+    this._post(STATE_PACKET.OWN, host.timeOf(word), count, 0, host.own, 0, at);
+    this.stats.own += count;
   }
 
   /** Who is gone and who is new; every other unit's mark. How many of those have one. */
@@ -493,9 +571,12 @@ class ClientLink {
 
 /** The host's, on the misc worker: a send every period to each client, of the units that one has wrong. */
 export class NetSender {
-  constructor({ settings, seats, world, exports, memory, collect, views, spans, strips, bodySpans, restSpans, pose, logicWorkers }) {
+  constructor({ settings, seats, world, exports, memory, collect, views, spans, strips, predicted, bodySpans, restSpans, pose, logicWorkers }) {
     this.seats = seats;
     this.strips = strips;
+    this.predicted = predicted;
+    this.own = new Uint8Array(OWN_HEAD_BYTES + MOST_OWN * OWN_UNIT_BYTES);
+    this.ownView = new DataView(this.own.buffer);
     this.logicWorkers = logicWorkers;
     /** The logic workers that have told what they made in create(). */
     this.makers = new Set();
@@ -533,7 +614,7 @@ export class NetSender {
     this.time = 0;
     this._zeroWord = poseTimeOf(netNow());
     this._zeroTime = 0;
-    this._timeOf = (word) => this._zeroTime + ((((word || poseTimeOf(netNow())) - this._zeroWord) << 2) >> 3);
+    this.timeOf = (word) => this._zeroTime + ((((word || poseTimeOf(netNow())) - this._zeroWord) << 2) >> 3);
     this.staging = new Uint8Array(PACKET_MOST_BYTES);
     this.header = new DataView(this.staging.buffer, 0, STATE_HEADER_BYTES);
     /** The kernel's packet, in the engine block. */
@@ -621,14 +702,14 @@ export class NetSender {
   /** This send's poses. Who is alive, or null before logic's first frame. */
   _take() {
     if (this.capture === null) {
-      this.time = this._timeOf(0);
+      this.time = this.timeOf(0);
       return null;
     }
     const lives = this.lives();
     if (lives === null) return null;
-    if (this.sources.length === 0) this.time = this._timeOf(this.capture.sync[CAPTURE_SYNC.TIME_0 + this.capture.slots.indexOf(lives)]);
+    if (this.sources.length === 0) this.time = this.timeOf(this.capture.sync[CAPTURE_SYNC.TIME_0 + this.capture.slots.indexOf(lives)]);
     for (const source of this.sources) {
-      source.fresh = source.take(this._timeOf);
+      source.fresh = source.take(this.timeOf);
       if (source.fresh && source.time > this.time) this.time = source.time;
     }
     // A TIME word goes round in 18 hours: what it is counted from goes on with it.
@@ -642,7 +723,7 @@ export class NetSender {
   /** What went, of all, and to each: Network.stats(). */
   report() {
     const clients = this.links.filter((link) => link.stats.sends > 0).map((link) => ({ player: link.seat, ...link.stats }));
-    const all = { ms: this.ms, sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0, clients };
+    const all = { ms: this.ms, sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0, own: 0, clients };
     for (const stats of clients) for (const key of Object.keys(this.links[0].stats)) all[key] += stats[key];
     return all;
   }
@@ -650,7 +731,7 @@ export class NetSender {
 
 /** The client's, on the misc worker: what comes, into the ring; and its player's controls, to the host. */
 export class NetReceiver {
-  constructor({ views, seats, buffers, settings, spans, strips, memory, collect, logicWorkers }) {
+  constructor({ views, seats, settings, spans, strips, memory, collect, logicWorkers }) {
     this.views = views;
     this.spans = spans;
     this.strips = strips;
@@ -669,7 +750,7 @@ export class NetReceiver {
     this.heard = new PacketsHeard();
     /** What the host was told of them. */
     this.told = 0;
-    this.controls = new ControlsSender(seats, buffers, settings.inputsPerSecond);
+    this.controls = new ControlsSender(seats, settings.inputsPerSecond);
     this._ack = new DataView(new ArrayBuffer(ACK_BYTES));
     this.stats = { packets: 0, bytes: 0, units: 0, refused: 0 };
   }
@@ -780,6 +861,11 @@ export class NetReceiver {
     if (this.heard.all > this.told) this._tell();
   }
 
+  /** logic0 says that its player's controls changed. */
+  controlsChanged(now) {
+    if (this.channel !== null && this.channel.readyState === 'open') this.controls.frame(now, this.channel, this.scene);
+  }
+
   /** What came goes to logic0 in this order, before anything that comes after: the host may count on it. */
   _tell() {
     this.told = this.heard.all;
@@ -802,7 +888,7 @@ const laterBy = (a, b) => ((a - b) << 16) >> 16;
  * client draws the moment it did there, but one whose place another takes meanwhile goes at once.
  */
 export class NetPuppets {
-  constructor({ settings, world, exports, memory, views, spans, strips, bodySpans }, Transform, lives) {
+  constructor({ settings, seats, world, exports, memory, views, spans, strips, predicted, bodySpans }, Transform, lives) {
     this.views = views;
     this.spans = spans;
     this.lives = lives;
@@ -811,6 +897,16 @@ export class NetPuppets {
       world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
     });
     this.clock = new HostClock(settings.delayMs);
+    const me = Atomics.load(seats.ints, SEATS.ME);
+    this.ping = () => seats.floats[seats.at(me) + SEAT.PING];
+    /** The units this page's player drives, which go by themselves here; null where no class has networkPredict. */
+    this.prediction = predicted.length > 0
+      ? new Prediction({ classes: predicted, strips, seats, me, transform: Transform, kernel: this.kernel, state: views.state, snap: settings.snapDistance })
+      : null;
+    if (this.prediction !== null) {
+      this.prediction.taken = (i) => this.fields.leave(i);
+      driven.here = (i) => this.prediction.has(i);
+    }
     this.memory = new DataView(memory.buffer);
     this.bytes = new Uint8Array(memory.buffer);
     this.spawns = new SpawnReader();
@@ -826,7 +922,9 @@ export class NetPuppets {
     /** The packet that told of the unit that is, or is to be, at each place: older news is another's. */
     this.bornIn = new Uint32Array(Transform.active.length);
     this._number = 0;
-    this._takes = (i) => this.active[i] === 1 && !this.births.has(i) && this._number >= this.bornIn[i];
+    this._takes = (i) => this.active[i] === 1 && !this.births.has(i) && this._number >= this.bornIn[i] && !this._done?.has(i);
+    /** Of the packet of fields at hand, this page's own units, which had it as it came. */
+    this._done = null;
     this._waits = (i) => (this.births.has(i) && this._number >= this.bornIn[i] ? this.births.get(i).values : null);
     /** Of each place, the last life told, the one that lives here and the last that went; -1 none told (create()'s own). */
     this.told = new Int32Array(Transform.active.length).fill(-1);
@@ -837,7 +935,7 @@ export class NetPuppets {
     this._local = 0;
     this._take = (byte, length, arrival) => this._read(byte, length, arrival);
     for (let k = 0; k < spans.length; k += 2) views.synced.fill(1, spans[k], spans[k + 1]);
-    this.stats = { units: 0, moved: 0, refused: 0, born: 0, gone: 0 };
+    this.stats = { units: 0, moved: 0, refused: 0, born: 0, gone: 0, prediction: this.prediction !== null ? this.prediction.stats : null };
   }
 
   /** At the start of logic0's frame, which began at `local` (netNow's clock). */
@@ -851,9 +949,15 @@ export class NetPuppets {
     if (this.settling.length > 0) this._settle();
     if (this.coming.length > 0) this._come(now);
     this.fields.frame(now);
+    if (this.prediction !== null) this.prediction.frame(local, now);
     let moved = 0;
     for (let k = 0; k < this.spans.length; k += 2) moved += this.kernel.pose(this.spans[k], this.spans[k + 1], now);
     this.stats.moved = moved;
+  }
+
+  /** At the end of logic0's frame, after its ticks. */
+  frameEnd(local) {
+    if (this.prediction !== null) this.prediction.remember(local);
   }
 
   _read(byte, length, arrival) {
@@ -864,6 +968,7 @@ export class NetPuppets {
       if (header.type >= STATE_PACKET.UNITS) this._units(byte, length, header);
       else if (header.type === STATE_PACKET.NEW) this._new(this.bytes.slice(byte, byte + length), byte, header);
       else if (header.type === STATE_PACKET.FIELD) this._field(this.bytes.slice(byte + STATE_HEADER_BYTES + EXTRA_BYTES, byte + length), header);
+      else if (header.type === STATE_PACKET.OWN) this._own(byte + STATE_HEADER_BYTES, header, arrival);
       else if (header.type === STATE_PACKET.GONE) this._gone(this.bytes.subarray(byte + STATE_HEADER_BYTES, byte + length), header);
       else this._clear(new Uint16Array(this.memory.buffer, byte + STATE_HEADER_BYTES, header.count), header);
     } catch (error) {
@@ -889,8 +994,24 @@ export class NetPuppets {
   /** Cells of a field: a smooth one's are on their way at once, any other's are there when their moment comes. */
   _field(bytes, { first: strip, count: runs, number, time }) {
     this._number = number;
+    const { prediction } = this;
+    // This page's own units are not a moment behind.
+    const done = prediction !== null && prediction.own.size > 0
+      ? this.fields.takeOwn(strip, bytes, runs, (i) => prediction.has(i), (i, s, value) => prediction.isNews(i, s, value, time))
+      : null;
+    this._done = done;
     if (this.fields.isSmooth(strip)) this.fields.take(strip, bytes, runs, this._takes, this._drawn(), time, this._waits);
-    else this.coming.push({ time, i: -1, field: { strip, bytes, runs, number } });
+    else this.coming.push({ time, i: -1, field: { strip, bytes, runs, number, done } });
+  }
+
+  /** Where this page's own units were on the host. */
+  _own(byte, { count, number, time }, arrival) {
+    const { memory, prediction } = this;
+    if (prediction === null || !prediction.time(number, time, memory.getUint32(byte, true), memory.getInt32(byte + 4, true), arrival, this.ping())) return;
+    for (let k = 0; k < count; k++) {
+      const at = byte + OWN_HEAD_BYTES + k * OWN_UNIT_BYTES;
+      prediction.was(memory.getUint32(at, true), memory.getFloat32(at + 4, true), memory.getFloat32(at + 8, true), memory.getFloat32(at + 12, true));
+    }
   }
 
   /** New units: where each is goes on its path at once, and it appears when its moment comes. */
@@ -1019,8 +1140,9 @@ export class NetPuppets {
     coming.length = left;
   }
 
-  _takeField({ strip, bytes, runs, number }, now) {
+  _takeField({ strip, bytes, runs, number, done }, now) {
     this._number = number;
+    this._done = done;
     try {
       this.fields.take(strip, bytes, runs, this._takes, now, now, this._waits);
     } catch (error) {

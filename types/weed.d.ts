@@ -2159,6 +2159,13 @@ export declare class GameObject {
    * click).
    */
   static networkSync?: true | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
+  /**
+   * For what answers to one player's keys, as its own character: the field of one of its components that says which player
+   * (`player.id`) drives each entity, `{ Control: 'player' }`. On that player's page it runs its tick() too, at once and with
+   * that page's controls; the host says where it has it, and what differs is taken off little by little. So such a tick asks
+   * Network.isHost before what is of everybody (a spawn, a door, the ground). Needs networkSync, and takes no RigidBody.
+   */
+  static networkPredict?: Record<string, string>;
   /** The classes a network client's host thinks for (the engine's). */
   static networkPuppets: Set<typeof GameObject>;
   /** False if the type has no tick override or tickInterval is 0. */
@@ -2649,7 +2656,7 @@ export declare class GameObject {
   tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
   /**
    * On a network client, in place of tick() for a class with networkSync: effects and animation. Its place is the host's to
-   * say, so it does not move the entity.
+   * say, so it does not move the entity. One that this page's player drives runs tick() there (networkPredict).
    */
   clientTick?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }

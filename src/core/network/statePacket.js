@@ -19,6 +19,11 @@ export const STATE_PACKET = Object.freeze({
   CLEAR: 7,
   /** Host to client: a strip's cells (netFields.js), `first` the strip and the units its runs, in the order of EXTRA. */
   FIELD: 8,
+  /**
+   * Host to client: where its own units were (netPredict.js) after which change of its controls. `first` units; EXTRA the number of
+   * the change and then for how long the host had read it (i32, eighths of a ms); each unit its place (u32), x, y and angle (f32).
+   */
+  OWN: 9,
   /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE, RECORD_YOUNG), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 64,
 });

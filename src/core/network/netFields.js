@@ -341,6 +341,13 @@ export class FieldTaker {
     }
   }
 
+  /** Unit `i`'s smooth fields go nowhere more: they are written by its tick from now on. */
+  leave(i) {
+    this.strips.forEach((strip, s) => {
+      if (this.smoothing[s] !== null && i >= strip.first && i < strip.end) this.smoothing[s].stop(i - strip.first);
+    });
+  }
+
   _read(reader, s) {
     const { size } = this.strips[s];
     const at = reader._take(size);
@@ -377,6 +384,32 @@ export class FieldTaker {
    */
   take(s, bytes, runs, takes, now, then, waits = null) {
     const strip = this.strips[s];
+    this._each(s, bytes, runs, (i, c, value) => {
+      const yet = waits !== null ? waits(i) : null;
+      if (yet !== null) {
+        yet.push(s, c, value);
+        return;
+      }
+      if (strip.component !== null && !takes(i)) return;
+      if (this.smoothing[s] !== null && now < then) this.smoothing[s].go(i - strip.first, strip.live[c], value, now, then);
+      else this._write(s, c, value);
+    });
+  }
+
+  /** Of a packet's runs, the cells of the units that `isOwn` says go by themselves here: written where `isNews` says so. Those units. */
+  takeOwn(s, bytes, runs, isOwn, isNews) {
+    let done = null;
+    if (this.strips[s]?.component === null) return done;
+    this._each(s, bytes, runs, (i, c, value) => {
+      if (!isOwn(i)) return;
+      (done ??= new Set()).add(i);
+      if (isNews(i, s, value)) this._write(s, c, value);
+    });
+    return done;
+  }
+
+  _each(s, bytes, runs, fn) {
+    const strip = this.strips[s];
     if (strip === undefined) throw new RangeError('no such field');
     const { reader } = this;
     const { stride } = strip;
@@ -387,18 +420,7 @@ export class FieldTaker {
       c += reader.uint();
       const count = reader.uint();
       if (c + count > end) throw new RangeError('past the end of the field');
-      for (let k = 0; k < count; k++, c++) {
-        const value = this._read(reader, s);
-        const i = Math.floor(c / stride);
-        const yet = waits !== null ? waits(i) : null;
-        if (yet !== null) {
-          yet.push(s, c, value);
-          continue;
-        }
-        if (strip.component !== null && !takes(i)) continue;
-        if (this.smoothing[s] !== null && now < then) this.smoothing[s].go(i - strip.first, strip.live[c], value, now, then);
-        else this._write(s, c, value);
-      }
+      for (let k = 0; k < count; k++, c++) fn(Math.floor(c / stride), c, this._read(reader, s));
     }
   }
 

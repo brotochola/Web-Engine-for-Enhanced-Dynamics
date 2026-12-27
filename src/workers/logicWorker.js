@@ -665,8 +665,8 @@ class LogicWorker extends AbstractWorker {
     this._despawnSortedClass = new Array(256);
     this._despawnTypeScratch = new Int32Array(256);
     this._despawnN = 0;
-    // A network client's units (core/network/netWorker.js NetPuppets), logic0's; null in any other scene.
-    this._puppets = null;
+    // The network's side of logic0 (core/network/netWorker.js createNetLogicSide), in a scene played over it; null in any other.
+    this._net = null;
     // What this worker's spawns of the synced classes were given, for the misc worker (netSpawns.js SpawnRecorder), in a scene
     // played over the network; a client's until the first frame's end, when what create() made is all there.
     this._netSpawns = null;
@@ -793,9 +793,12 @@ class LogicWorker extends AbstractWorker {
     if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
     // N-714: the children's local poses it copies, in the scene's buffer of them.
     if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
-    if (netClient && this.workerIndex === 0) {
-      const { createNetPuppets } = await import('../core/network/netWorker.js');
-      this._puppets = await createNetPuppets(data, self, Transform, this._puppetLives());
+    if (netRole > 0 && this.workerIndex === 0) {
+      const { createNetLogicSide } = await import('../core/network/netWorker.js');
+      const changed = { type: 'NETWORK_CONTROLS' };
+      this._net = await createNetLogicSide(data, self, Transform, {
+        ...this._puppetLives(), controlsChanged: () => this.sendDataToWorker('misc', changed),
+      });
     }
     // E-721: the static scenery's blocks.
     if (this._capture !== null) bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
@@ -1567,6 +1570,7 @@ class LogicWorker extends AbstractWorker {
 
   afterUpdate() {
     if (this._netSpawns !== null) this._tellNetSpawns();
+    if (this._net !== null) this._net.frameEnd(TIME_ORIGIN + this.frameVsyncStart());
     // E-197: the input this frame acted on, before the frame's capture below, which copies it (its picture shows it).
     if (this._latency !== null && this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
     // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
@@ -1671,8 +1675,12 @@ class LogicWorker extends AbstractWorker {
       // DX-PARENT: the children physics found orphaned last step, despawned before their list updates are taken.
       this._drainOrphanedChildren();
       this._drainSpawnCommandRing();
-      // A network client: the units there are on the host and where it has them, before anything of this frame reads them.
-      if (this._puppets !== null) this._puppets.frame(TIME_ORIGIN + this.frameVsyncStart());
+      // In a scene played over the network: what this frame reads of the players' controls; on a client, the units there are on
+      // the host and where it has them, before anything of this frame reads them.
+      if (this._net !== null) {
+        const began = TIME_ORIGIN + this.frameVsyncStart();
+        this._net.frame(began, poseTimeOf(began));
+      }
       this._drainListUpdateRings();
       this.processListUpdates();
     }
@@ -4726,7 +4734,7 @@ class LogicWorker extends AbstractWorker {
 
     switch (msg) {
       case 'networkStats':
-        data.port.postMessage(this._puppets !== null ? { ...this._puppets.stats } : null);
+        data.port.postMessage(this._net !== null ? { ...this._net.stats } : null);
         data.port.close();
         break;
 

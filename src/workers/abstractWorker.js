@@ -493,7 +493,7 @@ export class AbstractWorker {
       if (resuming) dropPausedPresses();
       Keyboard.updateEdgeFlags();
       Gamepad.updateEdgeFlags();
-      Network._beginFrame(resuming);
+      Network._beginFrame(resuming, TIME_ORIGIN + this.frameVsyncStart());
     }
 
     // Call the worker-specific update logic

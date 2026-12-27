@@ -26,6 +26,10 @@ const TOLD = 1;
 const THERE = 2;
 /** When a unit that the client made itself was told: after any send that it says it has, so not near yet. */
 const NEVER = 0x7fffffff;
+/** A unit's state on the client, as netState.c has it; and how long goFrom's way takes, in eighths of a ms. */
+const MOVES = 1;
+const TURNS = 2;
+const GO_BACK = 1200;
 
 /** @param {WebAssembly.Memory} memory the engine block's */
 export function loadNetStateKernel(memory, url = engineWasmUrl) {
@@ -220,6 +224,21 @@ export class ClientKernel {
   another(e) {
     this._path[blockIndex(e, NET_PATH_FIELDS.length, SEQ)] = 0;
     this.views.state[e] = 0;
+  }
+
+  /** Unit `e`, which is at x, y and went by itself until now, goes on the path that was told from here on. */
+  goFrom(e, x, y, now) {
+    const { path, state } = this.views;
+    const put = (field, v, into) => {
+      into[blockIndex(e, NET_PATH_FIELDS.length, NET_PATH_FIELDS.indexOf(field))] = v;
+    };
+    put('ax', x, path);
+    put('ay', y, path);
+    put('avx', 0, path);
+    put('avy', 0, path);
+    put('t0', now, this._path);
+    put('te', now + GO_BACK, this._path);
+    state[e] = MOVES | TURNS;
   }
 
   /** The number of the packet with the newest news of unit `e`, 0 for none. */

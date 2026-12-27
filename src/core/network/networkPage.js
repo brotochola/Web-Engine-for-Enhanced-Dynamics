@@ -292,7 +292,10 @@ export class NetworkPage {
     if (this._sync === null && this._scenes.every((s) => s !== scene.constructor && typeof s !== 'string')) return;
     this._sync ??= await import('./netSync.js');
     const classes = scene.registeredClasses.map((r) => r.class);
-    for (const EntityClass of classes) this._sync.networkSyncFields(EntityClass);
+    for (const EntityClass of classes) {
+      this._sync.networkSyncFields(EntityClass);
+      this._sync.networkPredictField(EntityClass);
+    }
     this._checkResources(scene.constructor);
     this._sync.bindNetworkTicks(classes, this._role === NET_ROLE.CLIENT);
   }

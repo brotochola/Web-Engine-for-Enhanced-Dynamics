@@ -229,16 +229,23 @@ tick() {
 ## A player's own character (stage 3)
 
 A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So
-`static networkPredict` on its class: the ones this page's player drives move here at once.
+`static networkPredict = { Control: 'player' }` on its class, the field that says which player drives each one (a proposal in
+`networkSync`'s own words: the name is not agreed yet): the ones this page's player drives move here at once (`netPredict.js`).
 
-- The client runs that one's `tick` with its own controls at once; the rest is drawn 100 ms behind, as ever.
-- Each change of the controls has a number, and the client keeps where it was after each. The host says "after your 57 it was
-  there"; the client compares that with its own 57, not with now, and takes the difference off over a few frames, or at once past
-  `snapDistance`. Nothing is run again, so any `tick` will do, and a body's.
-- First those with no body. One with a body needs Box2D on the client's page: that one, the still bodies, and the others as
-  kinematic bodies that go where the host has them.
-- *Not agreed yet:* how the engine knows which one is whose, with no owner. A proposal, in `networkSync`'s own words, the field
-  that says it: `static networkPredict = { Control: 'player' }`.
+- The client runs that one's `tick` with its own controls at once; the rest is drawn 100 ms behind, as ever. What such a tick does
+  to what is of everybody (a spawn, the ground it digs) is the host's alone: `if (Network.isHost)`.
+- The client's logic0 gives each change of its controls a number, and keeps when it was and where its own were in the last 256
+  frames, their fields too. The host says "I had read your 57 for 80 ms, and it was there"; the client compares that with where
+  it had it 80 ms into its own 57, not with now, and takes the difference off over a few frames, or at once past `snapDistance`.
+  Nothing is run again, so any `tick` will do.
+- **A key is held on the host for as long as on its page.** Two packets do not take the same, so a key of 200 ms was one of 185 or
+  215 there, and each change of direction a correction. Each change says when it was, and the host reads it that long after the
+  one before (two and a half times what the packets are late by on average, 25 ms at most). All its threads read the same one in
+  the same frame, and none changes in the middle of one.
+- A field of its own that the host tells is news when it is not what this page's own tick had made of it then: a wound is, and it is
+  heard at once; its aim is not.
+- 64 at most for a player, those with no body. *Not done:* one with a body needs Box2D on the client's page (that one, the still
+  bodies, and the others as kinematic bodies that go where the host has them). It is an error at load that says so.
 
 ## Measured before writing it (27 December 2026, a cloud machine with 2 cores and no GPU)
 
@@ -333,3 +340,5 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 2, `Network` | 27 Dec 2026 | The class, its players and their controls, the messages, up to 64 players in a room (`tests/bench/netRoom.mjs`: four pages, 80 ms and 3 % lost: who comes, each one's keys and mouse on the host, the messages every way, who leaves, who takes its place, a room that is full). The two demos moved to it: the hands of `pushBallsScene` read their players' mice where they tick, with no message at all. |
 | 2, who there is | 27 Dec 2026 | Spawns, deaths, a game under way joined, and what `create()` made not told (`tests/bench/netLives.mjs`, and 150 runs of `networkLives.test.js`'s wire with late and crossed packets: every page ends with the same units, each as it was given and where it is). 3 000 births a second among 20 000 places, two clients: both have the 12 604 there are at the end. A spawn costs the host 0.2 µs. The kernel, 100 000 units in a battle: 1.26 ms a send before, 1.21 to 1.30 now. |
 | 2, fields | 27 Dec 2026 | Components' fields and SharedResources by field, `changed` (`tests/node/networkFields.test.js`: 120 runs with births, deaths, late and crossed packets end with the same fields; a hole of 437 cells of 5 bytes costs 2.25 KB; a grid that changes whole on every frame shares a link of 400 kbit/s with the units and is whole when it stops). `demos/digTogetherScene/`. |
+| 3 | 27 Dec 2026 | One's own character with no body (`netPredict.js`, `tests/bench/netOwn.mjs`: a runner among pillars whose player presses keys at random, 25 s). At 100 ms with 1 % lost it answers in the frame that reads the key, where it took 11 (184 ms); it goes 0.11 px a frame from what its keys ask on average, for 3.2, is put right 31 times by 0.5 px, and ends 0.1 px from where the host has it. At 200 ms with 3 % lost, the same frame too. In a wire of 45 to 60 ms a way, a minute of turns is never over 2 px off (10 before the host held each key for as long as its page did). |
+| 4 | 27 Dec 2026 | Came with stage 2: four pages in `netRoom.mjs`, 64 seats at most. |
