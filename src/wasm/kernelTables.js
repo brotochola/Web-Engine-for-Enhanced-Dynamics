@@ -439,3 +439,56 @@ export const LPC_EVENT_SLOTS = [
   'eventUnits', // u32: its eventUnits (the told range's end), which the scan moves on
   'eventNext', // u32: its eventNext (the next step with an event; 0 not known)
 ];
+
+/**
+ * wasm/netState.c's (docs/internal/MULTIPLAYER_PLAN.md): the host's half and the client's, a table each in the netState
+ * region (src/core/network/netStateLayout.js). Byte offsets into the engine block.
+ */
+export const NET_HOST_SLOTS = [
+  'args', // f32: NET_HOST_ARGS
+  // The poses of this send and of the one before, copied from logic's capture.
+  'nowX', 'nowY', 'nowC', 'nowS', // f32
+  'nowLife', // i32
+  'nowActive', // u8
+  'prevX', 'prevY', // f32
+  'prevLife', // i32
+  'prevActive', // u8
+  // What the client was last sent, as it reads it.
+  'sentX', 'sentY', 'sentVx', 'sentVy', 'sentC', 'sentS', // f32
+  'sentAt', // i32: the host's clock, in eighths of a ms
+  'sentKey', // i32: life * 2 + 1 of the entity it was sent for; 0: nothing
+  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 128 when it turned
+  'histogram', // u32: how many of each mark
+  'results', // i32: NET_RESULTS
+];
+/** The host's floats. */
+export const NET_HOST_ARGS = [
+  'originX', 'originY', 'stepX', 'stepY', // a position's 0 and its step
+  'invStepX', 'invStepY',
+  'maxSpeed', // px a ms: a velocity's 127
+  'invDt', // 1 over the ms between the two captures
+  'invTol2', // 1 over the tolerance squared
+  'cosTol', // the cosine of the angle's tolerance
+];
+/** What net_pack leaves: the units it wrote, the first one's index, the bytes, the units of the least mark it may still take. */
+export const NET_RESULTS = ['count', 'first', 'bytes', 'quota'];
+
+export const NET_CLIENT_SLOTS = [
+  'args', // f32: NET_CLIENT_ARGS
+  'synced', // u8: 1 where the entity's class has networkSync
+  // The path it was on (a, from t0) and the one it goes to (b, as sent at tb), which it reaches at te.
+  'ax', 'ay', 'avx', 'avy', 'bx', 'by', 'bvx', 'bvy', // f32
+  't0', 'tb', 'te', // i32: the host's clock, in eighths of a ms
+  'aRot', 'dRot', // f32: the angle at t0, and how far it turns until te
+  'turning', // u8: 1 until it is there
+  'seq', // u32: the send its data came in; 0: none
+  // Transform's.
+  'x', 'y', 'rotation', 'rotC', 'rotS', // f32
+  'active', 'moved', 'turned', // u8
+];
+/** The client's floats. */
+export const NET_CLIENT_ARGS = [
+  'originX', 'originY', 'stepX', 'stepY',
+  'maxSpeed',
+  'snap2', // px squared: a correction past it is a jump, not a path
+];

@@ -38,7 +38,8 @@
         "wasm/bakeLoops.c",
         "wasm/screenScan.c",
         "wasm/childPlace.c",
-        "wasm/animScan.c"
+        "wasm/animScan.c",
+        "wasm/netState.c"
       ],
       "output": "src/wasm/engine.wasm",
       "exports": [
@@ -131,7 +132,11 @@
         "sprite_end_scan",
         "clip_end_scan",
         "lpc_event_scan",
-        "lpc_event_scan_shared"
+        "lpc_event_scan_shared",
+        "net_measure",
+        "net_pack",
+        "net_unpack",
+        "net_pose"
       ],
       "maxMemoryPages": 32768
     },
@@ -592,6 +597,20 @@
       "exports": [
         "place_compose",
         "place_rows"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "netState",
+      "source": "wasm/netState.c",
+      "output": "tests/fixtures/wasm/netState.wasm",
+      "exports": [
+        "net_measure",
+        "net_pack",
+        "net_unpack",
+        "net_pose"
       ],
       "maxMemoryPages": 32768,
       "test": true,
