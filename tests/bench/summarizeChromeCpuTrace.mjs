@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { diffSummaries, otherFilesText, readCpuTrace, summarizeCpuTrace } from './cpuTraceLib.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 function parseArgs(argv) {
   const out = { file: null, limit: 12, fromMs: undefined, durationMs: undefined, warmupMs: undefined, vs: null, out: null, root: undefined };
@@ -32,6 +33,7 @@ function parseArgs(argv) {
     else if (a === '--out' && argv[i + 1]) out.out = path.resolve(argv[++i]);
     else if (a === '--root' && argv[i + 1]) out.root = path.resolve(argv[++i]);
     else if (!a.startsWith('--') && !out.file) out.file = path.resolve(a);
+    else refuseOption(a);
   }
   return out;
 }

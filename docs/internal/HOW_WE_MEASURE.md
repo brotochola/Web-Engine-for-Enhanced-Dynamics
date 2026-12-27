@@ -817,6 +817,8 @@ waited for and its longest phase, the renderer's first draw) and each worker's l
 
 ## Commands
 
+`--help` tells how a tool is used and runs nothing; a tool that ends well names the options it was given and never read.
+
 ```bash
 # Kernels
 node tests/bench/<name>Microbench.mjs --output <file>

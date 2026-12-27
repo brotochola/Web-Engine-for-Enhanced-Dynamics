@@ -27,6 +27,7 @@ import {
   writeJson,
 } from './measureLib.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const outRoot = path.join(repoRoot, 'tests/results/hygiene-vs-main');
 
@@ -106,7 +107,7 @@ function parseArgs(argv) {
     if (argv[i] === '--vs' && argv[i + 1]) vs = String(argv[++i]);
     else if (argv[i] === '--only' && argv[i + 1]) {
       only = String(argv[++i]).split(',').map((s) => s.trim()).filter(Boolean);
-    }
+    } else refuseOption(argv[i]);
   }
   return {
     vs,

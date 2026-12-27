@@ -23,6 +23,9 @@ fs.mkdirSync(outDir, { recursive: true });
 const resultFile = path.join(outDir, 'result.json');
 const log = fs.createWriteStream(path.join(outDir, 'log.txt'));
 
+/** What a script says of options that it never read (microbenchHelpers.mjs watchOptions), for the summary. */
+const unread = [];
+
 /** Run a command, its output to the job's console, to log.txt and to `keep` (an array); its exit status or signal. */
 function run(command, argv, keep) {
   return new Promise((resolve) => {
@@ -32,6 +35,7 @@ function run(command, argv, keep) {
         process.stdout.write(d);
         log.write(d);
         if (keep) keep.push(d);
+        for (const line of String(d).matchAll(/^WARNING: nothing here read (.*) \(--help\)$/gm)) unread.push(line[1]);
       });
     }
     child.on('error', (e) => resolve(e.message));
@@ -168,6 +172,6 @@ for (const text of brief(result, status).slice(0, 10)) {
   console.log(`::notice title=${id}::${escaped.slice(0, 3800)}`);
 }
 fs.writeFileSync(path.join(outDir, 'job.json'), `${JSON.stringify({
-  ...job, status, minutes: +((performance.now() - t0) / 60000).toFixed(1),
+  ...job, status, minutes: +((performance.now() - t0) / 60000).toFixed(1), ...(unread.length > 0 ? { unread } : {}),
 }, null, 1)}\n`);
 process.exit(status === 0 ? 0 : 1);
