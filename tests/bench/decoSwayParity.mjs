@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 /** Radians of facing (a unit pair's components, or a shear) the GPU may differ by. */
@@ -38,7 +39,7 @@ function parseCli(argv) {
     if (argv[i] === '--channel') o.channel = argv[++i];
     else if (argv[i] === '--rows') o.rows = Number(argv[++i]);
     else if (argv[i] === '--entities') o.entities = Number(argv[++i]);
-    else throw new Error(`decoSwayParity: unknown argument ${argv[i]}`);
+    else refuseOption(argv[i]);
   }
   return o;
 }

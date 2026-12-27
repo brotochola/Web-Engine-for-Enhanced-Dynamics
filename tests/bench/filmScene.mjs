@@ -38,6 +38,7 @@ import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkSer
 import { ensureRevWorktree } from './revWorktree.mjs';
 import { JUMP_DEFAULTS, analyseJumps } from './filmJumps.mjs';
 import { pageFaults } from './pageFaults.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -71,7 +72,7 @@ function parseCli(argv) {
     else if (arg === '--jump-margin') opts.jumpOptions.margin = Number(next());
     else if (arg === '--jump-threshold') opts.jumpOptions.jump = Number(next());
     else if (arg === '--jump-min-pixels') opts.jumpOptions.minPixels = Number(next());
-    else throw new Error(`filmScene: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   if (!opts.scene || !opts.sceneExport || !opts.out) throw new Error('filmScene: --scene, --scene-export and --out are required');
   if (opts.overlayA.length && !opts.vs) throw new Error('filmScene: --overlay-a needs --vs');

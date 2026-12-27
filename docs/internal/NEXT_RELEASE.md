@@ -75,6 +75,21 @@ In the next release (since v0.24.0):
 - **An entity whose despawn is running is hit by no bullet** (E-725), and a shot whose `ownerId` is no entity is nobody's:
   `onGotShot` hears -1 (N-734).
 - **Cops & Crops and the Buenos Aires game**: shots fly past the shooter's own side, so more of the cops' reach the hero.
+- **Animated sprites on a still scene cost pre-render a third less** (E-727). When only sprite-sheet animations moved in a frame (no sprite came into view or
+  left it, nothing was set), pre-render went over every sprite to send nothing: the GPU picks those frames by itself. 100 000 animated sprites, pre-render
+  2.9 → 1.8 ms a frame; one animated in a hundred, 1.0 → 0.2. A frame in which sprites come and go costs as before. No API change.
+- **A huge decoration no longer has the others drawn** (E-728). The renderer grew the view by the reach of the largest decoration of the scene, wherever it
+  was, and drew every other one that far out of the picture. Now only those near it look that far: 300 000 tufts and one decoration of 2 000 px in a corner,
+  40 000 → 6 500 drawn a frame; Cops & Crops 5 200 → 1 700, the Buenos Aires game 6 000 → 3 900. No API change.
+- **A decoration that leans shows to its last corner** (E-728). One with `skewX`/`skewY`, or swaying with `swaySkew`, was dropped at the screen's edge with
+  its top still in the picture. No API change.
+- **A first visit waits less for its first lit frame on WebGL** (N-739). The engine compiles its GPU programs while a scene loads, so that no
+  frame waits for one. Three of the light's were not on that list and compiled in the first lit frames: the one that lights a crowd, and
+  the shadow maps' for rendered sheets with heights and for round volumes (`shadowCaster.setLathe`). With nothing in the browser's cache,
+  Hold the Barn took 1.5 to 1.8 s from ready to its first frame, now 0.6; the longest first frame of Cops & Crops, 0.5 to 1.0 s, now 0.2. No
+  API change.
+- **A decoration whose `x` or `y` is not a number shows nowhere, and takes no other with it** (N-743). It cost the frame it was
+  spawned in, and the decorations spawned after it in that frame did not show. No API change.
 
 In v0.24.0 (since v0.23.0):
 

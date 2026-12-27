@@ -169,11 +169,13 @@ export class DecorationCopy {
       this._rebaseAt = 0;
     }
     const n = DecorationMarks.take(this.changed);
-    for (let k = 0; k < n; k++) this.writeRow(this.changed[k]);
     this.changedCount = n;
     if (this._rebaseAt < this.slots) this._rebaseShare();
     decoSwayClocks(now, this.bases[0], this.bases[1], this.clocks);
     this._writeHead(fade);
+    // Last: a scene's first frame writes every slot here, and V8 leaves the code it makes of a loop in such a call at the
+    // first line after it that had not run yet, in every frame from then on (N-735).
+    for (let k = 0; k < n; k++) this.writeRow(this.changed[k]);
     return n;
   }
 

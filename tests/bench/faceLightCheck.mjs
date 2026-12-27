@@ -17,6 +17,7 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng } from '../helpers/visualPngCompare.mjs';
 import { faceLightLayout, project } from './stressScenes/faces/faceLightLayout.js';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -31,7 +32,7 @@ function parseCli(argv) {
     else if (arg === '--headless') opts.headless = true;
     else if (arg === '--save') opts.save = argv[++i];
     else if (arg === '--wait-ms') opts.waitMs = Number(argv[++i]);
-    else throw new Error(`faceLightCheck: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   return opts;
 }

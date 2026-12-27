@@ -80,6 +80,12 @@ export class DecorationComponent extends Component {
     // DecorationPool's activeDecorationsData row this decoration sits in, plus 1 (0: not listed), so a despawn swaps it
     // out without walking the list under its lock (decoChurn's logic workers spun 65 and 70 ms of the window there).
     listPos: Uint32Array,
+
+    // === Reach (N-141, E-728) ===
+    // How far from its position it is drawn at most, up to a whole px (0 while its picture's size is not known): written by
+    // DecorationPool.noteReach at spawn and when its size, anchor, offset, picture or shear changes. The renderer's chunks
+    // grow the view by it (src/render/decorationChunks.js), pre-render a parent's cull for an attached one.
+    reach: Float32Array,
   };
 
   // Static pool tracking (set during initialization)

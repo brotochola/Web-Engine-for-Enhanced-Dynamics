@@ -33,6 +33,7 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { benchWindowArgs } from './benchWindow.mjs';
 import { withGpuClocks } from './glFrameRecorder.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -55,7 +56,7 @@ function parseCli(argv) {
     else if (a === '--per-parent') o.perParent = Number(next());
     else if (a === '--zoom') o.zoom = Number(next());
     else if (a === '--backends') o.backends = next().split(',');
-    else throw new Error(`decoGpuDrawBench: unknown argument ${a}`);
+    else refuseOption(a);
   }
   return o;
 }

@@ -2954,9 +2954,16 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * N-563: the G-buffer's programs, made at load (pixiWorker _makeFirstUsePrograms), start their twins' links with them.
+   * The G-buffer's programs, made at load (pixiWorker _makeFirstUsePrograms) so that their links end before the first frame:
+   * the ones gbufMesh draws with now, N-739 the single one a crowd takes instead (_gbufSplitPays: made with its pass, it
+   * linked in Hold the Barn's first frame, 0.7 s of a first visit with its twin), and N-563 their twins for a repeated
+   * texture. `targetPixels`: the target's texels; a batch whose every row would not make a crowd of it has no single one.
    */
-  prepareGbufTwins() {
+  makeGbufPrograms(heightScaleY, groundScaleY, maps, targetPixels) {
+    if (this.gbufMesh(heightScaleY, groundScaleY, maps) === null) return;
+    if (this._gbufSplit() === GBUF_SPLIT_PIXEL && targetPixels < GBUF_SPLIT_OFF_PIXELS * this.capacity) {
+      this._auxMesh(AUX_GBUF_WHOLE, heightScaleY, groundScaleY, maps);
+    }
     if (this._repeatPrograms === null) return;
     const aux = this._aux;
     const shaders = this._gbufShaderList;
