@@ -1170,10 +1170,14 @@ export class GameObject {
     this._liveOwner = liveOwnerBuffer ? new Uint8Array(liveOwnerBuffer) : null;
   }
 
-  /** Entity i, active and with all its spawn done, is its worker's to run from that one's next frame. */
+  /**
+   * Entity i, active and with all its spawn done, is its worker's to run: from that one's next frame, or from this one's
+   * if it is making its lists right now, before it has the type's new version. So the store is a release: who reads the
+   * byte, then a fence (LogicWorker._listOwnEntities), finds all that the spawn wrote.
+   */
   static _entityBorn(EntityClass, i) {
     const liveOwner = GameObject._liveOwner;
-    if (liveOwner !== null) liveOwner[i] = GameObject._logicOwner[i] + 1;
+    if (liveOwner !== null) Atomics.store(liveOwner, i, GameObject._logicOwner[i] + 1);
     GameObject._typeListChanged(EntityClass);
   }
 

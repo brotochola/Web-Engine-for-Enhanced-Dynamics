@@ -80,6 +80,7 @@ import {
 } from '../util/logicOwner.js';
 
 import { listLive, wordsOf } from '../util/liveList.js';
+import { memoryFence } from '../util/memoryFence.js';
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
@@ -1856,13 +1857,18 @@ class LogicWorker extends AbstractWorker {
     const versions = GameObject.typeListVersions;
     const listed = this._listVersions;
     const lists = this._ownLists;
+    let made = 0;
     for (let t = 0; t < lists.length; t++) {
       const { ids, entityType, from, to } = lists[t];
       const version = versions !== null ? Atomics.load(versions, entityType) : listed[entityType] + 1;
       if (version === listed[entityType]) continue;
       listed[entityType] = version;
       listLive(alive, this._aliveWords, mine, from, to, ids);
+      made++;
     }
+    // Another worker may have ended a spawn while this one looked: its byte was seen, so what the spawn wrote before it
+    // is seen from here on too (GameObject._entityBorn).
+    if (made !== 0 && liveOwner !== null) memoryFence();
   }
 
   /**
