@@ -10,6 +10,7 @@
 // class's own list there and then: a class asked how many it has right after it says none.) A thread with frames says when one begins
 // (newLivingFrame); on the page and in a custom worker without update() the turn of the event loop does.
 import { Transform } from '../components/transform.js';
+import { getFreeListCount } from '../util/atomicFreeList.js';
 import { EntityIdArray } from '../util/entityIdWidth.js';
 import { listLive, wordsOf } from '../util/liveList.js';
 import { memoryFence } from '../util/memoryFence.js';
@@ -209,6 +210,13 @@ export function livingOfTypes(wanted) {
 /** This thread's list of every living entity. */
 export function livingEntities() {
   return (everyone ??= livingOfTypes(() => true));
+}
+
+/** How many entities of these classes are out of their pools, those being set up too: a number to show, with no list made. */
+export function countOutOfPools(classes) {
+  let count = 0;
+  for (const { freeList, freeListTop } of classes) if (freeListTop) count += freeList.length - getFreeListCount(freeListTop);
+  return count;
 }
 
 onSceneReset(() => {

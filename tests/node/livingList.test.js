@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
-import { LivingList, LivingSource, bindLivingLists, livingEntities, livingOf, livingOfTypes, newLivingFrame } from '../../src/core/livingList.js';
+import { LivingList, LivingSource, bindLivingLists, countOutOfPools, livingEntities, livingOf, livingOfTypes, newLivingFrame } from '../../src/core/livingList.js';
+import { popEntity, pushEntity, resetEntity } from '../../src/util/atomicFreeList.js';
 
 // E-726: a thread's own lists of who is alive (src/core/livingList.js). One holds for the thread's frame, whoever is born
 // or dies in it, and is made again in the next only if one of its types had a birth or a death since.
@@ -154,4 +155,22 @@ test('a list of another column goes by its value, and without versions every fra
   newLivingFrame();
   assert.deepEqual(idsOf(own), [0, 1, 2, 5]);
   assert.equal(own.ids, kept, 'its array is one for good');
+});
+
+test('countOutOfPools: the slots each pool gave out, of the classes that have one', () => {
+  class Tree {}
+  class Bird {}
+  class Shape {} // an abstract class: registered with no entities, so with no pool
+  for (const [C, startIndex, poolSize] of [[Tree, 0, 6], [Bird, 6, 4]]) {
+    C.freeList = new Uint16Array(new SharedArrayBuffer(poolSize * 2));
+    C.freeListTop = new Int32Array(new SharedArrayBuffer(8));
+    C.startIndex = startIndex;
+    resetEntity(C.freeListTop, C.freeList, poolSize);
+  }
+  assert.equal(countOutOfPools([Tree, Bird, Shape]), 0);
+  const taken = [Tree, Tree, Bird].map((C) => popEntity(C.freeListTop, C.freeList, C.startIndex));
+  assert.equal(countOutOfPools([Tree, Bird, Shape]), 3);
+  assert.equal(countOutOfPools([Bird]), 1);
+  pushEntity(Tree.freeListTop, Tree.freeList, taken[0], Tree.startIndex);
+  assert.equal(countOutOfPools([Tree, Bird, Shape]), 2);
 });

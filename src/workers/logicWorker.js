@@ -79,7 +79,7 @@ import {
   fillTickBucket,
 } from '../util/logicOwner.js';
 
-import { LivingList, LivingSource, bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
+import { LivingList, LivingSource, bindLivingLists, countOutOfPools, livingOf, newLivingFrame } from '../core/livingList.js';
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
@@ -4873,15 +4873,7 @@ class LogicWorker extends AbstractWorker {
     // WAIT_MS is the real blocked-on-physics time from the sync Box2D queries.
     this._writeFrameMeters(LOGIC_STATS);
     this.stats[LOGIC_STATS.ENTITIES_PROCESSED] = this.entitiesProcessedThisFrame;
-    let markActive = 0;
-    const markTypes = this.markActiveTypes;
-    if (markTypes) {
-      for (let i = 0; i < markTypes.length; i++) {
-        const list = markTypes[i]._activeList;
-        if (list) markActive += list[0] | 0;
-      }
-    }
-    this.stats[LOGIC_STATS.MARK_ACTIVE] = markActive;
+    this.stats[LOGIC_STATS.MARK_ACTIVE] = countOutOfPools(this.markActiveTypes);
     // E-27. Always on, like IDLE_MS: the live pair count is a premise, not a
     // detailed diagnostic. Every tracked pair holds one own or one foreign slot.
     this.stats[LOGIC_STATS.PAIR_COUNT] = this._pairCount + this._foreignCount;

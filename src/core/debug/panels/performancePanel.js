@@ -5,7 +5,7 @@ import { SoundManager } from '../../soundManager.js';
 import { formatNumber } from '../../../util/utils.js';
 import { DecorationPool } from '../../decorationPool.js';
 import { BulletPool } from '../../bulletPool.js';
-import { GameObject } from '../../gameObject.js';
+import { countOutOfPools } from '../../livingList.js';
 import { PoolSlotArray } from '../../../util/poolSlotWidth.js';
 import { opaquePassOn } from '../../../render/opaquePass.js';
 import { frameClockSlot } from '../../../util/frameClock.js';
@@ -519,7 +519,6 @@ export class PerformancePanel extends DebugPanel {
     const miscView = stats.workerStatViews?.misc;
     const preRenderViews = stats.workerStatViews?.preRender;
 
-    const activeEntities = GameObject.activeEntitiesData;
     this._writePoolLine(
       this.elements.perfGameObjects,
       pv,
@@ -527,7 +526,7 @@ export class PerformancePanel extends DebugPanel {
       'totalGO',
       'visibleGO',
       'Game objects',
-      activeEntities ? activeEntities[0] | 0 : 0,
+      countOutOfPools((scene.registeredClasses || []).map((registration) => registration.class)),
       scene.totalEntityCount | 0,
       this._preRenderVisible(preRenderViews),
     );
