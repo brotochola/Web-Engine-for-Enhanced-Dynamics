@@ -36,6 +36,10 @@
  * D:/perf-tools/weed-scripts/wprScene.sh DCRefillFromSystem <dir> <scene> <export> crowd=2.5, then wprPmc.mjs and
  * pmcCompare.mjs (refills per instruction by function), before and after the fix. Memory: the engine block (405 MB at
  * Predator crowd 2.5) and a Box2D instance (128 MB) are committed while it runs.
+ *
+ * What it lists are suspicions. The layouts are the engine's of today; who writes what (WRITERS) was written by hand on
+ * 2026-11-16, and its line numbers have moved. The counters were asked about its candidates (E-433 to E-443 of the
+ * register) and none was worth more than a cleanup: measure one before changing anything for it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1106,6 +1110,7 @@ async function main() {
     + `${s.config.physics.numberOfPhysicsWorkers} physics threads; engine block ${L.memory ? (L.memory.buffer.byteLength / 1048576).toFixed(0) : 0} MB at byte ${L.base}`);
   if (!args.findings) printRegions(buffers, typeof args.regions === 'string' ? args.regions : null);
   console.log('\nAssumptions (--assume k=v,...): ' + Object.entries(assumptions).map(([k, v]) => `${k}=${v}`).join(', '));
+  console.log('\nSuspicions, not measurements: who writes what is a list made by hand on 2026-11-16. E-433 to E-443 hold what the counters said of them.');
   console.log('\nCandidates, ranked by estimated cache-line transfers between cores per frame (a: boundaries, b: words and handshakes, c: per-entity columns):');
   ranked.forEach((f, i) => printFinding(f, i + 1));
   console.log('\nNot counted in lines (d):');

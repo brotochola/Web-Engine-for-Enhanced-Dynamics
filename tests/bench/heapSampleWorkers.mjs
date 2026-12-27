@@ -12,7 +12,8 @@
  * both sides of a change, base and branch, with the same scene and flags.
  *
  * `--headed` opens a window (where the bench's windows open, benchWindow.mjs) instead of running headless: a visible
- * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way.
+ * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way. `--channel
+ * chromium`: Playwright's browser instead of the installed Chrome.
  *
  * `--callers N`: each site's callers as the chain of its N nearest (caller < its caller < …), not the caller alone, for
  * a site reached through a library's shared code (Pixi's event emitter, its bind calls).
@@ -20,7 +21,9 @@
  * `main-thread` among --workers samples the page's own thread too (the scene's loop and input), reported as `main`.
  *
  * From Git Bash set MSYS_NO_PATHCONV=1, as for the benchmark runner. Prints, per
- * worker, the top allocating functions in KB/s and their callers. Sampling, so a
+ * worker, the top allocating functions in KB/s and their callers. What a function
+ * allocates counts as its caller's once V8 has inlined it there: a row that grows
+ * as another shrinks may be one function that moved. Sampling, so a
  * site is accurate to about samplingInterval (1 KB) per sample; compare totals
  * of the same scene, not single small rows. The scene's numbers mean nothing
  * here: the profiler slows every allocation. Only workers the page itself starts
@@ -114,13 +117,13 @@ const headed = Boolean(args.headed);
 const launchArgs = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
 if (os.platform() === 'win32') launchArgs.push('--disable-features=CalculateNativeWinOcclusion');
 if (headed) launchArgs.push(...benchWindowArgs());
-const browser = await chromium.launch({ channel: 'chrome', headless: !headed, args: launchArgs });
+const browser = await chromium.launch({ channel: typeof args.channel === 'string' ? args.channel : 'chrome', headless: !headed, args: launchArgs });
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   const cdp = await page.context().newCDPSession(page);
 
-  const { sessions, sendTo: sendToWorker } = await attachWorkers(cdp, (url) => wanted.some((w) => url.includes(w)));
+  const { sessions, sendTo: sendToWorker } = await attachWorkers(cdp, { wants: (url) => wanted.some((w) => url.includes(w)) });
   // `main-thread` in --workers: the page's own thread too (the scene's loop, input), through the page's session.
   const MAIN = 'main-thread';
   const sendTo = (sessionId, method, params = {}) =>

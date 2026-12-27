@@ -1,8 +1,9 @@
 /**
  * N-167: every demo starts without a warning. Each scene of the demos' start page (demos/menu.js) runs in headed
  * Chrome on the bench page from src/ for a few seconds; every console warning and error of the page and its workers,
- * and every page error, is listed under its demo. Exit 1 when any demo logged one, so the demos stay configured for
- * what they do.
+ * every WebGL call or WebGPU command the GPU refused them, and every page error, is listed under its demo. Exit 1 when
+ * any demo logged one, so the demos stay configured for what they do. Does it list what goes wrong?
+ * toolTruthCheck.mjs --pass warnings.
  *
  *   node tests/bench/demoWarnings.mjs [--only boidsScene,predatorScene] [--seconds 8] [--root <dir>]
  *
@@ -13,13 +14,15 @@
  * --scene <url> --export <Class>: that one scene instead of the start page's (a stress or probe scene, say).
  * --dev-checks: with the debug checks on (config.debug.checks, DX-GUARDS), which the bench page leaves off.
  * --query <k=v[&k=v]>: the page's parameters, which the scenes read (backend=webgpu, in the scenes that take it).
+ * --channel chrome|chromium (chrome): the installed Chrome (the discrete GPU here) or Playwright's Chromium.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
-import { isCli, parseArgs } from './microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
+import { watchFaults } from './pageFaults.mjs';
 import { sceneExport } from './profileSceneSweep.mjs';
 
 /** The start page's scenes: each entry's url and, where it names one, its export. */
@@ -33,19 +36,14 @@ export function menuScenes(root = repoRoot) {
   return out;
 }
 
-/** Chrome's own notes, not the engine's or the demo's. */
-const BROWSER_NOISE = [/GPU stall due to ReadPixels/, /Automatic fallback to software WebGL/, /\[\.WebGL-/];
+/** The engine's word on the machine's GPU, which no demo can help. */
+const NO_DEMOS_FAULT = /the browser gave this page an integrated GPU/;
 
 async function runDemo(browser, port, { file, exportName }, seconds, devChecks = false, query = '') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const found = [];
-  page.on('pageerror', (e) => found.push(`[page error] ${String(e).slice(0, 300)}`));
-  page.on('console', (m) => {
-    const type = m.type();
-    if (type !== 'warning' && type !== 'error') return;
-    const text = m.text();
-    if (BROWSER_NOISE.some((re) => re.test(text))) return;
-    found.push(`[${type}] ${text.slice(0, 300)}`);
+  await watchFaults(page, (kind, text) => {
+    if (!NO_DEMOS_FAULT.test(text)) found.push(`[${kind}] ${text.slice(0, 300)}`);
   });
   try {
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query ? `&${query}` : ''}`, { waitUntil: 'networkidle' });
@@ -69,15 +67,13 @@ async function runDemo(browser, port, { file, exportName }, seconds, devChecks =
 async function main() {
   const args = parseArgs();
   const seconds = Number(args.seconds ?? 8);
-  const only = args.only ? new Set(String(args.only).split(',')) : null;
   const allow = args.allow ? String(args.allow).split(',') : [];
   const root = args.root ? path.resolve(String(args.root)) : repoRoot;
   const files = args.scene
     ? [{ file: String(args.scene), exportName: args.export ? String(args.export) : sceneExport(String(args.scene)) }]
-    : menuScenes(root).filter((s) => !only || only.has(path.basename(s.file, '.js')));
-  if (files.length === 0) throw new Error('no demo matches --only');
+    : pickNamed(menuScenes(root), args.only, (s) => path.basename(s.file, '.js'));
   const server = await createStaticBenchmarkServer(root);
-  const browser = await chromium.launch({ headless: false, args: ['--mute-audio'] });
+  const browser = await chromium.launch({ headless: false, args: ['--mute-audio'], ...(args.channel === 'chromium' ? {} : { channel: 'chrome' }) });
   let failing = 0;
   try {
     for (const scene of files) {

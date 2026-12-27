@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describeMachine } from './machine.mjs';
-import { TASKS } from './request.mjs';
+import { scriptOf, TASKS } from './request.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const id = process.env.JOB_ID;
@@ -146,8 +146,9 @@ let status;
 if (taskName === 'tests') {
   status = await runTests();
 } else {
-  const argv = [];
-  for (const [k, v] of Object.entries(args)) {
+  const own = scriptOf(taskName, args);
+  const argv = [...own.words];
+  for (const [k, v] of Object.entries(own.args)) {
     if (v === false) continue;
     if (v === true) argv.push(`--${k}`);
     else if (String(v).startsWith('--')) argv.push(`--${k}=${v}`); // apart, parseArgs takes it as the next flag
@@ -155,7 +156,7 @@ if (taskName === 'tests') {
   }
   argv.push('--output', resultFile);
   if (taskName === 'scenes') argv.push('--shots', path.join(outDir, 'shots'));
-  status = await run(process.execPath, [path.join(root, task.script), ...argv]);
+  status = await run(process.execPath, [path.join(root, own.script), ...argv]);
 }
 await new Promise((resolve) => log.end(resolve));
 

@@ -40,8 +40,21 @@ export const TASKS = Object.freeze({
   scenes: { script: 'tests/bench/ci/sceneSmoke.mjs', minutes: 120, browsers: (args) => [args.browser || 'chromium'] },
   frameProbe: { script: 'tests/bench/ci/frameProbe.mjs', minutes: 60, browsers: ['chromium'] },
   sceneAb: { script: 'tests/bench/ci/sceneAb.mjs', minutes: 120, browsers: ['chromium'] },
+  deoptScenes: { script: 'tests/bench/ci/deoptScenes.mjs', minutes: 120, browsers: ['chromium'] },
   bench: { script: 'tests/bench/runIntegratedWorkerBenchmark.mjs', minutes: 30, browsers: (args) => [args.channel || 'chrome'] },
+  script: { minutes: 60, browsers: (args) => (args.browser ? [args.browser] : []) },
 });
+
+/**
+ * What a job runs: a Node script and the arguments that are its own. The task `script` is any of ours: `script` its path,
+ * `browser` the one it needs, `words` what it takes without a --key (a list).
+ */
+export function scriptOf(taskName, args) {
+  if (taskName !== 'script') return { script: TASKS[taskName].script, args, words: [] };
+  const { script, browser, words = [], ...own } = args;
+  if (!/^(tests\/bench|scripts)\/[\w./-]+\.mjs$/.test(script ?? '') || script.includes('..')) throw new Error(`task script: "${script}" is no script of tests/bench or scripts`);
+  return { script, args: own, words };
+}
 
 export function readRequest(file) {
   const req = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -58,6 +71,7 @@ export function expandRequest(req) {
     const task = TASKS[job.task];
     if (!task) throw new Error(`unknown task ${job.task}`);
     const args = job.args || {};
+    scriptOf(job.task, args);
     const label = job.label || job.task;
     for (const machine of job.machines || []) {
       if (!MACHINES[machine]) throw new Error(`unknown machine ${machine}`);
