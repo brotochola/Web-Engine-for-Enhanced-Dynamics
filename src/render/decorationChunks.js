@@ -30,6 +30,33 @@ const FILED_REACH = 2;
 /** More changes than this in a frame refile their chunks whole (_bulk) rather than one by one. */
 const BULK_CHANGES = 512;
 
+/** What ends a run in the merge's scratch: a key after every key, a slot after every slot. */
+const END_KEY = INF;
+const END_SLOT = 0xffffffff;
+
+/**
+ * Two runs of aS and aK in order by (key, slot), one from `left` and one from `right`, each ended by END_KEY and END_SLOT, merged
+ * into bS and bK from `at` up to `end`. Which of the two gives the next is a number (`first`), not a branch: the keys of two chunks
+ * side by side come in no order, so a branch on them was guessed wrong every other time (25 ns a slot of a row of 7 chunks, 14 so).
+ * Alone in its function: nothing follows the loop for V8 to leave its code at (N-735).
+ */
+function mergeRuns(aS, aK, left, right, bS, bK, at, end) {
+  const last = end | 0;
+  let i = left | 0;
+  let j = right | 0;
+  for (let w = at | 0; w < last; w++) {
+    const ki = aK[i];
+    const kj = aK[j];
+    let first = (ki < kj) | 0;
+    if (ki === kj) first = (aS[i] < aS[j]) | 0;
+    const from = j + ((i - j) & -first);
+    bS[w] = aS[from];
+    bK[w] = aK[from];
+    i += first;
+    j += first ^ 1;
+  }
+}
+
 export class DecorationChunks {
   /**
    * @param {number} maxDecorations
@@ -537,8 +564,7 @@ export class DecorationChunks {
     const keys = this._rowKeys[row];
     if (runs === 1) {
       slots.set(this.lists[only].subarray(0, total));
-      const from = this.keys[only];
-      for (let k = 0; k < total; k++) keys[k] = from[k];
+      keys.set(this.keys[only].subarray(0, total));
     } else if (runs > 1) {
       this._mergeRow(row, c0, c1, runs, total, slots, keys);
     }
@@ -559,11 +585,12 @@ export class DecorationChunks {
 
   /**
    * A row of `runs` non-empty chunks (`total` slots) merged by (key, slot) into out and outKeys (the row's cache): the
-   * chunks copied side by side into a scratch, then adjacent runs merged pairwise (ping-pong) until one is left.
+   * chunks copied side by side into a scratch, each with its end after it (END_KEY), then adjacent runs merged pairwise
+   * (ping-pong) until one is left.
    */
   _mergeRow(row, c0, c1, runs, total, out, outKeys) {
-    if (this._mSlotsA.length < total) {
-      const size = Math.max(total, this._mSlotsA.length * 2, 1024);
+    if (this._mSlotsA.length < total + runs) {
+      const size = Math.max(total + runs, this._mSlotsA.length * 2, 1024);
       this._mSlotsA = new Uint32Array(size);
       this._mSlotsB = new Uint32Array(size);
       this._mKeysA = new Float64Array(size);
@@ -588,7 +615,9 @@ export class DecorationChunks {
       aS.set(this.lists[c].subarray(0, k), at);
       aK.set(this.keys[c].subarray(0, k), at);
       at += k;
-      ends[r++] = at;
+      aS[at] = END_SLOT;
+      aK[at] = END_KEY;
+      ends[r++] = at++;
     }
     while (runs > 1) {
       let w = 0;
@@ -596,41 +625,21 @@ export class DecorationChunks {
       let from = 0;
       for (let p = 0; p < runs; p += 2) {
         const mid = ends[p];
+        let end = w + mid - from;
         if (p + 1 === runs) {
           // The odd run out goes over as it is.
           bS.set(aS.subarray(from, mid), w);
           bK.set(aK.subarray(from, mid), w);
-          w = mid;
-          endsB[nr++] = w;
-          from = mid;
-          continue;
+        } else {
+          const hi = ends[p + 1];
+          end += hi - mid - 1;
+          mergeRuns(aS, aK, from, mid + 1, bS, bK, w, end);
+          from = hi + 1;
         }
-        const hi = ends[p + 1];
-        let i = from;
-        let j = mid;
-        while (i < mid && j < hi) {
-          const ki = aK[i];
-          const kj = aK[j];
-          if (ki < kj || (ki === kj && aS[i] < aS[j])) {
-            bS[w] = aS[i];
-            bK[w++] = ki;
-            i++;
-          } else {
-            bS[w] = aS[j];
-            bK[w++] = kj;
-            j++;
-          }
-        }
-        while (i < mid) {
-          bS[w] = aS[i];
-          bK[w++] = aK[i++];
-        }
-        while (j < hi) {
-          bS[w] = aS[j];
-          bK[w++] = aK[j++];
-        }
-        endsB[nr++] = w;
-        from = hi;
+        bS[end] = END_SLOT;
+        bK[end] = END_KEY;
+        endsB[nr++] = end;
+        w = end + 1;
       }
       runs = nr;
       let t = aS; aS = bS; bS = t;
@@ -638,7 +647,7 @@ export class DecorationChunks {
       const te = ends; ends = endsB; endsB = te;
     }
     out.set(aS.subarray(0, total));
-    for (let k = 0; k < total; k++) outKeys[k] = aK[k];
+    outKeys.set(aK.subarray(0, total));
   }
 
   _clampCol(c) {

@@ -180,6 +180,52 @@ test('a gather says when its list changed: planted, moved or cut in front of a s
   Decoration.despawnAll();
 });
 
+test('a row of any number of chunks merges whole, by key and then by slot, when it fills its scratch to the last word too', () => {
+  const POOL = 2048;
+  const out = new Uint32Array(POOL);
+  const outKeys = new Float32Array(POOL);
+  for (const wide of [1, 2, 3, 5, 8]) {
+    for (const total of [1, 5, 1022, 1023, 1024, 1025, 2048]) {
+      buildPoolScene({ decorations: POOL, entities: 4, maxAttached: 8, world: [W, H] });
+      const copy = new DecorationCopy(POOL, 4);
+      const chunks = new DecorationChunks(POOL, W, H);
+      const rnd = mulberry32(0x728 + total * 16 + wide);
+      // Side by side in `wide` chunks of the second row, their feet on 64 lines: many share a key with one of another chunk.
+      const ids = [];
+      for (let k = 0; k < total; k++) {
+        ids.push(Decoration.spawn({ x: ((k % wide) + rnd()) * DECO_CHUNK_PX, y: DECO_CHUNK_PX + Math.floor(rnd() * 64) * 8 }));
+      }
+      copy.takeMarks(0);
+      chunks.update(copy.changed, copy.changedCount, DecorationChunks.worldOwned);
+      const n = chunks.gather(0, 0, W, H, out, outKeys);
+      ids.sort((a, b) => keyOf(a) - keyOf(b) || a - b);
+      assert.deepEqual(Array.from(out.subarray(0, n)), ids, `${total} in ${wide} chunks`);
+      assert.deepEqual(Array.from(outKeys.subarray(0, n)), ids.map((i) => Math.fround(keyOf(i))), `the keys of ${total} in ${wide} chunks`);
+      Decoration.despawnAll();
+    }
+  }
+});
+
+test('some infinitely far down hide none of their row, and bring none of another one twice', () => {
+  buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
+  const copy = new DecorationCopy(N, 4);
+  const chunks = new DecorationChunks(N, W, H);
+  const lost = () => Decoration.spawn({ x: 1.5 * DECO_CHUNK_PX, y: Infinity });
+  const ids = [];
+  lost();
+  // Eight in each of two chunks of the last row but one, three in each of the last row's.
+  for (const cx of [0, 1]) {
+    for (let k = 0; k < 11; k++) ids.push(Decoration.spawn({ x: (cx + 0.5) * DECO_CHUNK_PX, y: (k < 8 ? H - 900 : H - 60) + 10 * k }));
+  }
+  lost();
+  copy.takeMarks(0);
+  chunks.update(copy.changed, copy.changedCount, DecorationChunks.worldOwned);
+  const out = new Uint32Array(N);
+  const n = chunks.gather(0, 0, W, 2 * H, out, new Float32Array(N));
+  assert.deepEqual(Array.from(out.subarray(0, n)), ids.sort((a, b) => keyOf(a) - keyOf(b) || a - b));
+  Decoration.despawnAll();
+});
+
 test('a camera past the world\'s edges sees what stands there', () => {
   buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
   const copy = new DecorationCopy(N, 4);
