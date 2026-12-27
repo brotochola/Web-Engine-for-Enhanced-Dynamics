@@ -57,7 +57,7 @@ const LINK_KINEMATIC = LINK_KINEMATICImport;
 export function createWeedjsPost(Module) {
   const drainBox2dCommandRing = Box2dCommandRing.drainCommandRing;
   const readBox2dCommandRingOverflow = Box2dCommandRing.readCommandRingOverflow;
-  const box2dCommandRingWritePosition = Box2dCommandRing.commandRingWritePosition;
+  const lifeStamp = Box2dCommandRing.lifeStamp;
   const { openContactBatch, publishContactEvent, closeContactBatch, getContactRingOverflow } = Box2dContactRing;
   const CONTACT_KIND = Box2dContactRing.BOX2D_CONTACT_KIND;
   const { openContactHitBatch, publishContactHit, closeContactHitBatch } = Box2dContactHitRing;
@@ -113,15 +113,22 @@ export function createWeedjsPost(Module) {
   let bodyDirtyHalves = null;
   let bodyGeneration = null;
   let seenBodyGeneration = null;
-  // SST-17: the bodies made in the current sync (bornEntity, bornCount; an entity's place in the list in bornSlot, valid
-  // when the list holds that entity there) and the command ring's write position when that sync began (bornRingMark).
-  // bornOver[k]: that body was made in the place of another (a new life in the slot), whose last step may have written
-  // its pose over the columns the spawn wrote.
-  let bornSlot = new Int32Array(0);
-  let bornEntity = new Int32Array(64);
-  let bornOver = new Uint8Array(64);
-  let bornCount = 0;
-  let bornRingMark = 0;
+  // N-744: Transform.life, and the life each slot was last synced in (state_export.h b2WeedBodyLives, in Box2D's memory:
+  // its exports write a slot's columns only while the two are the same).
+  let entityLives = new Int32Array(0);
+  let bodyLives = new Int32Array(0);
+  // The velocity each entity's spawn left (RigidBody._bornVelocity: vx, vy and spin a slot), and the one each slot's next
+  // body is made with: the spawn's, that of the body it replaces, or what was asked for while it had none. The columns
+  // hold it with what the commands still in the ring will do, which would count twice.
+  let bornVelocity = new Float32Array(0);
+  let startVelocity = new Float32Array(0);
+  // N-749: where Module._body_read_state(slot) puts a body as Box2D has it: x, y, cos, sin, vx, vy, spin. The columns may
+  // hold the next ones logic gave it, whose command is not taken yet.
+  let bodyNow = new Float32Array(7);
+  // The body command the drain stopped at, its spawn not over yet, and in how many steps (takeBodyCommand).
+  let heldEntity = -1;
+  let heldStamp = 0;
+  let heldSteps = 0;
   // Bumped with every body generation: while it stands still no slot changed life (publishPose, clearOldLives).
   let poseGenEpoch = null;
   let seenPoseGenEpoch = 0;
@@ -433,6 +440,22 @@ export function createWeedjsPost(Module) {
     seedPrevPose(count);
   }
 
+  /**
+   * N-744: the entities' lives, which Box2D's exports look at in its own memory, and the velocities their spawns leave;
+   * N-749: where Box2D puts the state of a body asked for.
+   */
+  function bindLives(ready, links) {
+    const lives = links ? links.life : null;
+    if (!lives || !aliasesHeap(lives.buffer, Module.HEAPF32.buffer)) {
+      throw new Error("[weedjs-box2d] Transform.life is not in Box2D's memory");
+    }
+    entityLives = lives;
+    Module._bind_entity_lives(lives.byteOffset);
+    bodyLives = new Int32Array(ready.sab, ready.bodyLivesByteOffset, ready.bodyCapacity);
+    bornVelocity = new Float32Array(ready.sab, ready.bornVelocityByteOffset, ready.bodyCapacity * 3);
+    bodyNow = new Float32Array(Module.HEAPF32.buffer, Module._get_body_read_state_byte_offset(), 7);
+  }
+
   function bindRotationEpoch(sab, ready) {
     rotationEpoch = new Int32Array(sab, ready.rotationEpochByteOffset, 1);
     poseRotationSince.fill(-1);
@@ -576,7 +599,6 @@ export function createWeedjsPost(Module) {
    * kind is read from (bindWeedViews ran before).
    */
   function bindChildLinks(desc, entityCount) {
-    commandLives = desc && desc.life ? desc.life : null;
     if (!desc || !desc.words || !desc.parent) {
       childLinks.bind(null);
     } else {
@@ -619,8 +641,6 @@ export function createWeedjsPost(Module) {
   const childLinks = new ChildLinks();
   // Physics' instance: it keeps the parent entries its drive walks up, and leaves a loop in the links to logic's to say.
   childLinks.drives = true;
-  // Transform.life, which a body command is checked against (drainCommands; null without the link region).
-  let commandLives = null;
   // DX-KINEMATIC: the entries driveKinematicChildren walks (each kinematic child and the listed ancestors it is posed
   // from) in depth order, and per entry [x, y, cos, sin] where it will be after the frame's steps and whether a teleport
   // of an ancestor's body places it this frame (made with the first kinematic child).
@@ -803,17 +823,6 @@ export function createWeedjsPost(Module) {
       const nw = Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT;
       if (w[c] !== Math.fround(nw)) bodySetAngularVelocityFn(c, nw);
     }
-  }
-
-  /**
-   * N-712: a body whose rotation is locked turns to none whatever logic set; its columns say so (body_teleport writes no
-   * column, as body_set_transform's export did).
-   */
-  function lockedRotationColumns(i) {
-    if (views.rotC[i] === 1 && views.rotS[i] === 0) return;
-    views.rotC[i] = 1;
-    views.rotS[i] = 0;
-    if (rotChan) rotChan[i] = 0;
   }
 
   function isFixedRotation(i) {
@@ -1035,9 +1044,9 @@ export function createWeedjsPost(Module) {
     const angle = fixedRotation ? 0 : views.rotation[i];
     const x = views.x[i];
     const y = views.y[i];
-    const vx = views.vx[i];
-    const vy = views.vy[i];
-    const angularVelocity = views.angularVelocity[i];
+    const vx = startVelocity[i * 3];
+    const vy = startVelocity[i * 3 + 1];
+    const angularVelocity = startVelocity[i * 3 + 2];
     const fixed = fixedRotation ? 1 : 0;
     const worldId = world.worldId;
     // Every body goes straight to the wasm creators, with the values the old option-object API
@@ -1256,23 +1265,27 @@ export function createWeedjsPost(Module) {
 
   function syncBodySlot(i, flags) {
     let changes = 0;
-    let created = false;
     // E-126. A body created, destroyed or reshaped changes the cells it covers without a move
     // event: the moved list carries it, as it carries a teleport, so the spatial grid rewritten
     // for the bodies that moved rewrites this one too.
     if ((flags & (BODY_DIRTY.LIFECYCLE | BODY_DIRTY.GEOMETRY)) !== 0) markTeleportMoved(i);
-    const want =
-      views.entityActive[i] !== 0 &&
-        (views.rbActive[i] !== 0 || views.colActive[i] !== 0)
-        ? 1
-        : 0;
+    // N-744: the life before all the rest. An entity spawned here after this look marks the slot again, and the next sync
+    // finds the life moved on. Not 1: its despawn runs, or the spawn of the next one does.
+    const life = Atomics.load(entityLives, i);
+    const alive = Atomics.load(views.entityActive, i) === 1;
+    const want = alive && (views.rbActive[i] !== 0 || views.colActive[i] !== 0) ? 1 : 0;
     let have = hasBody[i];
-    let replaced = false;
+    const sameLife = bodyLives[i] === life;
     const generation = bodyGeneration
       ? Atomics.load(bodyGeneration, i)
       : 0;
 
-    if (have && (!want || seenBodyGeneration[i] !== generation)) {
+    if (have && (!want || !sameLife || seenBodyGeneration[i] !== generation)) {
+      // Made again in its entity's life (remakeBody), or gone and back later: with the velocity it has now.
+      if (sameLife) {
+        Module._body_read_state(i);
+        for (let k = 0; k < 3; k++) startVelocity[i * 3 + k] = bodyNow[4 + k];
+      }
       // Box2D 3 b2DestroyBody also destroys attached joints (body.c). Wrapper
       // g_joints[] stays live → step_world export_all_joints uses stale
       // b2JointId → b2Array_Get OOB. Drop WASM joints first.
@@ -1285,9 +1298,13 @@ export function createWeedjsPost(Module) {
       hasBody[i] = 0;
       createFailed[i] = 0;
       have = 0;
-      replaced = true;
       removeDenseBody(i);
       changes++;
+    }
+
+    if (alive && !sameLife) {
+      bodyLives[i] = life;
+      for (let k = i * 3, end = k + 3; k < end; k++) startVelocity[k] = bornVelocity[k];
     }
 
     if (want && !have) {
@@ -1297,11 +1314,10 @@ export function createWeedjsPost(Module) {
         hasBody[i] = 1;
         // Box2D's own cosine and sine of an angle are up to 0.0017 rad off, and a body made again each frame (a collider
         // that is dug) would turn by itself: the entity's exact ones go in.
-        if (rotS !== 0 && !isFixedRotation(i)) bodySetTransformFn(i, views.x[i], views.y[i], rotC, rotS);
+        if ((rotS !== 0 || views.rotation[i] !== 0) && !isFixedRotation(i)) bodyTeleportFn(i, NaN, NaN, rotC, rotS, 0);
         createFailed[i] = 0;
         seenBodyGeneration[i] = generation;
         addDenseBody(i);
-        created = true;
         changes++;
         const sleepThreshold = views.sleepThreshold ? views.sleepThreshold[i] : 0;
         if (sleepThreshold > 0) {
@@ -1325,71 +1341,53 @@ export function createWeedjsPost(Module) {
       // RigidBody or Collider active): nothing failed and there is nothing to retry; the despawn marks the slot.
       // SpawnStorm warned 470 times a second here, and the warning was ~23 % of its physics.
     }
-    // In the place of another: the last step may have written that one's pose over the columns after a setter's write,
-    // so the pose commands sent meanwhile are applied (rigidBody.js, sendSpawnedMotion), and write the columns back.
-    if (created) noteBorn(i, replaced ? 1 : 0);
     // LIFECYCLE alone = create/destroy above. Extra bits (GEOMETRY / BODY_TYPE /
     // FILTER / …) still need property sync — including the create frame.
     // Spawn swallows markBodyDirty inside withBodyDirtyDeferred, then bumps
-    // LIFECYCLE; callers that OR GEOMETRY after spawn were ignored when
-    // created===true, so multi-fixture islands stayed shapeless until a later remesh.
+    // LIFECYCLE; callers that OR GEOMETRY after spawn were ignored for a body just
+    // made, so multi-fixture islands stayed shapeless until a later remesh.
     if (hasBody[i] && flags !== BODY_DIRTY.LIFECYCLE) {
       syncBodyProperties(i, flags);
     }
     return changes;
   }
 
-  /** SST-17: body i made in this sync; `over` 1 when in the place of another. */
-  function noteBorn(i, over) {
-    if (bornCount === bornEntity.length) {
-      const grown = new Int32Array(bornCount * 2);
-      grown.set(bornEntity);
-      bornEntity = grown;
-      const grownOver = new Uint8Array(bornCount * 2);
-      grownOver.set(bornOver);
-      bornOver = grownOver;
+  /** The steps the drain stops at one command whose spawn is not over (a logic thread left without a core), at most. */
+  const HELD_STEPS_MAX = 8;
+
+  /**
+   * N-744: what the drain does with a body command for entity e, sent in the life `stamp` says (lifeStamp; 0: the one e is
+   * in). 1: its handler runs (hasBody[e] says whether e has a body: one with its RigidBody and Collider off has none). 0: the
+   * command is left out, its life is over. -1: the drain ends here, and the command waits for the next step.
+   */
+  function takeBodyCommand(e, stamp) {
+    const life = entityLives[e];
+    if (stamp !== 0 && stamp !== lifeStamp(life)) return 0;
+    return bodyLives[e] === life ? 1 : takeUnsynced(e, stamp, life);
+  }
+
+  /** takeBodyCommand for an entity spawned after this step's sync: its body is made here, once its spawn has marked it. */
+  function takeUnsynced(e, stamp, life) {
+    if (Atomics.load(bodyDirtyFlags, e) & BODY_DIRTY.LIFECYCLE) {
+      syncBodySlot(e, Atomics.exchange(bodyDirtyFlags, e, 0));
+      if (bodyLives[e] === life) return 1;
     }
-    bornEntity[bornCount] = i;
-    bornOver[bornCount] = over;
-    if (i < bornSlot.length) bornSlot[i] = bornCount;
-    bornCount++;
-  }
-
-  /**
-   * SST-17: whether a SET_TRANSFORM at ring position `position` for entity e is one the body already reflects: e's body
-   * was made in this sync, and the command was claimed before the sync began, so its setter had written the columns the
-   * body was made from (it writes them, then claims the slot). Positions wrap as int32: compared by their difference.
-   */
-  function bornPastCommand(e, position) {
-    if (((position - bornRingMark) | 0) >= 0 || e >= bornSlot.length) return false;
-    const k = bornSlot[e];
-    return k < bornCount && bornEntity[k] === e && bornOver[k] === 0;
-  }
-
-  /** Whether entity e's body was made in this sync in the place of another's (noteBorn). */
-  function bornOverAnother(e) {
-    if (e >= bornSlot.length) return false;
-    const k = bornSlot[e];
-    return k < bornCount && bornEntity[k] === e && bornOver[k] === 1;
-  }
-
-  /**
-   * Whether entity e has a body for a command that no column holds (an impulse, a kinematic target, a sleep). One spawned since
-   * this step's sync has none yet: it is made here, or the command its onSpawned sent would be lost.
-   */
-  function bodyForCommand(e) {
-    if (hasBody[e]) return true;
-    if (!(e < bodyDirtyFlags.length) || (Atomics.load(bodyDirtyFlags, e) & BODY_DIRTY.LIFECYCLE) === 0) return false;
-    syncBodySlot(e, Atomics.exchange(bodyDirtyFlags, e, 0));
-    return hasBody[e] === 1;
+    // Its RigidBody and its Collider off, which a spawn turns on before anything else: there is no body to wait for. Most
+    // often the entity is dead (its tick went on after its despawn).
+    if (views.rbActive[e] === 0 && views.colActive[e] === 0) return 0;
+    // Its spawn (an impulse in its onSpawned) still runs on a logic thread.
+    if (e !== heldEntity || stamp !== heldStamp) {
+      heldEntity = e;
+      heldStamp = stamp;
+      heldSteps = 0;
+    }
+    return ++heldSteps <= HELD_STEPS_MAX ? -1 : 0;
   }
 
   function syncBodies(entityCount) {
     if (!bodyDirtyFlags || !bodyDirtyWords) {
       throw new Error('[weedjs-box2d] body dirty sync buffers required');
     }
-    bornCount = 0;
-    bornRingMark = box2dCommandRingWritePosition(cmdI32);
     let changes = 0;
     let visited = 0;
     const words = bodyDirtyWords;
@@ -1651,16 +1649,18 @@ export function createWeedjsPost(Module) {
 
   /** APPLY_IMPULSE: Box2D's own impulse; a point (both finite) also turns the body about its centre of mass. */
   function applyImpulseToBody(entity, ix, iy, px, py) {
-    if (!bodyForCommand(entity)) return;
+    if (!hasBody[entity]) return;
     if (px === px && py === py) bodyApplyLinearImpulseFn(entity, ix, iy, px, py, 1);
     else bodyApplyLinearImpulseCenterFn(entity, ix, iy, 1);
   }
 
   function applyAngularImpulseToBody(entity, impulse) {
-    if (!bodyForCommand(entity) || isFixedRotation(entity)) return;
+    if (!hasBody[entity] || isFixedRotation(entity)) return;
     bodyApplyAngularImpulseFn(entity, impulse, 1);
   }
   let bodySetLinearVelocityFn = null;
+  // N-745: a change to the velocity the body has (body_adjust_linear_velocity).
+  let bodyAdjustVelocityFn = null;
   let bodySetTransformFn = null;
   // N-712: a teleport logic asked for, which leaves the pose columns to logic (body_teleport).
   let bodyTeleportFn = null;
@@ -1709,7 +1709,7 @@ export function createWeedjsPost(Module) {
   function noteKinematicTarget(entity, x, y, c, s) {
     const bodies = hasBody;
     const kinematic = views.rbKinematic;
-    if (bodies === null || !(entity < bodies.length) || !bodyForCommand(entity)) return;
+    if (bodies === null || !(entity < bodies.length) || !bodies[entity]) return;
     if (kinematic === null || kinematic[entity] === 0 || views.rbStatic[entity] !== 0) return;
     const n = bodies.length;
     if (kinematicTargetMark.length !== n) {
@@ -1791,68 +1791,55 @@ export function createWeedjsPost(Module) {
 
   // Hoisted once — drainCommands must not allocate a fresh handlers object every step
   const cmdHandlers = {
+    takeBodyCommand,
     applyImpulse: applyImpulseToBody,
     applyAngularImpulse: applyAngularImpulseToBody,
-    setTransform(entity, x, y, rotC, rotS, position) {
+    setTransform(entity, x, y, rotC, rotS) {
       if (!hasBody[entity]) return;
-      // SST-17: made in this sync from the columns this command's setter had written (a spawn's position setters).
-      if (bornPastCommand(entity, position)) return;
-      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition). N-712: body_teleport takes the
-      // body's own for it, and writes no column: logic wrote them before it sent this, and may have written its next
-      // value since (an echo over it lost that value: a body moved by set x every tick stood still a frame, then jumped).
-      let c = rotC;
-      let s = rotS;
-      if (isFixedRotation(entity)) {
-        c = 1;
-        s = 0;
-        lockedRotationColumns(entity);
-      }
-      // A new life in the slot of a body the last step moved: that step wrote the old one's pose over the spawn's
-      // columns, so this one writes them back (body_set_transform exports the pose it sets).
-      if (bornOverAnother(entity)) bodySetTransformFn(entity, x, y, c, s);
-      else bodyTeleportFn(entity, x, y, c, s);
+      // R-2869: NaN is an axis the setter did not write (set x, set y, setPosition): body_teleport takes the body's own.
+      // The columns are logic's, which may have written its next value since (N-712); one a step's export wrote over
+      // since the setter gets this value back (N-747).
+      bodyTeleportFn(entity, x, y, rotC, rotS, 0);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
+    // N-745: both start from the velocity the body has, impulses of this drain included, not from the columns, where
+    // logic's setter had already made the change. N-744: with no body yet, from the one its body will be made with.
+    // R-2869: NaN is an axis the setter did not write (set vx, set vy): the body's own.
     setVelocity(entity, vx, vy) {
-      if (!hasBody[entity]) return;
-      // R-2869: NaN is an axis the setter did not write (set vx, set vy): the body's, from the channels
-      // (body_set_linear_velocity exports what it sets, so the body's next command in this drain reads this one's).
-      bodySetLinearVelocityFn(entity, vx === vx ? vx : vxChan[entity], vy === vy ? vy : vyChan[entity]);
+      if (hasBody[entity]) {
+        bodySetLinearVelocityFn(entity, vx, vy);
+        return;
+      }
+      if (vx === vx) startVelocity[entity * 3] = vx;
+      if (vy === vy) startVelocity[entity * 3 + 1] = vy;
     },
     adjustVelocity(entity, dvx, dvy, factor) {
-      if (!hasBody[entity]) return;
-      bodySetLinearVelocityFn(entity, vxChan[entity] * factor + dvx, vyChan[entity] * factor + dvy);
-    },
-    setRotCS(entity, rotC, rotS) {
-      if (!hasBody[entity]) return;
-      let c = rotC;
-      let s = rotS;
-      if (isFixedRotation(entity)) {
-        c = 1;
-        s = 0;
-        lockedRotationColumns(entity);
+      if (hasBody[entity]) {
+        bodyAdjustVelocityFn(entity, dvx, dvy, factor);
+        return;
       }
-      // N-712: NaN x and y, the body's position, and no column written (body_teleport).
-      bodyTeleportFn(entity, NaN, NaN, c, s);
+      const at = entity * 3;
+      startVelocity[at] = startVelocity[at] * factor + dvx;
+      startVelocity[at + 1] = startVelocity[at + 1] * factor + dvy;
+    },
+    setRotCS(entity, rotC, rotS, angleToo) {
+      if (!hasBody[entity]) return;
+      // NaN x and y: the body's position.
+      bodyTeleportFn(entity, NaN, NaN, rotC, rotS, angleToo);
       if (bodySetAwakeFn) bodySetAwakeFn(entity, 1);
       markTeleportMoved(entity);
     },
     setAngularVelocity(entity, w) {
-      if (!hasBody[entity]) return;
-      bodySetAngularVelocityFn(entity, w);
+      if (hasBody[entity]) bodySetAngularVelocityFn(entity, w);
+      else startVelocity[entity * 3 + 2] = w;
     },
     moveKinematic: noteKinematicTarget,
     setFixedRotation(entity, flag) {
       if (!hasBody[entity]) return;
-      const f = flag ? 1 : 0;
-      bodySetFixedRotationFn(entity, f);
-      if (f) {
-        rotChan[entity] = 0;
-        if (views.rotC) views.rotC[entity] = 1;
-        if (views.rotS) views.rotS[entity] = 0;
-        bodySetAngularVelocityFn(entity, 0);
-      }
+      bodySetFixedRotationFn(entity, flag ? 1 : 0);
+      // N-746: a locked body stands upright: it may have turned.
+      if (flag) markTeleportMoved(entity);
     },
     explode(maskBits, x, y, radius, impulsePerLength) {
       if (!world) return;
@@ -1872,7 +1859,7 @@ export function createWeedjsPost(Module) {
       bodySetSleepThresholdFn(entity, threshold);
     },
     setAwake(entity, flag) {
-      if (!bodySetAwakeFn || !bodyForCommand(entity)) return;
+      if (!bodySetAwakeFn || !hasBody[entity]) return;
       bodySetAwakeFn(entity, flag ? 1 : 0);
     },
     setLiquidFunEmit(packed, spacing, strength, tintBits, viscousScale) {
@@ -2131,7 +2118,7 @@ export function createWeedjsPost(Module) {
 
   function drainCommands() {
     if (!cmdI32 || !cmdF32) return 0;
-    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLives, commandLimit);
+    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLimit);
   }
 
   // E-257: the services' query callbacks are made once, here, not by each service* call: those ran six times a
@@ -3473,6 +3460,7 @@ export function createWeedjsPost(Module) {
       null,
       ['number', 'number', 'number'],
     );
+    bodyAdjustVelocityFn = Module.cwrap('body_adjust_linear_velocity', null, ['number', 'number', 'number', 'number']);
     bodySetTransformFn = Module.cwrap('body_set_transform', null, [
       'number',
       'number',
@@ -3480,7 +3468,7 @@ export function createWeedjsPost(Module) {
       'number',
       'number',
     ]);
-    bodyTeleportFn = Module.cwrap('body_teleport', null, ['number', 'number', 'number', 'number', 'number']);
+    bodyTeleportFn = Module.cwrap('body_teleport', null, ['number', 'number', 'number', 'number', 'number', 'number']);
     bodySetAwakeFn = Module.cwrap('body_set_awake', null, ['number', 'number']);
     updateMotorJointFn = Module.cwrap('update_motor_joint');
     updateDistanceJointFn = Module.cwrap('update_distance_joint');
@@ -3705,8 +3693,8 @@ export function createWeedjsPost(Module) {
     densePositions = new Int32Array(entityCount);
     densePositions.fill(-1);
     seenBodyGeneration = new Int32Array(entityCount);
-    bornSlot = new Int32Array(entityCount);
-    bornCount = 0;
+    startVelocity = new Float32Array(entityCount * 3);
+    heldEntity = -1;
     pendingTeleportBits = new Uint8Array(entityCount);
     pendingTeleportList = new Uint32Array(entityCount);
     pendingTeleportCount = 0;
@@ -3716,6 +3704,7 @@ export function createWeedjsPost(Module) {
 
     const ready = world.getReadyPayload();
     bindStateChannels(ready, entityCount);
+    bindLives(ready, data.links);
 
     const liquidFunHeap = buildLiquidFunHeap(ready.sab);
 
@@ -3725,6 +3714,8 @@ export function createWeedjsPost(Module) {
       bodyCapacity: ready.bodyCapacity,
       channelOffsets: ready.channelOffsets,
       sleepingByteOffset: ready.sleepingByteOffset,
+      bornVelocityByteOffset: ready.bornVelocityByteOffset,
+      columnWriters: ready.columnWriters,
       eventHeaderBaseIndex: ready.eventHeaderBaseIndex,
       contactBeginBaseIndex: ready.contactBeginBaseIndex,
       contactEndBaseIndex: ready.contactEndBaseIndex,

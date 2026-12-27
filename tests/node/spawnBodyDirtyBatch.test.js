@@ -16,6 +16,7 @@ import {
 } from '../../src/box2d/box2dBodySync.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { pushFreeIndex } from '../helpers/freeList.mjs';
+import { atEachBirth } from '../helpers/living.mjs';
 
 // E-487. A spawn's window saved its marks and published them at its end, then its LIFECYCLE after its activation: two
 // publishes, four Atomics.or. The spawning slot's own marks now wait for the activation and go out with its LIFECYCLE
@@ -124,22 +125,10 @@ function withWorkerGlobals(fn) {
 
 /** Watch slot i's activation: what a physics step that syncs at that moment would find. */
 function atActivation(i, sync, run) {
-  const real = Transform.active;
   let seen = null;
-  Transform.active = new Proxy(real, {
-    set(target, prop, value) {
-      target[prop] = value;
-      if (prop === String(i) && value === 1 && seen === null) {
-        seen = { generation: Atomics.load(sync.generation, i), rotC: sync.rotC[i], drained: drain(sync) };
-      }
-      return true;
-    },
-  });
-  try {
-    run();
-  } finally {
-    Transform.active = real;
-  }
+  atEachBirth((born) => {
+    if (born === i && seen === null) seen = { generation: Atomics.load(sync.generation, i), rotC: sync.rotC[i], drained: drain(sync) };
+  }, run);
   return seen;
 }
 

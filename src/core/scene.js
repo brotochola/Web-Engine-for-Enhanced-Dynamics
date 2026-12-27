@@ -2155,6 +2155,8 @@ class Scene extends SceneCore {
         bodyCapacity: e.data.bodyCapacity,
         channelOffsets: e.data.channelOffsets,
         sleepingByteOffset: e.data.sleepingByteOffset,
+        bornVelocityByteOffset: e.data.bornVelocityByteOffset,
+        columnWriters: e.data.columnWriters,
         commandSab: e.data.commandSab,
         queryAabbSab: e.data.queryAabbSab || null,
         overlapCircleSab: e.data.overlapCircleSab || null,

@@ -7,6 +7,7 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { BODY_DIRTY, bindBodySyncBuffers, markBodyDirty } from '../../src/box2d/box2dBodySync.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
+import { atEachBirth } from '../helpers/living.mjs';
 
 // B19. Physics creates a body when it sees the slot active and wanted, and
 // stamps it with the slot's body generation. Spawn activated the entity first
@@ -80,26 +81,18 @@ test('physics that sees a spawned slot active already sees its new body life', {
   B19Entity._componentClassMap = {};
 
   // What a physics step would see at the moment the slot turns active.
-  const real = Transform.active;
   let atActivation = null;
-  Transform.active = new Proxy(real, {
-    set(target, prop, value) {
-      target[prop] = value;
-      if (prop === '0' && value === 1 && !atActivation) {
-        atActivation = {
-          generation: Atomics.load(sync.generation, 0),
-          rotC: sync.rotC[0],
-          lifecycle: Atomics.load(sync.flags, 0) & BODY_DIRTY.LIFECYCLE,
-        };
-      }
-      return true;
-    },
-  });
+  const look = () => {
+    atActivation = {
+      generation: Atomics.load(sync.generation, 0),
+      rotC: sync.rotC[0],
+      lifecycle: Atomics.load(sync.flags, 0) & BODY_DIRTY.LIFECYCLE,
+    };
+  };
 
   try {
-    assert.equal(B19Entity.spawn({}), pooled);
+    assert.equal(atEachBirth(look, () => B19Entity.spawn({})), pooled);
   } finally {
-    Transform.active = real;
     GameObject.nextTick = prevNextTick;
     GameObject.forceProcessOnLogicWorker = prevForce;
   }
@@ -112,5 +105,5 @@ test('physics that sees a spawned slot active already sees its new body life', {
   assert.equal(atActivation.lifecycle, 0, 'LIFECYCLE is published after activation');
   const f = Atomics.load(sync.flags, 0);
   assert.equal(f & BODY_DIRTY.LIFECYCLE, BODY_DIRTY.LIFECYCLE, 'and it is published');
-  assert.equal(real[0], 1);
+  assert.equal(Transform.active[0], 1);
 });

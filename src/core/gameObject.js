@@ -21,7 +21,8 @@ import {
   bodyKinematicAt,
   moveKinematicAt,
   awakeAt,
-  sendSpawnedMotion,
+  keepSavedVelocity,
+  keepSpawnVelocity,
 } from '../components/rigidBody.js';
 import { poseXMovedAt, poseYMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
 import {
@@ -30,7 +31,6 @@ import {
   isSpawningHere,
   abortSpawnHere,
   innermostSpawnAborted,
-  spawnOverBodyHere,
 } from './spawningHere.js';
 import { Collider } from '../components/collider.js';
 import {
@@ -109,6 +109,7 @@ import {
   advanceBodyGeneration,
   bumpBodyGeneration,
   bodyLifecyclePending,
+  waitForLastBody,
   markBodyDirty,
   beginBodyDirtyDeferred,
   endSpawnDirtyWindow,
@@ -3490,10 +3491,8 @@ export class GameObject {
     // Check _hasComponents which is set in constructor based on entity's component list
     // The class's flags: its instance's (on its prototype), or the class's own with no instance (E-534).
     const has = instance !== null ? instance._hasComponents : plan.has;
-    // Physics has not read the despawn of the slot's last entity: that one's body is still there (sendSpawnedMotion).
-    // Not in a load, whose world does not step.
-    const overLastBody =
-      has.RigidBody && Transform.life[i] !== 0 && !spawnConfig._saveRestore && bodyLifecyclePending(i);
+    // N-744: physics may still have the body of the slot's last entity, and be at the end of a step with it.
+    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 0) waitForLastBody(i);
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);
@@ -3523,12 +3522,6 @@ export class GameObject {
       // finds the entity where its parent puts it.
       if (linkKeys) applySpawnLink(i, spawnConfig);
 
-      // Before onSpawned, whose impulses add to it.
-      if (overLastBody) {
-        if (spawnSlot) spawnOverBodyHere();
-        sendSpawnedMotion(i);
-      }
-
       // A hot reload puts the entity back as it was: its saved components already
       // hold what onSpawned did, and onSpawned again would spawn children twice.
       if (spawnConfig._hotRestore !== true) GameObject._runOnSpawned(EntityClass, i, instance, spawnConfig, logicWorkerCtx);
@@ -3549,6 +3542,7 @@ export class GameObject {
     } finally {
       // E-487: a spawn that set up keeps its own marks for its activation's LIFECYCLE (one publish, below).
       endSpawnDirtyWindow(spawnSetUp ? i : -1);
+      if (has.RigidBody) keepSpawnVelocity(i, spawnSlot);
       if (spawnSlot) {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
@@ -3743,11 +3737,20 @@ export class GameObject {
     const spriteUsers = has.SpriteRenderer ? SpriteRenderer.usersOfRow(i) : 0;
     const colliderLayers = has.Collider && Collider.layerMask ? Collider.layerMask[i] : 0;
     applyEntitySaveRestore(i, EntityClass, saveRestore);
+    if (has.RigidBody) keepSavedVelocity(i);
     if (has.SpriteRenderer) SpriteRenderer.recountRow(i, spriteUsers);
     // And the compute layers' lists of bodies follow the collider's mask.
     if (has.Collider && Collider.layerMask) syncColliderFeed(i, colliderLayers, Collider.layerMask[i]);
     // DX-CASTER: the wall follows the kinds the save brought back (its columns are internal, so not in the save).
     if (has.ShadowCaster) restoreCasterWall(i);
+  }
+
+  /**
+   * Entity i is active, for every other thread, and with it all that its spawn wrote: a release store. N-744: physics may
+   * be looking at the slot already, by the mark its last entity left.
+   */
+  static _putActive(i) {
+    Atomics.store(Transform.active, i, 1);
   }
 
   /**
@@ -3767,7 +3770,7 @@ export class GameObject {
     // both of its groups (E-699).
     Transform._poseMoved[i] = 1;
     Transform._poseTurned[i] = 1;
-    Transform.active[i] = 1;
+    GameObject._putActive(i);
     // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
     // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).
     const stillWanted = Messages.activateGeneration(i);

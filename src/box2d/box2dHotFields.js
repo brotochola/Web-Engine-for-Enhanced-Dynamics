@@ -7,6 +7,7 @@
 import { Transform } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { STATE_CHANNELS } from './box2dConstants.js';
+import { bindColumnWriters } from './columnWriters.js';
 import { setRotCSFromAngle } from '../util/utils.js';
 import { layChannels } from '../util/schemaLayout.js';
 
@@ -18,6 +19,8 @@ export { STATE_CHANNELS };
  *   channelOffsets: number[],
  *   sleepingByteOffset: number,
  *   bodyCapacity: number,
+ *   bornVelocityByteOffset?: number,
+ *   columnWriters?: {byteOffset: number, count: number, stride: number},
  * }} payload
  */
 export function bindBox2dHotFields(payload) {
@@ -50,6 +53,11 @@ export function bindBox2dHotFields(payload) {
   if (payload.sleepingByteOffset >= 0) {
     RigidBody.sleeping = new Uint8Array(sab, payload.sleepingByteOffset, n);
   }
+  // N-744: what a spawn leaves physics, and the threads it waits for.
+  if (payload.bornVelocityByteOffset > 0) {
+    RigidBody._bornVelocity = new Float32Array(sab, payload.bornVelocityByteOffset, n * 3);
+  }
+  bindColumnWriters(sab, payload.columnWriters);
 }
 
 export function isBox2dHotFieldsBound(payload) {

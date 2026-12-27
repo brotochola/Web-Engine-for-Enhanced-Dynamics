@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import {
   bindCommandRing,
-  commandRingWritePosition,
   createCommandRingSab,
   drainCommandRing,
   enqueueFrameMark,
@@ -12,6 +11,7 @@ import {
 import { poseTimeOf } from '../../src/util/poseSlots.js';
 import { TIME_ORIGIN } from '../../src/util/frameClock.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { commandsClaimed } from '../helpers/commandRingCounts.mjs';
 
 // N-701: each logic frame starts with a mark in physics' command ring, stamped with when the frame began, before any of
 // its commands; physics' step passes a mark (and takes what follows it) only once that frame began half a frame or more
@@ -24,7 +24,7 @@ function drain(sab, limit) {
   const xs = [];
   const n = drainCommandRing(new Int32Array(sab), new Float32Array(sab), {
     setTransform: (entity, x) => xs.push(x),
-  }, null, limit);
+  }, limit);
   return { xs, n };
 }
 
@@ -79,16 +79,16 @@ test("logic marks each frame's start in the ring, stamped with when it began, be
   bindCommandRing(sab);
   try {
     const i32 = new Int32Array(sab);
-    const start = commandRingWritePosition(i32);
+    const start = commandsClaimed(i32);
     logic.lastFrameTime = 1234.5;
     logic._markFrameStart();
-    assert.equal(commandRingWritePosition(i32), start + 1, 'one mark');
+    assert.equal(commandsClaimed(i32), start + 1, 'one mark');
     const base = 4 + (start & 63) * 8;
     assert.equal(i32[base + 1], 48, 'FRAME_MARK');
     assert.equal(i32[base + 3], poseTimeOf(TIME_ORIGIN + 1234.5), "the frame's start");
     logic._injectedDeltaTime = 16.67;
     logic._markFrameStart();
-    assert.equal(commandRingWritePosition(i32), start + 1, 'a lockstep frame marks nothing (its step takes every command)');
+    assert.equal(commandsClaimed(i32), start + 1, 'a lockstep frame marks nothing (its step takes every command)');
   } finally {
     logic._injectedDeltaTime = 0;
     bindCommandRing(null);

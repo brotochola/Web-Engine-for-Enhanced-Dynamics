@@ -121,6 +121,7 @@ kept('workers/pixiWorker.js', `${REALM_CACHE} (the bundle's shader sources)`, 'e
  */
 const KEPT_AFTER_A_SCENE = new Map([
   ['src/core/spawningHere.js spawning', 'the spawn stack\'s entries past its depth (0 between spawns) mean nothing'],
+  ['src/core/spawningHere.js kicked', 'the spawn stack\'s entries past its depth (0 between spawns) mean nothing'],
   ['src/util/loadMarks.js marks', 'the load waterfall\'s marks since the last take: the next scene\'s page marks start before the old scene ends (GameEngine.loadScene)'],
   ['src/workers/logicWorker.js TICK_ARGS', SCRATCH],
   ['src/core/tween.js EASED', SCRATCH],

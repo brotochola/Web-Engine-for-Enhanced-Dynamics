@@ -6,7 +6,7 @@
 import { Component } from '../core/component.js';
 import { Collider } from './collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
-import { Transform as TransformImport, componentBitsAt as componentBitsAtImport, enqueuePoseOf, LINK_COUNT } from './transform.js';
+import { Transform as TransformImport, componentBitsAt as componentBitsAtImport, LINK_COUNT } from './transform.js';
 import { entityIdNone } from '../util/entityIdWidth.js';
 import { updateMassFromCircle, updateMassFromBox } from '../util/utils.js';
 import { ShapeType } from '../util/configDefaults.js';
@@ -14,6 +14,7 @@ import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { lateBodyWrite, massFromCollider, massSetByHand } from '../core/debug/devChecks.js';
 import { SETTER_ARGS as SETTER_ARGSImport, SETTER_ARGS64 as SETTER_ARGS64Import } from '../core/setterArgs.js';
 import { HAS_BODY as HAS_BODYImport, classNameOfType } from '../core/entityTypes.js';
+import { isVelocityUnborn as isVelocityUnbornImport, kickSpawnHere } from '../core/spawningHere.js';
 import { warnOnce } from '../util/dxWarn.js';
 import {
   enqueueAdjustVelocity as enqueueAdjustVelocityImport,
@@ -48,6 +49,10 @@ const enqueueMoveKinematic = enqueueMoveKinematicImport;
 const enqueueSetSleepThreshold = enqueueSetSleepThresholdImport;
 const enqueueSetVelocity = enqueueSetVelocityImport;
 const isCommandRingBound = isCommandRingBoundImport;
+const isVelocityUnborn = isVelocityUnbornImport;
+
+/** RigidBody._bornVelocity without physics: nothing is kept in it. */
+const NO_BORN_VELOCITY = new Float32Array(0);
 
 let _warnedDynamicChain = false;
 /**
@@ -82,7 +87,15 @@ export class RigidBody extends Component {
     RigidBody.angularVelocity = null;
     RigidBody.sleeping = null;
     RigidBody.speed = null;
+    RigidBody._bornVelocity = NO_BORN_VELOCITY;
   }
+
+  /**
+   * N-744: the velocity each entity's body is made with, vx, vy and spin an entity (keepBornVelocity), in Box2D's memory:
+   * physics makes the body with it, then applies every velocity set, added and kicked after the spawn, in order. The columns
+   * cannot say it: they have the later ones already, which would count twice. Empty without physics.
+   */
+  static _bornVelocity = NO_BORN_VELOCITY;
 
   // HEAP-bound (not in ARRAY_SCHEMA)
   get vx() {
@@ -417,12 +430,16 @@ export class RigidBody extends Component {
    * @param {number} [atY]
    */
   static applyImpulse(index, ix, iy, atX, atY) {
-    if (isCommandRingBound()) enqueueApplyImpulse(index, ix, iy, atX, atY);
+    if (!isCommandRingBound()) return;
+    if (kickSpawnHere(index)) keepBornVelocity(index);
+    enqueueApplyImpulse(index, ix, iy, atX, atY);
   }
 
   /** One spin kick on the next physics step. @param {number} index @param {number} impulse */
   static applyAngularImpulse(index, impulse) {
-    if (isCommandRingBound()) enqueueApplyAngularImpulse(index, impulse);
+    if (!isCommandRingBound()) return;
+    if (kickSpawnHere(index)) keepBornVelocity(index);
+    enqueueApplyAngularImpulse(index, impulse);
   }
 
   // ─── Motion and body settings by index (E-533) ───────────────────────────
@@ -455,17 +472,17 @@ export class RigidBody extends Component {
    * @param {number} i
    */
   static _vxStored(i) {
-    if (isCommandRingBound()) enqueueSetVelocity(i, RigidBodyClass.vx[i], NaN);
+    if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetVelocity(i, RigidBodyClass.vx[i], NaN);
   }
 
   /** E-470: set vy's, as _vxStored. @param {number} i */
   static _vyStored(i) {
-    if (isCommandRingBound()) enqueueSetVelocity(i, NaN, RigidBodyClass.vy[i]);
+    if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetVelocity(i, NaN, RigidBodyClass.vy[i]);
   }
 
   /** E-470: what follows set angularVelocity once the setter stored a new value in its column. @param {number} i */
   static _angularVelocityStored(i) {
-    if (isCommandRingBound()) enqueueSetAngularVelocity(i, RigidBodyClass.angularVelocity[i]);
+    if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetAngularVelocity(i, RigidBodyClass.angularVelocity[i]);
   }
 
   /** entity.vx = vx by index (px/s). @param {number} index @param {number} vx */
@@ -678,7 +695,7 @@ export function vxAt(i, bits) {
   if (B.vx[i] === vx) return;
   B.vx[i] = vx;
   // R-2869: NaN, the body's vy (see _vxStored).
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx, NaN);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetVelocity(i, vx, NaN);
 }
 
 /** set vy's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -688,7 +705,7 @@ export function vyAt(i, bits) {
   const B = RigidBodyClass;
   if (B.vy[i] === vy) return;
   B.vy[i] = vy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, NaN, vy);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetVelocity(i, NaN, vy);
 }
 
 /** set angularVelocity's work, the velocity in SETTER_ARGS[0]. @param {number} i @param {number} bits */
@@ -698,7 +715,7 @@ function angularVelocityAt(i, bits) {
   const B = RigidBodyClass;
   if (B.angularVelocity[i] === w) return;
   B.angularVelocity[i] = w;
-  if (isCommandRingBound()) enqueueSetAngularVelocity(i, w);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetAngularVelocity(i, w);
 }
 
 /** setVelocity's work, vx and vy in SETTER_ARGS. @param {number} i @param {number} bits */
@@ -710,21 +727,43 @@ export function velocityAt(i, bits) {
   if (B.vx[i] === vx && B.vy[i] === vy) return;
   B.vx[i] = vx;
   B.vy[i] = vy;
-  if (isCommandRingBound()) enqueueSetVelocity(i, vx, vy);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueSetVelocity(i, vx, vy);
 }
 
 /**
- * Entity i spawns in a slot whose last body Box2D still has: a step running now ends by writing that body's pose and
- * velocity over the columns this entity's body is made from. So they go to physics as commands too, which it applies
- * to the new body (weedjsPost.js syncBodySlot), and so do the setters' until the spawn ends (spawningHere.js).
+ * N-744: as entity i's spawn ends, before it is active: the velocity it leaves is the one its body is made with, unless
+ * an impulse in the spawn kept it before. A spawn too deep to be listed (spawningHere.js) told physics each velocity it
+ * was given, so its body is made at rest.
+ * @param {number} i
+ * @param {boolean} listed enterSpawnHere took it
+ */
+export function keepSpawnVelocity(i, listed) {
+  if (!listed) RigidBodyClass._bornVelocity.fill(0, i * 3, i * 3 + 3);
+  else if (isVelocityUnborn(i)) keepBornVelocity(i);
+}
+
+/**
+ * A load wrote entity i's saved velocity, once its onSpawned was done: its body has that one, whatever onSpawned gave it.
+ * An impulse went to physics already, so the saved velocity goes after it.
  * @param {number} i
  */
-export function sendSpawnedMotion(i) {
-  if (!isCommandRingBound()) return;
+export function keepSavedVelocity(i) {
+  keepBornVelocity(i);
+  if (isVelocityUnborn(i) || !isCommandRingBound()) return;
   const B = RigidBodyClass;
-  enqueuePoseOf(i);
   enqueueSetVelocity(i, B.vx[i], B.vy[i]);
   enqueueSetAngularVelocity(i, B.angularVelocity[i]);
+}
+
+/** N-744: entity i's body is made with the velocity its columns have now (RigidBody._bornVelocity). @param {number} i */
+function keepBornVelocity(i) {
+  const B = RigidBodyClass;
+  const born = B._bornVelocity;
+  const at = i * 3;
+  if (at >= born.length) return;
+  born[at] = B.vx[i];
+  born[at + 1] = B.vy[i];
+  born[at + 2] = B.angularVelocity[i];
 }
 
 /** addVelocity's work, dvx and dvy in SETTER_ARGS64 (the sum of the column and the double given). */
@@ -737,7 +776,7 @@ export function addVelocityAt(i, bits) {
   vx[i] += dvx;
   vy[i] += dvy;
   // R-2869: the kick goes as a change to the body's velocity: the columns' sum is of a velocity a running step overwrites.
-  if (isCommandRingBound()) enqueueAdjustVelocity(i, dvx, dvy, 1);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueAdjustVelocity(i, dvx, dvy, 1);
 }
 
 /** scaleVelocity's work, the factor in SETTER_ARGS64[0]. @param {number} i @param {number} bits */
@@ -748,7 +787,7 @@ export function scaleVelocityAt(i, bits) {
   const vy = RigidBodyClass.vy;
   vx[i] *= factor;
   vy[i] *= factor;
-  if (isCommandRingBound()) enqueueAdjustVelocity(i, 0, 0, factor);
+  if (isCommandRingBound() && !isVelocityUnborn(i)) enqueueAdjustVelocity(i, 0, 0, factor);
 }
 
 /**

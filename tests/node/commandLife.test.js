@@ -5,8 +5,8 @@
 //
 // Each command carries the life its entity had when it was asked (Transform.life, which a despawn moves), and the
 // physics step's drain leaves out the body commands of a life that ended. The first test runs a real logic world
-// (saveWorld.mjs) and reads its ring with the ring's drain as the physics step calls it, Transform.life given; the
-// second runs the physics worker as shipped (physicsWorkerBodies.mjs) on bodies a dead life asked things of.
+// (saveWorld.mjs) and reads the stamps in its ring; the second runs the physics worker as shipped
+// (physicsWorkerBodies.mjs) on bodies a dead life asked things of; the last is the drain's side of it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld } from '../helpers/saveWorld.mjs';
@@ -20,9 +20,11 @@ import {
   bindCommandRing,
   createCommandRingSab,
   drainCommandRing,
+  enqueueExplode,
   enqueueMoveKinematic,
   enqueueSetVelocity,
   isCommandRingBound,
+  lifeStamp,
 } from '../../src/box2d/box2dCommandRing.js';
 import { ShapeType } from '../../src/util/configDefaults.js';
 import { teardownSceneSharedState } from '../../src/util/sceneSharedBuffers.js';
@@ -51,14 +53,15 @@ test("a dead entity's velocity, impulse and kinematic target are told apart from
   });
   let asked = [];
   const handlers = {
+    // The life each command was sent in, as the physics step reads it.
+    takeBodyCommand: (e, stamp) => (stamp === lifeStamp(Transform.life[e]) ? 1 : 0),
     setVelocity: (e, vx, vy) => asked.push(['velocity', e, vx, vy]),
     applyImpulse: (e, ix, iy) => asked.push(['impulse', e, ix, iy]),
     moveKinematic: (e, x, y) => asked.push(['target', e, x, y]),
   };
-  // The ring's drain as the physics step calls it (weedjsPost.js drainCommands): Transform.life given.
   const drain = () => {
     asked = [];
-    drainCommandRing(new Int32Array(commandSab), new Float32Array(commandSab), handlers, Transform.life);
+    drainCommandRing(new Int32Array(commandSab), new Float32Array(commandSab), handlers);
     return asked;
   };
   try {
@@ -74,8 +77,7 @@ test("a dead entity's velocity, impulse and kinematic target are told apart from
     Lift.despawn(first);
     assert.equal(GameObject._spawnAt(Lift, { x: 0, y: 0 }, -1, false), first, 'the same slot');
     GameObject._instanceOf(Lift, first).moveKinematicTo(10, 0);
-    // (Its start at rest is told too: the last one's body is still there.)
-    assert.deepEqual(drain(), [['velocity', first, 0, 0], ['impulse', first, 7, 0], ['target', first, 10, 0]], "only the new one's own");
+    assert.deepEqual(drain(), [['impulse', first, 7, 0], ['target', first, 10, 0]], "only the new one's own");
 
     teardownSceneSharedState(scene);
     assert.equal(isCommandRingBound(), false, "the scene's end lets go of the ring, and of Transform.life with it");
@@ -138,5 +140,45 @@ test("the physics step gives a body none of what a dead entity in its slot asked
   } finally {
     bindCommandRing(null);
     w.release();
+  }
+});
+
+test('the drain asks about each body command: taken, left out, or kept for the next drain with all that follows', () => {
+  const sab = createCommandRingSab(4);
+  bindCommandRing(sab, new Int32Array([0, 5, 9]));
+  const i32 = new Int32Array(sab);
+  const f32 = new Float32Array(sab);
+  try {
+    let answers = {};
+    let seen = [];
+    const handlers = {
+      takeBodyCommand(entity, stamp) {
+        seen.push(['asked', entity, stamp]);
+        return answers[entity] ?? 1;
+      },
+      setVelocity: (entity, vx) => seen.push(['velocity', entity, vx]),
+      explode: (mask) => seen.push(['explosion', mask]),
+    };
+    const drain = () => {
+      seen = [];
+      return [drainCommandRing(i32, f32, handlers), seen];
+    };
+    // Twice around the ring's 4 slots.
+    for (let lap = 0; lap < 2; lap++) {
+      enqueueSetVelocity(1, 10, 0);
+      enqueueExplode(3, 0, 0, 1, 1); // no body's: nobody is asked
+      enqueueSetVelocity(2, 20, 0);
+      enqueueSetVelocity(1, 30, 0);
+      answers = { 1: 0, 2: -1 };
+      assert.deepEqual(drain(), [2, [['asked', 1, lifeStamp(5)], ['explosion', 3], ['asked', 2, lifeStamp(9)]]],
+        'entity 1 is left out, entity 2 waits, and what follows it with it');
+      assert.deepEqual(drain(), [0, [['asked', 2, lifeStamp(9)]]], 'still not ready');
+      answers = {};
+      assert.deepEqual(drain(), [2, [
+        ['asked', 2, lifeStamp(9)], ['velocity', 2, 20], ['asked', 1, lifeStamp(5)], ['velocity', 1, 30],
+      ]]);
+    }
+  } finally {
+    bindCommandRing(null);
   }
 });

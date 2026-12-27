@@ -1,23 +1,22 @@
 // A spawn into the slot of an entity that just died, while a physics step runs: Box2D still has the dead one's body
 // and ends the step by writing its pose and velocity, over the columns the spawn wrote and the new body is made from.
-// The new enemy came to life where the last one died, with its velocity. Here: the real spawn and despawn (a logic
-// world, saveWorld.mjs) beside the physics worker whole on the shipped WASM (physicsWorkerBodies.mjs), the components
-// in Box2D's memory and logic bound to the worker by its own box2dReady, as in a scene.
+// The new enemy came to life where the last one died, with its velocity. N-744: Box2D writes a slot's columns only
+// while the slot has the life its body was made for (state_export.h). Here: the real spawn and despawn beside the
+// physics worker as shipped (physicsBesideLogic.mjs).
 //
 // And a spawn between the two reads a step begins with, the bodies to make and then the commands: the impulse its
-// onSpawned gave was read with no body to take it, and the rocket hung where it spawned.
+// onSpawned gave was read with no body to take it, and the rocket hung where it spawned. So was one read before its
+// spawn ended, on another thread.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSaveWorld } from '../helpers/saveWorld.mjs';
-import { bootPhysicsBodies } from '../helpers/physicsWorkerBodies.mjs';
+import { physicsBesideLogic } from '../helpers/physicsBesideLogic.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
-import { BODY_DIRTY, advanceBodyGeneration } from '../../src/box2d/box2dBodySync.js';
-import { commandRingWritePosition } from '../../src/box2d/box2dCommandRing.js';
-
-const N = 4;
+import { BODY_DIRTY, advanceBodyGeneration, markBodyDirty } from '../../src/box2d/box2dBodySync.js';
+import { bindCommandRing, enqueueFrameMark } from '../../src/box2d/box2dCommandRing.js';
+import { poseTimeOf } from '../../src/util/poseSlots.js';
 
 class Platform extends GameObject {
   static components = [RigidBody, Collider];
@@ -28,190 +27,219 @@ class Platform extends GameObject {
   }
 }
 
-let throwIt = false;
 class Enemy extends GameObject {
   static components = [RigidBody, Collider];
-  onSpawned() {
+  /** What the spawn's onSpawned does besides (config.born). */
+  onSpawned({ born }) {
     this.collider.radius = 1;
-    if (!throwIt) return;
-    this.y -= 50;
-    RigidBody.applyImpulse(this.index, 100, 0);
+    born?.(this);
   }
 }
+const throwIt = (enemy) => {
+  enemy.y -= 50;
+  RigidBody.applyImpulse(enemy.index, 100, 0);
+};
 
-/**
- * A logic world of N entities of a class and the physics worker on it, no gravity, sleeping off. `step()` sends the
- * worker a step; `race(at, fn)` runs fn, as logic's frame would run beside the next step, at the moment `at` names:
- * 'stepping', once physics has synced its bodies and its commands and steps the world (which then ends by writing the
- * bodies' poses over the columns); 'making bodies', while physics makes a body of the step's bodies to make, which it
- * read before fn's spawn marked its own (a spawn after the step looked for new bodies, before it reads the commands).
- */
-async function sceneWithPhysics(EntityClass) {
-  const { scene, logic } = await buildSaveWorld(
-    [{ class: EntityClass, pool: N, live: 0 }],
-    { config: { logic: { numberOfLogicWorkers: 1 } } },
-  );
-  const AT = { stepping: 'step_world', 'making bodies': 'create_body_circle' };
-  let racing = null;
-  const w = bootPhysicsBodies(
-    scene.totalEntityCount,
-    { physics: { gravity: { x: 0, y: 0 }, sleeping: false } },
-    ({ context }) => {
-      const cwrap = context.Module.cwrap;
-      context.Module.cwrap = (name, ...types) => {
-        const call = cwrap(name, ...types);
-        if (!Object.values(AT).includes(name)) return call;
-        return (...args) => {
-          if (racing !== null && racing.call === name) {
-            const { fn } = racing;
-            racing = null;
-            fn();
-          }
-          return call(...args);
-        };
-      };
-    },
-  );
-  logic.reportReady = () => {}; // this world has no page to load
-  logic.handleCustomMessage(w.ready);
-  const ring = new Int32Array(w.ready.commandSab);
-  return {
-    ...w,
-    race(at, fn) {
-      racing = { call: AT[at], fn };
-    },
-    step() {
-      w.step();
-      if (racing !== null) throw new Error(`nothing raced: physics did not call ${racing.call} in that step`);
-    },
-    /** The commands fn sent physics. */
-    commandsOf(fn) {
-      const before = commandRingWritePosition(ring);
-      fn();
-      return commandRingWritePosition(ring) - before;
-    },
-  };
-}
-
-const spawnEnemy = (x, y) => GameObject._spawnAt(Enemy, { x, y }, -1, false);
+const spawnEnemy = (x, y, config = {}) => GameObject._spawnAt(Enemy, { ...config, x, y }, -1, false);
+const enemyAt = (i) => GameObject._instanceOf(Enemy, i);
 const stateOf = (i) => [
   Transform.x[i], Transform.y[i], Transform.rotation[i], RigidBody.vx[i], RigidBody.vy[i], RigidBody.angularVelocity[i],
 ];
+const angleOf = (i) => Math.atan2(Transform.rotS[i], Transform.rotC[i]);
 
-test('an enemy spawned while the step moves the last one of its slot lives where it spawned', async () => {
-  const world = await sceneWithPhysics(Enemy);
+/** `it` with a world of EntityClass beside physics. */
+const physicsTest = (name, EntityClass, it) => test(name, async () => {
+  const physics = await physicsBesideLogic(EntityClass);
   try {
-    const i = spawnEnemy(50, 0);
-    const enemy = GameObject._instanceOf(Enemy, i);
-    enemy.setVelocity(60, 0);
-    enemy.angularVelocity = 3;
-    world.step();
-    assert.ok(Transform.x[i] > 50.9 && RigidBody.vx[i] === 60, 'the first one moves');
+    await it(physics);
+  } finally {
+    bindCommandRing(null);
+  }
+});
 
-    // Physics is in its next step; logic's frame kills that enemy and spawns the next one. Then the step ends.
-    world.race('stepping', () => {
+physicsTest('an enemy spawned while the step moves the last one of its slot lives where it spawned', Enemy, (physics) => {
+  const i = spawnEnemy(50, 0);
+  const enemy = enemyAt(i);
+  enemy.setVelocity(60, 0);
+  enemy.angularVelocity = 3;
+  physics.step();
+  assert.ok(Transform.x[i] > 50.9 && RigidBody.vx[i] === 60, 'the first one moves');
+
+  // Physics is in its next step; logic's frame kills that enemy and spawns the next one. Then the step ends.
+  physics.step({
+    world: () => {
       Enemy.despawn(i);
       assert.equal(spawnEnemy(1000, 700), i, 'the same slot');
-    });
-    world.step();
-    world.step();
-    assert.deepEqual(stateOf(i), [1000, 700, 0, 0, 0, 0], 'at its place, at rest');
+    },
+  });
+  assert.deepEqual(stateOf(i), [1000, 700, 0, 0, 0, 0], "the step wrote nothing of the last one's");
+  physics.step();
+  assert.deepEqual(stateOf(i), [1000, 700, 0, 0, 0, 0], 'at its place, at rest');
 
-    // And one that onSpawned places and throws.
-    throwIt = true;
-    enemy.setVelocity(-60, 0);
-    world.race('stepping', () => {
+  // And one that onSpawned places and throws.
+  enemy.setVelocity(-60, 0);
+  physics.step({
+    world: () => {
       Enemy.despawn(i);
-      assert.equal(spawnEnemy(1000, 700), i);
-    });
-    world.step();
-    world.step();
-    const [x, y, , vx] = stateOf(i);
-    assert.ok(vx > 0, `thrown right: ${vx}`);
-    assert.ok(x > 1000 && x < 1000 + vx / 30, `a step from where it spawned: ${x}`);
-    assert.equal(y, 650);
-  } finally {
-    throwIt = false;
-    world.release();
-  }
+      assert.equal(spawnEnemy(1000, 700, { born: throwIt }), i);
+    },
+  });
+  physics.step();
+  const [x, y, , vx] = stateOf(i);
+  assert.ok(vx > 0, `thrown right: ${vx}`);
+  assert.ok(x > 1000 && x < 1000 + vx / 30, `a step from where it spawned: ${x}`);
+  assert.equal(y, 650);
 });
 
-test('an impulse given in onSpawned reaches a body whose spawn came after the step looked for new bodies', async () => {
-  const world = await sceneWithPhysics(Enemy);
-  try {
-    spawnEnemy(0, 0); // made by the next step, before its commands
-    let i = -1;
-    world.race('making bodies', () => {
-      throwIt = true;
-      i = spawnEnemy(1000, 700);
-      throwIt = false;
-    });
-    world.step();
-    world.step();
-    const [x, y, , vx] = stateOf(i);
-    assert.ok(vx > 0, `thrown right: ${vx}`);
-    assert.ok(x > 1000);
-    assert.equal(y, 650, 'from where onSpawned put it');
-  } finally {
-    throwIt = false;
-    world.release();
-  }
+// N-701: a step takes the marks on the bodies as it starts, those of the logic frame running beside it too, but the
+// commands of that frame wait for the next one.
+physicsTest('its body is made where it spawned by a step that does not take its frame\'s commands yet', Enemy, (physics) => {
+  const atMs = (ms) => poseTimeOf(1_000_000 + ms);
+  const i = spawnEnemy(9, 0);
+  enemyAt(i).setVelocity(-30, 0);
+  physics.step({ limit: atMs(8) });
+  // Logic's frame, marked at 20 ms, while the world steps.
+  physics.step({
+    limit: atMs(8),
+    world: () => {
+      enqueueFrameMark(atMs(20));
+      Enemy.despawn(i);
+      assert.equal(spawnEnemy(600, 500), i);
+      enemyAt(i).setVelocity(0, 60);
+    },
+  });
+
+  physics.step({ limit: atMs(20) });
+  assert.deepEqual([physics.destroyed(), physics.made()], [[i], [i]], 'the marks are taken');
+  assert.equal(physics.queued(), 2, "the frame's mark and the velocity wait");
+  assert.deepEqual([physics.drawn().x[i], physics.drawn().y[i]], [600, 500], 'where it was born');
+
+  physics.step({ limit: atMs(36) });
+  assert.ok(Math.abs(physics.drawn().y[i] - 501) < 1e-3 && physics.drawn().x[i] === 600, `on its way: ${physics.drawn().y[i]}`);
 });
 
-test('a platform sent on its way in onSpawned goes, its spawn after the step looked for new bodies', async () => {
-  const world = await sceneWithPhysics(Platform);
+physicsTest('an impulse given in onSpawned reaches a body whose spawn came after the step looked for new bodies', Enemy, (physics) => {
+  spawnEnemy(0, 0); // made by the next step, before its commands
+  let i = -1;
+  physics.step({ walk: () => (i = spawnEnemy(1000, 700, { born: throwIt })) });
+  physics.step();
+  const [x, y, , vx] = stateOf(i);
+  assert.ok(vx > 0, `thrown right: ${vx}`);
+  assert.ok(x > 1000);
+  assert.equal(y, 650, 'from where onSpawned put it');
+});
+
+physicsTest('a platform sent on its way in onSpawned goes, its spawn after the step looked for new bodies', Platform, (physics) => {
   const spawnPlatform = (x, y) => GameObject._spawnAt(Platform, { x, y }, -1, false);
-  try {
-    const first = spawnPlatform(500, 0); // made by the next step, before its commands
-    let i = -1;
-    world.race('making bodies', () => {
-      i = spawnPlatform(10, 20);
-    });
-    world.step();
-    assert.deepEqual([Transform.x[i], Transform.y[i]], [40, 20], 'at its target by the end of the step');
-    assert.equal(RigidBody.vx[i], 0, 'and stopped there');
-    assert.deepEqual([Transform.x[first], Transform.y[first]], [530, 0], 'as the one spawned before the step');
-  } finally {
-    world.release();
-  }
+  const first = spawnPlatform(500, 0); // made by the next step, before its commands
+  let i = -1;
+  physics.step({ walk: () => (i = spawnPlatform(10, 20)) });
+  assert.deepEqual([Transform.x[i], Transform.y[i]], [40, 20], 'at its target by the end of the step');
+  assert.equal(RigidBody.vx[i], 0, 'and stopped there');
+  assert.deepEqual([Transform.x[first], Transform.y[first]], [530, 0], 'as the one spawned before the step');
 });
 
-test('a spawn sends physics its pose only over a body that is still there', async () => {
-  const world = await sceneWithPhysics(Enemy);
-  try {
-    let i = -1;
-    const sent = world.commandsOf(() => (i = spawnEnemy(50, 0)));
-    assert.equal(sent, 0, "a new slot: its body's columns say it all (SST-20)");
-    world.step();
-    Enemy.despawn(i);
-    world.step(); // the body is gone
-    assert.equal(world.commandsOf(() => assert.equal(spawnEnemy(80, 0), i)), 0);
-    world.step();
-    Enemy.despawn(i);
-    assert.equal(world.commandsOf(() => assert.equal(spawnEnemy(90, 0), i)), 3, 'its pose, its velocity, its turn');
-    world.step();
-    assert.deepEqual([Transform.x[i], Transform.y[i]], [90, 0]);
-  } finally {
-    world.release();
-  }
+// N-744: a step beside a spawn that has not ended, on another thread: here the step runs from inside onSpawned.
+physicsTest('an impulse read before its spawn ended waits for the body, with what was asked after it', Enemy, (physics) => {
+  const other = spawnEnemy(0, 0);
+  physics.step();
+  let drained = -1;
+  const i = spawnEnemy(1000, 700, {
+    born(enemy) {
+      throwIt(enemy);
+      enemyAt(other).setVelocity(5, 0);
+      drained = physics.step();
+    },
+  });
+  assert.equal(drained, 0, 'the drain stops at the impulse');
+  assert.equal(physics.queued(), 2, 'and what came after it waits too: physics takes all in the order it was asked');
+  assert.equal(physics.drawn().x[other], 0);
+
+  assert.equal(physics.step(), 2, 'the spawn over, the next step takes both');
+  assert.ok(RigidBody.vx[i] > 0 && Transform.x[i] > 1000, `thrown: ${stateOf(i)}`);
+  assert.ok(physics.drawn().x[other] > 0);
 });
 
-test('an entity spawned turned keeps its turn: its body is made at it', async () => {
-  const world = await sceneWithPhysics(Enemy);
-  try {
-    const turned = GameObject._spawnAt(Enemy, { x: 50, y: 0, rotation: 0.7 }, -1, false);
-    const turnedAfter = spawnEnemy(100, 0);
-    GameObject._instanceOf(Enemy, turnedAfter).rotation = -2;
-    // Its body made again at every step, as a collider that changes does: it does not creep.
-    for (let k = 0; k < 50; k++) {
-      world.step();
-      advanceBodyGeneration(turned);
-      world.mark(turned, BODY_DIRTY.LIFECYCLE);
-    }
-    const angleOf = (i) => Math.atan2(Transform.rotS[i], Transform.rotC[i]);
-    assert.ok(Math.abs(angleOf(turned) - 0.7) < 1e-5, `spawned at 0.7, stands at ${angleOf(turned)}`);
-    assert.ok(Math.abs(angleOf(turnedAfter) + 2) < 1e-5, `turned to -2, stands at ${angleOf(turnedAfter)}`);
-  } finally {
-    world.release();
+physicsTest('an impulse of a spawn called off holds nothing', Enemy, (physics) => {
+  const other = spawnEnemy(0, 0);
+  physics.step();
+  spawnEnemy(1000, 700, {
+    born(enemy) {
+      throwIt(enemy);
+      Enemy.despawn(enemy.index);
+    },
+  });
+  enemyAt(other).setVelocity(60, 0);
+  assert.equal(physics.step(), 2, 'both taken, the impulse left out: its life is over');
+  assert.ok(physics.drawn().x[other] > 0.9);
+});
+
+physicsTest('what is asked of an enemy after its despawn is left out, and holds nobody back', Enemy, (physics) => {
+  // Its tick goes on after its despawn: one whose body the step takes away, and one no step ever saw.
+  const dying = spawnEnemy(0, 0);
+  const other = spawnEnemy(50, 0);
+  physics.step();
+  const unseen = spawnEnemy(100, 0);
+  for (const i of [dying, unseen]) {
+    Enemy.despawn(i);
+    enemyAt(i).setVelocity(10, 0);
+    RigidBody.applyImpulse(i, 100, 0);
+  }
+  enemyAt(other).setVelocity(60, 0);
+  assert.equal(physics.step(), 5, 'all taken in one step');
+  assert.ok(physics.drawn().x[other] > 50.9);
+  assert.deepEqual([physics.made(), physics.destroyed()], [[], [dying]]);
+});
+
+physicsTest('a spawn that never ends holds the ring 8 steps, not for good', Enemy, (physics) => {
+  const other = spawnEnemy(0, 0);
+  physics.step();
+  spawnEnemy(1000, 700, {
+    born(enemy) {
+      throwIt(enemy);
+      enemyAt(other).setVelocity(60, 0);
+      for (let k = 1; k <= 8; k++) assert.equal(physics.step(), 0, `step ${k}`);
+      assert.equal(physics.step(), 2, 'the ninth lets it go');
+    },
+  });
+  assert.ok(physics.drawn().x[other] > 0.9);
+});
+
+physicsTest('a spawn sends physics nothing of its pose or its velocity, over the body of the last one in its slot either', Enemy, (physics) => {
+  const spawnSending = (x) => {
+    const before = physics.queued();
+    const i = spawnEnemy(x, 0, { born: (enemy) => { enemy.y = 4; enemy.setVelocity(6, 0); } });
+    assert.equal(physics.queued(), before, 'its body is made from what the spawn left (SST-20)');
+    return i;
+  };
+  const i = spawnSending(50);
+  physics.step();
+  Enemy.despawn(i);
+  physics.step(); // the body is gone
+  assert.equal(spawnSending(80), i);
+  physics.step();
+  Enemy.despawn(i);
+  assert.equal(spawnSending(90), i, 'the last body still there');
+  physics.step();
+  assert.deepEqual([Transform.x[i].toFixed(3), Transform.y[i], RigidBody.vx[i]], ['90.100', 4, 6]);
+});
+
+physicsTest('an entity spawned turned keeps its turn: its body is made at it', Enemy, (physics) => {
+  const turned = GameObject._spawnAt(Enemy, { x: 50, y: 0, rotation: 0.7 }, -1, false);
+  const turnedAfter = spawnEnemy(100, 0);
+  enemyAt(turnedAfter).rotation = -2;
+  // Turned by its cosine and sine, which give no angle: Transform.rotation says it at once.
+  const bySine = spawnEnemy(150, 0, { born: (enemy) => enemy.setRotationCS(Math.cos(1.2), Math.sin(1.2)) });
+  assert.ok(Math.abs(Transform.rotation[bySine] - 1.2) < 1e-6, `${Transform.rotation[bySine]}`);
+  // Its body made again at every step, as a collider that changes does: it does not creep.
+  for (let k = 0; k < 50; k++) {
+    physics.step();
+    advanceBodyGeneration(turned);
+    markBodyDirty(turned, BODY_DIRTY.LIFECYCLE);
+  }
+  const { rotC, rotS } = physics.drawn();
+  for (const [i, angle] of [[turned, 0.7], [turnedAfter, -2], [bySine, 1.2]]) {
+    assert.ok(Math.abs(angleOf(i) - angle) < 1e-5, `turned to ${angle}, stands at ${angleOf(i)}`);
+    assert.ok(Math.abs(Math.atan2(rotS[i], rotC[i]) - angle) < 1e-5, 'and is drawn there');
   }
 });

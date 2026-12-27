@@ -1,14 +1,14 @@
 // DX-PARENT, SST-20, E-528: the entities in their spawn on this worker (its config keys, then onSpawned), innermost
-// last. GameObject.spawn enters and leaves; a link to one of them waits for its activation, a pose written to its body
-// sends physics nothing (the body is made after the spawn, from the columns), and a despawn by index calls the spawn
-// off. A module of its own, importing nothing, so the component statics that need it (Transform.setX) reach it
-// without importing gameObject.js, and can alias it as a module const (E-474).
+// last. GameObject.spawn enters and leaves; a link to one of them waits for its activation, a pose or a velocity written
+// to it sends physics nothing (N-744: its body is made after the spawn, from what the spawn left), and a despawn by index
+// calls the spawn off. A module of its own, importing nothing, so the component statics that need it (Transform.setX)
+// reach it without importing gameObject.js, and can alias it as a module const (E-474).
 
 const spawning = new Int32Array(32);
 /** Per entry: a despawn called that spawn off (E-534: by index, where the flag lived on the instance). */
 const aborted = new Uint8Array(32);
-/** Per entry: physics still has the body of the slot's last entity (gameObject.js, sendSpawnedMotion). */
-const overBody = new Uint8Array(32);
+/** Per entry: an impulse came in that spawn, so its velocity is kept already (rigidBody.js keepBornVelocity). */
+const kicked = new Uint8Array(32);
 let depth = 0;
 
 /**
@@ -20,20 +20,35 @@ export function enterSpawnHere(i) {
   if (depth >= spawning.length) return false;
   spawning[depth] = i;
   aborted[depth] = 0;
-  overBody[depth] = 0;
+  kicked[depth] = 0;
   depth++;
   return true;
 }
 
-/** The innermost spawn here is over the body of the slot's last entity: its pose setters tell physics. */
-export function spawnOverBodyHere() {
-  overBody[depth - 1] = 1;
+/**
+ * N-744: whether a velocity set on entity i stays in its columns: it is in its spawn on this worker, whose end keeps them
+ * for the body made after it. From the spawn's first impulse on, its velocity setters tell physics, which then has all of
+ * them in the order they were given.
+ * @param {number} i
+ */
+export function isVelocityUnborn(i) {
+  for (let k = depth - 1; k >= 0; k--) if (spawning[k] === i) return kicked[k] === 0;
+  return false;
 }
 
-/** Whether entity i is in its spawn on this worker, with no body in its slot: its own is made after, from the columns. */
-export function isSpawningBodiless(i) {
-  for (let k = depth - 1; k >= 0; k--) if (spawning[k] === i) return overBody[k] === 0;
-  return false;
+/**
+ * N-744: an impulse on entity i. True for the first one of its spawn here: the caller keeps its velocity now.
+ * @param {number} i
+ */
+export function kickSpawnHere(i) {
+  if (!isVelocityUnborn(i)) return false;
+  for (let k = depth - 1; k >= 0; k--) {
+    if (spawning[k] === i) {
+      kicked[k] = 1;
+      break;
+    }
+  }
+  return true;
 }
 
 /** The innermost spawn listed by enterSpawnHere ended (it returned true). */

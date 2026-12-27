@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { bodyPoses } from '../helpers/bodyPoses.mjs';
 import { instantiateBox2dWasm } from '../helpers/box2dWasmInstance.mjs';
 
 // N-557. The module is built with -ffast-math, and the compiler cancelled the constant Box2D rounds an angle to whole
 // turns with: every angle that went in came out 0. A body was born unturned and a slider went along x whatever its axis.
 
 const BODY_DYNAMIC = 1;
-const CH_ROT = 2;
 /** Box2D's own sine and cosine are approximate: an angle that goes in is this near when it comes out. */
 const ANGLE_ERROR = 0.003;
 
@@ -16,8 +16,6 @@ function makeWorld() {
   const id = fn('create_world')(0, 0, 1, 30, 0.7, 3, 4000, 1);
   assert.ok(fn('bind_game_buffers')(64));
   fn('world_enable_sleeping')(id, 0);
-  const state = fn('get_state_byte_offset')() >> 2;
-  const capacity = fn('get_body_capacity')();
   return {
     fn,
     id,
@@ -29,7 +27,10 @@ function makeWorld() {
       return slot;
     },
     step: () => fn('step_world')(id, 1 / 60, 4),
-    read: (channel, slot) => new Float32Array(memory.buffer)[state + channel * capacity + slot],
+    angles() {
+      const { rotC, rotS } = bodyPoses(fn, memory);
+      return (slot) => Math.atan2(rotS[slot], rotC[slot]);
+    },
   };
 }
 
@@ -41,8 +42,9 @@ test('a body made at an angle stands at it', () => {
   const angles = [0, 0.5, -0.5, 1.6, -2.4, 3, 2 * Math.PI + 0.7, -5 * Math.PI + 0.2];
   const slots = angles.map((angle, i) => w.box(BODY_DYNAMIC, i * 10, 0, angle));
   w.step();
+  const angleOf = w.angles();
   angles.forEach((angle, i) => {
-    const got = w.read(CH_ROT, slots[i]);
+    const got = angleOf(slots[i]);
     assert.ok(apart(got, angle) < ANGLE_ERROR, `made at ${angle}, stands at ${got}`);
   });
 });

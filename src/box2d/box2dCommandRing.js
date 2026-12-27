@@ -19,7 +19,7 @@ import { POSE_WORK, POSE_WORK_RING } from '../core/poseWork.js';
 var BOX2D_CMD = Object.freeze({
   SET_TRANSFORM: 1, // entity, x, y, rotC, rotS
   SET_VELOCITY: 2, // entity, vx, vy (NaN: an axis the setter did not write, the body's)
-  SET_ROT_CS: 3, // entity, rotC, rotS
+  SET_ROT_CS: 3, // entity, rotC, rotS, angleToo (1: the setter did not write Transform.rotation)
   SET_ANGULAR_VELOCITY: 4, // entity, w
   SET_FIXED_ROTATION: 5, // entity, flag (0|1)
   EXPLODE: 6, // maskBits as entity, x, y, radius, impulsePerLength (falloff=0.5*radius)
@@ -295,12 +295,17 @@ function enqueueAdjustVelocity(entity, dvx, dvy, factor) {
   return enqueue(BOX2D_CMD.ADJUST_VELOCITY, entity, dvx, dvy, factor, 0);
 }
 
-/** @param {number} rotC cosθ @param {number} rotS sinθ */
-function enqueueSetRotCS(entity, rotC, rotS) {
+/**
+ * @param {number} entity
+ * @param {number} rotC cosθ
+ * @param {number} rotS sinθ
+ * @param {number} [angleToo] 1 when the setter wrote no angle (setRotationCS): physics writes Transform.rotation (N-747)
+ */
+function enqueueSetRotCS(entity, rotC, rotS, angleToo) {
   var c = rotC == null ? 1 : rotC;
   var s = rotS == null ? 0 : rotS;
   checkRotCS(c, s);
-  return enqueue(BOX2D_CMD.SET_ROT_CS, entity, c, s, 0, 0);
+  return enqueue(BOX2D_CMD.SET_ROT_CS, entity, c, s, angleToo ? 1 : 0, 0);
 }
 
 function enqueueSetAngularVelocity(entity, w) {
@@ -657,14 +662,12 @@ function warnCommandRingOverflow(i32, cap) {
 }
 
 /**
- * SST-17: the ring's write position now (every command claimed so far is below it). A producer writes the columns a
- * command carries before it claims the command's slot, so a reader that loads this and then reads those columns sees
- * at least what every command below it carries.
- * @param {Int32Array} i32
- * @returns {number}
+ * What a body command carries for an entity in its life `life` (Transform.life), beside its opcode and its floats. Never 0,
+ * the stamp of a command sent with no lives bound.
+ * @param {number} life
  */
-function commandRingWritePosition(i32) {
-  return i32 ? Atomics.load(i32, HDR_WRITE) | 0 : 0;
+function lifeStamp(life) {
+  return (life << 1) | 1;
 }
 
 /**
@@ -682,13 +685,14 @@ function enqueueFrameMark(time) {
 /**
  * @param {Int32Array} i32
  * @param {Float32Array} f32
- * @param {object} handlers
- * @param {Int32Array|null} [entityLives] Transform.life: a body command of an entity that died since is left out
+ * @param {object} handlers a function for each command, by its name here; and takeBodyCommand(entity, stamp), asked before
+ *   a body command (BODY_COMMANDS; its lifeStamp): 1 it is handled, 0 it is left out (its entity died since), -1 it waits
+ *   for the next drain, and so does every command after it
  * @param {number} [limit] N-701: a poseTimeOf time; the drain stops at the mark of a logic frame that began at it or
  *   after (the mark and what follows wait for the next drain). 0 (or none): every mark is passed.
  * @returns {number} the commands taken (a frame mark is not one)
  */
-function drainCommandRing(i32, f32, handlers, entityLives, limit) {
+function drainCommandRing(i32, f32, handlers, limit) {
   if (!i32 || !f32 || !handlers) return 0;
   var cap = i32[HDR_CAP] | 0;
   if (!(cap > 0)) return 0;
@@ -706,14 +710,16 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
     var b = f32[base + 4];
     var c = f32[base + 5];
     var d = f32[base + 6];
-    var life = i32[base + 7] | 0;
     // N-701: a logic frame too new for this step: it and every command after it wait.
     if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) << 2) >= 0) break;
-    if (entityLives && BODY_COMMANDS[op] === 1 && life !== 0 && ((entityLives[entity] << 1) | 1) !== life) op = 0;
+    if (BODY_COMMANDS[op] === 1 && handlers.takeBodyCommand) {
+      var taken = handlers.takeBodyCommand(entity, i32[base + 7] | 0);
+      if (taken < 0) break;
+      if (taken === 0) op = 0;
+    }
     switch (op) {
       case BOX2D_CMD.SET_TRANSFORM:
-        // The command's ring position last (SST-17: weedjsPost skips the ones a body made since already reflects).
-        if (handlers.setTransform) handlers.setTransform(entity, a, b, c, d, read);
+        if (handlers.setTransform) handlers.setTransform(entity, a, b, c, d);
         break;
       case BOX2D_CMD.SET_VELOCITY:
         if (handlers.setVelocity) handlers.setVelocity(entity, a, b);
@@ -722,7 +728,7 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
         if (handlers.adjustVelocity) handlers.adjustVelocity(entity, a, b, c);
         break;
       case BOX2D_CMD.SET_ROT_CS:
-        if (handlers.setRotCS) handlers.setRotCS(entity, a, b);
+        if (handlers.setRotCS) handlers.setRotCS(entity, a, b, c);
         break;
       case BOX2D_CMD.SET_ANGULAR_VELOCITY:
         if (handlers.setAngularVelocity) handlers.setAngularVelocity(entity, a);
@@ -927,7 +933,7 @@ export {
   enqueueSetParticleUserDataList,
   drainCommandRing,
   readCommandRingOverflow,
-  commandRingWritePosition,
+  lifeStamp,
   enqueueFrameMark,
 };
 

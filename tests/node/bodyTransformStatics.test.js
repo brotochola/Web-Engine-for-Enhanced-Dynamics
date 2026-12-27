@@ -519,7 +519,8 @@ test('E-692: transform.x and transform.rotation write as entity.x and entity.rot
   assert.equal(Transform.rotC[A], f(Math.cos(1)));
   assert.deepEqual(drain(A), [
     ['setTransform', 'E', 12, NaN, NaN, NaN],
-    ['setRotCS', 'E', f(Math.cos(1)), f(Math.sin(1))],
+    // 0: the angle is in its column (N-747).
+    ['setRotCS', 'E', f(Math.cos(1)), f(Math.sin(1)), 0],
   ]);
   assert.equal(staticSceneryGen(), g0, 'a crate is no static scenery');
 });
