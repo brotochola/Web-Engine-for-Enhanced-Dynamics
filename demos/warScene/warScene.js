@@ -22,7 +22,7 @@ import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } f
 import { BARS, Bar, RINGS, Ring, SIGNS, Sign, markLayers, markTextures } from './marks.js';
 import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
-import { COLUMNS, forgetGrid } from './nav.js';
+import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
   ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
@@ -34,7 +34,7 @@ import { BlueScout, BlueSoldier, RedScout, RedSoldier, armyAssets } from './sold
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, GOODS, MAN_ROOM, WORKER } from './units.js';
 import { Turret, Vehicle } from './vehicle.js';
-import { Wall, Walls, wallLine } from './walls.js';
+import { NARROW, Wall, Walls, gatePicture, solidWalls } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
 
 const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
@@ -142,7 +142,7 @@ export class WarScene extends Scene {
     },
   };
 
-  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Walls, Walls.schema], [Crops, Crops.schema]];
+  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Walls, Walls.schema], [Gates, Gates.schema], [Crops, Crops.schema]];
 
   static entities = [
     [Director, 1],
@@ -294,6 +294,9 @@ export class WarScene extends Scene {
     for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Wall, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
     Walls.of.fill(0);
     Walls.entity.fill(-1);
+    Gates.of.fill(0);
+    Gates.near.fill(0);
+    Gates.entity.fill(-1);
     War.takes.fill(1);
     this.hud?.marks.reset();
     if (this._began > 0) restock();
@@ -600,7 +603,7 @@ export class WarScene extends Scene {
     this._mends--;
     this._solidsAt = now;
     this._solidsFrame = this._frame;
-    NavGrid.updateNavGrid([...solidThings(), ...Building.getAllActive(), ...Wall.getAllActive()]);
+    NavGrid.updateNavGrid([...solidThings(), ...Building.getAllActive(), ...solidWalls()]);
   }
 
   // ---- what the player wants ----
@@ -626,7 +629,8 @@ export class WarScene extends Scene {
       else if (this.wallInHand === thing.build) this.letGo();
       else {
         this.holding = { build: thing.build };
-        hud.say(`Drag to put it: ${thing.it.cost.map((n, good) => (n > 0 ? `${n} ${GOODS[good]}` : '')).join('')} a piece`);
+        const price = thing.it.cost.map((n, good) => (n > 0 ? `${n * (thing.it.gate ? NARROW : 1)} ${GOODS[good]}` : '')).join('');
+        hud.say(thing.it.gate ? `Click on a wall, or where it goes: ${price}` : `Drag to put it: ${price} a piece`);
       }
       if (back) return;
     } else if (back) {
@@ -681,7 +685,11 @@ export class WarScene extends Scene {
     const b = this.wallInHand;
     if (b < 0) return;
     const { put, why } = this.head.wall(b, from.x, from.y, to.x, to.y);
-    if (put > 0) SoundManager.play('raise');
+    if (put > 0) {
+      SoundManager.play('raise');
+      // One gate is enough most times; of a wall there is always more.
+      if (BUILDINGS[b].gate) this.letGo();
+    }
     if (why === '') return;
     if (why === 'Not enough') this.hud.lackOf(this.head, BUILDINGS[b].cost);
     this.hud.say(put > 0 ? `${why} for the rest` : why, true);
@@ -712,18 +720,18 @@ export class WarScene extends Scene {
       return;
     }
     const from = controls.line ?? at;
-    const line = wallLine(from.x, from.y, at.x, at.y);
+    const { line, upward } = head.wallCells(b, from.x, from.y, at.x, at.y);
     const cells = new Set(line.map(({ cell }) => cell));
     const own = head.side + 1;
     const joined = (cell) => (cells.has(cell) || Walls.of[cell] === own ? 1 : 0);
-    const each = BUILDINGS[b].cost;
+    const { cost: each, gate } = BUILDINGS[b];
     let paid = 0;
-    hud.marks.ghost(b, head.side, line.map((one) => {
+    hud.marks.ghost(b, head.side, line.map((one, k) => {
       const does = head.wallAt(b, one);
       if (does === 'new' || does === 'over') paid++;
       return {
         x: one.x, y: one.y, ok: does === 'is' || (does !== 'no' && each.every((n, good) => n * paid <= head.stock(good))),
-        mask: joined(one.cell - COLUMNS) | (joined(one.cell + 1) << 1) | (joined(one.cell + COLUMNS) << 2) | (joined(one.cell - 1) << 3),
+        mask: gate ? gatePicture(upward, (k === 0 ? 1 : 0) | (k === line.length - 1 ? 2 : 0)) : joined(one.cell - COLUMNS) | (joined(one.cell + 1) << 1) | (joined(one.cell + COLUMNS) << 2) | (joined(one.cell - 1) << 3),
       };
     }));
   }
@@ -956,10 +964,10 @@ export class WarScene extends Scene {
     const fingers = matchMedia('(pointer: coarse)').matches;
     const keys = fingers ? [
       ['Tap', 'select; with somebody selected: go, attack, harvest or get in'], ['Drag', 'moves the view'], ['Hold, then drag', 'draws a box: whoever is in it is selected'],
-      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['&#8734; on a picture', 'one after another, with no end'], ['A wall', 'drag it; its picture again lets go of it'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
+      ['Two fingers', 'zoom'], ['Attack, then a tap', 'go there and fight whoever is on the way'], ['&#8734; on a picture', 'one after another, with no end'], ['A wall', 'drag it; its picture again lets go of it'], ['A gate', 'tap a wall of yours, or where it goes; it opens for your own'], ['The map', 'a tap looks there'], ['A base building', 'tap it, then the ground: where it sends its own'],
     ] : [
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
-      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['A wall', 'drag it; the right button lets go of it'], ['Del', 'the selected building or wall comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
+      ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['A wall', 'drag it; the right button lets go of it'], ['A gate', 'click on a wall of yours, or where it goes; it opens for your own'], ['Del', 'the selected building or wall comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
       ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'],
     ];

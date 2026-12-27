@@ -6,6 +6,7 @@ import { sees } from './fog.js';
 import { CELL, SOLID_MASK, WALL_MASK } from './params.js';
 import { MOST_STEEL, NAMED, Watch, scoutFor, steelNear } from './scouts.js';
 import { Unit, gapTo } from './unit.js';
+import { gateAt } from './nav.js';
 import { ARMOR, FIRST_BUILDING, MOST_REACH, VERSUS } from './units.js';
 import { manInReach } from './arms.js';
 
@@ -75,15 +76,24 @@ export function barrier(i, target, leans = LEANS) {
 const LOST = 13;
 /** Px before it that one looks for that wall. */
 const SHUT = 130;
-/** The wall of the enemy's that shuts unit `i`'s way to (toX, toY), just before it; -1 for none. */
-export function shutBy(i, toX, toY) {
-  if (Unit.lost[i] < LOST || ROLL.walls.activeCount === 0) return -1;
+/**
+ * The wall of the enemy's that shuts unit `i`'s way to (toX, toY), just before it; -1 for none. Or the gate: the navigation leads
+ * through it, so it is looked for along (wayX, wayY), where the unit walks.
+ */
+export function shutBy(i, toX, toY, wayX, wayY) {
+  if (ROLL.walls.activeCount === 0) return -1;
   const x = Transform.x[i];
   const y = Transform.y[i];
   const dx = toX - x;
   const dy = toY - y;
   const d = Math.sqrt(dx * dx + dy * dy);
   if (d < 1) return -1;
+  const stands = wayX === 0 && wayY === 0;
+  for (let r = 14; r <= SHUT; r += 26) {
+    const gate = gateAt(Unit.side[i], x + (stands ? dx / d : wayX) * r, y + (stands ? dy / d : wayY) * r);
+    if (gate >= 0) return gate;
+  }
+  if (Unit.lost[i] < LOST) return -1;
   return Ray.linecastDir(x, y, dx / d, dy / d, Math.min(SHUT, d), i, WALL_MASK[1 - Unit.side[i]], _hit).entityIndex;
 }
 

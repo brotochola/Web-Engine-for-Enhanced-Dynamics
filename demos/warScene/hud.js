@@ -317,7 +317,7 @@ export class Hud {
     const cost = it.cost?.map((n, good) => (n > 0 ? `<span class="${head().stock(good) < n ? 'no' : ''}"><img src="${goodPicture(good)}" alt="">${n}</span>` : '')).join('') ?? '';
     const lacks = head().lacks(thing.train !== undefined ? [it.line, it.needs] : it.needs);
     const power = it.power ? `<div>Power ${it.power > 0 ? '+' : ''}${it.power}</div>` : '';
-    this.tip.innerHTML = `<b>${it.name}</b><div>${it.about}</div><div class="cost">${cost}${it.wall ? '<span>a piece</span>' : `<span>${it.train ?? it.build ?? it.load} s</span>`}</div>${power}${thing.train !== undefined ? '<div>Shift: five. &#8734; or Ctrl: with no end. Right button: one less</div>' : ''}${lacks.length > 0 ? `<div class="no">Needs: ${[...new Set(lacks)].join(', ')}</div>` : ''}`;
+    this.tip.innerHTML = `<b>${it.name}</b><div>${it.about}</div><div class="cost">${cost}${it.wall ? `<span>${it.gate ? 'a piece, of three' : 'a piece'}</span>` : `<span>${it.train ?? it.build ?? it.load} s</span>`}</div>${power}${thing.train !== undefined ? '<div>Shift: five. &#8734; or Ctrl: with no end. Right button: one less</div>' : ''}${lacks.length > 0 ? `<div class="no">Needs: ${[...new Set(lacks)].join(', ')}</div>` : ''}`;
     this.tip.hidden = false;
     const at = button.getBoundingClientRect();
     this.tip.style.top = `${Math.min(at.top - (this.topPx ?? 0), innerHeight - this.tip.offsetHeight - 12 - (this.topPx ?? 0))}px`;

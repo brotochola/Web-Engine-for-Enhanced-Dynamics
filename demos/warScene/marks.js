@@ -8,6 +8,7 @@ import { BaseState } from './base.js';
 import { BUILDINGS } from './buildings.js';
 import { shown } from './fog.js';
 import { SIDE_NAMES } from './params.js';
+import { pictureOf } from './walls.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING, FIRST_VEHICLE, VEHICLES } from './units.js';
 import { seated } from './vehicle.js';
@@ -274,7 +275,7 @@ export class Sign extends GameObject {
             drawn[i] = mask[i];
             const { key, wall } = BUILDINGS[SignState.building[i]];
             const side = SIDE_NAMES[SignState.side[i]];
-            if (wall) SpriteRenderer.setSprite(i, `walls_${side}`, `${wall}_${mask[i]}`, 0);
+            if (wall) SpriteRenderer.setSprite(i, `walls_${side}`, pictureOf(wall, mask[i]), 0);
             else SpriteRenderer.setSprite(i, `${key}_${side}`);
           }
           break;

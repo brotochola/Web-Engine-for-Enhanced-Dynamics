@@ -11,7 +11,8 @@ const COIL = { arm: ARM.BOLT, range: 290, every: 2300, damage: 170, area: 95, ju
 
 /**
  * `cost` [food, wood, gold, oil]; `build` s; `power` made (+) or taken (-); `depot`: workers bring the harvest there. `wall`: its
- * pictures in walls.json: it is put by the cell, in a line, and paid by the piece (walls.js).
+ * pictures in walls.json: it is put by the cell, in a line, and paid by the piece (walls.js). `gate`: one of those that opens for
+ * its own side.
  */
 export const BUILDINGS = Object.freeze([
   { key: 'hq', sees: 9, name: 'Headquarters', about: 'Trains workers and takes the harvest in', size: [433, 425], scale: 0.56, wide: 226, deep: 84, rise: 92, health: 4200, cost: [0, 600, 600, 0], build: 60, power: 40, depot: true },
@@ -27,6 +28,8 @@ export const BUILDINGS = Object.freeze([
   { key: 'coil', name: 'Coil tower', about: 'Lightning that jumps from one to the next', size: [204, 406], scale: 0.38, wide: 68, deep: 40, rise: 44, health: 900, cost: [0, 0, 320, 120], build: 16, power: -75, needs: ['radar'], weapon: COIL, muzzle: [0, 118], defence: true },
   { key: 'woodwall', name: 'Wooden wall', about: 'Drag to put it, a piece every 32 px. Whoever stands at it shoots over it', wall: 'wood', size: [64, 118], scale: 0.5, wide: 32, deep: 32, rise: 32, health: 420, cost: [0, 8, 0, 0], power: 0, defence: true },
   { key: 'wall', name: 'Concrete wall', about: 'Seven times as hard as the wooden one; it can be put over it', wall: 'concrete', size: [64, 118], scale: 0.5, wide: 32, deep: 32, rise: 32, health: 3000, cost: [0, 0, 14, 0], power: 0, needs: ['barracks'], defence: true },
+  { key: 'woodgate', name: 'Wooden gate', about: 'Goes down for your own, and for nobody else. Click on a wall, or where it should be', wall: 'wood', gate: true, size: [64, 118], scale: 0.5, wide: 32, deep: 32, rise: 32, health: 600, cost: [0, 20, 0, 0], power: 0, defence: true },
+  { key: 'gate', name: 'Steel gate', about: 'Goes down for your own, and for nobody else. As hard as a concrete wall', wall: 'concrete', gate: true, size: [64, 118], scale: 0.5, wide: 32, deep: 32, rise: 32, health: 3000, cost: [0, 0, 30, 0], power: 0, needs: ['barracks'], defence: true },
 ]);
 export const building = (key) => BUILDINGS.findIndex((b) => b.key === key);
 export const kindOfBuilding = (b) => FIRST_BUILDING + b;

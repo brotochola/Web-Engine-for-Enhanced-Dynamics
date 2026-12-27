@@ -16,7 +16,7 @@ engine's debug bar.
 | Carry | soldiers selected, the right button on an APC: they get in, twelve in each; U, or the button, lets them out |
 | Groups | Ctrl or Alt and 1 to 9 makes one, Shift adds to it, the number takes it, twice goes there |
 | The bar | Q W E R its pages, Z X C V B N M its things; right click cancels; Shift, five at a time; ∞ (or Ctrl), one after another with no end |
-| Build | click it, then where it goes: anywhere there is floor for it. A wall is drawn with a drag, and the right button lets go of it. Del takes the selected one down |
+| Build | click it, then where it goes: anywhere there is floor for it. A wall is drawn with a drag, and the right button lets go of it; a gate goes where one clicks, on a wall too. Del takes the selected one down |
 | Find | F the whole army, I the next idle worker, Space the last alarm, Home the base |
 | The view | the edges, the arrows, the middle button or the map; the wheel zooms to the pointer |
 | Pace | + and -, Esc or P to pause |
@@ -50,6 +50,10 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
 - **Walls** (`walls.js`): wooden ones, and concrete ones seven times as hard, a piece every 32 px. They stop whoever walks and
   every bullet, but whoever stands at one shoots over it: soldiers go up to their own wall to fire, and so do the towers from
   farther back. An army that finds no way round breaks through.
+- **Gates:** of wood or steel, three pieces or more in a row, on their own or in place of a piece of wall. They go down into the
+  ground when somebody of their side comes near, on foot or in a tank, and nobody of the other treads there, open or not: they
+  have to break it. The navigation has one floor for both sides, and a gate is floor to it (`nav.js`, `Gates`), so an army that
+  is on its way in goes for the gate first.
 - **The river** (`river.js`): between the two bases, with a bridge and two fords, where people wade more slowly. Nobody crosses
   it anywhere else; in a battle it is low, and everybody wades it.
 - **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. The scouts' cells say who
@@ -142,8 +146,8 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
   ran ahead of the soldiers as the view moved: the renderer is a frame or two behind the page.
 
 - **The walls cast what they show.** Their sheet brings how high each pixel is (`img/walls_h.png`, the engine's `heightMap`) and
-  the floor each piece takes, so the sun's shadow of a line of them is one. When each piece cast a block of its own, turned to the
-  sun, the shadow was a saw.
+  the floor each piece takes, so the sun's shadow of a line of them is one, and a gate's goes down with it. When each piece
+  cast a block of its own, turned to the sun, the shadow was a saw.
 
 ## The page's parameters
 
@@ -164,7 +168,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `arms.js` | the weapons, the blasts and the fires |
 | `nav.js` | the way there |
 | `commander.js`, `rival.js`, `levels.js` | a side's head, the machine's, and how hard it is |
-| `walls.js` | the walls |
+| `walls.js` | the walls and the gates |
 | `controls.js`, `hud.js` | the player's hands, and the page's side, in HTML |
 | `marks.js` | the rings, the health bars, the goals, the orders' marks and what is about to be built, as sprites |
 | `river.js`, `fog.js` | the water and its crossings; who sees what |
@@ -173,7 +177,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `director.js` | what grows back, the scouts' posts, and what falls from the sky |
 | `bench.js` | how many this machine bears |
 
-`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the levels, the queues, the walls' lines, the missions' steps, the
+`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the
 formations and the files.
 
 ## Art and sound

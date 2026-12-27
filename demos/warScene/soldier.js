@@ -13,7 +13,7 @@ import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, take
 import { BLUE, CELL, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
 import { Building } from './base.js';
-import { freeNear, isFree, viaNear, wayTo } from './nav.js';
+import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
@@ -345,9 +345,10 @@ function ghost(i, on) {
 function step(i, x, y, dx, dy) {
   let tx = x + dx;
   let ty = y + dy;
-  if (!isFree(tx, ty) && isFree(x, y)) {
-    if (isFree(tx, y)) ty = y;
-    else if (isFree(x, ty)) tx = x;
+  const side = Unit.side[i];
+  if (!treads(side, tx, ty) && treads(side, x, y)) {
+    if (treads(side, tx, y)) ty = y;
+    else if (treads(side, x, ty)) tx = x;
     else return;
   }
   Transform.setPosition(i, tx < 60 ? 60 : tx > WORLD_W - 60 ? WORLD_W - 60 : tx, ty < 90 ? 90 : ty > WORLD_H - 40 ? WORLD_H - 40 : ty);
@@ -449,7 +450,7 @@ function think(i, ms) {
   let reaches = target >= 0 && gapOf(target, x, y, weapon) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0);
   if (!reaches && weapon && (order === ORDER.HUNT || order === ORDER.ATTACK)) {
     // A wall of theirs shuts the way: through it.
-    const wall = shutBy(i, target >= 0 ? Transform.x[target] : Unit.goalX[i], target >= 0 ? Transform.y[target] : Unit.goalY[i]);
+    const wall = shutBy(i, target >= 0 ? Transform.x[target] : Unit.goalX[i], target >= 0 ? Transform.y[target] : Unit.goalY[i], Man.wayX[i], Man.wayY[i]);
     if (wall >= 0) {
       target = wall;
       reaches = gapOf(wall, x, y, weapon) <= weapon.range;

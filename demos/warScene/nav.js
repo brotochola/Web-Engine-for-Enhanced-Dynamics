@@ -4,10 +4,21 @@
 import { CELL, WORLD_H, WORLD_W } from './params.js';
 import { Unit } from './unit.js';
 
-const { NavGrid } = WEED;
+const { NavGrid, SharedResource } = WEED;
 
 export const COLUMNS = Math.ceil(WORLD_W / CELL);
 export const ROWS = Math.ceil(WORLD_H / CELL);
+/**
+ * The gates (walls.js), by cell: one more than the side whose gate stands there, 0 for none; its piece; and whether somebody of
+ * its own is near. The navigation has one floor for both sides, and a gate is floor to it: who may not tread there stops at it.
+ */
+export class Gates extends SharedResource {
+  static schema = {
+    of: { type: Uint8Array, length: COLUMNS * ROWS },
+    entity: { type: Int32Array, length: COLUMNS * ROWS },
+    near: { type: Uint8Array, length: COLUMNS * ROWS },
+  };
+}
 /** Nearer than this one looks whether it can go straight: an army keeps its ranks over open ground. */
 const STRAIGHT = 1200;
 
@@ -25,6 +36,15 @@ export function isFree(x, y) {
   const r = (y / CELL) | 0;
   return c >= 0 && r >= 0 && c < COLUMNS && r < ROWS && cells[r * COLUMNS + c] !== 0;
 }
+
+/** The piece of the other side's gate at (x, y) for one of `side`, -1 for none. */
+export function gateAt(side, x, y) {
+  const cell = ((y / CELL) | 0) * COLUMNS + ((x / CELL) | 0);
+  const of = Gates.of[cell];
+  return of === undefined || of === 0 || of === side + 1 ? -1 : Gates.entity[cell];
+}
+/** Whether one of `side` may tread at (x, y). */
+export const treads = (side, x, y) => isFree(x, y) && gateAt(side, x, y) < 0;
 
 /** Whether nothing stands between the two points. */
 export function isClear(x0, y0, x1, y1) {

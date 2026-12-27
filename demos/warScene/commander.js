@@ -5,7 +5,7 @@
 import { Building, BaseState } from './base.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
 import { clearLand, inTheWay } from './map.js';
-import { COLUMNS, freeNear, isFree } from './nav.js';
+import { COLUMNS, Gates, freeNear, isFree } from './nav.js';
 import { wetAt } from './river.js';
 import { CELL, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
@@ -14,7 +14,7 @@ import {
   FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, MAN_ROOM, OIL, SOLDIERS, VEHICLES, VEHICLE_ROOM, WOOD, WORKER,
 } from './units.js';
 import { Vehicle } from './vehicle.js';
-import { Wall, Walls, wallLine } from './walls.js';
+import { Wall, WallState, Walls, gateLine, wallLine, wholeOf } from './walls.js';
 import { Nodes, ORDERS, War, inWorld, nearestNode } from './war.js';
 
 const { Transform } = WEED;
@@ -393,23 +393,42 @@ export class Commander {
     return false;
   }
 
-  /** What wall `b` would do on each cell of a line (walls.js): 'new', 'over' (a harder one over a softer), 'is' there, or 'no'. */
+  /**
+   * What wall `b` would do on each cell of a line (walls.js): 'new', 'over' (a harder one over a softer, a gate over a wall), 'is'
+   * there, or 'no'.
+   */
   wallAt(b, { cell, x, y }) {
     if (Walls.of[cell] !== 0) {
       const old = BUILDINGS[Unit.kind[Walls.entity[cell]] - FIRST_BUILDING];
       if (Walls.of[cell] !== this.side + 1 || !old) return 'no';
-      return old.health < BUILDINGS[b].health ? 'over' : 'is';
+      const it = BUILDINGS[b];
+      // A line of a harder wall leaves the gates it goes through.
+      if (!it.gate && old.gate) return 'is';
+      return (it.gate && !old.gate) || old.health < it.health ? 'over' : 'is';
     }
     return inWorld(x, y, 70) && wetAt(x, y) === 0 && !this.taken(x, y, CELL, CELL) && !inTheWay(x, y, CELL, CELL, -1) ? 'new' : 'no';
   }
 
-  /** Puts wall `b` from (x0, y0) to (x1, y1), as far as it can be paid. Returns { put, why }. */
+  /** The cells of wall or gate `b` from (x0, y0) to (x1, y1): { line, upward }. */
+  wallCells(b, x0, y0, x1, y1) {
+    return BUILDINGS[b].gate ? gateLine(this.side, x0, y0, x1, y1) : { line: wallLine(x0, y0, x1, y1), upward: 0 };
+  }
+
+  /** Puts wall `b` from (x0, y0) to (x1, y1), as far as it can be paid; a gate, whole or not at all. Returns { put, why }. */
   wall(b, x0, y0, x1, y1) {
     const it = BUILDINGS[b];
     const lacks = this.lacks(it.needs);
     if (lacks.length > 0) return { put: 0, why: `Needs: ${lacks.join(', ')}` };
     let put = 0;
-    for (const at of wallLine(x0, y0, x1, y1)) {
+    const { line, upward } = this.wallCells(b, x0, y0, x1, y1);
+    if (it.gate) {
+      const does = line.map((at) => this.wallAt(b, at));
+      if (does.includes('no')) return { put, why: 'Something is in the way' };
+      const pieces = does.filter((what) => what !== 'is').length;
+      if (pieces === 0) return { put, why: 'There is one' };
+      if (!this.canPay(it.cost.map((n) => n * pieces))) return { put, why: 'Not enough' };
+    }
+    for (const at of line) {
       const does = this.wallAt(b, at);
       if (does === 'no' || does === 'is') continue;
       if (Wall.activeCount >= MOST_WALLS - 4) return { put, why: 'There is no room for more' };
@@ -422,17 +441,24 @@ export class Commander {
         Unit.kind[i] = FIRST_BUILDING + b;
         Unit.full[i] = it.health;
         Unit.health[i] = it.health * worn;
+        if (it.gate) {
+          WallState.upward[i] = upward;
+          Gates.of[at.cell] = this.side + 1;
+          Gates.entity[at.cell] = i;
+          War.solids.add(1);
+        }
         continue;
       }
-      this.raiseWall(b, at);
+      this.raiseWall(b, at, upward);
     }
     return { put, why: put > 0 ? '' : 'Something is in the way' };
   }
 
   /** A piece of wall `b` goes up; `ready`: it stands already. */
-  raiseWall(b, { cell, x, y }, ready = 0) {
-    if (!Wall.spawn({ x, y, side: this.side, building: b, cell, ready })) return;
+  raiseWall(b, { cell, x, y }, upward = 0, ready = 0) {
+    if (!Wall.spawn({ x, y, side: this.side, building: b, cell, upward, ready })) return;
     Walls.of[cell] = this.side + 1;
+    if (BUILDINGS[b].gate) Gates.of[cell] = this.side + 1;
     clearLand(x, y, CELL, CELL);
   }
 
@@ -587,12 +613,15 @@ export function command(units, order, x, y, aim = -1) {
   }
 }
 
-/** Building or wall `i` comes down, by its own side's hand: a third of its price back. */
+/** Building or wall `i`, or the whole gate, comes down, by its own side's hand: a third of its price back. */
 export function demolish(head, i) {
   if (Unit.alive[i] !== 1 || Unit.side[i] !== head.side) return;
-  head.pay(BUILDINGS[Unit.kind[i] - FIRST_BUILDING].cost.map((n) => Math.floor(n / 3)), true);
-  Unit.health[i] = 0;
-  Unit.flashMs[i] = 1;
+  const it = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
+  for (const piece of it.gate ? wholeOf(i) : [i]) {
+    head.pay(it.cost.map((n) => Math.floor(n / 3)), true);
+    Unit.health[piece] = 0;
+    Unit.flashMs[piece] = 1;
+  }
 }
 
 /** Every living soldier and vehicle of `side` that `wants` takes. */

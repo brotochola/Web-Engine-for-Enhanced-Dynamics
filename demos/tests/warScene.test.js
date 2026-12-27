@@ -15,12 +15,12 @@ const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/riv
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
 const { MOST_NODES, War } = await import('../warScene/war.js');
 const { CELL, WORLD_H, WORLD_W } = await import('../warScene/params.js');
-const { COLUMNS, ROWS, forgetGrid, isFree, viaNear, wayTo } = await import('../warScene/nav.js');
+const { COLUMNS, Gates, ROWS, forgetGrid, isFree, treads, viaNear, wayTo } = await import('../warScene/nav.js');
 const { Unit } = await import('../warScene/unit.js');
 const { Commander, TRAINED, slots } = await import('../warScene/commander.js');
 const { BaseState } = await import('../warScene/base.js');
 const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
-const { wallLine } = await import('../warScene/walls.js');
+const { NARROW, Walls, gateLine, gatePicture, pictureOf, wallLine } = await import('../warScene/walls.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
@@ -214,6 +214,51 @@ test('a line of walls goes cell by cell, side by side, round one corner', () => 
   }
 });
 
+test('a gate is a row a tank goes through, round the place, the way of the wall there or of the drag', () => {
+  const kept = Walls.of;
+  Walls.of = new Uint8Array(COLUMNS * ROWS);
+  try {
+    const at = (x, y) => Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
+    const cells = ({ line }) => line.map(({ cell }) => cell);
+    const here = at(1000, 1000);
+    const alone = gateLine(0, 1000, 1000, 1000, 1000);
+    assert.equal(alone.upward, 0);
+    assert.deepEqual(cells(alone), [here - 1, here, here + 1]);
+    assert.ok(NARROW * CELL >= 2 * 17 * Math.max(...VEHICLES.map((v) => v.size)), 'the widest tank');
+    // In its own wall that goes up the screen, it goes up too; in the other side's, it does not care.
+    Walls.of[here - COLUMNS] = Walls.of[here + COLUMNS] = 1;
+    const upward = gateLine(0, 1000, 1000, 1000, 1000);
+    assert.equal(upward.upward, 1);
+    assert.deepEqual(cells(upward), [here - COLUMNS, here, here + COLUMNS]);
+    assert.equal(gateLine(1, 1000, 1000, 1000, 1000).upward, 0);
+    // The drag says which way, from its start; never longer than a gate can be.
+    assert.deepEqual(cells(gateLine(0, 1000, 1000, 1000 + CELL, 1000)), [here, here + 1, here + 2]);
+    assert.deepEqual(cells(gateLine(0, 1000, 1000, 1000, 1000 - 3 * CELL)), [3, 2, 1, 0].map((k) => here - k * COLUMNS));
+    assert.equal(gateLine(0, 1000, 1000, 3000, 1000).line.length, 6);
+    // At the edge of the land it is whole.
+    assert.equal(gateLine(0, 2, 2, 2, 2).line.length, NARROW);
+  } finally {
+    Walls.of = kept;
+  }
+});
+
+test('nobody treads on the other side\'s gate, and its own do', () => {
+  const kept = [Gates.of, Gates.entity];
+  Gates.of = new Uint8Array(COLUMNS * ROWS);
+  Gates.entity = new Int32Array(COLUMNS * ROWS).fill(-1);
+  try {
+    const cell = Math.floor(1000 / CELL) * COLUMNS + Math.floor(1000 / CELL);
+    assert.ok(treads(0, 1000, 1000) && treads(1, 1000, 1000));
+    Gates.of[cell] = 1;
+    Gates.entity[cell] = 7;
+    assert.ok(treads(0, 1000, 1000));
+    assert.ok(!treads(1, 1000, 1000));
+    assert.ok(treads(1, 1000 + CELL, 1000));
+  } finally {
+    [Gates.of, Gates.entity] = kept;
+  }
+});
+
 /** A side with two barracks up, whose squads go nowhere, and `food`. Returns it, and what it is paid with. */
 function barracks(food, body) {
   const kept = [BaseState.makes, Unit.alive, Unit.side, War.stock, War.power];
@@ -308,6 +353,18 @@ test('every piece of wall is drawn, whole and broken, for each way it can be joi
   const { frames, animations } = JSON.parse(readFileSync(`${root}demos/warScene/img/walls.json`, 'utf8'));
   for (const { wall } of BUILDINGS.filter((b) => b.wall)) {
     for (const look of [wall, `${wall}_broken`]) for (let mask = 0; mask < 16; mask++) assert.ok(frames[animations[`${look}_${mask}`]?.[0]], `${look}_${mask}`);
+    for (const upward of [0, 1]) for (let ends = 0; ends < 4; ends++) for (let step = 0; step < 5; step++) {
+      const name = pictureOf(wall, gatePicture(upward, ends, step));
+      assert.equal(name, `${wall}_gate_${upward}_${ends}_${step}`);
+      assert.ok(frames[animations[name]?.[0]], name);
+    }
+  }
+  // What each casts is worked out from the floor it takes and its heights.
+  for (const [name, { footprint }] of Object.entries(frames)) assert.ok(footprint.length >= 4 && footprint.length <= 16, name);
+  for (const side of ['blue', 'red']) {
+    const { heightMap, directions } = WarScene.assets.spritesheets[`walls_${side}`];
+    assert.ok(existsSync(root + heightMap.slice(1)));
+    for (let k = 0; k < directions.joined.count; k++) assert.ok(animations[directions.joined.anims.replace('{i}', k)], `${k}`);
   }
 });
 

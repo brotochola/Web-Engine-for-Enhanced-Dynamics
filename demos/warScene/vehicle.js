@@ -6,7 +6,7 @@ import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
-import { isFree, viaNear, wayTo } from './nav.js';
+import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { SPLASH, wetAt } from './river.js';
 import { mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
@@ -211,7 +211,7 @@ function think(i) {
   }
   // A wall of theirs shuts the way: through it.
   if (order === ORDER.HUNT || order === ORDER.ATTACK) {
-    const wall = target >= 0 && gapTo(target, x, y) <= weapon.range ? -1 : shutBy(i, Unit.goalX[i], Unit.goalY[i]);
+    const wall = target >= 0 && gapTo(target, x, y) <= weapon.range ? -1 : shutBy(i, Unit.goalX[i], Unit.goalY[i], Wheels.wayX[i], Wheels.wayY[i]);
     if (wall >= 0) target = wall;
   }
   Unit.target[i] = target;
@@ -329,9 +329,10 @@ function drive(i, s) {
     let tx = x + c * speed * s;
     let ty = y + n * speed * 0.86 * s;
     // Along what is solid, not into it.
-    if (!isFree(tx + c * r, ty + n * r * 0.7) && isFree(x, y)) {
-      if (isFree(tx + Math.sign(c) * r, y)) ty = y;
-      else if (isFree(x, ty + Math.sign(n) * r * 0.7)) tx = x;
+    const side = Unit.side[i];
+    if (!treads(side, tx + c * r, ty + n * r * 0.7) && treads(side, x, y)) {
+      if (treads(side, tx + Math.sign(c) * r, y)) ty = y;
+      else if (treads(side, x, ty + Math.sign(n) * r * 0.7)) tx = x;
       else {
         tx = x;
         ty = y;
