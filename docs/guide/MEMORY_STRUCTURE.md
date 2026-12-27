@@ -142,9 +142,9 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 
 ## 4. Collision + Impact Buffers
 
-### Box2D contact events (sequenced ring)
+### Box2D contact events (a ring of batches)
 
-Box2D writes its begin/end events into its own memory each step. The physics worker then **publishes** those records into a SharedArrayBuffer **contact ring** with `(kind, a, b, genA, genB)` and a commit sequence. Logic workers with `CollisionListener` drain it, each with its own cursor.
+Box2D writes its begin/end events into its own memory each step. The physics worker then **publishes** those records into a SharedArrayBuffer **contact ring**, five `Int32` words each: `(kind, a, b, genA, genB)`. A step's records are one batch: the ring's header says how far physics may be writing, then how many records are whole. Logic workers with `CollisionListener` drain it, each with its own cursor: they copy up to 64 records at a time and deliver them only if physics did not come round to them meanwhile. Contact hits and joint breaks each have a ring of the same kind (`src/util/eventRing.js`).
 
 ### `impactBuffer` -- Bullet/Projectile Impacts
 

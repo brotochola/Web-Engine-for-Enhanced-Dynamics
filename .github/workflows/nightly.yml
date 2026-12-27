@@ -1,6 +1,9 @@
-# A small nightly on GitHub's machines (DX-CI phase 5, docs/internal/CI_MEASURE.md): the node suite and a handful of
-# fast kernels, once on Linux x64 and once on Linux ARM. It says whether main still passes and still runs; it measures
-# nothing (a kernel's time there is one VM's, not a verdict). No browser, no Windows, no macOS: kept cheap.
+# A small nightly on GitHub's machines (DX-CI phase 5, docs/internal/CI_MEASURE.md). It says whether main still passes and
+# still runs; it measures nothing (a kernel's time there is one VM's, not a verdict). Linux only: kept cheap.
+# - ubuntu-24.04, ubuntu-24.04-arm: the node suite, a handful of fast kernels, and the engine's cross-thread protocols
+#   hammered by real threads (raceStress).
+# - webgpu: a scene drawn with WebGPU, which the checks of every push do not cover (they draw with WebGL).
+# The last two are here and not in checks.yml so that a VM's bad night does not mark a commit red.
 name: nightly
 on:
   schedule:
@@ -46,3 +49,44 @@ jobs:
           node tests/bench/ci/kernelSmoke.mjs --timeout-s 120 --output kernel-smoke.json \
             --only bulletTickKernel,navFlowfieldWasmMicrobench,shadowStampKernel,painterRadixMicrobench,spatialGatherWasmMicrobench
           node -e "const r = require('./kernel-smoke.json'); const bad = r.rows.filter((x) => x.error); if (r.rows.length !== 5 || bad.length) { console.error(r.rows.length + ' kernels, failed: ' + bad.map((x) => x.kernel).join(', ')); process.exit(1); }"
+      # Every protocol between threads (rings, seqlocks, free lists), three seconds each: fails when one hands out a record
+      # whose fields came from two writes, or when a case read too little to say. ARM is where it matters: it reorders
+      # plain loads and stores, so a protocol that leans on x86's order breaks there alone.
+      - name: Races between threads
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: node tests/bench/ci/raceStress.mjs --seconds 3
+
+  webgpu:
+    name: webgpu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.16.0
+      - name: Dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      # checks.yml's capture with WebGPU: the sprites packed by Pixi or by pre-render draw the same picture, byte for byte,
+      # neither is black or empty, and a WGSL module that does not compile is an error on the page, which fails the run.
+      # In a window on a virtual screen, with Vulkan on SwiftShader: on these VMs a headless Chromium loses its WebGPU
+      # device at the first frame it presents (E-671).
+      - name: Capture
+        timeout-minutes: 8
+        run: >-
+          xvfb-run -a -s "-screen 0 1920x1080x24"
+          node tests/bench/compareCaptures.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js
+          --scene-export DxCaptureScene --channel chromium --chrome-arg --mute-audio
+          --chrome-arg --enable-features=Vulkan --chrome-arg --use-vulkan=swiftshader --chrome-arg --use-angle=swiftshader
+          --query ysort=1 --query backend=webgpu --query-b pack=preRender --min-drawn 10000

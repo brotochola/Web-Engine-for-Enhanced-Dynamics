@@ -33901,7 +33901,7 @@
       "id": "N-730",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-27",
       "title": "Two threads that despawn one decoration, or two decorations of one parent, break the pool for the rest of the scene",
       "aliases": [
@@ -33910,8 +33910,11 @@
         "attachment row race"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3100",
+        "R-3106"
+      ],
+      "result": "One thread claims the slot, the other is told false: 0 broken rounds (every round broke before); no worker dearer",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. Decoration.despawn, despawnMany and _retire read `active` and stored 0 after: two logic workers whose blasts reach one tuft both freed its slot, and the free list then handed it to two decorations. 4 096 decorations, two threads: 40 of 40 rounds broke with despawn, 24 of 40 with despawnMany. An entity's attachment row had no lock either.",
       "next": "One atomic claim before anything else of the slot is written, as GameObject._despawnAt; the attachment rows under the active list's lock."
     },
@@ -33919,7 +33922,7 @@
       "id": "N-731",
       "kind": "bug",
       "area": "lighting",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-27",
       "title": "A moving lamp's shadows fall a step ahead of its light: its tile in the lamps' map stands at the live Transform",
       "aliases": [
@@ -33927,8 +33930,11 @@
         "lamp shadows ahead"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3101",
+        "R-3106"
+      ],
+      "result": "A lamp at 20 px a step: its tile 20 px off before, 0 after; same GL calls and GPU time",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. N-687 drew each light at the pose of the queue frame drawn; LampMap.readTiles still read Transform.x, y, rotC and rotS. A lamp at 1 200 px/s: its shadows 20 px off the light that casts them (a probe on the real Pixi worker).",
       "next": "readTiles takes _lightQueuePose where the light is listed with the frame drawn, as lighting.js does; a film to see it in motion."
     },
@@ -33936,7 +33942,7 @@
       "id": "N-732",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "The contact, hit and joint-break rings can hand on an event of two writes when physics laps a reader in the middle of its drain",
       "aliases": [
@@ -33944,8 +33950,11 @@
         "ring lapped mid-drain"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3102",
+        "R-3106"
+      ],
+      "result": "0 mixed events in 116 M on x64 and 54 M on ARM; 4 000 contacts a step: 21.7 -> 3.0 ns written, 16.8 -> 11.4 read",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. The three drains compare WRITE with their cursor once, at the start; a producer that goes round the ring during the drain writes over records whose sequence is still the old one. 2 of 55.6 M events of a 256-slot ring mixed two writes on x64.",
       "next": "Copy the records out, fence, read WRITE again: past the capacity the drain is an overrun. A case each in raceStress.mjs."
     },
@@ -33953,15 +33962,18 @@
       "id": "N-733",
       "kind": "bug",
       "area": "engine",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-27",
       "title": "Small findings of the architecture review: the memory report's bullets, two demos' pour, an unknown sound's name, two fallbacks, the README's numbers, the 30/60 recipe, the nightly",
       "aliases": [
         "review small fixes"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3103",
+        "R-3106"
+      ],
+      "result": "Fixed; the README's bunnyMark number and kernel count wait for the end of the plan's stages",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. getMemoryUsageReport counts the whole engine block as BulletComponent's; badPiggies and the LiquidFun demo compare ms with seconds, so they pour every frame; SoundManager.play of an undeclared name says nothing; lightingWorkerBind's shadowResolution (0.25) and the day's minutes (1 440) are not the declared defaults (0.5, 5); the README says 250,000 bunnies and 18 kernels; physics at 30 drawn at 60 is a sentence in two pages; the races and WebGPU run on GitHub on demand only.",
       "next": "A commit each."
     },
@@ -34057,6 +34069,103 @@
       "result": "",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. pixiWorker widens the view by DecorationPool.maxReach(), the largest decoration of the pool, for every decoration; the word only goes up.",
       "next": "Count gathered against in view in Cops & Crops, Hold the Barn and the Buenos Aires game first: under 20 % more, close it."
+    },
+    {
+      "id": "E-729",
+      "kind": "hypothesis",
+      "area": "preRender",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A draw queue whose rows name the entity: poses at the entity's place, pre-render writes only the ids in painter order (prototype)",
+      "aliases": [
+        "queue by entity",
+        "poses by entity",
+        "persist with a moving camera",
+        "moving camera full emit"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27: the owner asked for the prototype and its numbers (left out of the plan of the architecture review of 2026-12-26). A queue row is a place in the painter's order, so one sprite that enters or leaves the view renumbers the rows after it and the persist path (E-115 to E-117) finds nothing in its place: a moving camera takes the full emit each frame. bunnyMarkRoam with 480 000 bunnies: pre-render 12.65 ms, about 80 % of it the emit and the collect (R-2947). A loose scalar loop that culls 600 000 and writes the visible ids took 2.5 ms in Node (no order, alone: a lower bound, not a result).",
+      "next": "Branch proto/queue-by-entity, plain sprites only, WebGL first: a row is an entity id, its pose and statics are read at the entity's place, pre-render writes the ids in painter order and marks what moved. bunnyMarkRoam at 100 000, 300 000 and 480 000, ySort 0 and 1, still camera, still=0.9, most movers off screen: pre-render, renderer, bytes uploaded, GPU time on both GPUs, the same picture. It answers one question: is the real change worth a plan."
+    },
+    {
+      "id": "N-735",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept-hygiene",
+      "date": "2026-12-27",
+      "title": "publishMovedBodies leaves its optimized code at every step when the first step moves thousands of bodies",
+      "aliases": [
+        "moved bodies deopt loop",
+        "OSR hole",
+        "publishMovedBodies deopt"
+      ],
+      "refs": [],
+      "records": [
+        "R-3104",
+        "R-3106"
+      ],
+      "result": "Up to 50 deopts in 600 steps (107 in 8 s in Chrome) -> the first one only; spatial's copy of 8 000 bodies 6-8 -> 2.5 µs from the first step",
+      "statusText": "Found 2026-12-27 in the traces of the architecture review's stage 1. V8 compiles a long loop in the function's first call, before the lines after it have ever run, and keeps that code although it is left at those lines at each call (E-668). contactDrainStressScene ?gas=1&balls=8000&logic=2 in Chrome: 107 deopts at box2dMovedBodies.js:189 in 8 s in one run, none in the next; Node, 600 steps: up to 50. There before the review.",
+      "next": "The two loops of a publish alone in their functions."
+    },
+    {
+      "id": "N-736",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A contact is told to an entity born in the slot of the one that touched",
+      "aliases": [
+        "strangers",
+        "contact of a stranger",
+        "contact generation after a respawn"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-27 by fixedOwnerStressScene (stage 3 of the architecture review's plan). An event of physics' carries the generation its two slots have when it is published, after the step: an entity that dies and one born in its slot between the step's start and the publish make the old one's contact the new one's. One logic worker, 200 swaps a frame: 11 446 contacts told to a stranger in 332 frames, about 34 a frame.",
+      "next": "Physics publishes a contact, a hit or a break only when the generation is the one the body was made with (stage 3's branch)."
+    },
+    {
+      "id": "N-737",
+      "kind": "tools",
+      "area": "tools",
+      "status": "kept-hygiene",
+      "date": "2026-12-27",
+      "title": "Do our tracing tools tell the truth? Each asked about work whose cost is known beforehand",
+      "aliases": [
+        "tool truth",
+        "toolTruthCheck",
+        "tracing tools audit",
+        "planted costs"
+      ],
+      "refs": [],
+      "records": [
+        "R-3105"
+      ],
+      "result": "46 places where a tool was wrong, blind or silent; toolTruthCheck.mjs asks them all again in four minutes",
+      "statusText": "The owner, 2026-12-27: check the tracing tools (deopts, d8, all of them), since nobody had. A scene and four kernels with known costs (tests/bench/toolTruthCheck.mjs, stressScenes/toolTruthScene.js), and each tool asked what it saw.",
+      "next": "Run after a new Chrome, Node or d8, and after a change to a tool."
+    },
+    {
+      "id": "N-738",
+      "kind": "js",
+      "area": "engine",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "The other places that keep leaving V8's optimized code at the end of a loop",
+      "aliases": [
+        "OSR holes",
+        "exit from OSR'd inner loop",
+        "deoptScenes places"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "The deoptScenes task on 2026-12-27, 137 scenes with every hot loop compiled at once and 13 as Chrome compiles. In a real run, times one worker left the place: twinLevels.js:67 883 (load), stillPoints.js:319 269, staticFlowfieldFile.js:143 95 (load), keyedStatics.js:466 83 and :350 24, decorationCopy.js:173 72, gpuParticleCalls.js:179 59, decorationChunks.js:469 47, frameBase.js:155 45 (load), gpuParticleLandings.js:907 31 (wrong map), colliderFillBatch.js:1075 25, logicCapture.js:578 16, decorationGpuDraw.js:138 14, gpuParticles.js:535 14, lightTiles.js:162 13, decorationMarks.js:40 12, spatialWorker.js:1239 9. About 10 µs each: under 0.01 ms a frame.",
+      "next": "The loop alone in its function where that is all it takes; the table again at the end of the architecture review's plan."
     }
   ],
   "records": [
@@ -62963,6 +63072,122 @@
       "commits": [
         "ded17e57"
       ]
+    },
+    {
+      "id": "R-3100",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "One atomic claim before anything of a decoration's slot: two threads that despawn one no longer free it twice",
+      "verdict": "kept-hygiene",
+      "text": "N-730 fixed (709ac345, stage 1 of the architecture review's plan). `_retire` claims a decoration's slot in one atomic step (compareExchange of `active`, 1 to 0) before anything else of it is written, as an entity's despawn does; the thread that does not get it returns false, and despawnMany passes over that slot. The rows of an entity's attached decorations, which had no lock, are written under the active list's.\n\nWhy: two logic workers whose blasts reach one tuft both read active = 1 and both freed its slot, and the free list then gave it to two decorations for the rest of the scene.\n\nTest (tests/node/decorationDespawnClaim.test.js, two real threads on a pool of 4 096): before, every round of despawn, of despawnMany and of an entity's despawn left slots listed twice, and 2 of 12 rounds of two halves of one parent left ids in its row; after, none in any of the six cases.\n\nCost: decoChurnStressScene at 2 048 births and deaths a frame on 3 logic workers, CPU profile, src d8f812e5 → 0e6a2962, two rounds (A B B A): logic busy 99 → 97 and 103 → 92 ms a second, `despawn` 2.6 → 0.5 and 2.1 → 0.7, the renderer 96 → 85 and 88 → 78; nothing dearer in both rounds. V8 at the scene's own load: only start-up deopts on both sides, megamorphic ICs 38 → 38.\n\nVerdict: kept-hygiene, a correctness fix that costs nothing.",
+      "commits": [
+        "709ac345"
+      ]
+    },
+    {
+      "id": "R-3101",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "A lamp's tile stands at the pose of the frame drawn: its shadows start at the lamp",
+      "verdict": "kept-hygiene",
+      "text": "N-731 fixed (e5485b87, stage 1 of the architecture review's plan). LampMap.readTiles takes a lamp's place and turn from the pose of the frame drawn (_lightQueuePose), as lighting.js does since N-687, where the light is listed with that frame; it read the live Transform, a step ahead.\n\nWhy: a lamp at 1 200 px/s cast its shadows from 20 px in front of its own light. Lamps that stand still or sway a little never showed it.\n\nTest: a probe on the real Pixi worker with a lamp that moves 20 px a step: the tile stood 20 px off before, 0 after.\n\nFilm (a lamp at 2 400 px/s past a row of posts, WebGL): before, each post's shadow lay 40 px beside its post, one step of the lamp; after, it starts at the post's foot and points away from the lamp. lampShadowStressScene has ?run=<px/s> since (037aa485); 64 lamps at 1 200 px/s: the same 207 GL calls and 10.1 draws a frame, GPU 2.86 and 2.39 ms before, 2.85 and 2.83 after (the 2.39 at a higher clock).\n\nVerdict: kept-hygiene.",
+      "commits": [
+        "e5485b87",
+        "037aa485"
+      ]
+    },
+    {
+      "id": "R-3102",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "The three physics rings are one, a step is one batch: no event of two writes, and 22 -> 3 ns to write one",
+      "verdict": "kept",
+      "text": "N-732 fixed in two steps, and made cheaper than it was (6ed22590, 6aea1226, f65f9a38; stage 1 of the architecture review's plan). The three rings (contacts, hits, joint breaks) are one now, src/util/eventRing.js: a step says how far it may write, writes its records with plain stores and says they are whole; a reader copies up to 64 into its own memory and asks once how far physics may be by then. More than a lap: that block is an overrun, not a mixed event.\n\nns an event, median of three alternated Node runs, alone on the PC (before / a fence an event, the first fix / now):\n- 4 000 a step: contacts written 21.7 / 30.4 / 3.0, read 16.8 / 32.9 / 11.4; hits written 25.1 / 33.6 / 3.9, read 18.8 / 35.4 / 14.9.\n- 4 a step: contacts written 22.5 / 34.1 / 13.5, read 12.1 / 28.9 / 6.1; hits written 28.0 / 36.5 / 15.7, read 14.9 / 30.5 / 9.4.\n- Chrome 159's worker, 1 000 a step, one step a turn of the event loop (before / now, after the first 4 000 steps): contacts written 25 / 3.0, read 16-18 / 11; hits written 29 / 4.2, read 17-20 / 14.\n- d8 (Chrome's V8) says the same: 26 → 3.5 written and 15 → 13 read for contacts, 4 000 a step.\n\nRaces: raceStress has the three rings (steps of 1 to 40 events, a reader held back). x64 here 0 mixed in 116 million, 2 to 7 million without the reader's check, 8 000 to 155 000 without the writer's announcement. GitHub's ARM, 3 s: 0 in 54 million, while the case with no protocol at all mixes 271 million of 588 million (on x64 it never does: the processor keeps the stores in order). Both run every night now.\n\nThe scene (contactDrainStressScene ?gas=1&balls=8000&logic=2, CPU profile, A B B A): logic self time 311 and 392 ms before, 348 and 299 after, in 8 s; garbage of the two logic workers 510 → 490 bytes a frame.",
+      "commits": [
+        "6ed22590",
+        "6aea1226",
+        "f65f9a38"
+      ]
+    },
+    {
+      "id": "R-3103",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "The review's small findings, a commit each",
+      "verdict": "kept-hygiene",
+      "text": "N-733 done, a commit each (stage 1 of the architecture review's plan):\n- 1eeba907: getMemoryUsageReport charges BulletComponent its own block, not the engine's whole one.\n- 11f4fc50: lightingWorkerBind and scene.js read the declared defaults (shadowResolution 0.5, the day's minutes 5) instead of 0.25 and 1 440.\n- 351bd686: SoundManager.play warns once of a name no scene audio has, with the nearest one.\n- 0e6a2962: Bad Piggies and the LiquidFun demo compared seconds with milliseconds and poured every frame: jelly and ice drop a block each 250 ms.\n- 5f1a7979: the guide's recipe for physics at 30 drawn at 60. Predator crowd 4, CPU a drawn frame: all at 60 123.3 and 127.0 ms; physics alone at 30 104.6 and 113.2; logic, spatial and physics at 30 93.8 and 90.5.\n- 6a3e8488: the nightly runs the races on x64 and ARM and one WebGPU capture in a window (ran green: 4 m 34 s, 4 m 10 s, 1 m 12 s; 0 of 921 600 pixels off).\nStill to do, at the end of the plan's stages: the README's bunnyMark number and kernel count.",
+      "commits": [
+        "1eeba907",
+        "11f4fc50",
+        "351bd686",
+        "0e6a2962",
+        "5f1a7979",
+        "6a3e8488"
+      ]
+    },
+    {
+      "id": "R-3104",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "The loops of the moved bodies' publish alone in their functions: no code left at every step",
+      "verdict": "kept-hygiene",
+      "text": "N-735 fixed (795e770f, stage 1 of the architecture review's plan). publishMovedBodies has no loop of its own now: listMoved and listTeleported are the two loops and nothing else. The rings' drains and the publish of the hits and breaks had the same shape and got the same cure (f65f9a38).\n\nWhy: V8 compiles the loop during the function's first call when that call is long (a scene whose first step moves thousands of bodies), and at that moment what follows the loop has no feedback. The code is left there at each call, and V8 keeps it, since the deopt is outside its loop (E-668).\n\nDeopts of the function in Node (--trace-deopt, 600 steps, the first with 8 000 bodies): up to 50 before, only the first one now. Chrome's trace of contactDrainStressScene ?gas=1&balls=8000&logic=2 before: 107 in 8 s in one run of two.\n\nSpatial's copy of the list (copyMovedBodies, a2ea19c1) had the shape too, and a function of its own made it worse: Maglev takes a function of 100 bytecode bytes or less into its caller, an inlined loop's turns do not count for the caller's tier, and one call a step keeps it in Maglev code for 16 000 steps, over four minutes. It is `dst.set(block)` now, a block of 1 024 at a time over views made once.\n\nChrome 159's worker, 8 000 bodies, one step a turn of the event loop (chrome/movedBodies.mjs), µs in the first 16 000 steps / after them: publish 59-76 / 55-59 before stage 1, 57-73 / 55 with the loops apart, 47-57 / 41-46 now that they hold the module's arrays in locals; copy 8.5-6.1 / 3.9-4.3 as a loop, 10.2-9.8 / 3.9-5.1 as a function of its own, 2.9-2.4 now from the first step. With 60 bodies the copy is 0.6 against 0.4. Node 24, same steps: publish 55.0 to 39.9.\n\nTried and dropped: the drain of physics' event rings with its loop over blocks apart too. It is left twice in a run at most, and a hit read cost 16.3 ns against 14.2.",
+      "commits": [
+        "795e770f",
+        "9268e6f8",
+        "ffc97ecf",
+        "a2ea19c1",
+        "316f1f3a"
+      ]
+    },
+    {
+      "id": "R-3105",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "Every tracing tool asked about work of known cost: 46 defects in them, fixed, and a check that asks again",
+      "verdict": "kept-hygiene",
+      "text": "The owner asked whether the tracing tools can be trusted. Each was given a program whose answer is known beforehand and asked what it saw: tests/bench/toolTruthCheck.mjs, on toolTruthScene and four small kernels (a function of 2 ms a frame, 2 000 objects of 28 bytes, a deopt every 60 frames, a call too big to inline, a read of eight shapes, a worker that only waits, a leak, a slower start, five faults).\n\nThey were wrong in 46 places. The ones that had misled or could have:\n- Silent after a new V8: kernelTierAudit said \"ok\" of all 154 kernels since Node 24, and read no WASM line on Linux; summarizeTurboSites dropped every function that indexes an array in Chrome 159 and filed V8's new builtin names as \"builtin\"; asmD8 never saw an object made inline, nor a megamorphic read on Linux.\n- A wrong thread or window: lighting, the atlas and a game's own worker read as the main thread; a worker busy in a helper took the helper's name; the window was the last 8 s of the log.\n- Waiting counted as work: Atomics.wait and Box2D's futex in the CPU summaries, 1 893 ms \"busy\" of a worker that only waits. And in a scene A/B with --profile, every wait of the older engine: a trace holds lines and no text, and both sides were read in today's source, so logic's wait for the page's frame (0.14 ms a frame) read as work the new engine had saved, on 12 VMs of 12. Each trace is read now in the tree it was served from, and a text that is not its own is named. R-2829 used --profile too: it rests on the functions' own times, which this does not touch.\n- An option that nobody reads was left out in silence: `--pair 6` ran the default pairs, `--help` ran a sitting, a job with `vm: 8` ran one VM; and the runner kept the last of two --query. Now it is told, or refused.\n- The soak's rates went by one clock for all threads: 3 600 buffers a minute read as 3 648 here and 3 139 on a slow Windows VM; now 3 600.2 to 3 602.4 on seven machines. The DOM's bytes, which move by 200 KB by themselves, passed for a leak in a short soak.\n- Deaf: demoWarnings, sceneSmoke, compareCaptures, filmScene, runLockstepVisual and checkLib never heard what WebGL or WebGPU refuses a worker, and the engine draws from one. With that heard, the GPU refuses nothing to the 52 demos that run in WebGL nor to the 47 that run in WebGPU (the rest say what they need); fourteen show a warning of Pixi's in WebGPU, a resource the shadows' programs do not read (uDecoCopy), taken away in the branch after this one.\n- A run of nothing that ends well: --only with a name nobody has, in ten tools; twelve demos in no sweep.\n- The critical path said a worker skipped 14 to 46 frames of 300 where nobody skips one; the soak saw no ArrayBuffer and no SharedArrayBuffer; loadWaterfall's second \"cold\" run found the first one's GPU programs made; runKernelVariants called 3 % between three rounds a win.\n- summarizeV8Code did not see a loop that runs in its caller's Maglev code (how N-735's copy was found).\n\nRight as they were: heapSampleNode, runFramePhase's gate and times, mapWasmFunctions, gpuPassAbab, webgpuFrameRecorder, the soak's GPU counters, loadWaterfall's marks, threadCpuProbe, stepOverTime, gpuProcessTrace, and the scene A/Bs: 0.10 ms a frame planted in logic read +0.086 in Predator here with 4 pairs, and GitHub's caught it wherever it was past their limit.\n\nThe check, final tools: 54 answers of 54 right on GitHub's Linux and 54 of 54 on its Windows, 66 on this PC, 47 on Linux ARM (V8 has no debug d8 for it). Two questions were wrong themselves on a slow machine, and were asked again reworded. It is run after a new Chrome, Node or d8, and after a change to a tool; a new tool gets its question there.",
+      "commits": [
+        "ce17b6ee",
+        "a3df5fcf",
+        "d8539654",
+        "99f8f1dc",
+        "ca3ddf29",
+        "0251c018",
+        "0cf27845",
+        "317dd98d",
+        "aa39587e",
+        "0a5682c8",
+        "6754822b",
+        "70e05652",
+        "c760b5b9",
+        "fb2aae5e",
+        "e8ee8f6c",
+        "09723d80",
+        "43626e36",
+        "46a26bb0",
+        "7b7d8c65",
+        "de5df6ef",
+        "ac657207",
+        "6c73591b",
+        "c847e9f7",
+        "8da50062"
+      ]
+    },
+    {
+      "id": "R-3106",
+      "date": "2026-12-27",
+      "time": "10:04",
+      "timeFrom": "recorded",
+      "title": "Stage 1 of the architecture review's plan as a whole, against the engine before it",
+      "verdict": "kept",
+      "text": "Stage 1 of the architecture review's plan measured as a whole: src of d8f812e5 (main before it) against the stage's, the same scenes on both sides.\n\n- GitHub, the final src (316f1f3a), nothing drawn: Predator's crowd, boids, Little City and the particle emitters, 6 x64 and 8 ARM VMs, 6 pairs each. 40 rows, one past its limit: ARM, the crowd's logic, +10.3 % (0.12 ms).\n- That row is the machine's noise. Measured five times it gave +14.4 % (18 runs a side), -1.2 (60), +10.3 (48), -0.4 (72) and -3.7 % (72); in the last round the same engine against itself gave +3.8 %, 6 VMs of 8 on one side. Ten threads share 4 cores there: 36 of the older engine's 270 runs and 45 of the new one's took over 1.15 of their machine's median. Function by function on 12 VMs, nothing of logic's costs more by over 18 µs of its 2 400 a frame, and the particles alive are the same.\n- GitHub, earlier in the stage (795e770f), twelve scenes, 8 x64 and 6 ARM VMs, 3 pairs: two of about 100 rows past their limit, that one and boids' renderer (+14.6 %); 10 VMs and 6 pairs later, -1.2 and +2.9 %.\n- This PC (the installed Chrome, GTX 1650), the final src, Predator, 4 pairs: logic 0.592 → 0.581 ms, spatial 3.365 → 3.382, physics 1.782 → 1.790, renderer 1.882 → 1.862, pre-render 1.971 → 1.967, lighting 0.477 → 0.481; CPU a drawn frame 19.46 → 19.55 ms, paired -1.1 %.\n- Pictures in lockstep: nine scenes the same to the pixel; Predator (three logic workers) differs as it does between two runs of one commit.\n- Suites on Linux x64, Linux ARM and Windows: 5 519 and 347 tests, none failed. Races on Linux ARM and Windows ARM: 0 in every case of the engine; the unprotected control broke 733 million times.\n- contactDrainStressScene with 8 000 balls, garbage a frame: logic 510 → 490 bytes in its two workers, the others within 7.\n- 64 lamps at 1 200 px/s, WebGL recorder: 207 calls and 10.1 draws a frame on both sides; GPU 2.86 and 2.39 ms before (the second at a higher clock), 2.85 and 2.83 after.\n\nVerdict: no worker of any scene dearer."
     }
   ],
   "leads": [

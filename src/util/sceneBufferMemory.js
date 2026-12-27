@@ -7,7 +7,11 @@ import {
 import { Query } from '../core/query.js';
 import { STATE_CHANNEL_COUNT } from '../box2d/box2dConstants.js';
 import { PHYSICS_STATS } from './workersUtils.js';
+import { BulletComponent } from '../components/bulletComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
+
+/** The components of pools of their own (no entity class has them, so scene.componentPools does not know them), by name. */
+const POOL_COMPONENTS = { DecorationComponent, BulletComponent };
 
 function summarizeBufferNode(value, path, flatBreakdown, seen) {
   if (value instanceof SharedArrayBuffer) {
@@ -120,10 +124,7 @@ function getComponentPoolCapacity(scene, componentName) {
 }
 
 function isDedicatedPoolComponent(componentName) {
-  return (
-    componentName === 'DecorationComponent' ||
-    componentName === 'BulletComponent'
-  );
+  return componentName in POOL_COMPONENTS;
 }
 
 function countEntityTypesUsingComponent(scene, componentName) {
@@ -145,14 +146,12 @@ function countEntityTypesUsingComponent(scene, componentName) {
 
 /**
  * The bytes a component's block takes: its own buffer, or its region of a shared memory when it is
- * bound at a byte offset there (E-112: SpriteRenderer, ShadowCaster and decorations in the render-queue
- * memory, whose byteLength is the whole memory's).
+ * bound at a byte offset there (E-112: SpriteRenderer, ShadowCaster, decorations and bullets in the
+ * render-queue memory, whose byteLength is the whole memory's).
  */
 function componentBlockBytes(scene, componentName, buffer, capacity) {
   if (scene.buffers?.componentDataByte?.[componentName] === undefined) return buffer.byteLength;
-  const ComponentClass = componentName === 'DecorationComponent'
-    ? DecorationComponent
-    : scene.componentPools?.[componentName]?.ComponentClass;
+  const ComponentClass = POOL_COMPONENTS[componentName] ?? scene.componentPools?.[componentName]?.ComponentClass;
   return ComponentClass ? ComponentClass.getBufferSize(capacity) : buffer.byteLength;
 }
 

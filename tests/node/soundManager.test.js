@@ -303,6 +303,39 @@ test('an undeclared channel warns once after configure', { concurrency: false },
   assert.match(warns[0], /missing/);
 });
 
+test('N-733: a sound nobody declared is silent and says so once, with the name it looks like', { concurrency: false }, async () => {
+  boot();
+  await declare({ footstep: 'a.mp3', explosion: 'b.mp3' });
+  SoundManager._soundWarned.clear();
+  const warnings = [];
+  const orig = console.warn;
+  console.warn = (msg) => warnings.push(String(msg));
+  try {
+    for (let k = 0; k < 3; k++) assert.equal(SoundManager.play('fotstep'), -1);
+    assert.deepEqual(warnings.splice(0), [
+      '[SoundManager] play("fotstep"): static audios declares no such sound (did you mean "footstep"?)',
+    ]);
+    assert.equal(SoundManager.play('trumpet'), -1);
+    assert.deepEqual(warnings.splice(0), ['[SoundManager] play("trumpet"): static audios declares no such sound']);
+    // What getSoundId gives for a name that is not there, and a key that is undefined.
+    assert.equal(SoundManager.play(SoundManager.getSoundId('fotstep')), -1);
+    assert.equal(SoundManager.play(undefined), -1);
+    assert.equal(warnings.splice(0).length, 2);
+
+    assert.ok(SoundManager.play('footstep') >= 0, 'a declared one plays');
+    SoundManager.unload('explosion');
+    assert.equal(SoundManager.play('explosion'), -1, 'an unloaded one is silent');
+    assert.deepEqual(warnings, [], 'and neither says a word');
+
+    SoundTable.clear();
+    assert.equal(SoundManager.play('explosion'), -1);
+    assert.deepEqual(warnings, ['[SoundManager] play("explosion"): the scene declares no static audios, or they are still loading']);
+  } finally {
+    console.warn = orig;
+    SoundManager._soundWarned.clear();
+  }
+});
+
 test('a sound far outside the camera takes no slot', { concurrency: false }, () => {
   boot();
   globalThis.Camera = {

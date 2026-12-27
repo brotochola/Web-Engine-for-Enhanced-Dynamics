@@ -106,8 +106,9 @@ export function readWasmStructure(bytes) {
     counts: {},
     hasStart: false,
     customSections: [],
-    // Body size in bytes of each defined function, in order.
+    // Body size in bytes of each defined function, in order, and where each body begins in the file.
     codeSizes: [],
+    codeStarts: [],
     // From the "name" section: the module's name and function names by function index (imports
     // first, the index Chrome prints as wasm-function[N]). Null without a name section.
     names: null,
@@ -130,6 +131,7 @@ export function readWasmStructure(bytes) {
       for (let i = 0; i < n; i++) {
         const bodySize = r.uleb();
         out.codeSizes.push(bodySize);
+        out.codeStarts.push(r.pos);
         r.seek(r.pos + bodySize);
       }
     } else if (id === SECTION.import) {
