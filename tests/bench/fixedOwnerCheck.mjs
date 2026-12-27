@@ -5,7 +5,7 @@
  * the ones it is for, while thousands are born and die? The scene counts --seconds of play between two moments of rest.
  *
  *   node tests/bench/fixedOwnerCheck.mjs [--logic 1,2,3,4] [--mode tickAll|tick|both] [--query k=v]... [--seconds 6]
- *     [--wait-ms 2500] [--headless] [--output result.json]
+ *     [--wait-ms 2500] [--headless] [--channel chrome|chromium] [--output result.json]
  *
  * --query gives the scene a knob (its header lists them): --query churn=0, --query bullets=0... For each run it prints
  * the loads, then every count that is not zero. Exit 0 when all are. The hits lost on the boss are printed beside them:
@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import { parseCheckCli, verdict, withCheckBrowser } from './checks/checkLib.mjs';
 import { pageFaults } from './pageFaults.mjs';
 
-const USAGE = 'node tests/bench/fixedOwnerCheck.mjs [--logic 1,2,3,4] [--mode tickAll|tick|both] [--query k=v]... [--seconds 6] [--wait-ms 2500] [--headless] [--output result.json]';
+const USAGE = 'node tests/bench/fixedOwnerCheck.mjs [--logic 1,2,3,4] [--mode tickAll|tick|both] [--query k=v]... [--seconds 6] [--wait-ms 2500] [--headless] [--channel chrome|chromium] [--output result.json]';
 
 /** What each count of the scene's `wrong` is of. */
 const MEANS = {
