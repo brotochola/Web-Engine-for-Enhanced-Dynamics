@@ -738,7 +738,8 @@ async function main() {
         screenshots: false,
         categories: [
           ...(traceCpuOnly
-            ? ['-*', '__metadata', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires']
+            // blink.user_timing: the page's marks at the window's two ends.
+            ? ['-*', '__metadata', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires']
             : cliArgs.trace
               ? [
                   '-*', 'devtools.timeline', 'v8.execute',
@@ -938,6 +939,11 @@ async function main() {
     const windowState = windowWatch ? windowWatch.stop() : null;
     if (windowState && windowState.minimizedMs > 0) {
       console.warn(`WARNING: the window was minimized for about ${windowState.minimizedMs} ms during this run: these numbers are not the scene's`);
+    }
+
+    // The measured window beside V8's logs, whose times count from each worker's own start (summarizeV8Deopt.mjs).
+    if (v8LogDir && result.metadata?.window) {
+      await fs.writeFile(path.join(v8LogDir, 'window.json'), `${JSON.stringify(result.metadata.window)}\n`, 'utf8');
     }
 
     if (Number.isFinite(processCpu.begin) && Number.isFinite(processCpu.end)) {

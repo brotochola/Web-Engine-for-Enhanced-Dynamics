@@ -48,6 +48,7 @@ import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tr
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
 import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
+import { pickNamed } from '../microbenchHelpers.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -902,8 +903,7 @@ if (!isMainThread) {
   };
   const seconds = Number(arg('seconds', 10));
   const rounds = Number(arg('rounds', 1));
-  const only = arg('only', null);
-  const names = Object.keys(CASES).filter((n) => !only || only.split(',').includes(n));
+  const names = pickNamed(Object.keys(CASES), arg('only', null));
   const rows = [];
   for (let r = 0; r < rounds; r++) {
     for (const name of names) {

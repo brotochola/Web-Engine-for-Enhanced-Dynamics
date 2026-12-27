@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseArgs } from '../bench/microbenchHelpers.mjs';
+import { parseArgs, pickNamed } from '../bench/microbenchHelpers.mjs';
 
 // N-231: the bench tools' argument parser turned an all-digit git sha into a number, which lost its leading zero and
 // named another revision (runPredatorAbab --vs 09443713 reached git as 9443713).
@@ -34,4 +34,17 @@ test('parseArgs keeps every --query, joined with &, and the last of any other ke
   assert.equal(a['query-a'], 'x=1&y=2');
   assert.equal(a.pairs, 6);
   assert.equal(parseArgs(['--query', 'k=v']).query, 'k=v');
+});
+
+test('pickNamed takes what --only names, and a name nobody has is an error', () => {
+  const scenes = [{ id: 'balls' }, { id: 'boids' }, { id: 'predator' }];
+  const id = (s) => s.id;
+  assert.deepEqual(pickNamed(scenes, undefined, id), scenes);
+  assert.deepEqual(pickNamed(scenes, [], id), scenes);
+  assert.deepEqual(pickNamed(scenes, 'predator, balls', id).map(id), ['balls', 'predator']);
+  assert.deepEqual(pickNamed(scenes, ['boids'], id).map(id), ['boids']);
+  assert.deepEqual(pickNamed(['a', 'b'], 'b'), ['b']);
+  assert.throws(() => pickNamed(scenes, 'balls,boid', id), /nothing here is named boid$/);
+  // `--only` with nothing after it.
+  assert.throws(() => pickNamed(scenes, true, id), /named true/);
 });

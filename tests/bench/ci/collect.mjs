@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { expandRequest } from './request.mjs';
+
 const median = (v) => {
   const s = [...v].sort((x, y) => x - y);
   return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2;
@@ -214,6 +216,23 @@ export function framesDoubt(framesA, framesB, windowMs) {
   return Math.max(framesA, framesB) > 1.25 * Math.min(framesA, framesB) ? 'other frames' : null;
 }
 
+/** Every deoptScenes job's rows as one table: a line a place, with its scenes, the most left place first. */
+export function deoptTable(results) {
+  const byPlace = new Map();
+  for (const r of results) {
+    for (const scene of r.rows) {
+      for (const d of scene.deopts ?? []) {
+        const key = `${d.where} | ${d.reason}`;
+        const row = byPlace.get(key) ?? { where: d.where, line: d.line, reason: d.reason, most: 0, scenes: [] };
+        row.most = Math.max(row.most, d.most);
+        if (!row.scenes.includes(scene.scene)) row.scenes.push(scene.scene);
+        byPlace.set(key, row);
+      }
+    }
+  }
+  return [...byPlace.values()].sort((a, b) => b.scenes.length - a.scenes.length || b.most - a.most);
+}
+
 /**
  * The scenes' workers: per pair of revisions, machine, scene and worker, each VM's median pair and the VMs' mean and limit, the frames each side
  * ran, why the row is not to be read (`doubt`) and the scene's modules that are not the same on both sides (`changed`).
@@ -266,11 +285,26 @@ function table(head, rows) {
   return [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map((c) => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |`), ''].join('\n');
 }
 
+/** The jobs that <dir>/ci-request.json asked for and that left nothing: no machine came, or one died with its results. */
+function missingJobs(dir, jobs) {
+  const request = readJson(path.join(dir, 'ci-request.json'));
+  const came = new Set(jobs.map((j) => j.id));
+  return request ? expandRequest(request).map((e) => e.id).filter((id) => !came.has(id)) : [];
+}
+
+/** The end of a job's log: what a script says when it is done. */
+function logTail(file, lines = 120) {
+  if (!fs.existsSync(file)) return 'no log';
+  return fs.readFileSync(file, 'utf8').trimEnd().split(/\r?\n/).slice(-lines).map((l) => l.slice(0, 300)).join('\n');
+}
+
 export function summarize(dir) {
   const jobs = readJobs(dir);
   const kernels = kernelTable(jobs);
   const md = ['# CI results', '', table(['job', 'machine', 'cpu', 'threads', 'status', 'min'],
     jobs.map((j) => [j.id, j.machine?.image || j.machine?.platform, j.machine?.cpu, j.machine?.threads, j.status, j.minutes]))];
+  const missing = missingJobs(dir, jobs);
+  if (missing.length) md.push(`**Asked for, and no result came: ${missing.join(', ')}.**`, '');
   const tests = jobs.filter((j) => j.result?.kind === 'tests');
   if (tests.length) {
     md.push('## Tests', '', table(['job', 'suite', 'tests', 'pass', 'fail', 's'], tests.flatMap((j) => Object.entries(j.result.suites)
@@ -327,6 +361,20 @@ export function summarize(dir) {
         r.framesA === null ? '' : `${r.framesA} / ${r.framesB}`, [r.doubt, r.changed?.length ? 'scene changed' : null].filter(Boolean).join(', ')])));
     for (const [key, error] of Object.entries(sceneAb.failed)) md.push(`- ${key}: ${error.slice(0, 200)}`);
   }
+  for (const asChrome of [false, true]) {
+    const results = jobs.map((j) => j.result).filter((r) => r?.kind === 'deoptScenes' && Boolean(r.asChrome) === asChrome);
+    if (!results.length) continue;
+    const rows = results.flatMap((r) => r.rows);
+    const failed = rows.filter((x) => x.error);
+    md.push(`## Places of the engine that a worker keeps leaving its optimized code at, ${asChrome ? 'as Chrome compiles' : 'every hot loop compiled at once'}`, '',
+      `${rows.length} runs of a scene, ${failed.length} failed; ${results[0].least} times or more in one worker.`, '',
+      table(['place', 'line', 'reason', 'most', 'scenes'], deoptTable(results).map((d) => [d.where, `\`${d.line}\``, d.reason, d.most,
+        `${d.scenes.length}: ${d.scenes.slice(0, 4).join(', ')}`])));
+    for (const x of failed) md.push(`- ${x.scene}: ${x.error}`);
+  }
+  for (const j of jobs.filter((x) => x.task === 'script')) {
+    md.push(`## ${j.id}: ${j.args?.script}`, '', '```', logTail(path.join(dir, j.id, 'log.txt')), '```', '');
+  }
   const sweep = sweepTable(jobs);
   if (sweep.rows.length) {
     md.push('## Sweep', '', `${sweep.rows.length} rates of ${new Set(sweep.rows.map((r) => `${r.label}|${r.kernel}|${r.commit}`)).size} comparisons; ${Object.keys(sweep.failed).length} failed. All in summary.json.`, '');
@@ -336,6 +384,8 @@ export function summarize(dir) {
 
 const dir = process.argv[2];
 if (dir && process.argv[1]?.endsWith('collect.mjs')) {
+  // The workflow's checkout holds the request; it goes with the results, for whoever reads them later.
+  if (fs.existsSync('ci-request.json')) fs.copyFileSync('ci-request.json', path.join(dir, 'ci-request.json'));
   const s = summarize(dir);
   fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify({ jobs: s.jobs.map((j) => (j.result?.kind === 'sweep' ? { ...j, result: { kind: 'sweep', rows: j.result.rows.length } } : j)), kernels: s.kernels, sweep: s.sweep, sceneAb: s.sceneAb }, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, 'summary.md'), `${s.md}\n`);

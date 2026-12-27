@@ -25,7 +25,7 @@ import { parseArgs } from './microbenchHelpers.mjs';
 import { median as benchMedian } from './benchMath.js';
 import { summarizePhase } from './framePhaseSummary.mjs';
 import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
-import { criticalPathSummary, formatCriticalPath } from './criticalPath.mjs';
+import { criticalPathSummary, formatCriticalPath, stepsByFrame } from './criticalPath.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const args = parseArgs(process.argv.slice(2));
@@ -40,30 +40,13 @@ function median(values) {
   return values.length === 0 ? null : benchMedian(values);
 }
 
+/** Per worker: the steps seen, how far from its frame's start each began and how long it took (medians). */
 function phaseTable(samples) {
-  const phase = Object.create(null);
-  const duration = Object.create(null);
-  const genDelta = Object.create(null);
-  for (const sample of samples) {
-    for (const slot of sample.slots || []) {
-      const dur = slot.end - slot.start;
-      if (!(dur > 0) || dur >= 40) continue;
-      if (slot.gen !== sample.mainGen && slot.gen !== sample.mainGen - 1) continue;
-      const delta = slot.start - sample.mainT0;
-      if (Math.abs(delta) > 100) continue;
-      (phase[slot.name] ||= []).push(delta);
-      (duration[slot.name] ||= []).push(dur);
-      (genDelta[slot.name] ||= []).push(slot.gen - sample.mainGen);
-    }
-  }
+  const { t0, byFrame, workers } = stepsByFrame(samples, []);
   const rows = {};
-  for (const name of Object.keys(phase)) {
-    rows[name] = {
-      n: phase[name].length,
-      phaseMs: median(phase[name]),
-      durationMs: median(duration[name]),
-      genDelta: median(genDelta[name]),
-    };
+  for (const name of workers) {
+    const steps = [...byFrame].filter(([, frame]) => frame.has(name)).map(([f, frame]) => ({ t0: t0[f], ...frame.get(name) }));
+    rows[name] = { n: steps.length, phaseMs: median(steps.map((s) => s.start - s.t0)), durationMs: median(steps.map((s) => s.end - s.start)) };
   }
   return rows;
 }
@@ -140,7 +123,7 @@ try {
   // Every frame's slots too (start, end, generation a worker), for a worker's time series: a spike every N frames is
   // amortized work, spikes at random are contention.
   await fs.writeFile(path.join(outDir, 'samples.json'), JSON.stringify(samples) + '\n');
-  console.log(JSON.stringify({ verdict: summary.verdict, spreadMs: summary.spreadMs, samples: summary.samples, reason: summary.reason, broken: summary.broken }, null, 2));
+  console.log(JSON.stringify({ verdict: summary.verdict, spreadMs: summary.spreadMs, samples: summary.samples, reason: summary.reason, broken: summary.broken, absent: summary.absent }, null, 2));
   console.log(JSON.stringify(table, null, 2));
   console.log(formatCriticalPath(criticalPath));
   console.log(`wrote ${path.join(outDir, 'summary.json')}`);

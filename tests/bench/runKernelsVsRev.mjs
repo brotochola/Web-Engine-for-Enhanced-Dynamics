@@ -24,7 +24,7 @@ import path from 'node:path';
 import { ENGINE_FEATURES } from './engineFeatureCatalog.mjs';
 import { pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { lookupPath, repoRoot, SPEED_PCT } from './measureLib.mjs';
-import { isCli } from './microbenchHelpers.mjs';
+import { isCli, pickNamed } from './microbenchHelpers.mjs';
 import { ensureOverlayWorktree, ensureRevWorktree } from './revWorktree.mjs';
 
 const outRoot = path.join(repoRoot, 'tests/results/kernels');
@@ -57,11 +57,7 @@ function changedFiles(vs) {
 }
 
 export function selectKernelRows({ only, changed, vs }) {
-  let rows = ENGINE_FEATURES.filter((f) => f.kernel);
-  if (only?.length) {
-    const want = new Set(only);
-    rows = rows.filter((f) => want.has(f.id));
-  }
+  let rows = pickNamed(ENGINE_FEATURES.filter((f) => f.kernel), only, (f) => f.id);
   if (changed) {
     const files = changedFiles(vs || 'HEAD');
     rows = rows.filter((f) => {
@@ -120,7 +116,8 @@ export function roundsWinFraction(baseRounds, hypRounds, higherBetter = true) {
   return wins / (hypRounds.length * baseRounds.length);
 }
 
-const ROUNDS_CONSISTENT = 0.9;
+/** A side wins, or loses, when this share of the comparisons says so. */
+export const ROUNDS_CONSISTENT = 0.9;
 
 export function verdictFor(feature, baseOps, hypOps, baseRounds = [baseOps], hypRounds = [hypOps]) {
   if (feature.kernel.informational) return 'INFO';

@@ -6,9 +6,13 @@
  *
  * Every worker starts a generation when the frame's bell rings; the frame's work is done when the last of them ends. Per
  * generation: each worker's finish (its end minus the generation's earliest start), the gate (the worker that finished
- * last) and the critical path (that finish). A worker with no slot for a generation the others ran was still busy with
- * an earlier one: it skipped that frame, which is how an over-budget worker shows. The table answers "which worker do I
- * make cheaper to hold more entities at 60 fps": the one that gates most frames, and by how much it is past the next.
+ * last) and the critical path (that finish). The table answers "which worker do I make cheaper to hold more entities at
+ * 60 fps": the one that gates most frames, and by how much it is past the next.
+ *
+ * Skipped: the frames a worker was still busy with an earlier step at, which is how an over-budget worker shows. Not
+ * seen: the frames with no step of it for another reason. A slot holds a worker's last step alone and main reads it once
+ * a frame, at the start of its own: where main comes late, a worker that has begun its next step has written over the one
+ * before (5 to 8 % of the frames in a scene where nobody skips any).
  *
  *   node tests/bench/criticalPath.mjs <samples.json> [--budget-ms 16.7] [--json out.json]
  */
@@ -35,12 +39,14 @@ function quantile(sorted, q) {
 }
 
 /**
+ * Every step seen, in the frame it started in: { t0: each frame's start, byFrame: frame index -> Map(worker -> { start, end }),
+ * workers }. By the time and not by the generation a slot carries: main reads the slots as its own frame starts, and by then a
+ * quick worker's may hold the new frame's step already.
  * @param {Array<{ mainGen: number, mainT0: number, slots: Array<{ name: string, gen: number, start: number, end: number }> }>} samples
- * @param {{ budgetMs?: number, skip?: string[] }} [opts] skip: slot names left out (the main thread's own slot).
+ * @param {string[]} [skipped] slot names left out (the main thread's own slot)
  */
-export function criticalPathSummary(samples, opts = {}) {
-  const budgetMs = opts.budgetMs ?? 1000 / 60;
-  const skip = new Set(opts.skip ?? ['main']);
+export function stepsByFrame(samples, skipped = ['main']) {
+  const skip = new Set(skipped);
   const list = Array.isArray(samples) ? samples : [];
   // The frames: each main-thread generation and the time its bell rang (mainT0).
   const t0Of = new Map();
@@ -68,7 +74,8 @@ export function criticalPathSummary(samples, opts = {}) {
       const name = workerKind(slot.name);
       if (skip.has(name)) continue;
       const dur = slot.end - slot.start;
-      if (!(dur > 0) || dur > MAX_SLOT_MS) continue;
+      // A step of a few µs can read as none at all: the clock's grain is 5 µs.
+      if (!(slot.start > 0) || !(dur >= 0) || dur > MAX_SLOT_MS) continue;
       const f = frameOf(slot.start);
       if (f < 0) continue;
       workers.add(name);
@@ -77,11 +84,21 @@ export function criticalPathSummary(samples, opts = {}) {
       if (!frame.has(name)) frame.set(name, { start: slot.start, end: slot.end });
     }
   }
+  return { t0: frameT0, byFrame, workers };
+}
+
+/**
+ * @param {Parameters<typeof stepsByFrame>[0]} samples
+ * @param {{ budgetMs?: number, skip?: string[] }} [opts] skip: slot names left out (the main thread's own slot).
+ */
+export function criticalPathSummary(samples, opts = {}) {
+  const budgetMs = opts.budgetMs ?? 1000 / 60;
+  const { t0: frameT0, byFrame, workers } = stepsByFrame(samples, opts.skip);
   const names = [...workers].sort();
   // The frames between the first and the last one any step started in; a frame where no worker started counts too
   // (every worker was still busy), with no gate.
   const indices = [...byFrame.keys()].sort((a, b) => a - b);
-  const per = Object.fromEntries(names.map((n) => [n, { finishes: [], gates: 0, skipped: 0, overBudget: 0, leadMs: [] }]));
+  const per = Object.fromEntries(names.map((n) => [n, { finishes: [], gates: 0, skipped: 0, unseen: 0, lastEnd: -Infinity, overBudget: 0, leadMs: [] }]));
   const critical = [];
   let frames = 0;
   for (let f = indices[0] ?? 0; indices.length && f <= indices[indices.length - 1]; f++) {
@@ -93,7 +110,12 @@ export function criticalPathSummary(samples, opts = {}) {
     let second = -Infinity;
     for (const n of names) {
       const s = slots.get(n);
-      if (!s) { per[n].skipped++; continue; }
+      if (!s) {
+        if (per[n].lastEnd > t0) per[n].skipped++;
+        else per[n].unseen++;
+        continue;
+      }
+      per[n].lastEnd = s.end;
       const finish = s.end - t0;
       per[n].finishes.push(finish);
       if (finish > budgetMs) per[n].overBudget++;
@@ -113,6 +135,7 @@ export function criticalPathSummary(samples, opts = {}) {
       worker: n,
       ran: f.length,
       skipped: p.skipped,
+      unseen: p.unseen,
       gates: p.gates,
       gateShare: frames ? p.gates / frames : 0,
       overBudget: p.overBudget,
@@ -140,10 +163,10 @@ export function formatCriticalPath(s) {
   const out = [];
   out.push(`critical path over ${s.frames} frames: p50 ${f2(s.criticalP50Ms)}  p95 ${f2(s.criticalP95Ms)}  p99 ${f2(s.criticalP99Ms)} ms; ` +
     `${s.framesOverBudget} over ${f2(s.budgetMs)} ms`);
-  out.push('worker        gates  share  lead p50   finish p50   p95     p99   over budget  skipped');
+  out.push('worker        gates  share  lead p50   finish p50   p95     p99   over budget  skipped  not seen');
   for (const r of s.workers) {
     out.push(`${r.worker.padEnd(12)} ${String(r.gates).padStart(6)} ${(100 * r.gateShare).toFixed(0).padStart(5)} % ${f2(r.leadP50Ms).padStart(8)}` +
-      `   ${f2(r.finishP50Ms).padStart(9)} ${f2(r.finishP95Ms).padStart(7)} ${f2(r.finishP99Ms).padStart(7)} ${String(r.overBudget).padStart(12)} ${String(r.skipped).padStart(8)}`);
+      `   ${f2(r.finishP50Ms).padStart(9)} ${f2(r.finishP95Ms).padStart(7)} ${f2(r.finishP99Ms).padStart(7)} ${String(r.overBudget).padStart(12)} ${String(r.skipped).padStart(8)} ${String(r.unseen).padStart(9)}`);
   }
   return out.join('\n');
 }

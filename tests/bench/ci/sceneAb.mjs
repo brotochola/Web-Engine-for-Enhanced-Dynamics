@@ -94,7 +94,7 @@ export function runScene(root, scene, o, out) {
 export function profileOf(trace, warmupMs) {
   if (!fs.existsSync(trace)) return { error: 'no trace' };
   const dir = path.join(path.dirname(trace), 'profile');
-  const r = spawnSync(process.execPath, [path.join(repoRoot, 'tests/bench/summarizeChromeCpuTrace.mjs'), trace, '--from-ms', String(warmupMs), '--out', dir],
+  const r = spawnSync(process.execPath, [path.join(repoRoot, 'tests/bench/summarizeChromeCpuTrace.mjs'), trace, '--warmup-ms', String(warmupMs), '--out', dir],
     { cwd: repoRoot, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 << 20 });
   fs.rmSync(trace, { force: true });
   const file = path.join(dir, 'cpu-summary.json');

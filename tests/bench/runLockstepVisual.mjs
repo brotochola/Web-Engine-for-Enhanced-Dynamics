@@ -29,6 +29,7 @@ import {
   verdictFromDiff,
 } from '../helpers/visualPngCompare.mjs';
 import { resolveLockstepScenes } from './lockstepVisualScenes.mjs';
+import { pageFaults } from './pageFaults.mjs';
 import { workerKind } from './workerKinds.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -89,11 +90,7 @@ function sceneUrl(port, spec, { bundle, stepsOverride }) {
 
 async function runScene(browser, url) {
   const page = await browser.newPage({ viewport: VIEWPORT });
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => Boolean(window.__weedLockstep?.ready), undefined, {

@@ -8,7 +8,8 @@
  *     many of them bind what was bound already (redundant)
  *   - uniform calls, and the ones that set the same value again where it can tell (uniform1i/1f)
  *   - other state (enable/disable, blend, depth, color mask, viewport, scissor) and its redundant calls
- *   - bytes sent: bufferData/bufferSubData, texImage2D/texSubImage2D/texImage3D/texSubImage3D (from the view or w*h*bpp)
+ *   - bytes sent: bufferData/bufferSubData, texImage2D/texSubImage2D/texImage3D/texSubImage3D (from the view or w*h*bpp),
+ *     compressed textures; not the room a bufferData with a size makes
  *   - clears, framebuffer blits, and the calls that make the CPU wait for the GPU (readPixels, getError, finish,
  *     clientWaitSync, getQueryParameter, getBufferSubData)
  * GPU time per frame when EXT_disjoint_timer_query_webgl2 is there (most Windows Chrome builds do not expose it).
@@ -165,7 +166,7 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
   const beginOp = (name) => {
     if (!perDraw || !timerExt) return;
     if (!seg) {
-      const fb = bound.fbo.get(0x8ca9) ?? bound.fbo.get(0x8d40) ?? null;
+      const fb = bound.fbo.get(0x8ca9) ?? null;
       beginSeg(idOf(fb));
       seg.fboObj = fb;
     }
@@ -187,11 +188,15 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
     }
   };
   const collect = () => {
+    // The GPU's clock jumped since the last look: no time taken meanwhile is one. Asking clears the flag, so it is asked once
+    // for all that wait, and those are dropped.
+    const jumped = qParamGl.call(gl, timerExt.GPU_DISJOINT_EXT);
+    if (jumped) for (const s of seg ? [...pending, seg] : pending) s.jumped = true;
     for (let i = pending.length - 1; i >= 0; i--) {
       const s = pending[i];
       if (!qParam.call(gl, s.q, gl.QUERY_RESULT_AVAILABLE)) continue;
       const ns = qParam.call(gl, s.q, gl.QUERY_RESULT);
-      if (qParamGl.call(gl, timerExt.GPU_DISJOINT_EXT)) disjoint++;
+      if (s.jumped) disjoint++;
       else {
         const k = s.label || segLabel(s);
         const p = passes.get(k) || { label: k, ns: 0, segments: 0, draws: 0, instances: 0, elements: 0 };
@@ -290,6 +295,12 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
     return c * b;
   };
   const viewBytes = (v) => (v && typeof v.byteLength === 'number' ? v.byteLength : 0);
+  // What a buffer call sends: `length` elements of the view from `from` (all that follow when it is 0 or left out). A number
+  // in the view's place only makes room.
+  const sentBytes = (view, from = 0, length = 0) => {
+    const size = view?.BYTES_PER_ELEMENT || 1;
+    return length ? length * size : Math.max(0, viewBytes(view) - from * size);
+  };
   // The object an upload to `target` writes: the one the window saw bound, or, bound before it opened, the context's
   // answer (a binding query, which Blink answers without the GPU process: N-233), kept as if bound in the window. A cube
   // face's texture is the cube map's.
@@ -356,7 +367,7 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
         seg.fboObj = fb;
       }
       if (!seg && timerExt) {
-        const fb = bound.fbo.get(0x8ca9) ?? bound.fbo.get(0x8d40) ?? null;
+        const fb = bound.fbo.get(0x8ca9) ?? null;
         beginSeg(idOf(fb));
         seg.fboObj = fb;
       }
@@ -386,7 +397,13 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
         }
       };
     }
-    else if (name === 'bindVertexArray') hook = (a) => { if (bound.vao === a[0]) redo(name); bound.vao = a[0]; };
+    else if (name === 'bindVertexArray') {
+      hook = (a) => {
+        if (bound.vao === a[0]) redo(name);
+        else bound.buf.delete(0x8893); // the index buffer's bind is the vertex array's
+        bound.vao = a[0];
+      };
+    }
     else if (name === 'activeTexture') hook = (a) => { if (bound.unit === a[0]) redo(name); bound.unit = a[0]; };
     else if (name === 'bindTexture') {
       hook = (a) => {
@@ -401,8 +418,10 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
     else if (name === 'bindBuffer') hook = (a) => { if (bound.buf.get(a[0]) === a[1]) redo(name); bound.buf.set(a[0], a[1]); };
     else if (name === 'bindFramebuffer') {
       hook = (a) => {
-        if (bound.fbo.get(a[0]) === a[1]) redo(name);
-        bound.fbo.set(a[0], a[1]);
+        // FRAMEBUFFER is the one drawn into and the one read.
+        const targets = a[0] === 0x8d40 ? [0x8ca9, 0x8ca8] : [a[0]];
+        if (targets.every((t) => bound.fbo.get(t) === a[1])) redo(name);
+        for (const t of targets) bound.fbo.set(t, a[1]);
         // A new pass where the draw framebuffer changes (FRAMEBUFFER 0x8d40 or DRAW_FRAMEBUFFER 0x8ca9).
         if (timerExt && (a[0] === 0x8d40 || a[0] === 0x8ca9) && (!seg || seg.fboObj !== a[1])) {
           beginSeg(idOf(a[1]));
@@ -413,18 +432,18 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
     else if (name === 'bindRenderbuffer') hook = (a) => { if (bound.rbo === a[1]) redo(name); bound.rbo = a[1]; };
     else if (name === 'bufferData') {
       hook = (a) => {
-        const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]);
+        const b = sentBytes(a[1], a[3], a[4]);
         bytesBuffer += b;
         const o = boundBuffer(a[0]);
         note(`bufferData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b);
         if (tally) {
-          if (o) glSizes.set(o, b);
+          if (o) glSizes.set(o, typeof a[1] === 'number' ? a[1] : b);
           hashUpload(name, a, o, 'buffer', b);
         }
       };
     } else if (name === 'bufferSubData') {
       hook = (a) => {
-        const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]);
+        const b = sentBytes(a[2], a[3], a[4]);
         bytesBuffer += b;
         const o = boundBuffer(a[0]);
         note(`bufferSubData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b);
@@ -445,11 +464,18 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
         else if (a[a.length - 1] && a[a.length - 1].width) bytesTexture += a[a.length - 1].width * a[a.length - 1].height * 4;
         const dims = name === 'texSubImage2D' ? `${a[4]}x${a[5]}` : name === 'texImage2D' ? `${a[3]}x${a[4]}` : '';
         const tex = boundTexture(a[0]);
-        note(`${name} texture#${idOf(tex)} ${dims} format ${a[name === 'texSubImage2D' ? 6 : 6]} type ${a[7]}`, bytesTexture - before);
+        const format = { texImage2D: 6, texSubImage2D: 6, texImage3D: 7, texSubImage3D: 8 }[name];
+        note(`${name} texture#${idOf(tex)} ${dims} format ${a[format]} type ${a[format + 1]}`, bytesTexture - before);
         if (tally) {
           if (tex && name === 'texImage2D' && a.length >= 9) glSizes.set(tex, dims);
           hashUpload(name, a, tex, 'texture', bytesTexture - before);
         }
+      };
+    } else if (name.startsWith('compressedTex')) {
+      hook = (a) => {
+        const b = viewBytes(a.find((x) => x && typeof x.byteLength === 'number'));
+        bytesTexture += b;
+        note(`${name} texture#${idOf(boundTexture(a[0]))}`, b);
       };
     } else if (name === 'uniform1i' || name === 'uniform1f') {
       hook = (a) => {
@@ -463,8 +489,9 @@ export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor, up
     } else if (['enable', 'disable', 'blendFunc', 'blendFuncSeparate', 'blendEquation', 'blendEquationSeparate', 'depthMask', 'depthFunc', 'colorMask', 'viewport', 'scissor', 'cullFace', 'frontFace', 'clearColor', 'pixelStorei', 'stencilMask', 'stencilFunc', 'stencilOp'].includes(name)) {
       hook = (a) => {
         if (name === 'viewport' && seg && !seg.viewport) seg.viewport = `${a[2]}x${a[3]}`;
-        const key = name === 'enable' || name === 'disable' ? `cap:${a[0]}` : name === 'pixelStorei' ? `${name}:${a[0]}` : name;
-        const val = name === 'enable' ? 1 : name === 'disable' ? 0 : a.join(',');
+        // blendFunc(a, b) is blendFuncSeparate(a, b, a, b): one state, as blendEquation's.
+        const key = name === 'enable' || name === 'disable' ? `cap:${a[0]}` : name === 'pixelStorei' ? `${name}:${a[0]}` : name.replace('Separate', '');
+        const val = name === 'enable' ? 1 : name === 'disable' ? 0 : name === 'blendFunc' || name === 'blendEquation' ? [...a, ...a].join(',') : a.join(',');
         if (state.get(key) === val) redo(name);
         state.set(key, val);
         if (name === 'pixelStorei' && a[0] === 0x0cf2) unpackRowLength = a[1] | 0;
