@@ -386,15 +386,21 @@ INLINE int quiet_step(const world_t *w, double x, double y, double dx, double dy
   return w->grid[(uintptr_t)cellIndex * w->cellByteSize] == 0;
 }
 
-/* An impact record (O_IMPACTS). */
-INLINE void write_impact(float *o, int32_t hit, float damage, float x, float y, uint32_t owner, uint32_t shooter,
-                         uint32_t ownerLife) {
+/* An impact record (O_IMPACTS), as onGotShot is told of it (src/util/impactRing.js): whom, the damage, where, who shot (-1:
+   nobody, or somebody who died since), and the shooter's type under the low 16 bits of the target's life. That is its life
+   now: read any later, an entity born in its slot meanwhile would be told of the hit. One whose despawn has begun since the
+   cast is told a life that is over: its own may have moved by then, to that of the next in the slot. */
+INLINE void write_impact(const world_t *w, float *o, int32_t hit, float damage, float x, float y, uint32_t owner,
+                         uint32_t shooter, uint32_t ownerLife, const int wideIds) {
+  const uint32_t nobody = wideIds ? 0xffffffffu : 0xffffu;
+  uint32_t life = (uint32_t)__atomic_load_n(w->life + hit, __ATOMIC_ACQUIRE);
+  life -= w->tActive[hit] != 1;
   o[0] = (float)hit;
   o[1] = damage;
   o[2] = x;
   o[3] = y;
-  o[4] = (float)owner;
-  o[5] = (float)(shooter + (ownerLife << 8));
+  o[4] = owner != nobody && (uint16_t)w->life[owner] == ownerLife ? (float)owner : -1;
+  o[5] = (float)(shooter | (uint32_t)(uint16_t)life << 8);
 }
 
 /* What a bullet never goes through: a chain, and what the physics holds still (a static body, a collider with no body). */
@@ -472,7 +478,7 @@ static __attribute__((noinline)) int32_t pierce_step(uint32_t *t, uint32_t i, do
     const double tt = js_min(distance / len, 1);
     toX = px + dx * tt;
     toY = py + dy * tt;
-    write_impact(impacts + impactWrite * 6, hit, damage, (float)toX, (float)toY, owner, shooter, ownerLife);
+    write_impact(&w, impacts + impactWrite * 6, hit, damage, (float)toX, (float)toY, owner, shooter, ownerLife, wideIds);
     impactWrite++;
     gone.n++;
     if (!(state & PIERCE_LEFT) || is_wall(&w, (uint32_t)hit)) {
@@ -578,7 +584,7 @@ INLINE uint32_t walk(uint32_t *t, uint32_t i, uint32_t count, double dt, double 
       const float hitY = (float)(py + dy * tt);
       /* A cap of 0: nobody is told of a hit. */
       if (impactCap > 0) {
-        write_impact(impacts + impactWrite * 6, hit, damage[i], hitX, hitY, OWNER(i), shooter[i], ownerLife[i]);
+        write_impact(&w, impacts + impactWrite * 6, hit, damage[i], hitX, hitY, OWNER(i), shooter[i], ownerLife[i], wideIds);
         impactWrite++;
       }
       x[i] = hitX;

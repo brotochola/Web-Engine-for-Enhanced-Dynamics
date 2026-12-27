@@ -190,8 +190,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     returnedCount++;
   };
   const active = new Uint16Array(POOL + 1);
-  const header = new Int32Array(2);
-  const impacts = new Float32Array(room * 6);
+  let last = { impactWrite: 0, impacts: new Float32Array(0) };
   const k = await bindBullets(w, kernel);
 
   // Several worlds share the components' statics (Chrome runs every variant in one page): each run binds its own.
@@ -205,11 +204,13 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     BulletPool.maxCount = POOL;
     return active[0];
   };
-  const jsTick = () => bulletTickJs(1, active, header, impacts, room);
+  const jsTick = () => {
+    last = bulletTickJs(1, active, room);
+  };
   const wasmTick = (bullets) => {
     BulletPool._wasm = k;
     readyBulletStamps(k, bullets);
-    BulletPool.tick(1, active, header, impacts, room);
+    last = BulletPool.tick(1, active, room);
   };
   const js = (bullets = POOL) => run(jsTick, bullets);
   const wasm = (bullets = POOL) => run(wasmTick, bullets);
@@ -218,7 +219,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     let x = 2166136261;
     const list = active.subarray(0, active[0] + 1);
     const flying = [v.bX, v.bY, v.bPrevX, v.bPrevY].map((column) => Float32Array.from(list.subarray(1), (i) => column[i]));
-    for (const a of [v.bActive, list, ...flying, impacts.subarray(0, header[0] * 6)]) {
+    for (const a of [v.bActive, list, ...flying, last.impacts.subarray(0, last.impactWrite * 6)]) {
       const bytes = new Uint8Array(a.buffer, a.byteOffset, a.length * a.BYTES_PER_ELEMENT);
       for (let i = 0; i < bytes.length; i++) x = Math.imul(x ^ bytes[i], 16777619) >>> 0;
     }

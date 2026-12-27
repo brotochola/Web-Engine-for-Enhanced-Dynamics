@@ -13,7 +13,7 @@ import { ACTIVE_DESPAWNING } from '../../src/components/transform.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 
 // E-76 W19, the bullet tick (wasm/bulletTick.c through BulletPool.tick). On the same bytes it must leave the bullets, the
-// active list, the impact records and their header, and the order of the returned slots exactly as the tick in JS leaves
+// active list, the impact records and their count, and the order of the returned slots exactly as the tick in JS leaves
 // them (tests/reference/bulletTickJs.mjs), whatever the shapes it meets: circles, boxes, polygons, compounds, chains.
 
 const SIZE = { bullets: 4000, entities: 1500, cols: 24, rows: 16, cellSize: 128, perCell: 96, impacts: 256 };
@@ -74,17 +74,14 @@ function run(w, size, dtRatio, tick, maxImpacts = size.impacts) {
   BulletPool.returnToPool = (i) => returned.push(i);
   try {
     const active = new (size.bullets > 65535 ? Uint32Array : Uint16Array)(size.bullets + 1);
-    const header = new Int32Array(2);
-    const impacts = new Float32Array(size.impacts * 6);
-    const result = { ...tick(dtRatio, active, header, impacts, maxImpacts) };
+    const { activeCount, impactWrite, impacts } = tick(dtRatio, active, maxImpacts);
     const v = w.views;
     const bits = (a) => Array.from(new Uint32Array(a.slice().buffer));
     return {
-      result,
+      result: { activeCount, impactWrite },
       bullets: [Array.from(v.bActive), ...[v.bX, v.bY, v.bPrevX, v.bPrevY].map(bits), Array.from(v.bPierce), Array.from(v.bThrough)],
       list: Array.from(active.subarray(0, active[0] + 1)),
-      header: Array.from(header),
-      impacts: bits(impacts.subarray(0, header[0] * 6)),
+      impacts: bits(impacts.subarray(0, impactWrite * 6)),
       returned,
     };
   } finally {
@@ -151,7 +148,7 @@ test('the kernel leaves the bullets, the active list, the impacts and the return
   for (const [seed, dtRatio, variant] of [[11, 1], [12, 0.37], [13, 2.5], ...BULLET_TICK_VARIANTS.map((v, k) => [30 + k, 1, v])]) {
     const { js, wasm } = await compare(seed, { dtRatio, variant });
     assert.ok(js.returned.length > 50, `the case hits (${js.returned.length})`);
-    assert.ok(js.header[0] > 10, 'impacts were written');
+    assert.ok(js.result.impactWrite > 10, 'impacts were written');
     assert.deepEqual(wasm, js);
   }
 });
@@ -258,13 +255,13 @@ test('a bullet flies through the colliders of the layers it does not hit, to the
 
 test('impacts stop at the cap a caller passes, and at the kernel\'s own room', async () => {
   const few = await compare(61, { maxImpacts: 5 });
-  assert.equal(few.js.header[0], 5);
+  assert.equal(few.js.result.impactWrite, 5);
   assert.deepEqual(few.wasm, few.js);
   // The memory holds SIZE_16.impacts records; the caller may ask for more.
   const small = { ...SIZE, impacts: 20 };
   const { wasm } = await compare(61, { size: small, maxImpacts: 20 });
   const asked = await compare(61, { size: small, maxImpacts: 9999, kernelOnly: true });
-  assert.equal(wasm.header[0], 20);
+  assert.equal(wasm.result.impactWrite, 20);
   assert.deepEqual(asked.wasm, wasm);
 });
 
@@ -281,8 +278,8 @@ test('past the cap the hits of a frame land in the frames after it, all of them 
   const cap = Math.ceil(all.length / 4);
   const { js, wasm } = await bothFlights(w, size, 12, { maxImpacts: cap });
   assert.deepEqual(wasm, js);
-  assert.deepEqual(js.slice(0, 3).map((frame) => frame.header[0]), [cap, cap, cap]);
-  assert.ok(js.at(-1).header[0] < cap, 'the last frames have caught up');
+  assert.deepEqual(js.slice(0, 3).map((frame) => frame.result.impactWrite), [cap, cap, cap]);
+  assert.ok(js.at(-1).result.impactWrite < cap, 'the last frames have caught up');
   const landed = new Set(js.flatMap(impactsOf));
   assert.deepEqual(all.filter((impact) => !landed.has(impact)), [], 'no hit is lost, and each is where it was');
   const ended = js.flatMap((frame) => frame.returned);
@@ -598,7 +595,7 @@ test('the 32-bit forms of bullet_tick_lean leave what the JS leaves', async () =
       assert.equal(b.wideIds, size.idBytes === 4, `${label}: the 32-bit ids`);
       assert.equal(b.activeOut.BYTES_PER_ELEMENT, size.bullets > 65535 ? 4 : 2, `${label}: the active list's width`);
       assert.ok(js.returned.length > 50, `${label}: the case hits (${js.returned.length})`);
-      assert.ok(js.header[0] > 10, `${label}: impacts were written`);
+      assert.ok(js.result.impactWrite > 10, `${label}: impacts were written`);
       if (size.idBytes === 4) {
         const owners = Array.from(js.impacts.length ? new Float32Array(new Uint32Array(js.impacts).buffer) : []);
         assert.ok(owners.some((v, k) => k % 6 === 0 && v > 65535), `${label}: an entity past 65 535 was hit`);

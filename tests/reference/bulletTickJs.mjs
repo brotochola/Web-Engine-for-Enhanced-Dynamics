@@ -11,6 +11,7 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { ChainPoints } from '../../src/core/chainPoints.js';
 import { ColliderFixture } from '../../src/core/colliderFixture.js';
 import { Grid } from '../../src/core/grid.js';
+import { entityIdNone } from '../../src/util/entityIdWidth.js';
 import { rayPolygonIntersect } from '../../src/util/utils.js';
 
 const SHAPE_BOX = 0;
@@ -241,15 +242,23 @@ function pierceStep(i, px, py, dx, dy, length, hasRoom, tell) {
   return flying;
 }
 
+/** The last tick's impacts, as the kernel keeps its own. */
+let impactData = new Float32Array(0);
+
 /** BulletPool.tick in JS. */
-export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
+export function bulletTickJs(dtRatio, activeData, maxImpacts) {
   const bc = BulletComponent;
   const dt = dtRatio * (1 / 60);
-  const cap = impactHeader ? maxImpacts | 0 : 0;
+  const cap = maxImpacts;
+  if (impactData.length < cap * 6) impactData = new Float32Array(cap * 6);
   let live = 0;
   let impacts = 0;
   const writeImpact = (i, entity, x, y) => {
-    impactData.set([entity, bc.damage[i], x, y, bc.ownerId[i], bc.shooterEntityType[i] + bc.ownerLife[i] * 256], impacts * 6);
+    const owner = bc.ownerId[i];
+    // Nobody's bullet, or somebody's who died since the shot.
+    const none = owner === entityIdNone || (Transform.life[owner] & 0xffff) !== bc.ownerLife[i];
+    const typeAndLife = bc.shooterEntityType[i] + (Transform.life[entity] & 0xffff) * 256;
+    impactData.set([entity, bc.damage[i], x, y, none ? -1 : owner, typeAndLife], impacts * 6);
     impacts++;
   };
   for (let i = 0; i < BulletPool.maxCount; i++) {
@@ -300,9 +309,5 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
     BulletPool.returnToPool(i);
   }
   activeData[0] = live;
-  if (impactHeader) {
-    Atomics.store(impactHeader, 0, impacts);
-    Atomics.add(impactHeader, 1, 1);
-  }
-  return { activeCount: live, impactWrite: impacts };
+  return { activeCount: live, impactWrite: impacts, impacts: impactData };
 }

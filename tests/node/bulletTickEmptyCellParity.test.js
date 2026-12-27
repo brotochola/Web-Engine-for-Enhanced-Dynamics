@@ -64,7 +64,7 @@ function plantBullets(w, rng, size, dtRatio) {
     const r = rng();
     v.bActive[i] = 1;
     v.bDamage[i] = 1 + rng() * 9;
-    v.bOwner[i] = size.colliders ?? size.entities; // no collider
+    v.bOwner[i] = -1; // nobody's
     v.bShooter[i] = (rng() * 4) | 0;
     const a = rng() * Math.PI * 2;
     if (r < 0.1) {
@@ -143,16 +143,13 @@ function run(w, size, dtRatio, tick) {
   BulletPool.returnToPool = (i) => returned.push(i);
   try {
     const active = new (size.bullets > 65535 ? Uint32Array : Uint16Array)(size.bullets + 1);
-    const header = new Int32Array(2);
-    const impacts = new Float32Array(size.impacts * 6);
-    tick(dtRatio, active, header, impacts, size.impacts);
+    const { impactWrite, impacts } = tick(dtRatio, active, size.impacts);
     const v = w.views;
     const bits = (a) => Array.from(new Uint32Array(a.slice().buffer));
     return {
       bullets: [Array.from(v.bActive), ...[v.bX, v.bY, v.bPrevX, v.bPrevY].map(bits)],
       list: Array.from(active.subarray(0, active[0] + 1)),
-      header: Array.from(header),
-      impacts: bits(impacts.subarray(0, header[0] * 6)),
+      impacts: bits(impacts.subarray(0, impactWrite * 6)),
       returned,
     };
   } finally {

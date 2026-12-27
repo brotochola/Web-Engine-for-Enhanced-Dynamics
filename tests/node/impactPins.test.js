@@ -38,11 +38,14 @@ async function ringWorker() {
   return worker;
 }
 
-/** A particle frame's impacts on `targets` (damage 10 + k), published as the misc worker publishes them. */
+/** A particle frame's impacts on `targets` (damage 10 + k), as the tick writes them, published as the misc worker does. */
 function particleFrame(targets, damage0 = 10) {
   const src = new Float32Array(targets.length * IMPACT_FLOATS);
-  targets.forEach((id, k) => src.set([id, damage0 + k, 1, 2, 99, 3], k * IMPACT_FLOATS));
-  publishImpacts(src, targets.length, Transform.life);
+  targets.forEach((id, k) => {
+    const typeAndLife = 3 + ((Transform.life?.[id] ?? 0) & 0xffff) * 256;
+    src.set([id, damage0 + k, 1, 2, 99, typeAndLife], k * IMPACT_FLOATS);
+  });
+  publishImpacts(src, targets.length);
 }
 
 /** Every shot a poll of `worker` runs, as [entity, damage], with every target listening. */
@@ -148,7 +151,7 @@ test('a shotgun\'s pellets in one frame: the one that kills is the last the targ
 });
 
 test('a bullet with no shooter: onGotShot hears -1, not an entity, at either id width', async () => {
-  for (const [width, Ids] of [[16, Uint16Array], [32, Uint32Array]]) {
+  for (const width of [16, 32]) {
     bindEntityIdWidth(width);
     try {
       const worker = await ringWorker();
@@ -158,13 +161,11 @@ test('a bullet with no shooter: onGotShot hears -1, not an entity, at either id 
       worker.gotShotMethodByType[0] = 1;
       worker.gameObjects = [];
       worker.gameObjects[4] = { onGotShot: (damage, hitX, hitY, ownerId) => owners.push(ownerId) };
-      // ownerId's column as BulletPool fills it, then the tick's record: -1 (a turret that is not an entity), and the
-      // highest id of a 16-bit scene, which is somebody.
-      const column = new Ids([-1, 65534]);
+      // The tick's records: -1 (a turret that is not an entity), and the highest id of a 16-bit scene, which is somebody.
       const src = new Float32Array(2 * IMPACT_FLOATS);
-      src.set([4, 1, 0, 0, column[0], 0]);
-      src.set([4, 1, 0, 0, column[1], 0], IMPACT_FLOATS);
-      publishImpacts(src, 2, Transform.life);
+      src.set([4, 1, 0, 0, -1, 0]);
+      src.set([4, 1, 0, 0, 65534, 0], IMPACT_FLOATS);
+      publishImpacts(src, 2);
       worker._pollImpacts();
       assert.deepEqual(owners, [-1, 65534], `${width}-bit ids`);
     } finally {
@@ -216,11 +217,9 @@ test('an entity spawned in the slot of one that died since it was hit is not sho
   // The misc worker's frame, while logic's runs: its bullet tick (one hit, on i) and what it publishes of it...
   const particles = await loadWorker('miscWorker.js', 'miscWorker');
   bindRing(logic);
-  particles._impactHeader = Int32Array.of(1, 1);
-  particles._impactData = Float32Array.of(i, 10, 1, 2, 99, 3);
   particles._maxImpactsPerFrame = MAX_IMPACTS;
   const { tick } = BulletPool;
-  BulletPool.tick = () => ({ activeCount: 0 });
+  BulletPool.tick = () => ({ activeCount: 0, impactWrite: 1, impacts: Float32Array.of(i, 10, 1, 2, 99, 3) });
   try {
     particles.tickAllBullets(16, 1);
   } finally {

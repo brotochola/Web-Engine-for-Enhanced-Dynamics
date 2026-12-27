@@ -637,7 +637,7 @@ export const CASES = {
     write({ sab }, stop) {
       bindImpactRing(sab);
       const src = new Float32Array(64 * IMPACT_FLOATS);
-      const lives = new Int32Array(0); // everybody's life is 0
+
       let sent = 0;
       loop(stop, (k) => {
         const impacts = 1 + ((k * 7) % 64);
@@ -648,7 +648,7 @@ export const CASES = {
           src[w + 5] = v & 0xff;
           sent = (sent + 1) | 0;
         }
-        publishImpacts(src, impacts, lives);
+        publishImpacts(src, impacts);
         pause(20 * impacts);
       });
       return sent;

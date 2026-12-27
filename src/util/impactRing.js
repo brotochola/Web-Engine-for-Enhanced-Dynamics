@@ -6,11 +6,10 @@
 // The ring holds RING_FRAMES frames of the most that a frame keeps. A hit is damage, so a worker further behind loses the
 // oldest alone: it goes on from the first impact that the misc worker cannot be writing over.
 //
-// The life (Transform.life, moved by a despawn) is the one the entity had when it was hit: a logic worker skips an impact
-// on one that died since, whose slot may have another entity by then. The shooter's own life travels the same way from
-// the shot to the tick's impact: a shooter that died since is told as none (-1), its type kept.
+// The life (Transform.life, moved by a despawn) is the one the entity had when it was hit, read by the tick there
+// (wasm/bulletTick.c write_impact): a logic worker skips an impact on one that died since, whose slot may have another
+// entity by then. A shooter that died since the shot is told as none (-1), its type kept.
 
-import { entityIdNone } from './entityIdWidth.js';
 import { createEventRing, EventRingReader, EventRingWriter, newestEvent, oldestEvent } from './eventRing.js';
 import { onSceneReset } from './sceneReset.js';
 
@@ -46,33 +45,12 @@ export function bindImpactRing(sab) {
   writer.bind(sab);
 }
 
-/**
- * A frame's impacts: `n` of `src` (IMPACT_FLOATS floats each, from index 0; the last the shooter's type with its life at
- * the shot above it), each told with its entity's life of `lives` (Transform.life).
- */
-export function publishImpacts(src, n, lives) {
+/** A frame's impacts: the first `n` records of `src`. */
+export function publishImpacts(src, n) {
   if (!(n > 0)) return;
   writer.open(n);
-  writeImpacts(src, n, lives);
+  writer.putRecords(src, n);
   writer.close();
-}
-
-/** The loop over them and nothing else: V8 would keep leaving that loop's code at whatever followed it (E-668). */
-function writeImpacts(src, n, lives) {
-  const to = writer.f32;
-  for (let s = 0; s < n * IMPACT_FLOATS; s += IMPACT_FLOATS) {
-    const at = writer.nextRecord();
-    to[at] = src[s];
-    to[at + 1] = src[s + 1];
-    to[at + 2] = src[s + 2];
-    to[at + 3] = src[s + 3];
-    // A bullet of no entity's (ownerId -1): its unsigned column holds "none", which onGotShot must not hear as an id;
-    // nor the id of a shooter that died, whose slot may be another entity's.
-    const owner = src[s + 4];
-    const typeAndLife = src[s + 5] | 0;
-    to[at + 4] = owner >= entityIdNone || (lives[owner] & 0xffff) !== typeAndLife >>> 8 ? -1 : owner;
-    to[at + 5] = (typeAndLife & 0xff) + (lives[src[s] | 0] & 0xffff) * 256;
-  }
 }
 
 /** A new reader's cursor: the newest impact, not the ones already there. */

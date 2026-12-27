@@ -60,7 +60,7 @@ export function eventRingOverruns(ring) {
   return ring ? Atomics.load(ring, OVERRUNS) : 0;
 }
 
-/** The writer's side: open(most), a nextRecord() for each event to write at, close(). */
+/** The writer's side: open(most), a nextRecord() for each event to write at (or putRecords), close(). */
 export class EventRingWriter {
   /** @param {number} stride words a record */
   constructor(stride) {
@@ -90,6 +90,16 @@ export class EventRingWriter {
     const count = this.next;
     this.next = (count + 1) | 0;
     return HEADER + (count & this.mask) * this.stride;
+  }
+
+  /** The batch's next `count` records, copied whole from the start of `records` (a Float32Array of the same words). */
+  putRecords(records, count) {
+    const first = this.next & this.mask;
+    const words = count * this.stride;
+    const toEnd = Math.min(words, (this.mask + 1 - first) * this.stride);
+    this.f32.set(records.subarray(0, toEnd), HEADER + first * this.stride);
+    if (toEnd < words) this.f32.set(records.subarray(toEnd, words), HEADER);
+    this.next = (this.next + count) | 0;
   }
 
   /** The batch's records are whole. */

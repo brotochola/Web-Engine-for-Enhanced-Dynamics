@@ -51,12 +51,15 @@ async function range({ onShot = () => {}, from = 0 } = {}) {
   return {
     heard,
     lost,
-    /** `frames` frames of the misc worker's, `impacts` each. */
-    publish(frames, impacts = MOST, lives = Transform.life) {
+    /** `frames` frames of the misc worker's, `impacts` each; `onRead(words)` runs as each word of a frame is written. */
+    publish(frames, impacts = MOST, onRead = null) {
       const src = new Float32Array(impacts * IMPACT_FLOATS);
       for (let f = 0; f < frames; f++) {
         for (let k = 0; k < impacts; k++, sent++) src.set([0, sent, sent, sent, sent & 0x7fff, sent & 0xff], k * IMPACT_FLOATS);
-        publishImpacts(src, impacts, lives);
+        let words = 0;
+        const read = { get: (from, w) => (w === 'length' ? from.length : (onRead(++words), from[w])) };
+        const slow = { subarray: (from, to) => new Proxy(src.subarray(from, to), read) }; // which set() reads word by word
+        publishImpacts(onRead === null ? src : slow, impacts);
       }
     },
     /** The logic worker's poll, at the start of a frame of its own. */
@@ -86,15 +89,8 @@ test('the misc worker comes round while a worker far behind runs its callbacks: 
 test('a frame half written over the oldest impacts: nobody hears one with the fields of two', async () => {
   const scene = await range();
   scene.publish(FRAMES); // the ring is full
-  // The misc worker reads the target's life last in a record: the logic worker polls there, in the third of the next frame.
-  let reads = 0;
-  scene.publish(1, MOST, new Proxy([], {
-    get() {
-      if (++reads === 6) scene.poll();
-      return 0;
-    },
-  }));
-  assert.ok(reads >= 6);
+  // The logic worker polls while the misc worker is in the middle of the next frame's third impact.
+  scene.publish(1, MOST, (words) => { if (words === 2 * IMPACT_FLOATS + 3) scene.poll(); });
   assert.deepEqual(scene.heard, numbers(2 * MOST, FRAMES * MOST), 'from the oldest that this frame and the next leave whole');
   assert.deepEqual(scene.lost, [2 * MOST]);
   scene.poll();

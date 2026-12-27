@@ -138,7 +138,7 @@ export class BulletPool extends SharedAtomicPool {
   // E-129: 32-bit slot ids past 65 535 bullets.
   static slotIdsFromMax = true;
   static _warnedPoolExhausted = false;
-  static _tickResult = { activeCount: 0, impactWrite: 0 };
+  static _tickResult = { activeCount: 0, impactWrite: 0, impacts: new Float32Array(0) };
   /** W19: the bullet tick kernel (bulletTickClient.js), bound by the misc worker on the engine block. */
   static _wasm = null;
   /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the misc worker. Null elsewhere. */
@@ -266,13 +266,14 @@ export class BulletPool extends SharedAtomicPool {
     bc.vx[i] = pvx;
     bc.vy[i] = pvy;
     bc.damage[i] = rows[r + P.DAMAGE];
-    bc.ownerId[i] = owner;
+    // An owner that is no entity is nobody: the tick reads the life of whoever it says.
     const lives = Transform.life;
-    bc.ownerLife[i] = owner >= 0 && lives && owner < lives.length ? lives[owner] : 0;
-    const types = Transform.entityType;
+    const owned = owner >= 0 && lives && owner < lives.length;
+    bc.ownerId[i] = owned ? owner : -1;
+    bc.ownerLife[i] = owned ? lives[owner] : 0;
     const given = f[6];
     f[6] = NaN; // spawn() writes it for its one shot; spawnPreset never does
-    bc.shooterEntityType[i] = given === given ? given : owner >= 0 && types && owner < types.length ? types[owner] : 0;
+    bc.shooterEntityType[i] = given === given ? given : owned ? Transform.entityType[owner] : 0;
     bc.hits[i] = rows[r + P.HITS];
     bc.pierce[i] = rows[r + P.PIERCE];
     const speedSq = pvx * pvx + pvy * pvy;
@@ -445,17 +446,14 @@ export class BulletPool extends SharedAtomicPool {
    * collider hits it there; one flies through a trigger, and through a collider of a layer it does not hit. One that hits
    * once the frame's impacts are full stays where it was, live, and hits a frame later. One with `pierce` left writes its
    * impact and goes on, in the same step. Writes activeData[0] = live count.
-   * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
-   * (util/impactRing.js's publishImpacts takes them).
    *
    * @param {number} dtRatio
    * @param {Uint16Array|Uint32Array} activeData [count, index, ...], at the pool's slot width (E-129: u32 past 65 535)
-   * @param {Int32Array|null} impactHeader
-   * @param {Float32Array|null} impactData
    * @param {number} maxImpacts - the most a frame writes; 0: a bullet ends where it hits and nobody is told
-   * @returns {{ activeCount: number, impactWrite: number }}
+   * @returns {{ activeCount: number, impactWrite: number, impacts: Float32Array }} the same object at every call; the
+   *   frame's impacts are the first `impactWrite` records of `impacts` (util/impactRing.js), the kernel's own, until the next
    */
-  static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
+  static tick(dtRatio, activeData, maxImpacts) {
     const k = this._wasm;
     if (k === null || !writeBulletColumns(k, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints, RigidBody)) {
       throw new Error('BulletPool.tick: the bullets, Transform, Collider and its fixtures and chain points must be in the engine block');
@@ -463,7 +461,7 @@ export class BulletPool extends SharedAtomicPool {
     const res = k.results;
     res[0] = 1;
     res[1] = 0;
-    res[2] = impactHeader ? Math.min(maxImpacts | 0, k.impactCap) : 0;
+    res[2] = Math.min(maxImpacts, k.impactCap);
     res[3] = 0;
     k.tick(k.tableByte, this.maxCount, dtRatio * (1 / 60), Grid.invCellSize, Grid.cellSize, k.gridCols, k.gridRows,
       Grid.cellByteSize);
@@ -481,13 +479,9 @@ export class BulletPool extends SharedAtomicPool {
     for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
     if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);
     activeData[0] = activeCount;
-    if (impactHeader) {
-      if (impactWrite > 0) impactData.set(k.impacts.subarray(0, impactWrite * 6));
-      Atomics.store(impactHeader, 0, impactWrite);
-      Atomics.add(impactHeader, 1, 1);
-    }
     this._tickResult.activeCount = activeCount;
     this._tickResult.impactWrite = impactWrite;
+    this._tickResult.impacts = k.impacts;
     return this._tickResult;
   }
 
@@ -500,6 +494,7 @@ export class BulletPool extends SharedAtomicPool {
     super.reset();
     this._wasm = null;
     this._ends = null;
+    this._tickResult.impacts = new Float32Array(0);
     this._found = new Uint32Array(0);
     this._warnedPoolExhausted = false;
   }
