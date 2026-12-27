@@ -22,6 +22,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Transform, enqueuePoseOf } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
+import { CollisionListener } from '../../src/components/collisionListener.js';
 import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
 import {
   bindCommandRing,
@@ -52,14 +53,30 @@ class MidStepBall extends GameObject {
   }
 }
 
+/** One that writes down what it touches and what hits it: [hook, entity, other]. */
+class MidStepToucher extends MidStepBall {
+  static components = [RigidBody, Collider, CollisionListener];
+  static told = [];
+  static onSpawned(i) {
+    Collider.setRadius(i, 5);
+    Collider.setEnableHitEvents(i, true);
+  }
+  static onCollisionEnter(i, other) {
+    MidStepToucher.told.push(['enter', i, other]);
+  }
+  static onCollisionHit(i, other) {
+    MidStepToucher.told.push(['hit', i, other]);
+  }
+}
+
 /**
  * The physics worker for `logic`'s world: Transform, RigidBody and Collider moved into Box2D's memory (what logic had
  * written in them goes along), the scene's body marks, and logic bound to the worker's box2dReady (Box2D's channels and
  * the command ring), as a scene's logic worker binds it. step() is one manual step of 1/60 s; its hooks run logic's
  * writes at a point of the step (HOOK_CALLS).
  */
-async function physicsOf(gravityY = 0) {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
+async function physicsOf(gravityY = 0, Ball = MidStepBall) {
+  const { scene, logic } = await buildSaveWorld([{ class: Ball, pool: N, live: 0 }], WORLD);
   const n = scene.totalEntityCount;
   const worker = loadPhysicsWorker();
   const hooks = new Map();
@@ -94,6 +111,8 @@ async function physicsOf(gravityY = 0) {
   const ready = worker.posted.find((m) => m.msg === 'box2dReady');
   assert.ok(ready, `the physics worker booted: ${JSON.stringify(worker.posted.filter((m) => m.msg === 'error'))}`);
   logic.reportReady = () => {}; // this world has no page to load
+  logic.bodyGeneration = new Int32Array(bodyGeneration); // which body a contact is of (a scene's init binds it)
+  logic._clearContactState(); // one worker a process: the pairs of the world before
   logic.handleCustomMessage(ready);
   const cmdI32 = new Int32Array(ready.commandSab);
   const capacity = worker.fn('get_body_capacity')();
@@ -125,6 +144,12 @@ async function physicsOf(gravityY = 0) {
     destroyed: () => bodies('destroy_body'),
     /** Commands claimed that no drain has taken yet. */
     queued: () => (commandRingWritePosition(cmdI32) - Atomics.load(cmdI32, RING_READ)) | 0,
+    /** Logic's frame tells the contacts and the hits of the steps since the last one: what a MidStepToucher heard, sorted. */
+    told() {
+      MidStepToucher.told.length = 0;
+      logic.processCollisionCallbacks();
+      return MidStepToucher.told.map((t) => t.join(' ')).sort();
+    },
   };
 }
 
@@ -463,3 +488,45 @@ test('addVelocity and scaleVelocity while the world steps under gravity: the cha
     bindCommandRing(null);
   }
 });
+
+// The step that finds two bodies touching tells it when it ends, and by then logic may have despawned one of the two and
+// spawned another entity in its slot, or had its body made again (setIsTrigger): physics tells a begin or a hit only of the
+// bodies its entities still have.
+for (const [what, act, heard] of [
+  ['nothing', () => {}, { atOnce: ['enter 2 3', 'enter 3 2', 'hit 2 3', 'hit 3 2'], after: [] }],
+  ['one despawns', (a) => MidStepToucher.despawn(a), { atOnce: [], after: [] }],
+  ['one despawns and the next entity spawns in its slot, far away', (a) => {
+    MidStepToucher.despawn(a);
+    assert.equal(GameObject._spawnAt(MidStepToucher, { x: 900, y: 900 }, -1, false), a, 'the slot just freed');
+  }, { atOnce: [], after: [] }],
+  ['one becomes a trigger', (a) => Collider.setIsTrigger(a, true), { atOnce: [], after: ['enter 2 3', 'enter 3 2'] }],
+]) {
+  test(`two bodies begin to touch in a step, and meanwhile: ${what}`, async () => {
+    /** A ball that flies at another at rest; `act` runs in the step where they meet. Returns that step's news, and the next three's. */
+    const meet = async (act, inStep) => {
+      const physics = await physicsOf(0, MidStepToucher);
+      try {
+        const [rest, flying] = [50, 0].map((x) => GameObject._spawnAt(MidStepToucher, { x, y: 0 }, -1, false));
+        assert.deepEqual([flying, rest], [2, 3], 'a pool hands out its slots from the last down');
+        RigidBody.setVelocity(flying, 600, 0);
+        for (let s = 1; ; s++) {
+          assert.ok(s < 20, 'they meet');
+          physics.step(s === inStep ? { world: () => act(flying) } : {});
+          const atOnce = physics.told();
+          if (inStep ? s < inStep : atOnce.length === 0) continue;
+          const after = [];
+          for (let k = 0; k < 3; k++) {
+            physics.step();
+            after.push(...physics.told());
+          }
+          return { step: s, atOnce, after };
+        }
+      } finally {
+        bindCommandRing(null);
+      }
+    };
+    const { step } = await meet(() => {});
+    const { atOnce, after } = await meet(act, step);
+    assert.deepEqual({ atOnce, after }, heard);
+  });
+}

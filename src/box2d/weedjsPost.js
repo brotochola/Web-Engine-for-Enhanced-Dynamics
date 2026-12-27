@@ -2475,12 +2475,20 @@ export function createWeedjsPost(Module) {
     return bodyGeneration ? Atomics.load(bodyGeneration, i) | 0 : 0;
   }
 
+  /**
+   * Two bodies that began to touch are told only while their entities still have them: while the step ran, logic may have
+   * ended one and spawned another in its slot, far from there, or had the body made again (setIsTrigger).
+   */
   function publishPairBuffer(buf, count, kind, stride) {
     if (!buf || !(count > 0) || !contactRingI32) return;
+    const begins = kind === CONTACT_KIND.CONTACT_BEGIN || kind === CONTACT_KIND.SENSOR_BEGIN;
     for (let i = 0; i < count; i++) {
       const a = buf[i * stride] | 0;
       const b = buf[i * stride + 1] | 0;
-      publishBox2dContactEvent(kind, a, b, entityGen(a), entityGen(b));
+      const genA = entityGen(a);
+      const genB = entityGen(b);
+      if (begins && (genA !== seenBodyGeneration[a] || genB !== seenBodyGeneration[b])) continue;
+      publishBox2dContactEvent(kind, a, b, genA, genB);
     }
   }
 
@@ -2513,11 +2521,14 @@ export function createWeedjsPost(Module) {
       const base = i * stride;
       const a = hits[base] | 0;
       const b = hits[base + 1] | 0;
+      const genA = entityGen(a);
+      const genB = entityGen(b);
+      if (genA !== seenBodyGeneration[a] || genB !== seenBodyGeneration[b]) continue; // as a contact's begin
       publishContactHit(
         a,
         b,
-        entityGen(a),
-        entityGen(b),
+        genA,
+        genB,
         hits[base + 2],
         hits[base + 3],
         hits[base + 4],
