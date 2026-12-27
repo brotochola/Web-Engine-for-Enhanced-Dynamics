@@ -802,6 +802,9 @@ node tests/bench/runKernelsVsRev.mjs --vs <rev> [--changed]
 # A kernel in Chrome's V8 (d8 release: its timing) and under Bun (JavaScriptCore, Safari's engine) beside Node.
 # A Bun/Node gap says nothing about Chrome until d8 has run the kernel (Node's V8 is older than Chrome's).
 WEED_D8=<d8.exe> node tests/bench/d8/runD8.mjs --release --kernels tests/bench/<kernel>.mjs
+# The machine code of a kernel that runs a real worker (--native), one of its cases, of the functions named
+WEED_D8_DEBUG=<v8-debug.exe> node tests/bench/d8/runD8.mjs --native --filter "_onHitRingEvent|_tells" \
+  --kernels tests/bench/logicOwnerMicrobench.mjs+--case+hits-1
 WEED_BUN=D:/perf-tools/bun/bun-windows-x64/bun.exe node tests/bench/bun/runBun.mjs --node \
   --kernels tests/bench/<kernel>.mjs[+--arg+value] [--rounds 3] --output <file>
 # The node:test files under Bun (1.4: only through `bun test`, the ./ is needed; the Box2D helper's gc() and
