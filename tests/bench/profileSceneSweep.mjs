@@ -89,6 +89,8 @@ export const STRESS = [
   'lpcCrowdScene',
   // Children under bodies (DX-PARENT): logic's walk, pre-render's children passes (WS-7).
   'parentStressScene',
+  // Ticks, shots, contacts, letters and list reads with births and deaths, on several logic workers (E-726).
+  'fixedOwnerStressScene',
 ].map((n) => `/tests/bench/stressScenes/${n}.js`);
 
 /** Runner flags a scene needs to show its load. */
