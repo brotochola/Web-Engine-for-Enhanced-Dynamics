@@ -17,10 +17,17 @@ export function bindLogicOwners(owners) {
   };
 }
 
-/** The owners a scene gives the `n` entities of its first type, none of them pinned. */
-export function blockOwners(n, workers) {
-  const owners = new Uint8Array(n);
-  // A kernel may run on an engine from before the column (runKernelsVsRev), which splits by index.
-  logicOwner.fillLogicOwners?.(owners, 0, 0, n, workers);
+/**
+ * The owners a scene gives its entities, none of them pinned: each type's ids lie one after another, its pool.
+ * @param {ArrayLike<number>} types the type of each entity
+ * @param {number} workers
+ */
+export function sceneOwners(types, workers) {
+  const owners = new Uint8Array(types.length);
+  for (let start = 0, end = 0; start < types.length; start = end) {
+    while (end < types.length && types[end] === types[start]) end++;
+    // A kernel may run on an engine from before the column (runKernelsVsRev), which splits by index.
+    logicOwner.fillLogicOwners?.(owners, start, end - start, workers);
+  }
   return owners;
 }

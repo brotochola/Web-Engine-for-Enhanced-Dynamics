@@ -9,13 +9,13 @@ import { Churner, MORTALS, RECORD } from '../helpers/tickOnceWorld.mjs';
 
 // E-726: GameObject._logicOwner, the logic worker that owns each entity, in a scene whose logic workers and page spawn
 // and despawn at the same time, half of the spawns pinned to a worker (tickOnceWorld.mjs): a pinned entity's owner is its
-// pin's worker, and every other slot's, live or free, is the one its type and index say. So a pin does not outlive its entity.
+// pin's worker, and every other slot's, live or free, is the one whose stretch of the pool it is in. So a pin does not outlive its entity.
 
 const POOL = 200;
 const ALIVE = 150;
 
 for (const logicWorkers of [1, 3]) {
-  test(`E-726: every slot's owner is its pin's worker, or the one its index says, with ${logicWorkers} logic worker${logicWorkers === 1 ? '' : 's'}`, { concurrency: false }, async () => {
+  test(`E-726: every slot's owner is its pin's worker, or the one its place in the pool says, with ${logicWorkers} logic worker${logicWorkers === 1 ? '' : 's'}`, { concurrency: false }, async () => {
     const log = new Int32Array(new SharedArrayBuffer(4 * (1 + RECORD * 3 * MORTALS.length * POOL)));
     const world = await startLogicThreads({
       world: new URL('../helpers/tickOnceWorld.mjs', import.meta.url).href,
@@ -28,9 +28,8 @@ for (const logicWorkers of [1, 3]) {
       const owner = GameObject._logicOwner;
       const pins = GameObject.forceProcessOnLogicWorker;
       const unpinned = (i) => {
-        const type = Transform.entityType[i];
-        const { startIndex, poolSize, tickInterval } = GameObject.classByType[type];
-        return unpinnedLogicWorker(i, type, startIndex + poolSize - 1, logicWorkers, tickInterval);
+        const { startIndex, poolSize } = GameObject.classByType[Transform.entityType[i]];
+        return unpinnedLogicWorker(i - startIndex, poolSize, logicWorkers);
       };
       /**
        * The slots now: how many have another owner than theirs, how many are pinned, how many of those are not alive (on

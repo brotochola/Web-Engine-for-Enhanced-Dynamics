@@ -82,12 +82,8 @@ import { SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } from '../ut
 import { collectComponents, collisionPairKey, distanceSq2D, debugWorkerLog } from '../util/utils.js';
 import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
 import { warnOnce } from '../util/dxWarn.js';
-import {
-  pushFreeSet,
-  popEntity,
-  pushEntity,
-  getFreeListCount,
-} from '../util/atomicFreeList.js';
+import { popEntity, pushEntity } from '../util/atomicFreeList.js';
+import { freeSlots, giveSlot, giveSlots, takeSlot } from './entityPool.js';
 import { applyEntitySaveRestore } from './save/entitySaveSnapshot.js';
 import Keyboard from './keyboard.js';
 import { DecorationPool } from './decorationPool.js';
@@ -107,11 +103,7 @@ import {
   releaseSpawnMarks,
   publishSpawnLifecycle,
 } from '../box2d/box2dBodySync.js';
-import {
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
-  unpinnedLogicWorker,
-  resolveForceProcessOnLogicWorker,
-} from '../util/logicOwner.js';
+import { FORCE_PROCESS_ON_LOGIC_WORKER_NONE, spawnLogicWorker, unpinnedLogicWorker } from '../util/logicOwner.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
@@ -901,7 +893,8 @@ export class GameObject {
 
   /**
    * The logic worker that owns each entity (logicOwner.js), a byte an entity, for every slot, live or free: its pin, else
-   * its block of ids'. It never changes while the entity lives. Null where no scene's memory is bound: one worker has all.
+   * the one its slot is of. It never changes while the entity lives. Null where no scene's memory is bound: one worker has
+   * all.
    * @type {Uint8Array|null}
    */
   static _logicOwner = null;
@@ -1190,8 +1183,8 @@ export class GameObject {
 
   /** The logic worker of entity `entityIndex` while nobody pins it. */
   static _unpinnedLogicWorker(entityIndex, entityType) {
-    const { startIndex, poolSize, tickInterval } = GameObject.classByType[entityType];
-    return unpinnedLogicWorker(entityIndex, entityType, startIndex + poolSize - 1, GameObject._logicWorkerCount, tickInterval);
+    const { startIndex, poolSize } = GameObject.classByType[entityType];
+    return unpinnedLogicWorker(entityIndex - startIndex, poolSize, GameObject._logicWorkerCount);
   }
 
   /**
@@ -2981,9 +2974,7 @@ export class GameObject {
     // spawns/despawns from any worker or the main thread
     GameObject.writeForceProcessOnLogicWorker(i, entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
 
-    if (EntityClass.freeList && EntityClass.freeListTop) {
-      pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
-    }
+    if (EntityClass.freeList && EntityClass.freeListTop) giveSlot(EntityClass, i);
     return true;
   }
 
@@ -3302,17 +3293,17 @@ export class GameObject {
    */
   static _takeFreeIndices(EntityClass, wanted) {
     const taken = new Set();
-    const top = EntityClass.freeListTop;
-    const links = EntityClass.freeList;
-    if (!top || !links || wanted.size === 0) return taken;
-    const start = EntityClass.startIndex;
-    const free = [];
-    for (let i = popEntity(top, links, start); i >= 0; i = popEntity(top, links, start)) free.push(i);
-    // Push back in reverse so the first one popped is on top again.
-    for (let k = free.length - 1; k >= 0; k--) {
-      const i = free[k];
-      if (wanted.has(i)) taken.add(i);
-      else pushEntity(top, links, i, start);
+    const { freeListTop, freeListTops, freeList: links, startIndex: start } = EntityClass;
+    if (!freeListTop || !links || wanted.size === 0) return taken;
+    for (const top of freeListTops ?? [freeListTop]) {
+      const free = [];
+      for (let i = popEntity(top, links, start); i >= 0; i = popEntity(top, links, start)) free.push(i);
+      // Push back in reverse so the first one popped is on top again.
+      for (let k = free.length - 1; k >= 0; k--) {
+        const i = free[k];
+        if (wanted.has(i)) taken.add(i);
+        else pushEntity(top, links, i, start);
+      }
     }
     return taken;
   }
@@ -3413,7 +3404,10 @@ export class GameObject {
       return fail;
     }
 
-    const i = GameObject._takeSpawnSlot(EntityClass, preAssignedIndex);
+    const logicWorkerCtx = currentLogicWorker();
+    const totalLogic = logicWorkerCtx ? logicWorkerCtx.totalLogicWorkers : 1;
+    const forcedLogicWorker = spawnLogicWorker(EntityClass, spawnConfig, totalLogic);
+    const i = GameObject._takeSpawnSlot(EntityClass, preAssignedIndex, forcedLogicWorker);
     if (i < 0) return fail;
 
     // The slot's instance, made on its first use (E-209)
@@ -3437,18 +3431,6 @@ export class GameObject {
     }
     if (instance !== null) instance._spawnAborted = false;
 
-    const requestedForceProcessOnLogicWorker =
-      spawnConfig && typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : FORCE_PROCESS_ON_LOGIC_WORKER_NONE;
-    const logicWorkerCtx = currentLogicWorker();
-    const totalLogic = logicWorkerCtx ? logicWorkerCtx.totalLogicWorkers : 1;
-    const forcedLogicWorker = resolveForceProcessOnLogicWorker(
-      requestedForceProcessOnLogicWorker,
-      totalLogic,
-    );
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, forcedLogicWorker);
 
     // A spawn pinned to another logic worker is set up there: onSpawned writes
@@ -3583,9 +3565,10 @@ export class GameObject {
    * its new life reserved. Returns the index, or −1 when there is none (why is said).
    * @param {Function} EntityClass
    * @param {number} preAssignedIndex
+   * @param {number} pinned the logic worker the spawn is pinned to, or -1
    * @returns {number}
    */
-  static _takeSpawnSlot(EntityClass, preAssignedIndex) {
+  static _takeSpawnSlot(EntityClass, preAssignedIndex, pinned) {
     let i;
     if (preAssignedIndex >= 0) {
       // Use pre-assigned index from main thread (already acquired atomically there)
@@ -3606,7 +3589,7 @@ export class GameObject {
 
       // Lock-free CAS pop (Treiber stack) - safe against concurrent
       // spawns/despawns from any worker or the main thread
-      i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+      i = takeSlot(EntityClass, pinned);
 
       if (i < 0) {
         // Pool exhausted: one warning per type per scene, the rest are counted
@@ -3791,9 +3774,7 @@ export class GameObject {
     // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.
     GameObject._deactivateSlotComponents(i);
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
-    if (EntityClass.freeList && EntityClass.freeListTop) {
-      pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
-    }
+    if (EntityClass.freeList && EntityClass.freeListTop) giveSlot(EntityClass, i);
   }
 
   /**
@@ -3803,7 +3784,7 @@ export class GameObject {
   static _returnReservedSlot(EntityClass, i) {
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
     Messages.releaseGeneration(i);
-    pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
+    giveSlot(EntityClass, i);
   }
 
   /**
@@ -3819,7 +3800,7 @@ export class GameObject {
 
     // If free list exists, use it for O(1) stats
     if (EntityClass.freeList && EntityClass.freeListTop) {
-      const available = getFreeListCount(EntityClass.freeListTop); // SAB-backed
+      const available = freeSlots(EntityClass);
       return {
         total: EntityClass.poolSize,
         active: EntityClass.poolSize - available,
@@ -3944,9 +3925,7 @@ export class GameObject {
 
     // These slots back to the pool in one exchange. The list is not made again whole: slots the page or
     // another worker took and has not set up yet are not in it, nor are the entities onDespawned spawned.
-    if (EntityClass.freeList) {
-      pushFreeSet(EntityClass.freeListTop, EntityClass.freeList, indicesToDespawn, EntityClass.poolSize, startIndex);
-    }
+    if (EntityClass.freeList) giveSlots(EntityClass, indicesToDespawn);
 
     return indicesToDespawn.size;
   }

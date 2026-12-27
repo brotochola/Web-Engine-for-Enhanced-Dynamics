@@ -9,7 +9,7 @@ import {
   bindContactRing,
   createContactRingSab,
 } from '../../src/box2d/box2dContactRing.js';
-import { bindLogicOwners, blockOwners } from '../helpers/logicOwners.mjs';
+import { bindLogicOwners, sceneOwners } from '../helpers/logicOwners.mjs';
 import { contactStep } from '../helpers/physicsEvents.mjs';
 import { coreComponentData, initWorker, loadWorker, quietly } from './workerHarness.mjs';
 
@@ -84,7 +84,7 @@ export async function createContactWorkers(opts) {
   }
   Transform.active.fill(1);
   Transform.entityType.set(types);
-  bindLogicOwners(opts.owners ?? blockOwners(n, totalWorkers));
+  bindLogicOwners(opts.owners ?? sceneOwners(types, totalWorkers));
   return { workers, gen: new Int32Array(buffers.bodyGeneration), ring };
 }
 

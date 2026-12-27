@@ -118,7 +118,7 @@ export async function runCase(name, { frames = 400, rounds = 5 } = {}) {
   globalThis.self.Plant = Plant;
   // Whose each slot is, and with several workers who lives on which, as a scene binds them.
   GameObject._logicOwner = new Uint8Array(pool);
-  fillLogicOwners(GameObject._logicOwner, 0, 0, pool, c.workers, c.interval);
+  fillLogicOwners(GameObject._logicOwner, 0, pool, c.workers);
   const memory = bindEngineBlock(pool, c.workers, c.worker);
   lw.registeredClasses = [{ name: 'Plant', poolSize: pool, startIndex: 0, endIndex: pool - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());

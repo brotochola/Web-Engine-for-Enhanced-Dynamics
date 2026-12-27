@@ -9,9 +9,9 @@ import { GameObject, emptyInstanceTable } from './gameObject.js';
 import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { liveSceneConfig } from './sceneConfig.js';
 import { autoQualityMinFpsOf, renderScaleOf, resolveAtlasMipmapFilter } from './rendererControl.js';
-import { popEntity } from '../util/atomicFreeList.js';
+import { takeSlot } from './entityPool.js';
 import { Messages } from './messages.js';
-import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
+import { spawnLogicWorker } from '../util/logicOwner.js';
 import { Transform } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { Collider } from '../components/collider.js';
@@ -3248,8 +3248,9 @@ class Scene extends SceneCore {
       }
       return -1;
     }
+    const owner = spawnLogicWorker(EntityClass, spawnConfig, this.numberOfLogicWorkers);
     // Lock-free CAS pop (Treiber stack): safe against spawns/despawns on logic workers
-    const entityIndex = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+    const entityIndex = takeSlot(EntityClass, owner);
     if (entityIndex < 0) {
       // Pool exhausted: one warning per type per scene, the rest are counted
       reportPoolExhausted(EntityClass);
@@ -3269,14 +3270,6 @@ class Scene extends SceneCore {
     Transform.x[entityIndex] = x;
     Transform.y[entityIndex] = y;
 
-    const owner = resolveForceProcessOnLogicWorker(
-      typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : -1,
-      this.numberOfLogicWorkers,
-    );
     GameObject.writeForceProcessOnLogicWorker(entityIndex, EntityClass.entityType, owner);
 
     if (

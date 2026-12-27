@@ -187,7 +187,7 @@ test('FL4 19+13 pops 499999 and does not alias', () => {
   const n = 500000;
   const top = new Int32Array(new SharedArrayBuffer(8));
   const links = new Uint32Array(new SharedArrayBuffer(n * 4));
-  resetFl4(top, links, n, 1);
+  resetFl4(top, links, n);
   const first = popFl4(top, links);
   assert.equal(first, 499999);
   pushFl4(top, links, first);

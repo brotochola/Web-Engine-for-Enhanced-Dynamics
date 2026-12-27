@@ -61,6 +61,7 @@ import { QuerySystem } from '../core/querySystem.js';
 import { Query } from '../core/query.js';
 import { bindLivingRoom, loadLivingKernel } from '../core/liveListClient.js';
 import { liveOwnerView } from '../core/liveListLayout.js';
+import { bindEntityPool } from '../core/entityPool.js';
 import { bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
 import { Box2d } from '../core/box2d.js';
 import { Decal } from '../core/decal.js';
@@ -1024,10 +1025,7 @@ export class AbstractWorker {
         const EntityClass = self[registration.name];
         const freeListSAB = this.entityFreeLists[registration.name];
         const freeListTopSAB = this.entityFreeListTops[registration.name];
-        if (EntityClass && freeListSAB && freeListTopSAB) {
-          EntityClass.freeList = new (EntityIdArray())(freeListSAB);
-          EntityClass.freeListTop = new Int32Array(freeListTopSAB);
-        }
+        if (EntityClass && freeListSAB && freeListTopSAB) bindEntityPool(EntityClass, freeListSAB, freeListTopSAB);
       }
     }
 

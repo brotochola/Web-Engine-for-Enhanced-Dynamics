@@ -81,7 +81,7 @@ async function setup(classes, { staggered = true, workers = 1, worker = 0 } = {}
   lw._drainSpawnCommandRing = () => {};
   // Each slot's worker, and that they all live.
   GameObject._logicOwner = new Uint8Array(N);
-  classes.forEach((C, t) => fillLogicOwners(GameObject._logicOwner, t, t * PER_TYPE, PER_TYPE, workers, C.tickInterval));
+  classes.forEach((_, t) => fillLogicOwners(GameObject._logicOwner, t * PER_TYPE, PER_TYPE, workers));
   GameObject._liveOwner = workers > 1 ? GameObject._logicOwner.map((w) => w + 1) : null;
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;

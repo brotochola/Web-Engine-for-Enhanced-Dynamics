@@ -81,7 +81,7 @@ export async function runCase(name, { entities = 200000, frames = 200, rounds = 
   globalThis.self.Mover = Mover;
   // Whose each slot is, and with several workers who lives on which, as a scene binds them.
   GameObject._logicOwner = new Uint8Array(entities);
-  fillLogicOwners(GameObject._logicOwner, 0, 0, entities, c.workers, c.interval);
+  fillLogicOwners(GameObject._logicOwner, 0, entities, c.workers);
   GameObject._liveOwner = c.workers > 1 ? new Uint8Array(entities) : null;
   GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4));
   lw.registeredClasses = [{ name: 'Mover', poolSize: entities, startIndex: 0, endIndex: entities - 1, entityType: 0 }];

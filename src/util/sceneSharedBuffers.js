@@ -64,7 +64,7 @@ import {
   preRenderKeyedPack,
   textureSideMax, ySortEnabled,
 } from '../render/rendererBackend.js';
-import { resetFreeList, resetEntity } from './atomicFreeList.js';
+import { resetFreeList } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
 import { Grid } from '../core/grid.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
@@ -94,11 +94,11 @@ import { SharedResource } from '../core/sharedResource.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
 import { liveOwnerView } from '../core/liveListLayout.js';
+import { bindEntityPool, fillEntityPool, newEntityPoolBuffers } from '../core/entityPool.js';
 import { bindLivingLists, livingOf } from '../core/livingList.js';
 import {
   bindEntityIdWidth,
   entityIdBytes,
-  EntityIdArray,
   maxEntitiesForWidth,
   resolveEntityIdWidth,
   MAX_ENTITIES_U16,
@@ -298,9 +298,7 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   const logicWorkers = config.logic.numberOfLogicWorkers;
   if (logicWorkers > 1) {
     const owners = new Uint8Array(buffers.logicOwnerData);
-    for (const { class: { tickInterval }, entityType, startIndex, count } of scene.registeredClasses) {
-      fillLogicOwners(owners, entityType, startIndex, count, logicWorkers, tickInterval);
-    }
+    for (const { startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, startIndex, count, logicWorkers);
   }
   // Which of them runs each entity that lives (GameObject._liveOwner): one worker goes by Transform.active.
   // In the engine block, where the scan of the living reads it (liveListClient.js), when the scene has its collect's regions.
@@ -1339,34 +1337,19 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
     Sun.publish();
   }
 
-  const idBytes = entityIdBytes();
-  const IdArray = EntityIdArray();
   // Who is alive, as the page lists it (livingList.js).
   bindLivingLists(registeredClasses.map(({ entityType, startIndex, count }) => ({ entityType, startIndex, poolSize: count })));
   for (const { class: EntityClass, entityType } of registeredClasses) EntityClass._living = livingOf(entityType);
 
   buffers.entityFreeLists = {};
   buffers.entityFreeListTops = {};
-  const topBytes = idBytes === 4 ? 16 : 8;
-  for (const registration of registeredClasses) {
-    const typeName = registration.class.name;
-    const poolSize = registration.count;
-    if (poolSize === 0) continue;
-
-    // Links are LOCAL slot indices; pops translate to global via startIndex
-    const freeListBuffer = new SharedArrayBuffer(poolSize * idBytes);
-    const freeListTopBuffer = new SharedArrayBuffer(topBytes);
-    buffers.entityFreeLists[typeName] = freeListBuffer;
-    buffers.entityFreeListTops[typeName] = freeListTopBuffer;
-
-    const freeList = new IdArray(freeListBuffer);
-    const freeListTop = new Int32Array(freeListTopBuffer);
-
-    resetEntity(freeListTop, freeList, poolSize);
-
-    const EntityClass = registration.class;
-    EntityClass.freeList = freeList;
-    EntityClass.freeListTop = freeListTop;
+  for (const { class: EntityClass, count } of registeredClasses) {
+    if (count === 0) continue;
+    const { links, heads } = newEntityPoolBuffers(count, config.logic.numberOfLogicWorkers);
+    buffers.entityFreeLists[EntityClass.name] = links;
+    buffers.entityFreeListTops[EntityClass.name] = heads;
+    bindEntityPool(EntityClass, links, heads);
+    fillEntityPool(EntityClass);
   }
 }
 

@@ -18,7 +18,7 @@ import { isCli, mulberry32, parseArgs, warmNormalCompile, writeReport } from './
 import { logicWorkerClass } from './contactFlowHarness.mjs';
 import { quietly } from './workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
-import { bindLogicOwners, blockOwners } from '../helpers/logicOwners.mjs';
+import { bindLogicOwners, sceneOwners } from '../helpers/logicOwners.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { CollisionListener } from '../../src/components/collisionListener.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -86,7 +86,7 @@ async function logicWorkers(n, workers) {
     all.push(lw);
   }
   Transform.active.fill(1);
-  bindLogicOwners(blockOwners(n, workers));
+  bindLogicOwners(sceneOwners(new Uint8Array(n), workers));
   return all;
 }
 

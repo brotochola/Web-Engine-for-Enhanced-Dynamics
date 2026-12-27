@@ -3,7 +3,7 @@
  * E-726 kernel: several logic workers that tick at the same moment, each over a list of its own entities, by how a type's
  * ids are shared out among them. Two workers that write entities of one cache line pass it to and fro between their cores,
  * and one that reads every other block of a column has the processor fetch ahead lines that are the other's.
- *   shipped   src/util/logicOwner.js's
+ *   shipped   src/util/logicOwner.js: one stretch of ids a worker
  *   1, 16, 64 turns of that many ids (16: a line of floats)
  * The ticks, on columns as the engine lays them out:
  *   move      x and y, from vx and vy: 16 entities a line
@@ -108,7 +108,7 @@ const TICKS = { move: tickMove, mark: tickMark, person: tickPerson };
 /** The ids of worker `me` under a split, ascending. */
 function idsOf(split, n, workers, me) {
   const owners = new Uint8Array(n);
-  if (split === 'shipped') fillLogicOwners(owners, 0, 0, n, workers, interval);
+  if (split === 'shipped') fillLogicOwners(owners, 0, n, workers);
   else for (let i = 0; i < n; i++) owners[i] = Math.floor(i / Number(split)) % workers;
   const ids = [];
   for (let i = 0; i < n; i++) if (owners[i] === me) ids.push(i);

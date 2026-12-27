@@ -627,6 +627,8 @@ O(1) lock-free pool allocation via a Treiber stack with an ABA tag (`src/util/at
 
 A decoration or bullet pool past 65535 slots (up to 1048575) takes the FL4 stack instead, like entity pools at `entityIdWidth` 32: `Uint32Array` links (`poolSize * 4` bytes) and a 16-byte `Int32Array[4]` head, `[0]` = `(tag << 20) | (localIndex + 1)` with a 12-bit tag, `[2]` the free count. `SharedAtomicPool.initializeFreeList` binds the pool's stack once, from its maximum.
 
+An entity type's pool is shared out among the logic workers, a stretch of slots each (`src/core/entityPool.js`). With several, each stretch has a stack of its own on the same links: `freeListTop` holds a head a worker, a cache line (64 bytes) apart. Any thread takes from any and gives back to any; a spawn takes from the stretch with the fewest alive, or from its pin's.
+
 Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is bumped on every successful operation, which defeats ABA. The previous counter+array design raced (a pop's payload read vs. a concurrent push's payload write on the same slot), so indices could be handed out twice. Entity pool links store LOCAL slot indices; pops translate to global indices via the pool's `startIndex`.
 
 **Applied to:**

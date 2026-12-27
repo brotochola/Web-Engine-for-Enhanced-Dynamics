@@ -3,86 +3,47 @@
  * any thread can tell.
  *
  * A pinned entity's is the worker it is pinned to (its class's or its spawn's forceProcessOnLogicWorker, a worker index:
- * 0 is logic0, a real worker, so "not pinned" cannot be 0). The others' comes from their type and index: each type's ids
- * are dealt to the workers in turns (unpinnedLogicWorker).
+ * 0 is logic0, a real worker, so "not pinned" cannot be 0). The others' comes from their slot: each type's pool is shared
+ * out in as many stretches of slots as there are logic workers, one each, and a spawn takes a slot of the stretch with
+ * the fewest alive (src/core/entityPool.js), so the workers have as many of the type each.
+ *
+ * A stretch, and not turns of so many slots, for what the ticks read: a worker that goes over every other block of a
+ * column has the processor fetch ahead lines that are the other's, and the fewer ids of a block tick on a frame the more
+ * of the time that is. A dozen columns, 10 000 entities that tick every 4 frames: 12 to 14 ns each in stretches and 16 to
+ * 19 in turns of 16 or of 64 slots with 2 workers, 13 to 15 and 19 to 31 with 3 (tests/bench/ownerBlocksMicrobench.mjs).
  */
 
-/** Not pinned: the entity's type and index say its worker (unpinnedLogicWorker). */
+/** Not pinned: the entity's slot says its worker (unpinnedLogicWorker). */
 export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE = -1;
 
-/**
- * The ids a pool hands out go to the workers in turns, of more ids the more are alive already. Two costs pull apart:
- *   - a turn more on one worker is its entities' ticks more, and a type with few alive is often the one with long ticks: a
- *     hundred of 20 us, by blocks of 16, would leave one worker four more than the other, 80 us;
- *   - two workers that write entities of one cache line pass it to and fro. A line has 16 floats, and 64 of the marks that a
- *     move leaves (Transform._poseMoved). With many alive the ticks are short, and that is what costs: 100 000 that move,
- *     by blocks of 16 and of 64: 4.3 and 3.7 ns an entity with 2 workers, 6.2 and 5.1 with 3, 7.4 and 5.2 with 4
- *     (tests/bench/ownerBlocksMicrobench.mjs).
- * So one by one up to here, by 16 up to BY_64_FROM, and then by 64: a turn is never over a sixteenth of those alive.
- */
-const BY_16_FROM = 256;
-const BY_64_FROM = 4096;
-/** The turn of the first block of 64: one an id, and then one a block of 16, came before it. */
-const TURNS_BEFORE_64 = BY_16_FROM + ((BY_64_FROM - BY_16_FROM) >> 4);
-
-/**
- * The logic worker of an entity that is not pinned. Its type's ids are dealt in the order the pool hands them out, from
- * the last one down, counted from the end of the last one's line of 64, for a block to start where a cache line does.
- * Each type's turns begin at another worker, or one worker would have the first entity of every type.
- * @param {number} entityIndex
- * @param {number} entityType
- * @param {number} lastIndex its type's last id
- * @param {number} logicWorkerCount
- * @param {number} [tickInterval] its class's: those that tick on the same frame are dealt evenly too (turnsForPhases)
- * @returns {number}
- */
-export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWorkerCount, tickInterval = 1) {
-  const lineEnd = lastIndex | 63;
-  const before = lineEnd - entityIndex;
-  let blockIds = 1;
-  let block = before;
-  let turn = before;
-  if (before >= BY_64_FROM) {
-    blockIds = 64;
-    block = (before - BY_64_FROM) >> 6;
-    turn = TURNS_BEFORE_64 + block;
-  } else if (before >= BY_16_FROM) {
-    blockIds = 16;
-    block = (before - BY_16_FROM) >> 4;
-    turn = BY_16_FROM + block;
-  }
-  if (tickInterval > 1) turn += turnsForPhases(block, blockIds, tickInterval | 0, logicWorkerCount);
-  return (turn - (lineEnd - lastIndex) + entityType) % logicWorkerCount;
+/** The slots of a logic worker's stretch of a pool. The last worker's has those that are left. */
+export function stretchSlots(poolSize, logicWorkerCount) {
+  return Math.ceil(poolSize / logicWorkerCount);
 }
 
 /**
- * The turns to skip up to a block of a type that ticks every `interval` frames. Those that tick on the same frame are
- * `interval` ids apart (tickBucketPhase), so the blocks they are in repeat every `repeat`, and plain turns can give one
- * worker all of them: one by one to two workers, with an interval of 2, one ticks everything on a frame and the other on
- * the next. With these skipped, each repeat begins one worker later than the one before it.
+ * The logic worker of an entity that is not pinned.
+ * @param {number} slot of its type's pool, from 0
+ * @param {number} poolSize
+ * @param {number} logicWorkerCount
+ * @returns {number}
  */
-function turnsForPhases(block, blockIds, interval, logicWorkerCount) {
-  let a = interval;
-  let b = blockIds;
-  while (b !== 0) [a, b] = [b, a % b]; // a: the greatest common divisor
-  const repeat = interval / a;
-  const skip = (logicWorkerCount - ((repeat - 1) % logicWorkerCount)) % logicWorkerCount;
-  return Math.floor(block / repeat) * skip;
+export function unpinnedLogicWorker(slot, poolSize, logicWorkerCount) {
+  return Math.floor(slot / stretchSlots(poolSize, logicWorkerCount));
 }
 
 /**
  * Every entity of a type's pool given to its worker: no pool has a pinned entity before the first spawn.
  * @param {Uint8Array} owners a worker index an entity
- * @param {number} entityType
  * @param {number} startIndex
  * @param {number} poolSize
  * @param {number} logicWorkerCount
- * @param {number} [tickInterval] its class's
  */
-export function fillLogicOwners(owners, entityType, startIndex, poolSize, logicWorkerCount, tickInterval = 1) {
-  const last = startIndex + poolSize - 1;
-  for (let i = startIndex; i <= last; i++) {
-    owners[i] = unpinnedLogicWorker(i, entityType, last, logicWorkerCount, tickInterval);
+export function fillLogicOwners(owners, startIndex, poolSize, logicWorkerCount) {
+  const slots = stretchSlots(poolSize, logicWorkerCount);
+  const end = startIndex + poolSize;
+  for (let worker = 0, first = startIndex; first < end; worker++, first += slots) {
+    owners.fill(worker, first, Math.min(end, first + slots));
   }
 }
 
@@ -111,6 +72,20 @@ export function classLogicWorker(EntityClass, logicWorkerCount) {
     typeof pin === 'number' ? pin : FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
     logicWorkerCount,
   );
+}
+
+/**
+ * The logic worker a spawn pins its entity to, its config's forceProcessOnLogicWorker or else its class's, or −1.
+ * @param {Function} EntityClass
+ * @param {object} spawnConfig
+ * @param {number} logicWorkerCount
+ * @returns {number}
+ */
+export function spawnLogicWorker(EntityClass, spawnConfig, logicWorkerCount) {
+  const pin = spawnConfig?.forceProcessOnLogicWorker;
+  return typeof pin === 'number'
+    ? resolveForceProcessOnLogicWorker(pin, logicWorkerCount)
+    : classLogicWorker(EntityClass, logicWorkerCount);
 }
 
 /**

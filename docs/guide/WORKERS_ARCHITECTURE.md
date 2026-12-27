@@ -187,10 +187,10 @@ entity messages, screen enter and exit, spawn and despawn.
 **Entity partition:** one logic worker owns each entity and runs all its code from its spawn to its despawn: `tick`, the
 collision, hit, joint-break and impact callbacks, its messages, its screen and animation hooks. (`onSpawned` runs on the
 thread that spawns it and `onDespawned` on the one that despawns it.) An entity pinned with `forceProcessOnLogicWorker`
-(the class's or the spawn field) is that worker's. The others are dealt by their index in the order the pool hands them
-out (`src/util/logicOwner.js`), a type's first 256 one by one, up to 4 096 by blocks of 16 and the rest by blocks of 64:
-however many are alive each worker has about as many, and two workers seldom write one cache line. With a
-`tickInterval` each frame's entities are shared out evenly too.
+(the class's or the spawn field) is that worker's. The others' worker is the one their slot is of
+(`src/util/logicOwner.js`): each has a stretch of the type's pool, and a spawn takes a slot of the stretch with the fewest
+alive (`src/core/entityPool.js`). So the workers have as many of a type each, and of those that tick on one frame with a
+`tickInterval`, and each one's lie together in the columns.
 
 Each worker keeps a list of its own living entities of each type and makes it again at its frame's start when one of the
 type was born or died since. An entity born during a frame ticks from the next one.

@@ -68,7 +68,7 @@ test('entity and pool ids: the free lists\' heads, the spatial stamp, the pair k
     checkLayout(`${name} head`, 31, { index: [0, indexBits, slots], tag: [indexBits, 31 - indexBits, 2 ** (31 - indexBits) - 1] });
     const top = new Int32Array(new SharedArrayBuffer(16));
     const links = new Links(new SharedArrayBuffer(slots * Links.BYTES_PER_ELEMENT));
-    reset(top, links, slots, 1);
+    reset(top, links, slots);
     for (const tag of [0, 1, 2 ** (30 - indexBits) - 1, -(2 ** (30 - indexBits)), -1]) {
       top[0] = (tag * 2 ** indexBits) | slots;
       assert.equal(pop(top, links), slots - 1, `${name}, tag ${tag}`);

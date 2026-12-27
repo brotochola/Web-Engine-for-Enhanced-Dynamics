@@ -25,11 +25,11 @@ import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { addFrame } from '../util/frameTotals.js';
-import { popEntity } from '../util/atomicFreeList.js';
+import { takeSlot } from '../core/entityPool.js';
 import { reportPoolExhausted } from '../util/poolExhaustion.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { isSpawnCommandRingBound, tryPushDespawn, tryPushSpawn } from '../util/spawnCommandRing.js';
-import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
+import { spawnLogicWorker } from '../util/logicOwner.js';
 
 class CustomWorkerHost extends AbstractWorker {
   constructor(selfRef) {
@@ -228,7 +228,8 @@ class CustomWorkerHost extends AbstractWorker {
       }
       return -1;
     }
-    const index = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+    const owner = spawnLogicWorker(EntityClass, spawnConfig, this.totalLogicWorkers);
+    const index = takeSlot(EntityClass, owner);
     if (index < 0) {
       reportPoolExhausted(EntityClass);
       return -1;
@@ -242,14 +243,6 @@ class CustomWorkerHost extends AbstractWorker {
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;
     Transform.y[index] = y;
-    const owner = resolveForceProcessOnLogicWorker(
-      typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : -1,
-      this.totalLogicWorkers,
-    );
     GameObject.writeForceProcessOnLogicWorker(index, EntityClass.entityType, owner);
     if (
       owner <= 0 &&

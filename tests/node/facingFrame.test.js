@@ -73,7 +73,7 @@ function buildScene(workers) {
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.entityTypeHasForcedLogicWorker = null;
   GameObject._logicOwner = new Uint8Array(ENTITIES);
-  CLASSES.forEach(({ tickInterval }, type) => fillLogicOwners(GameObject._logicOwner, 0, type * POOL, POOL, workers, tickInterval ?? 1));
+  CLASSES.forEach((_, type) => fillLogicOwners(GameObject._logicOwner, type * POOL, POOL, workers));
   for (let i = 0; i < ENTITIES; i++) {
     Transform.entityType[i] = Math.floor(i / POOL);
     RigidBody.active[i] = 1;

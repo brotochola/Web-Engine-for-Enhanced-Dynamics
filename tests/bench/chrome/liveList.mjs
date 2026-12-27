@@ -5,7 +5,8 @@
 //   solid      the upper half of the pool alive but for `holes` slots, as a pool leaves it that hands them out from the last
 //   scattered  half of the slots alive, any of them: a pool that was full once and has churned since
 //   full       all alive
-// With several workers the bytes are the owners', by blocks of 64 (src/util/logicOwner.js), and the list is worker 0's.
+// With several workers the bytes are the owners', here in turns of 64 slots, and the list is worker 0's: the scan looks at
+// every byte, whoever's it is.
 //   node tests/bench/chromeKernel.mjs --module /tests/bench/chrome/liveList.mjs [--args '{"pool":100000,"workers":2}'] [--root <tree>]
 import { fillOffsets, lineUp, offsetsByte } from '../../../src/core/liveListLayout.js';
 import { listLive, wordsOf } from '../../../src/util/liveList.js';

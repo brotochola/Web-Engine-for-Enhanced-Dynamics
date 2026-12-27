@@ -68,7 +68,7 @@ async function setup({ kind, body, interval, pool, offset, workers, worker }) {
   const Type = typeOf({ kind, body, interval });
   globalThis.self[Type.name] = Type;
   GameObject._logicOwner = new Uint8Array(total);
-  fillLogicOwners(GameObject._logicOwner, 0, offset, pool, workers, interval);
+  fillLogicOwners(GameObject._logicOwner, offset, pool, workers);
   GameObject._liveOwner = workers > 1 ? new Uint8Array(total) : null;
   lw.registeredClasses = [{ name: Type.name, poolSize: pool, startIndex: offset, endIndex: total - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
