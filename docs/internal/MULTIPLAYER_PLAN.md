@@ -62,36 +62,100 @@ host's is made of, both say which class differs.
 **Drawing.** The client draws the host as it was about 100 ms ago. A correction is then known before its moment comes, and
 the unit goes from the old path to the new one over that time instead of jumping.
 
-## The API
+## The API: `Network`
+
+Agreed with the owner on 27 December 2026. One static class for all of it, read from any thread as `Camera` and `Mouse` are. It
+takes the place of `game.network`, `scene.network`, `scene.command` and `onCommand`, which stage 1 made and only this branch has.
+What goes in it is connecting, players and messages, and nothing else.
+
+| | |
+|---|---|
+| `await Network.host()` | makes a room; its code, `'K7F2-Q9MX'` |
+| `await Network.join(code)`, `Network.leave()` | |
+| `Network.isHost` | whether this page runs the game |
+| `Network.me` | this page's player |
+| `Network.players` | everyone in the room, oneself too, to go through |
+| `Network.getPlayer(id)` | one of them |
+| `Network.send(name, data)` | from a player to the host |
+| `Network.broadcast(name, data)` | from the host to everyone, itself too |
+| `Network.on(name, (data, player) => {})` | what to do when one comes; gives back what stops it |
+| `player.id` | 0 the host's; the same until it leaves, and nobody else's after |
+| `player.keyboard`, `player.mouse`, `player.gamepad` | its controls, used as `Keyboard`, `Mouse` and `Gamepad` |
+| `player.send(name, data)` | from the host to that one alone: its hand of cards, its gold |
+
+`Network.on` hears four names of the engine's own: `'join'` and `'leave'` (with the player), `'state'` and `'error'`.
+`static networkSync` stays on the entity's class, and the rooms' signaling and scenes in `GameEngine`'s `network`.
 
 ```js
-const game = new GameEngine({
-  network: { signaling: 'firebase', firebase: { /* web config */ }, scenes: [BattleScene] },
-});
-const code = await game.network.host(); // 'K7F2-Q9MX'
-await game.network.join(code);          // the other PC
-await game.loadScene(BattleScene);      // the host's; the client's loads by itself
-
-class Soldier extends GameObject {
-  // The other player sees this class. Where it is and which way it turns go by themselves; here, its own data.
-  static networkSync = { SoldierComponent: ['hp', 'state'] }; // or true
-  tick() {}       // on the host
-  clientTick() {} // optional, on the client: effects, animation
+// Which player drives each sheep: this game's own component.
+class Control extends Component {
+  static ARRAY_SCHEMA = { player: Uint8Array };
 }
 
-class BattleScene extends Scene {
-  create() { if (this.network.isHost) { /* make the armies */ } }
-  onCommand(player, order) {} // on the host; the engine says who `player` is
+class Sheep extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer, Control];
+  static networkSync = true; // where it is and which way it turns; or { Control: ['player'] } for fields of its own too
+
+  onSpawned({ player }) {
+    this.control.player = player;
+    if (player === Network.me.id) Camera.followEntity(this.index);
+  }
+
+  tick() { // on the host
+    const { keyboard } = Network.getPlayer(this.control.player);
+    if (keyboard.d) this.addAcceleration(500, 0);
+  }
+
+  clientTick() {} // optional, on a client: effects, animation
 }
-scene.command({ type: 'move', units, x, y }); // the same call on both
+
+class Field extends Scene {
+  create() {
+    this.sheep = new Map();
+    Network.on('join', (player) => this.sheep.set(player.id, Sheep.spawn({ x: 200, y: 300, player: player.id })));
+    Network.on('leave', (player) => this.sheep.get(player.id).despawn());
+  }
+}
 ```
 
+- **The host is one of the players**, so a thing is written once: `for (const p of Network.players) if (p.keyboard.w) this.jump()`.
+  A page on its own has one player in the list, and the same code is a game for one.
+- **An entity has no owner.** Which player drives it, if any, is the game's to say in a component of its own; in most scenes
+  (`ballsScene`, `burningBoxesScene`) either of them may touch anything.
+- **`'join'` comes for everyone**, the host itself and those already there too, **and on the host alone**; so does `'leave'`. The host
+  makes the sheep and the engine makes it on the other pages.
+- **What `spawn` is given goes with the entity**, so `onSpawned` reads the same on every page. One who comes late gets those alive.
+- **`Keyboard` and `Mouse` are always this computer's.** `player.keyboard` on the host is that player's, the mouse in the world's
+  coordinates; on a client only its own is filled. Changes go in their order, and each is there for one frame at least: a short
+  press is not lost. What is typed into a text field does not go.
+- **A held thing is a control; a thing done once is a message.** A `send` is obeyed once, by the scene's `on`, however many
+  entities there are. `send` and `broadcast` work on any thread, `on` in the scene; in a worker it is an error that says so.
+- Messages are reliable and in their order. What a player says is whatever its page says: check it.
+- Reading a control is reading shared memory, as `Mouse` does; the players and what they hold are the same objects every frame.
+  Messages are JSON, for tens a second and not for thousands.
 - `scenes` is a closed list: a host cannot make a client load anything else.
-- A class with no `networkSync` does not travel: each page makes its own (scenery, the mark of a click).
-- A component or a field that does not exist is an error at load, with the name it may have meant.
-- Making a synced entity on the client is an error that says what to do (stage 2; until then `create()` makes the same ones on
-  both pages, whose rng has the same seed).
-- `command` is there since stage 1, for the demos. On a page alone it goes to its own `onCommand`, as player 0's.
+- A class with no `networkSync` does not travel: each page makes its own (scenery, the mark of a click). A component or a field
+  that does not exist is an error at load, with the name it may have meant.
+- Making a synced entity on a client is an error that says what to do (stage 2; until then `create()` makes the same ones on both
+  pages, whose rng has the same seed).
+- Inside, the connection stays on the page, the sending on the misc worker and the packing in C. Today's `Network` in
+  `src/core/network/network.js` is the connection and takes another name.
+
+### Tried on paper: Red Harvest for two
+
+It has no control to send: selecting, the camera and the keys are each page's own. It is all messages.
+
+- Each side is a `Commander`, and the machine (`rival.js`) plays by the same calls as the player. So a second player is a red
+  commander whose calls come from `Network.on`, and `rival.asleep`, which is there already, puts the machine to sleep; if that
+  player leaves, it wakes up.
+- `controls.js` calls `command(units, order, x, y, aim)` in nine places: each is a `Network.send`, and the host drops the units that
+  are not that player's. An index names the same unit on both pages.
+- What the bar shows (the queue, the building under way, the powers) is in the `Commander`'s plain fields, on the host's page
+  alone, and `War.stock` has both sides' goods: the host tells each one its own with `player.send`.
+- `Fog.mine` is `Network.me.id` on each page, and never travels.
+- **The work is in the effects.** Shots, blood, smoke and sounds are made in the units' `tick`, which a client does not run. Not a
+  `broadcast` each: `networkSync = { Unit: ['health', 'order', 'target'] }`, and `clientTick` makes them from that. `broadcast` for what is
+  rare and large: an air strike, a building that falls.
 
 ## SharedResources (stage 2)
 
@@ -123,37 +187,22 @@ tick() {
 - `tolerance` as for units: a soil that moves a hair in every frame would go whole in every send (`Soil.ground` is 8.4 MB).
 - `width`: a grid's pieces are squares of it. `changed` works in any scene: the engine compares the grid with the last frame's,
   and a game marks nothing (`WorldGrid.dirtyRect` goes).
-- One way. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `command`.
+- One way. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `Network.send`.
 - A scene played over the network with a SharedResource and no `networkSync` in it says so once.
 
 ## A player's own character (stage 3)
 
-`Keyboard` and `Mouse` are always this computer's; in a `tick`, the host's, where most demos with a character read them. So an
-entity has an **owner**, as in Unity (`IsOwner`) and Godot (its authority), said when it is made; and `this.input` in its hooks
-is its owner's keyboard and mouse. The client's go to the host by themselves as they change, the mouse in the world's
-coordinates. With no owner said it is this page's player: the same code for one and for two. `command` is for orders.
+A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So
+`static networkPredict` on its class: the ones this page's player drives move here at once.
 
-A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So:
-
-```js
-class Ship extends GameObject {
-  static networkSync = true;
-  static networkPredict = true; // the ones this page's player owns move here at once
-  tick() {
-    if (this.input.w) this.addAcceleration(0, -THRUST);
-    this.rotation = Math.atan2(this.input.mouse.y - this.y, this.input.mouse.x - this.x);
-  }
-}
-Ship.spawn({ x, y, owner: 0 }); // the host's
-Ship.spawn({ x, y, owner: 1 }); // the other's
-```
-
-- The client runs that one's `tick` with its own input at once; the rest is drawn 100 ms behind, as ever.
-- Each input has a number, and the client keeps where it was after each. The host says "after your 57 it was there"; the client
-  compares that with its own 57, not with now, and takes the difference off over a few frames, or at once past `snapDistance`.
-  Nothing is run again, so any `tick` will do, and a body's.
+- The client runs that one's `tick` with its own controls at once; the rest is drawn 100 ms behind, as ever.
+- Each change of the controls has a number, and the client keeps where it was after each. The host says "after your 57 it was
+  there"; the client compares that with its own 57, not with now, and takes the difference off over a few frames, or at once past
+  `snapDistance`. Nothing is run again, so any `tick` will do, and a body's.
 - First those with no body. One with a body needs Box2D on the client's page: that one, the still bodies, and the others as
   kinematic bodies that go where the host has them.
+- *Not agreed yet:* how the engine knows which one is whose, with no owner. A proposal, in `networkSync`'s own words, the field
+  that says it: `static networkPredict = { Control: 'player' }`.
 
 ## Measured before writing it (27 December 2026, a cloud machine with 2 cores and no GPU)
 
@@ -221,25 +270,26 @@ Each one ends with its test.
   fine. The state channel on the misc worker. *Ends:* two PCs connected through Firebase.
 - **1. Movement.** `wasm/netState.c`; the client with no physics; the cap on a send. *Ends:* 4 000 moving units on two pages,
   the error inside the tolerance, the traffic measured.
-- **2. Life.** Spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
+- **2. `Network`, and life.** The class above, with the two demos and `burningBoxesScene` moved to it. Then spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
   lost packets, both pages end with the same units and the same fields. In-play spawns need a path of their own:
   `_restoreSpawn` clears the saveable classes first, and `GameObject._takeFreeIndices` walks the whole pool.
-- **3. Characters.** `owner`, `this.input`, `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
+- **3. One's own character.** `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
   frame, and with nothing in its way it is never corrected by more than the tolerance.
-- **4. `demos/battleScene/`.** Select, move, attack, win, in the room of `demos/network/`.
+- **4. Several clients.** The API is a list from stage 2; the connection takes one until here. The host keeps what it sent (49 bytes
+  a unit) and packs once for each. *Ends:* the sheep of four pages that come and go.
+- **5. `demos/battleScene/`.** Select, move, attack, win, in the room of `demos/network/`.
   Its soldiers have no body, as Red Harvest's, so that game can go over the network later. *Ends:* a whole game between two
   PCs.
-- **5. Less still.** The client says what its camera sees: a fine tolerance on the screen and a coarse one off it. A panel in
-  the debug UI. *Ends:* less traffic than stage 4 in the same battle, with nothing to see.
-- **6. The rest.** The host changes tabs (the browser stops its workers): both pause and are told. A drop and a
+- **6. Less still.** The client says what its camera sees: a fine tolerance on the screen and a coarse one off it. A panel in
+  the debug UI. *Ends:* less traffic than stage 5 in the same battle, with nothing to see.
+- **7. The rest.** The host changes tabs (the browser stops its workers): both pause and are told. A drop and a
   reconnection, TURN, the Firebase rules, `docs/guide/MULTIPLAYER.md`.
 
-Left out for now: more than two players, fog of war against a client that
-cheats, a host that changes, a server.
+Left out for now: fog of war against a client that cheats, a host that changes, a server.
 
 ## Record
 
 | Stage | Date | What |
 |---|---|---|
 | 0 | 27 Dec 2026 | The connection, tested with the pages of one machine. Not yet two PCs through Firebase. |
-| 1 | 27 Dec 2026 | Movement, and `command` for the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
+| 1 | 27 Dec 2026 | Movement, and `command` (stage 2's `Network.send` takes its place) for the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
