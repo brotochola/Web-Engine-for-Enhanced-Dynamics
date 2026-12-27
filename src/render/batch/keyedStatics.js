@@ -429,6 +429,14 @@ export class KeyedStatics {
     // E-549: nothing reads the copy in an atlas without a texture that casts columns.
     const count = this.columnTexCount;
     if (count === 0) return;
+    // Before the atlas's table: every update.
+    const all = count < 0 || this._columnSlot.length < ((this.mirror.length / 3) | 0);
+    if (n > 0) this._mirrorRows(n, all);
+    if (nt > 0) this._mirrorTextures(nt, all);
+  }
+
+  /** The rows' updates of _mirrorUpdates. Its loop alone, as the textures': V8 left the code of one at the other (N-738). */
+  _mirrorRows(n, all) {
     const M = this.mirror;
     const U = this._updates;
     const UF = this._updatesF;
@@ -436,8 +444,6 @@ export class KeyedStatics {
     const C = this._columnTex;
     const ids = C.length;
     const S = this._columnSlot;
-    // Before the atlas's table: every update.
-    const all = count < 0 || S.length < max;
     for (let k = 0; k < n; k++) {
       const at = k * GPU_KEYED_ROW_WORDS;
       const s = U[at + GPU_KEYED_KEY_WORD];
@@ -463,8 +469,17 @@ export class KeyedStatics {
       M[s * 3 + 1] = UF[at];
       M[s * 3 + 2] = UF[at + 1];
     }
+  }
+
+  /** The texture updates of _mirrorUpdates. */
+  _mirrorTextures(nt, all) {
+    const M = this.mirror;
     const T = this._texUpdates;
     const TF = this._texUpdatesF;
+    const max = (M.length / 3) | 0;
+    const C = this._columnTex;
+    const ids = C.length;
+    const S = this._columnSlot;
     for (let k = 0; k < nt; k++) {
       const s = T[k * GPU_KEYED_TEX_WORDS];
       if (s >= max) continue;
