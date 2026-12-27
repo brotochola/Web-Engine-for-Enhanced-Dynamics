@@ -63,6 +63,9 @@ try {
     step();
   }), SECONDS * 1000);
   await sleep(1500);
+  // A shove of the host's own (?push=) that has just happened is still on its way here: it is waited for.
+  const shovedNow = () => host.evaluate(() => net.scene().trail().slice(-60).some((row, k, last) => k > 0 && Math.abs(row[2] - last[k - 1][2]) > 30));
+  while (await shovedNow()) await sleep(200);
   const rows = [await host.evaluate((f) => net.scene().trail(f), from[0]), await client.evaluate((f) => net.scene().trail(f), from[1])];
   const stats = await client.evaluate(() => net.Network.getStats());
 
