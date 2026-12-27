@@ -295,21 +295,20 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
   const double ey = __builtin_floor(yTo * inv);
   const int32_t stepX = r->dx >= 0 ? 1 : -1;
   const int32_t stepY = r->dy >= 0 ? 1 : -1;
-  double tMaxX, tMaxY;
-  if (r->dx != 0) {
-    const double nb = (stepX > 0 ? fx + 1 : fx) * cell;
-    tMaxX = __builtin_fabs((nb - r->x) / r->dx);
-  } else {
-    tMaxX = INF;
+  double tMaxX = INF, tMaxY = INF, tDeltaX = INF, tDeltaY = INF;
+  /* A step that stays in one cell looks for no border: no divisions. */
+  if (fx != ex || fy != ey) {
+    if (r->dx != 0) {
+      const double nb = (stepX > 0 ? fx + 1 : fx) * cell;
+      tMaxX = __builtin_fabs((nb - r->x) / r->dx);
+      tDeltaX = cell / __builtin_fabs(r->dx);
+    }
+    if (r->dy != 0) {
+      const double nb = (stepY > 0 ? fy + 1 : fy) * cell;
+      tMaxY = __builtin_fabs((nb - r->y) / r->dy);
+      tDeltaY = cell / __builtin_fabs(r->dy);
+    }
   }
-  if (r->dy != 0) {
-    const double nb = (stepY > 0 ? fy + 1 : fy) * cell;
-    tMaxY = __builtin_fabs((nb - r->y) / r->dy);
-  } else {
-    tMaxY = INF;
-  }
-  const double tDeltaX = r->dx != 0 ? cell / __builtin_fabs(r->dx) : INF;
-  const double tDeltaY = r->dy != 0 ? cell / __builtin_fabs(r->dy) : INF;
   /* The cell coordinates as doubles, as the JS keeps them (they can sit outside the grid, or past 2^31). */
   double cx = fx;
   double cy = fy;
