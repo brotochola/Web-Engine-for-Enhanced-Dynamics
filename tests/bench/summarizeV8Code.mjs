@@ -14,8 +14,11 @@
  *            at run time (a frame, and doubles boxed across it: E-59, E-85), with the callee's bytecode length against
  *            the limits (TurboFan 460 bytes a callee and 920 a function, small functions of 30 bytes free; Maglev
  *            100) and the budget the caller had spent
- *   stuck    functions with self time that no optimized code inlined and that never reached TurboFan
- *   reopt    functions TurboFan compiled more than once (each recompile follows a deopt)
+ *   stuck    functions with self time that no optimized code inlined and that never reached TurboFan; and those with a
+ *            loop that ran `inside` the Maglev code of a caller that never did either: an inlined loop's turns do not
+ *            count for its caller's tier, so there it goes slower for the caller's first 16 000 calls (N-735)
+ *   reopt    functions TurboFan compiled whole more than once: V8 threw the code before away, after a deopt. Code made for
+ *            a hot loop while it ran (on stack replacement) does not count: V8 makes it beside the function's own
  *   allocs   bytecodes in hot functions that allocate or go generic (closures, literals, contexts, spreads,
  *            iterators, for-in, arguments objects), by source line; escape analysis removes some, the heap pass
  *            (heapSampleWorkers.mjs) says which are real
@@ -27,7 +30,7 @@
  *   node tests/bench/summarizeV8Code.mjs <v8-log-dir> [--cpu cpu-summary.json] [--output code.json]
  *        [--min-pct 1] [--top 25] [--dump <dir>] [--dump-filter name,name] [--game]
  *
- * --game counts the game's code (demos/) with the engine's (E-292: a scene's per-entity loops are often the game's).
+ * --game counts the scene's code (demos/, tests/) with the engine's (E-292: its per-entity loops are often the scene's).
  *
  * --dump writes one readable file per worker and function (the bytecode with its source lines between the
  * instructions, its tiers and its inlined and not inlined calls), for the hot functions or the named ones.
@@ -37,7 +40,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 import { normalizeUrl } from './cpuTraceLib.mjs';
-import { workerKind } from './workerKinds.mjs';
+import { kindOfUrls } from './workerKinds.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 
 /** V8 16's defaults (d8 --help): what a callee may weigh to be inlined. */
@@ -278,17 +281,10 @@ export async function readIsolateLog(file) {
   return iso;
 }
 
-/** The worker an isolate is, from the scripts it loaded. */
+/** The worker an isolate is, from the scripts it loaded: a worker's entry file, or else the page's thread. */
 export function isolateKind(iso) {
   const urls = [...iso.scripts.values()].map((s) => s.url);
-  for (const u of urls) {
-    // particleWorker.js: the misc worker in a log of a revision before its rename (workerKinds.mjs).
-    const w = /\/workers\/(logic|spatial|preRender|pixi|misc|particle)Worker\.js$/.exec(u);
-    if (w) return workerKind(w[1]);
-  }
-  if (urls.some((u) => /\/box2d\/(physicsWorker|physicsHost|weedjsPost|box2dWasm)\.js$/.test(u))) return 'physics';
-  if (urls.some((u) => u.startsWith('/src/'))) return 'main';
-  return null;
+  return kindOfUrls(urls) ?? (urls.some((u) => u.startsWith('/src/')) ? 'main' : null);
 }
 
 function prepare(iso) {
@@ -426,12 +422,21 @@ export function summarizeKind(kind, isolates, cpu, { minPct = 1, game = false } 
   const selfOf = (fn) => self.get(fn.key) || loose.get(looseKey(fn.key)) || null;
   const byKey = new Map();
   const inlinedSomewhere = new Set();
+  const inTurbofan = new Set();
+  /** Function → the callers that have it inside their Maglev code, and no better code of their own. */
+  const inMaglev = new Map();
   for (const iso of isolates) {
     for (const fn of iso.fns.values()) {
       // Inlined anywhere counts, game code's callers too (Predator's FSMs inline getNeighbor and setAnimationSpeed).
-      for (const c of fn.codes) for (const f of c.inlined?.fns || []) inlinedSomewhere.add(f.key);
-      // The engine's code; with --game the game's too (demos/: E-292, whose FSM loops are the scene's).
-      if (!fn.bc || !(fn.url.startsWith('/src/') || (game && fn.url.startsWith('/demos/')))) continue;
+      for (const c of fn.codes) {
+        for (const f of c.inlined?.fns || []) {
+          inlinedSomewhere.add(f.key);
+          if (c.tier === 'turbofan') inTurbofan.add(f.key);
+          else if (fn.top === 'maglev') inMaglev.set(f.key, (inMaglev.get(f.key) ?? new Set()).add(fn.key));
+        }
+      }
+      // The engine's code; with --game the scene's too (E-292, whose FSM loops are the scene's).
+      if (!fn.bc || !(fn.url.startsWith('/src/') || (game && /^\/(demos|tests)\//.test(fn.url)))) continue;
       const prev = byKey.get(fn.key);
       if (!prev || TIER_RANK[fn.top] > TIER_RANK[prev.fn.top]) byKey.set(fn.key, { fn, iso });
     }
@@ -468,16 +473,18 @@ export function summarizeKind(kind, isolates, cpu, { minPct = 1, game = false } 
       const calleeSelf = n.calleeKeys.map((k) => self.get(k) || loose.get(looseKey(k))).filter(Boolean);
       calls.push({ ...n, callerMs: s?.ms ?? 0, calleeMs: calleeSelf.reduce((t, v) => t + v.ms, 0) });
     }
-    if (fn.top !== 'turbofan' && !inlinedSomewhere.has(fn.key)) {
-      stuck.push({ key: fn.key, top: fn.top, bytecode: fn.bytecodeLen, maglevCompiles: fn.codes.filter((c) => c.tier === 'maglev').length, selfMs: s?.ms ?? null });
+    const inside = inTurbofan.has(fn.key) || !fn.bc.ops.some((op) => op.op === 'JumpLoop') ? [] : [...(inMaglev.get(fn.key) ?? [])];
+    if (inside.length > 0 || (fn.top !== 'turbofan' && !inlinedSomewhere.has(fn.key))) {
+      stuck.push({ key: fn.key, top: fn.top, bytecode: fn.bytecodeLen, maglevCompiles: fn.codes.filter((c) => c.tier === 'maglev').length, selfMs: s?.ms ?? null, inside });
     }
     const a = allocSites(fn);
     if (a.length) allocs.push({ key: fn.key, selfMs: s?.ms ?? null, sites: a });
   }
   const reopt = [];
   for (const { fn } of byKey.values()) {
-    if (fn.turbofanCompiles.length < 2) continue;
-    reopt.push({ key: fn.key, compiles: fn.turbofanCompiles.length, atS: fn.turbofanCompiles.map((c) => +(c.time / 1e6).toFixed(2)), selfMs: selfOf(fn)?.ms ?? null });
+    const whole = fn.turbofanCompiles.filter((c) => !c.osr);
+    if (whole.length < 2) continue;
+    reopt.push({ key: fn.key, compiles: whole.length, atS: whole.map((c) => +(c.time / 1e6).toFixed(2)), selfMs: selfOf(fn)?.ms ?? null });
   }
   reopt.sort((a, b) => b.compiles - a.compiles);
   const seen = new Set();
@@ -543,8 +550,12 @@ export function renderMarkdown(kinds, { top = 25 } = {}) {
     for (const c of real.slice(0, top)) out.push(fmtCall(c));
     out.push('');
     if (k.stuck.length) {
-      out.push('Hot, never in TurboFan, inlined nowhere:');
-      for (const s of k.stuck.slice(0, top)) out.push(`- \`${s.key.replace(/ \/src\//, ' ')}\` top ${s.top}, ${s.bytecode} B, ${s.maglevCompiles} Maglev compiles${s.selfMs != null ? `, ${s.selfMs.toFixed(1)} ms` : ''}`);
+      out.push('Hot, and never in TurboFan (or a loop inside the Maglev code of a caller that never was):');
+      for (const s of k.stuck.slice(0, top)) {
+        const ms = s.selfMs != null ? `, ${s.selfMs.toFixed(1)} ms` : '';
+        const where = s.inside.length > 0 ? `inside ${s.inside.map((f) => `\`${f.replace(/ \/src\//, ' ')}\``).join(', ')}` : `top ${s.top}, ${s.maglevCompiles} Maglev compiles`;
+        out.push(`- \`${s.key.replace(/ \/src\//, ' ')}\` ${where}, ${s.bytecode} B${ms}`);
+      }
       out.push('');
     }
     if (k.reopt.length) {
