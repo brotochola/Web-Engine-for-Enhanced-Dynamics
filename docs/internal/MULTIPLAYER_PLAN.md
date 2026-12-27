@@ -258,6 +258,21 @@ A client would see its own character answer after the round trip and the 100 ms:
   off the screen is told past `offScreenTolerance` (8 px), its turns not at all, and a `smooth` field when it is looked at.
 - When not everything fits, what is on the screen goes first: a unit off it waits as one four times nearer to its place.
 
+## Hidden pages, cuts, and somewhere to meet (stage 7)
+
+- **The host's page may be hidden: its game goes on.** A hidden page has no animation frames and one timer a second, but its workers
+  have theirs, and their messages arrive. So the workers that play take their frames from a timer (`AbstractWorker.setUnseen`), and
+  the page's loop from the misc worker's frames (`Scene._playUnseen`). With nobody else in the game it rests, as before.
+- **A client's page hidden** says so: nothing is sent to it, its controls hold nothing down, and when it is back it is told all that
+  is not as it has it: the host knows what that is, so nothing else is needed.
+- **Silence.** The host sends ten times a second, if only its clock. A second and a half without a packet, and the client's state is
+  `'waiting'`; without an answer, and the host lets go of that player's keys (`isAway`).
+- **A cut** is not the end: the connection is kept for 30 s, and every 3 s the host asks for an ICE restart through the store, which
+  finds a way from another network too. The channels live through it, with what was said meanwhile.
+- **The store holds nothing after a room:** the host's page removes all of it as it goes, or the store when it is cut off. The rules
+  for a Firebase database (`demos/network/firebase.rules.json`) let a page read and write one room, by its 32 digits, with the
+  shapes the engine writes; nobody can list the rooms.
+
 ## Measured before writing it (27 December 2026, a cloud machine with 2 cores and no GPU)
 
 - **The channel moves to a worker**, on the side that makes it and on the side that receives it, in Chrome 159. It must be
@@ -356,3 +371,4 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 2, late | 27 Dec 2026 | One who comes in the middle is told who went and who came since `create()`, not the whole blocks they are in, and `Network.isJoining` until it has it. |
 | 5 | 27 Dec 2026 | `demos/battleScene/`: two sides, or up to four players in two; a headquarters each that trains; the machine plays the side nobody has. Of a soldier go its place and three fields (health, what it does, at whom), and each page makes its walk, its shots and its fall from them (`clientTickAll`, `onDespawned`). Played whole between two pages, with another battle after it and a third player in the middle. 600 soldiers that fight, 0.08 Mbit/s; 12 600, 0.2 to 0.4. Not yet two PCs. |
 | 6 | 27 Dec 2026 | What the camera sees, and the debug UI's **Network** tab: the room, what goes to each player and what it is made of, which fields cost most, a client's corrections. `netTwoPages.mjs`, a battle, the camera on part of it: 20 000 units with room to spare, 2.8 Mbit/s before and 1.5 now. A link of 3 Mbit/s with 0.5 % lost, the error of what is on the screen: 40 000 units, 1.5 px before and 0.8 now; 100 000, 0.95 px on the screen, where the rest is 31 px off. The kernel, 100 000 units: 1.09 to 1.25 ms a send, as before. |
+| 7 | 27 Dec 2026 | `netHidden.mjs`, two tabs of one window: the host's hidden page goes at 60 frames a second, its client's keys work there; the client's page hidden, its key is let go of, and it finds what moved when it is back; a host that pauses is waited for. `netCut.mjs`: 8 s with nothing through, back 2 s after; the way it went gone for good, back over another in 9 s, with what was said meanwhile heard once; 30 s, and the player has left, and joins again. Through a TURN server alone (node-turn on the same machine). The database's rules tried against all that a room writes with an evaluator (targaryen), not yet in a Firebase project. `docs/guide/MULTIPLAYER.md`, its first example run as it is written. |

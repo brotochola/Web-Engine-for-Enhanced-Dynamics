@@ -5,7 +5,7 @@ import { Gamepad } from '../../src/core/gamepad.js';
 import { Keyboard } from '../../src/core/keyboard.js';
 import { Mouse } from '../../src/core/mouse.js';
 import { ControlsSender, ControlsTaker, ControlsUsed, ControlsWatcher, controlsUsedAt, heardPacket } from '../../src/core/network/netControls.js';
-import { CONTROLS, NetworkPlayer, SEAT, SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
+import { AWAY, CONTROLS, NetworkPlayer, SEAT, SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
 import { STATE_PACKET } from '../../src/core/network/statePacket.js';
 
 // The players: what the host reads of a client's keyboard, mouse and gamepads, through the tables, the packets and a wire that
@@ -312,4 +312,38 @@ test('a scene with prediction: a key is down here for as long as there, however 
   const wrong = held.slice(20).filter((n) => n !== 12).length;
   assert.ok(held.length > 140);
   assert.ok(wrong <= held.length * 0.04, `${wrong} of ${held.length} were not 12 frames`);
+});
+
+test('who is away holds nothing down, and has where its mouse was and what it had pressed', () => {
+  const input = pageInput();
+  const host = hostSide();
+  const client = clientSide(input);
+  const { player, seats } = host;
+  assert.equal(player.keyboard.w || player.mouse.isButton0Down || player.gamepad.isADown, false);
+  client.hear(host);
+  input.press('w');
+  input.click();
+  input.move(40, 50);
+  input.stick(0, 1);
+  input.button(Gamepad.A, true);
+  client.frame();
+  host.take(client.wire[0]);
+  player._beginFrame(false, 0);
+  assert.deepEqual([player.keyboard.w, player.mouse.isButton0Down, player.gamepad.leftX, player.gamepad.isADown, player.isAway], [true, true, 1, true, false]);
+  for (const why of [AWAY.HIDDEN, AWAY.SILENT]) {
+    seats.setAway(1, why, true);
+    player._beginFrame(false, 0);
+    assert.deepEqual([player.keyboard.w, player.mouse.isButton0Down, player.gamepad.leftX, player.gamepad.isADown, player.isAway], [false, false, 0, false, true]);
+    assert.deepEqual([player.mouse.x, player.mouse.y, player.connected], [40, 50, true]);
+    seats.setAway(1, why === AWAY.HIDDEN ? AWAY.SILENT : AWAY.HIDDEN, false);
+    assert.equal(player.isAway, true, 'for that other reason still');
+    seats.setAway(1, why, false);
+    player._beginFrame(false, 0);
+    assert.deepEqual([player.keyboard.w, player.isAway], [true, false], 'as it was, when it is back');
+    assert.equal(player.keyboard.isPressed('w'), false, 'and that is no press');
+  }
+  seats.setAway(1, AWAY.HIDDEN, true);
+  seats.seat(1, false);
+  seats.seat(1, true);
+  assert.equal(player.isAway, false, 'another one');
 });

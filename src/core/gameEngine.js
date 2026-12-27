@@ -281,6 +281,7 @@ class GameEngine {
     this._onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') this._armHidePresenting();
       else this._onDocumentVisible();
+      if (this._network) this._network._seen(document.visibilityState !== 'hidden');
     };
     this._onPageHide = (e) => this._handlePageHide(e);
     this._onPageShow = () => this._onDocumentVisible();

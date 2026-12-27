@@ -212,6 +212,9 @@ export interface GameNetworkConfig {
   firebase?: Record<string, unknown>;
   /** STUN and TURN servers. Google's STUN by default; two networks that block direct connections need a TURN server. */
   iceServers?: RTCIceServer[];
+  /** 'relay': only through the TURN server, to see that it works; 'all' by default. */
+  iceTransportPolicy?: 'all' | 'relay';
+  /** How long a join waits for the host, ms (20000). */
   joinTimeoutMs?: number;
   /** Each step of the connection to the console. */
   log?: boolean;
@@ -225,6 +228,11 @@ export interface NetworkPlayer {
   readonly isMe: boolean;
   /** Whether it plays now. One that left has nothing pressed. */
   readonly connected: boolean;
+  /**
+   * Whether its page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in the game
+   * still, with nothing pressed until it is back.
+   */
+  readonly isAway: boolean;
   /** The round trip between its page and the host's, ms: 0 for the host, NaN when it is not known. */
   readonly ping: number;
   /**
@@ -252,7 +260,11 @@ export interface NetworkFieldOptions {
 }
 
 /** What {@link Network.state} says: 'connected' is a client's, 'disconnected' a client's whose host is gone. */
-export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'disconnected';
+/**
+ * 'waiting', a client's: nothing comes from its host for a moment, which paused the game, sleeps (a phone's hidden page) or is out
+ * of reach; it goes on by itself when something does. 'disconnected': the host is gone.
+ */
+export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'waiting' | 'disconnected';
 
 /**
  * All a game says to the network, on any thread. The host's page runs the game; the entities of a class with
@@ -2171,7 +2183,7 @@ export declare class GameObject {
    * `{ Health: ['hp'], Turret: { aim: { smooth: 'angle' } } }`. A class without it is each page's own (scenery, the mark of a
    * click).
    */
-  static networkSync?: true | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
+  static networkSync?: boolean | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
   /**
    * For what answers to one player's keys, as its own character: the field of one of its components that says which player
    * (`player.id`) drives each entity, `{ Control: 'player' }`. On that player's page it runs its tick() too, at once and with

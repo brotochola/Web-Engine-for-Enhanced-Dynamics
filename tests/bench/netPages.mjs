@@ -12,27 +12,36 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Two sockets, one for each page to think the other is at; what comes in one leaves by the other, late or never. */
 async function makeRelay() {
-  const sockets = { host: dgram.createSocket('udp4'), client: dgram.createSocket('udp4') };
+  let sockets = null;
   /** Where each page really is. */
-  const at = { host: null, client: null };
-  const link = { delay: 0, loss: 0, dropped: 0, bytes: { host: 0, client: 0 } };
-  for (const s of Object.values(sockets)) await new Promise((resolve) => s.bind(0, '127.0.0.1', resolve));
+  let at = null;
+  const link = { delay: 0, loss: 0, dropped: 0, bytes: { host: 0, client: 0 }, move: null };
   // The host sends to the socket that stands for the client, and hears from it.
   const wire = (from, to) => {
-    sockets[to].on('message', (message, sender) => {
-      at[from] = sender;
+    const [mine, places] = [sockets, at];
+    mine[to].on('message', (message, sender) => {
+      places[from] = sender;
       link.bytes[from] += message.length;
       if (Math.random() < link.loss) {
         link.dropped++;
         return;
       }
-      const send = () => at[to] && sockets[from].send(message, at[to].port, at[to].address);
+      const send = () => places[to] && mine === sockets && mine[from].send(message, places[to].port, places[to].address);
       if (link.delay > 0) setTimeout(send, link.delay);
       else send();
     });
   };
-  wire('host', 'client');
-  wire('client', 'host');
+  /** Other sockets, and nothing more through the ones there were: a page that goes from one network to another. */
+  link.move = async () => {
+    const old = sockets;
+    sockets = { host: dgram.createSocket('udp4'), client: dgram.createSocket('udp4') };
+    at = { host: null, client: null };
+    for (const s of Object.values(sockets)) await new Promise((resolve) => s.bind(0, '127.0.0.1', resolve));
+    wire('host', 'client');
+    wire('client', 'host');
+    if (old !== null) for (const s of Object.values(old)) s.close();
+  };
+  await link.move();
   return {
     link,
     /** An ICE candidate of the other page's, as this one must see it: the relay's. */

@@ -15,7 +15,7 @@ import { FieldTaker, FieldTeller, fieldHashes, stripsOf } from './netFields.js';
 import { SpawnBook, SpawnReader, SpawnWriter } from './netSpawns.js';
 import { MOST_OWN, Prediction } from './netPredict.js';
 import { driven, networkPredictField, syncedFields, syncedSpans } from './netSync.js';
-import { SEAT, SEATS, Seats } from './networkPlayers.js';
+import { AWAY, SEAT, SEATS, Seats } from './networkPlayers.js';
 import {
   ACK_BYTES, BLOCK_UNITS, EXTRA_BYTES, HEARD_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, RECORD_YOUNG,
   STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader,
@@ -45,6 +45,8 @@ const NOTHING_SENT = Object.freeze({
 });
 /** The kinds of record, a packet each. */
 const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS, RECORD_YOUNG];
+/** The host sends ten times a second, if only its clock: past this with nothing (ms) it is paused, asleep or out of reach. */
+const SILENT_MS = 1500;
 /** What logic0 takes besides the units. */
 const FOR_LOGIC = [STATE_PACKET.GONE, STATE_PACKET.NEW, STATE_PACKET.CLEAR, STATE_PACKET.FIELD, STATE_PACKET.OWN, STATE_PACKET.MET];
 /** Those that wait for the packets up to the number in EXTRA. */
@@ -239,6 +241,8 @@ class ClientLink {
     this.behind = false;
     /** The number of the last view it told of. */
     this.view = 0;
+    /** When something last came from it (performance.now). */
+    this.newsAt = NaN;
     this._sees = (i) => this.kernel.isInView(host.now.x[i], host.now.y[i]);
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
@@ -286,6 +290,7 @@ class ClientLink {
 
   /** The client's word. */
   _hear(data) {
+    this.newsAt = performance.now();
     const type = new Uint8Array(data, 0, 1)[0];
     if (type === STATE_PACKET.READY && !this.heard && data.byteLength % 4 === 0) {
       this.heard = true;
@@ -345,6 +350,15 @@ class ClientLink {
       const some = Uint16Array.from(clear.slice(from, from + PACKET_BYTES / 4));
       this._post(STATE_PACKET.CLEAR, host.time, some.length, 0, new Uint8Array(some.buffer), 0, some.byteLength);
     }
+  }
+
+  /** Nothing comes from it, though it is told ten times a second and answers: it is out of reach, and lets go of its keys. */
+  watch(now) {
+    const { seats } = this.host;
+    const hidden = seats.isAway(this.seat, AWAY.HIDDEN);
+    if (hidden) this.newsAt = now;
+    const silent = !hidden && now - this.newsAt > SILENT_MS;
+    if (silent !== seats.isAway(this.seat, AWAY.SILENT)) seats.setAway(this.seat, AWAY.SILENT, silent);
   }
 
   /** Which of its controls the game reads, and up to which change they are here: when it does not know yet. */
@@ -726,6 +740,7 @@ export class NetSender {
       if (links[i].channel === null || !links[i].heard) continue;
       any = true;
       links[i].answer(wanted, false);
+      links[i].watch(now);
     }
     if (!any || now < this.nextAt) return;
     this.nextAt = now - this.nextAt > this.period ? now + this.period : this.nextAt + this.period;
@@ -738,7 +753,8 @@ export class NetSender {
     const { links } = this;
     let any = false;
     for (let i = 0; i < links.length; i++) {
-      links[i].goes = links[i].follow();
+      // One whose page is hidden draws nothing: it hears it all when it is back.
+      links[i].goes = !this.seats.isAway(i + 1, AWAY.HIDDEN) && links[i].follow();
       if (links[i].goes) any = true;
     }
     // The poses are taken when somebody is told of them: each one's velocity is from the ones before.
@@ -802,9 +818,12 @@ export class NetReceiver {
     this.heard = new PacketsHeard();
     /** What the host was told of them. */
     this.told = 0;
+    this.seats = seats;
     this.controls = new ControlsSender(seats, settings.inputsPerSecond);
     this.view = new ViewTeller();
     this._ack = new DataView(new ArrayBuffer(ACK_BYTES));
+    /** When the last packet came (netNow), and whether it is too long ago: the seats' SILENT. */
+    this.newsAt = NaN;
     this.stats = { packets: 0, bytes: 0, units: 0, refused: 0 };
   }
 
@@ -883,6 +902,7 @@ export class NetReceiver {
     this.stats.bytes += packet.length;
     if (type >= STATE_PACKET.UNITS) this.stats.units += header.count;
     const arrival = netNow();
+    this.newsAt = arrival;
     const after = waits ? view.getUint32(STATE_HEADER_BYTES, true) : 0;
     if (after > this.heard.all) {
       const { number } = header;
@@ -909,6 +929,8 @@ export class NetReceiver {
     let k = 0;
     while (k < waiting.length && ringPut(this.views, waiting[k].packet, waiting[k].arrival)) k++;
     if (k > 0) waiting.splice(0, k);
+    const silent = this.views !== null && netNow() - this.newsAt > SILENT_MS ? 1 : 0;
+    if (this.seats.ints[SEATS.SILENT] !== silent) Atomics.store(this.seats.ints, SEATS.SILENT, silent);
     if (this.channel === null || this.channel.readyState !== 'open') return;
     if (!this.greeted) this._greet();
     this.controls.frame(now, this.channel, this.scene);

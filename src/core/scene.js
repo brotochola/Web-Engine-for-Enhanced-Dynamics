@@ -727,6 +727,9 @@ class Scene extends SceneCore {
     this.animationFrameId = null; // Store RAF ID so we can cancel it
     // E-219: the frame chain (Int32Array, null without one): main adds one at [1] once a frame's inputs are in.
     this._inputChain = null;
+    /** The page's frame, and whether it goes on while nobody sees the page (_playUnseen). */
+    this._mainLoop = null;
+    this._unseen = false;
     // DX-IGPUWARN: the GPU the browser gave the page ({ backend, name, vendor, kind }, gpuClass.js), from the renderer worker
     // before it reports ready, so it is set by preload() and create(); null before.
     this.gpu = null;
@@ -2130,6 +2133,10 @@ class Scene extends SceneCore {
         clearTimeout(waiter.timer);
         waiter.resolve();
       }
+    } else if (e.data.msg === 'beat') {
+      if (!this._unseen || this.animationFrameId === null) return;
+      cancelAnimationFrame(this.animationFrameId);
+      this._mainLoop(performance.now());
     } else if (e.data.msg === 'workerReady') {
       debugWorkerLog(`[Scene] 📬 Received 'workerReady' message from ${e.currentTarget.name}`);
       loadMark(`ready ${e.currentTarget.name}`);
@@ -2911,6 +2918,7 @@ class Scene extends SceneCore {
       this.animationFrameId = requestAnimationFrame(loop);
     };
 
+    this._mainLoop = loop;
     this.lastFrameTime = performance.now(); // the load is no frame
     this.animationFrameId = requestAnimationFrame(loop);
   }
@@ -3165,6 +3173,20 @@ class Scene extends SceneCore {
     if (!on) Time._stopSimClock();
     const worker = this.workers.renderer;
     if (worker) worker.postMessage({ msg: 'presenting', value: !!on });
+  }
+
+  /**
+   * The page is hidden and the game goes on, as a room's host does for the others (networkPage.js): the browser gives a hidden
+   * page no animation frames, and its timers one a second. The workers that play take theirs from their own timers, which it
+   * does not hold back, and the page's loop from the misc worker's frames. What only draws waits to be seen.
+   */
+  _playUnseen(on) {
+    if (on === this._unseen) return;
+    this._unseen = on;
+    const { renderer, preRender, lighting, misc } = this.workers;
+    for (const worker of this.getAllWorkers()) {
+      if (worker !== renderer && worker !== preRender && worker !== lighting) worker.postMessage({ msg: 'unseen', value: on, beats: worker === misc });
+    }
   }
 
   rebindSurface() {

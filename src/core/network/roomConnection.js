@@ -8,6 +8,9 @@
 //   (onState): the misc worker owns it (netWorker.js). Chrome lets a channel move to a worker only in the task that
 //   made it or brought it, so whoever takes it transfers it at once.
 //
+// A connection that is cut is not given up at once: the host asks for another way to the same page (an ICE restart, through the
+// store) every few seconds, and what was said meanwhile comes when it is back. After KEPT_MS that page is gone.
+//
 // What matters once connected is the connection itself. The store may go away (Firebase drops, a proxy cuts its socket)
 // and nobody leaves the game for it: the first version threw out a player whose presence in the store was gone.
 
@@ -32,6 +35,9 @@ const PING_INTERVAL_MS = 1000;
 /** The share of each new round trip in the smoothed one. */
 const RTT_SHARE = 0.25;
 const DEFAULT_JOIN_TIMEOUT_MS = 20000;
+/** Cut for this long, the host looks for another way, and again; and for this long, the page is gone. */
+const RESTART_MS = 3000;
+const KEPT_MS = 30000;
 /** NET_MSG.GAME, the load, and padding: the message begins aligned, for the typed arrays in it. */
 const GAME_HEADER_BYTES = 8;
 /** What every browser takes in one message of a data channel. */
@@ -70,6 +76,8 @@ function randomPeerId() {
  * @property {object[]} pendingCandidates the ICE candidates that came before the remote description
  * @property {Function[]} unsubs
  * @property {Function | null} onOpen
+ * @property {number} cutAt when it was cut (performance.now), NaN while it is not
+ * @property {ReturnType<typeof setInterval> | null} mending
  */
 
 export class RoomConnection {
@@ -79,6 +87,7 @@ export class RoomConnection {
    *   of one browser, through localStorage: to develop and to test), or a store (signalingStore.js has the interface)
    * @param {object} [config.firebase] the project's web config, with its databaseURL (Realtime Database)
    * @param {RTCIceServer[]} [config.iceServers] STUN and TURN; Google's STUN by default, none for 'local'
+   * @param {'all' | 'relay'} [config.iceTransportPolicy] 'relay': through the TURN server alone, to try it
    * @param {number} [config.joinTimeoutMs]
    * @param {number} [config.maxPeers] how many may join a host
    * @param {boolean} [config.log] each step of the connection to the console
@@ -88,6 +97,7 @@ export class RoomConnection {
     this._store = makeStore(config);
     this._signaling = new RoomSignaling(this._store);
     this._iceServers = config.iceServers ?? (config.signaling === 'local' ? [] : DEFAULT_ICE_SERVERS);
+    this._icePolicy = config.iceTransportPolicy ?? 'all';
     this._joinTimeoutMs = config.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
     this._maxPeers = Math.max(1, config.maxPeers ?? 1);
     this._log = config.log === true;
@@ -294,7 +304,7 @@ export class RoomConnection {
       this._debug(`the room is full: ${clientId} is not answered`);
       return;
     }
-    const pc = new RTCPeerConnection({ iceServers: this._iceServers });
+    const pc = new RTCPeerConnection({ iceServers: this._iceServers, iceTransportPolicy: this._icePolicy });
     const link = this._newLink(clientId, pc);
     this._debug(`connecting to ${clientId}`);
     pc.onicecandidate = (e) => {
@@ -302,7 +312,7 @@ export class RoomConnection {
     };
     pc.onconnectionstatechange = () => {
       this._debug(`${clientId}: ${pc.connectionState}`);
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._dropPeer(clientId);
+      this._mend(link);
     };
     this._wireControl(link, pc.createDataChannel(CONTROL));
 
@@ -357,7 +367,7 @@ export class RoomConnection {
 
   _clientConnect() {
     return new Promise((resolve, reject) => {
-      const pc = new RTCPeerConnection({ iceServers: this._iceServers });
+      const pc = new RTCPeerConnection({ iceServers: this._iceServers, iceTransportPolicy: this._icePolicy });
       const link = this._newLink(this.hostId, pc);
       let settled = false;
       const settle = (err) => {
@@ -379,9 +389,8 @@ export class RoomConnection {
       pc.onconnectionstatechange = () => {
         this._debug(`host: ${pc.connectionState}`);
         const s = pc.connectionState;
-        if (s !== 'failed' && s !== 'closed') return;
-        if (settled) this._dropPeer(this.hostId);
-        else settle(new Error(`Network.join: the connection to the host ${s}`));
+        if (settled) this._mend(link);
+        else if (s === 'failed' || s === 'closed') settle(new Error(`Network.join: the connection to the host ${s}`));
       };
       pc.ondatachannel = (e) => {
         if (e.channel.label === CONTROL) this._wireControl(link, e.channel);
@@ -420,9 +429,35 @@ export class RoomConnection {
 
   // --- Links ---
 
+  /** Its connection's state is another: one that is cut is waited for, and the host asks for another way (its pc makes an offer). */
+  _mend(link) {
+    const { pc } = link;
+    const state = pc.connectionState;
+    if (state === 'closed' || (state === 'failed' && !link.open)) {
+      this._dropPeer(link.id);
+      return;
+    }
+    if (state !== 'disconnected' && state !== 'failed') {
+      if (state === 'connected') this._mended(link);
+      return;
+    }
+    if (link.mending !== null) return;
+    link.cutAt = performance.now();
+    link.mending = setInterval(() => {
+      if (performance.now() - link.cutAt > KEPT_MS) this._dropPeer(link.id);
+      else if (this.isHost && pc.connectionState !== 'connecting') pc.restartIce();
+    }, RESTART_MS);
+  }
+
+  _mended(link) {
+    if (link.mending !== null) clearInterval(link.mending);
+    link.mending = null;
+    link.cutAt = NaN;
+  }
+
   /** @returns {PeerLink} */
   _newLink(id, pc) {
-    const link = { id, pc, control: null, open: false, rttMs: NaN, pendingCandidates: [], unsubs: [], onOpen: null };
+    const link = { id, pc, control: null, open: false, rttMs: NaN, pendingCandidates: [], unsubs: [], onOpen: null, cutAt: NaN, mending: null };
     this._peers.set(id, link);
     return link;
   }
@@ -497,6 +532,7 @@ export class RoomConnection {
     const link = this._peers.get(peerId);
     if (!link) return;
     this._peers.delete(peerId);
+    this._mended(link);
     for (const unsub of link.unsubs) unsub();
     link.pc.close();
     // One's own leave() is no news.

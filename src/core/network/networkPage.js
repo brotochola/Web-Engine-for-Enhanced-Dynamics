@@ -10,7 +10,7 @@
 
 import { NET_ROLE } from './netStateLayout.js';
 import { Network } from './network.js';
-import { SEATS, SEAT, Seats, createSeats } from './networkPlayers.js';
+import { AWAY, SEATS, SEAT, Seats, createSeats } from './networkPlayers.js';
 import { warnOnce } from '../../util/dxWarn.js';
 import { toAbsoluteScriptUrl } from '../../util/sceneScript.js';
 import { SharedResource } from '../sharedResource.js';
@@ -21,12 +21,15 @@ const DEFAULT_PLAYERS = 4;
 const MOST_PLAYERS = 64;
 /** Pages past a full room that are let in to be told so. */
 const AT_THE_DOOR = 4;
+/** Once seen again, a client has this long (ms) to hear from its host before it says that it waits. */
+const BACK_MS = 1500;
 
 /**
  * @typedef {object} Sitter a client in a seat of the host's room
  * @property {string} peerId
  * @property {{ load: number, fingerprint: [string, string][] } | null} ready what it said of the scene it loaded, until it is taken
  * @property {boolean} plays its page has this scene
+ * @property {boolean} hidden its page is hidden
  */
 
 export class NetworkPage {
@@ -70,6 +73,10 @@ export class NetworkPage {
     this._loading = false;
     /** @type {{ load: number, bytes: Uint8Array }[]} */
     this._early = [];
+    /** Whether this page is hidden, and when it was last seen again; and the state last told. */
+    this._hidden = globalThis.document?.visibilityState === 'hidden';
+    this._seenAt = -Infinity;
+    this._toldState = 'alone';
     /** The role of the scene being made. */
     this._role = 0;
     /** @type {Seats | null} the scene's */
@@ -80,7 +87,42 @@ export class NetworkPage {
   // --- The room ---
 
   get state() {
-    return this._net ? (this._net.state === 'idle' ? 'alone' : this._net.state) : 'alone';
+    if (this._net === null || this._net.state === 'idle') return 'alone';
+    // A hidden page is told nothing, and asked for: once it is seen again it takes a moment.
+    if (this._net.state === 'connected' && this._seats !== null && Atomics.load(this._seats.ints, SEATS.SILENT) === 1
+      && !this._hidden && performance.now() - this._seenAt > BACK_MS) return 'waiting';
+    return this._net.state;
+  }
+
+  /** Each frame of the page: the state said when it is another. */
+  watch() {
+    if (this._net !== null && this.state !== this._toldState) this._tellState();
+  }
+
+  /** The page is seen, or is not. */
+  _seen(seen) {
+    this._hidden = !seen;
+    if (seen) this._seenAt = performance.now();
+    if (this._net === null) return;
+    if (this.isClient) this._net.send(this._net.hostId, 'hidden', this._hidden);
+    else if (this.isHost) {
+      this._playOn();
+      this._tellPlayers();
+    }
+  }
+
+  /** The host's: its page hidden, the game goes on for the others while there are any (Scene._playUnseen). */
+  _playOn() {
+    const others = this._sitters.some((sitter) => sitter !== null && sitter.plays);
+    this._game.currentScene?._playUnseen(this._hidden && this._role === NET_ROLE.HOST && this._up && others);
+  }
+
+  /** The host's: a client's page is hidden, or seen again. */
+  _hearHidden(peerId, hidden) {
+    const seat = this.isHost ? this._seatOf(peerId) : -1;
+    if (seat < 0) return;
+    this._sitters[seat].hidden = hidden === true;
+    this._tellPlayers();
   }
 
   get code() {
@@ -159,14 +201,15 @@ export class NetworkPage {
   async _connection() {
     if (this._net) return this._net;
     this._connecting ??= import('./roomConnection.js').then(({ RoomConnection }) => {
-      const { signaling, firebase, iceServers, joinTimeoutMs, log } = this._config;
-      const net = new RoomConnection({ signaling, firebase, iceServers, joinTimeoutMs, log, maxPeers: this.maxPlayers - 1 + AT_THE_DOOR });
+      const { signaling, firebase, iceServers, iceTransportPolicy, joinTimeoutMs, log } = this._config;
+      const net = new RoomConnection({ signaling, firebase, iceServers, iceTransportPolicy, joinTimeoutMs, log, maxPeers: this.maxPlayers - 1 + AT_THE_DOOR });
       net.on('state', () => this._tellState());
       net.on('peerJoined', (id) => this._peerJoined(id));
       net.on('peerLeft', (id) => this._peerLeft(id));
       net.on('rtt', (id, ms) => this._heardRtt(id, ms));
       net.onMessage('welcome', (_, { seat }) => {
         this._seat = seat | 0;
+        if (this._hidden) this._seen(false);
         this._welcome?.resolve();
       });
       net.onMessage('room', (_, inRoom) => {
@@ -180,6 +223,7 @@ export class NetworkPage {
         else this._fail(new Error(why));
       });
       net.onMessage('players', (_, said) => this._hearPlayers(said));
+      net.onMessage('hidden', (id, hidden) => this._hearHidden(id, hidden));
       net.onGame = (id, load, bytes) => this._hearGame(id, load, bytes);
       net.onState = (channel) => this._handOver(channel, 0);
       this._net = net;
@@ -192,6 +236,7 @@ export class NetworkPage {
   }
 
   _tellState() {
+    this._toldState = this.state;
     Network._inbox.tell('state', this.state, this._inRoom);
   }
 
@@ -329,6 +374,7 @@ export class NetworkPage {
     this._sitters.forEach((sitter, seat) => {
       if (sitter !== null) this._start(seat);
     });
+    this._playOn();
   }
 
   // --- The host's seats ---
@@ -346,7 +392,7 @@ export class NetworkPage {
       this._net.drop(id);
       return;
     }
-    this._sitters[seat] = { peerId: id, ready: null, plays: false };
+    this._sitters[seat] = { peerId: id, ready: null, plays: false, hidden: false };
     this._net.send(id, 'welcome', { seat });
     this._countRoom();
     if (this._told) this._net.send(id, 'scene', this._told);
@@ -401,23 +447,34 @@ export class NetworkPage {
     this._seats.seat(seat, true);
     this._handOver(channel, seat);
     this._tellPlayers();
+    this._playOn();
   }
 
-  /** The clients' lists are the host's. */
+  /** The clients' lists are the host's: who plays, and whose page is hidden. */
   _tellPlayers() {
+    if (this._seats === null) return;
     const present = [0];
+    const hidden = this._hidden ? [0] : [];
     this._sitters.forEach((sitter, seat) => {
-      if (sitter !== null && sitter.plays) present.push(seat);
+      if (sitter === null || !sitter.plays) return;
+      present.push(seat);
+      if (sitter.hidden) hidden.push(seat);
     });
-    this._net.broadcast('players', { load: this._load, present });
+    this._hide(hidden);
+    this._net.broadcast('players', { load: this._load, present, hidden });
   }
 
-  _hearPlayers({ load, present }) {
+  _hearPlayers({ load, present, hidden }) {
     if (!this.isClient || this._seats === null || load !== this._load) return;
     for (let seat = 0; seat < this.maxPlayers; seat++) {
       const here = seat === this._seat || present.includes(seat);
       if (this._seats.present(seat) !== here) this._seats.seat(seat, here);
     }
+    this._hide(hidden);
+  }
+
+  _hide(hidden) {
+    for (let seat = 0; seat < this.maxPlayers; seat++) this._seats.setAway(seat, AWAY.HIDDEN, hidden.includes(seat));
   }
 
   _heardRtt(peerId, ms) {
@@ -431,6 +488,8 @@ export class NetworkPage {
     if (this._leaving.size === 0) return null;
     const gone = [...this._leaving];
     this._leaving.clear();
+    // This frame is the last one of a hidden page with nobody else in its game.
+    this._playOn();
     return gone;
   }
 

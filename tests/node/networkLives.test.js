@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SEATS } from '../../src/core/network/networkPlayers.js';
+import { AWAY, SEATS } from '../../src/core/network/networkPlayers.js';
 import { netPair } from '../helpers/netPair.mjs';
 
 // Units that are born, move and die on the host, and what its clients have of them, over a wire that delays and reorders
@@ -218,3 +218,40 @@ test('a client that leaves is told no more, and the next one in its seat hears i
   pair.step(1500);
   assertSame(pair.host, next, 'the next');
 });
+
+test('a page out of reach is away on the host, and waits for it; one that is hidden is told nothing until it is back', async (t) => {
+  let cut = false;
+  const pair = await netPair(t, { classes: CLASSES, late: () => (cut ? 1e9 : 20) });
+  const { host } = pair;
+  create(host);
+  pair.step(100);
+  const client = await pair.client(create);
+  pair.connect(client);
+  pair.step(3000, () => live(pair));
+  const silent = () => Atomics.load(client.seats.ints, SEATS.SILENT);
+  assert.deepEqual([host.seats.isAway(1), silent()], [false, 0]);
+  cut = true;
+  pair.step(1000, () => live(pair));
+  assert.deepEqual([host.seats.isAway(1), silent()], [false, 0], 'a second is nothing');
+  pair.step(1000);
+  assert.deepEqual([host.seats.isAway(1, AWAY.SILENT), silent()], [true, 1]);
+
+  // Another, whose page is hidden: not a packet, and then all that is not as it has it.
+  const other = await netPair(t, { classes: CLASSES, seed: 8, late: () => 20 });
+  create(other.host);
+  other.step(100);
+  const page = await other.client(create);
+  other.connect(page);
+  other.step(1000, () => live(other));
+  other.host.seats.setAway(1, AWAY.HIDDEN, true);
+  other.step(100);
+  const { bytes } = other.host.misc.report();
+  other.step(20000, () => live(other));
+  assert.equal(other.host.misc.report().bytes, bytes);
+  assert.equal(other.host.seats.isAway(1, AWAY.SILENT), false, 'that it is hidden is no silence');
+  other.host.seats.setAway(1, AWAY.HIDDEN, false);
+  other.step(1500);
+  assertSame(other.host, page, 'back');
+  assert.equal(other.host.seats.isAway(1), false);
+});
+

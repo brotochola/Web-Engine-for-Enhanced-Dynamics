@@ -184,7 +184,7 @@ function showWho() {
   const hosting = Network.state === 'hosting';
   const together = Network.inRoom > 1;
   $('invite').hidden = !hosting || together;
-  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : !hosting ? `player ${Network.me.id + 1} of ${Network.players.length}` : together ? `hosting, ${Network.inRoom} here` : 'waiting for another';
+  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : Network.state === 'waiting' ? 'waiting for the host' : !hosting ? `player ${Network.me.id + 1} of ${Network.players.length}` : together ? `hosting, ${Network.inRoom} here` : 'waiting for another';
 }
 
 /** What the last second took, from the counts since the scene began. */

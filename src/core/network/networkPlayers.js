@@ -19,6 +19,8 @@ export const SEATS = Object.freeze({
   NUMBER: 3,
   /** On a client, 1 until it has all that there was on the host when it came (Network.isJoining). */
   JOINING: 4,
+  /** On a client, 1 while nothing comes from its host (Network.state 'waiting'). */
+  SILENT: 5,
 });
 const HEADER = 16;
 
@@ -37,10 +39,14 @@ export const SEAT = Object.freeze({
    * it read, and when the first frame that read it began (netControls.js ControlsUsed).
    */
   USED: 4,
+  /** AWAY's bits: nothing of its is pressed while there is one. */
+  AWAY: 16,
 });
+/** Why a player is away: its page is hidden, as it says; and, on the host, nothing comes from it. */
+export const AWAY = Object.freeze({ HIDDEN: 1, SILENT: 2 });
 export const USED_FRAMES = 4;
 export const USED_WORDS = 3;
-const META = 16;
+const META = 32;
 /**
  * A seat's controls are the last KEPT states of them, as its page's packets said, each with the number of its change and from
  * when on it is to be read (a TIME word, poseSlots.js poseTimeOf; 0, at once): every thread's frame that begins then reads the
@@ -66,6 +72,18 @@ export function controlWords(keys) {
   const mouse = keys * 2;
   const gamepad = mouse + MOUSE_WORDS;
   return { keyboard: [0, mouse], mouse: [mouse, gamepad], gamepad: [gamepad, gamepad + PAD_WORDS], words: gamepad + PAD_WORDS };
+}
+
+/** The words of `out`, a player's controls, that are something held down: let go. A place, a count and an axis's rest stay. */
+function letGo(out, { mouse, gamepad }, keys) {
+  out.fill(0, 0, keys);
+  const [m] = mouse;
+  out[m + Mouse._BTN1] = out[m + Mouse._BTN2] = 0;
+  for (let k = 0; k < Mouse.MAX; k++) out[m + Mouse.HEADER + k * Mouse.STRIDE + Mouse._DOWN] = 0;
+  for (let pad = 0; pad < Gamepad.MAX_PADS; pad++) {
+    const at = gamepad[0] + pad * Gamepad.STRIDE;
+    out.fill(0, at + Gamepad._AXIS0, at + Gamepad._BUTTON0 + Gamepad.BUTTONS_PER_PAD);
+  }
 }
 
 /** On a client: how many of the last changes of its controls it knows when its logic began to read them. */
@@ -154,11 +172,23 @@ export class Seats {
     return Atomics.load(this.ints, this.at(id) + SEAT.PRESENT) === 1;
   }
 
+  /** Whether player `id` is away, for one of the reasons in `why`. */
+  isAway(id, why = AWAY.HIDDEN | AWAY.SILENT) {
+    return (Atomics.load(this.ints, this.at(id) + SEAT.AWAY) & why) !== 0;
+  }
+
+  setAway(id, why, on) {
+    const at = this.at(id) + SEAT.AWAY;
+    if (on) Atomics.or(this.ints, at, why);
+    else Atomics.and(this.ints, at, ~why);
+  }
+
   /** A player sits down or gets up: nothing of whoever was there before is left pressed. */
   seat(id, present) {
     const from = this.at(id);
     this.ints.fill(0, from + META, from + this._words);
     this.ints[from + SEAT.HEARD] = 0;
+    this.ints[from + SEAT.AWAY] = 0;
     this.ints.fill(0, from + SEAT.USED, from + SEAT.USED + USED_FRAMES * USED_WORDS);
     this.floats[from + SEAT.PING] = NaN;
     Atomics.store(this.ints, from + SEAT.PRESENT, present ? 1 : 0);
@@ -242,6 +272,14 @@ export class NetworkPlayer {
     return this._seats === null || this._seats.present(this.id);
   }
 
+  /**
+   * Whether its page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in the game
+   * still, with nothing pressed until it is back.
+   */
+  get isAway() {
+    return this._seats !== null && this._seats.isAway(this.id);
+  }
+
   /** The round trip between its page and the host's, ms: 0 for the host, NaN when it is not known. */
   get ping() {
     if (this._seats === null || this.id === 0) return 0;
@@ -295,6 +333,7 @@ export class NetworkPlayer {
     // Never back to an older one: a change that is late is read when it comes.
     const number = Math.max(this._number, this._seats.pick(this.id, time));
     if (this._seats.read(this.id, number, this._ints)) this._number = number;
+    if (this.isAway) letGo(this._ints, this._seats.controls, this._seats.keys);
   }
 
   /** Somebody sat down there or got up: what was pressed before is of nobody. */

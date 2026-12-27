@@ -138,7 +138,10 @@ export class Network {
     return this._room('leave').leave();
   }
 
-  /** 'alone', 'connecting', 'hosting', 'connected' (a client's) or 'disconnected' (its host is gone). */
+  /**
+   * 'alone', 'connecting', 'hosting', 'connected' (a client's), 'waiting' (a client's to which nothing comes: its host is paused,
+   * asleep or out of reach for the moment) or 'disconnected' (its host is gone).
+   */
   static get state() {
     return this._page !== null ? this._page.state : 'alone';
   }
@@ -340,6 +343,7 @@ export class Network {
   /** The page's, before the scene's update: who left and who came, on the host and on a page alone; then the messages. */
   static _hear() {
     const inbox = this._inbox;
+    if (this._page !== null) this._page.watch();
     if (!this._client) {
       const gone = this._page !== null ? this._page.takeGone() : null;
       if (gone !== null) {
