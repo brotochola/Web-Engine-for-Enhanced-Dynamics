@@ -66,6 +66,8 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
 
 ## Evidence from V8
 
+- These tools read what V8 prints, which changes with Chrome: `node tests/bench/toolTruthCheck.mjs` says whether they still
+  read it right ([HOW_WE_MEASURE.md](HOW_WE_MEASURE.md), "Reading where the time goes").
 - V8 evidence: add `--js-flags="--log-deopt --log-ic" --v8-log-dir <dir>`, then
   `node tests/bench/summarizeV8Deopt.mjs <dir>` (deopts, IC states, steady vs warm-up). A CPU
   profile names inlined code by its source function, so a helper listed there may well be inlined:
