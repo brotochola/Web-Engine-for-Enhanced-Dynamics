@@ -15,6 +15,7 @@ export const FIGHTERS = count('fighters', 4000, 0, 30_000);
 /** The loads that need fighters are off without them. */
 const withFighters = (n) => (FIGHTERS > 0 ? n : 0);
 export const GHOST_DEATHS = withFighters(count('deaths', 20, 0, 1000));
+export const SWAPS = withFighters(count('swaps', 20, 0, 1000));
 export const BULLETS = withFighters(count('bullets', 2000, 0, 20_000));
 export const LETTERS = withFighters(count('messages', 4000, 0, 100_000));
 export const COINS = withFighters(count('coins', 4000, 0, 30_000));
@@ -32,7 +33,7 @@ export const WALKER_POOL = WALKERS + CHURN;
 export const VETERAN_WALKERS_FROM = CHURN + YOUNG;
 
 /** Of the fighters, the ghosts: triggers no bullet hits, which die and are born in the middle of their contacts. */
-const GHOSTS = GHOST_DEATHS === 0 ? 0 : Math.min(FIGHTERS >> 1, Math.max(FIGHTERS >> 3, GHOST_DEATHS * 4));
+const GHOSTS = GHOST_DEATHS + SWAPS === 0 ? 0 : Math.min(FIGHTERS >> 1, Math.max(FIGHTERS >> 3, (GHOST_DEATHS + SWAPS) * 4));
 export const FIGHTER_POOL = FIGHTERS + GHOST_DEATHS;
 /** The first slot of the fighters' pool whose fighter lives for the whole run. */
 export const VETERANS_FROM = GHOST_DEATHS + GHOSTS;

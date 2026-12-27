@@ -10,6 +10,7 @@
  *   ?pins=0           the share of the births pinned to a logic worker drawn at random (0 to 1)
  *   ?fighters=4000    bodies that bounce about a walled arena, with every hook an entity can hear there
  *   ?deaths=20        of the fighters, the ghosts (triggers) that die and are born every frame, among their contacts
+ *   ?swaps=20         ghosts that die every frame and leave their slot, at once, to another born somewhere else
  *   ?bullets=2000     shots a frame, each from inside a fighter
  *   ?messages=4000    letters (sendFast) a frame, to fighters
  *   ?coins=4000       coins, each of which ends itself when a fighter touches it (they are made again for each count)
@@ -37,8 +38,8 @@ const DRIVERS = [Clock, EarlyReader, Churner, Gunner, Postman, LateReader];
 export const stressSceneConfig = {
   requested: {
     logic: K.LOGIC, walkers: K.WALKERS, mode: K.TICK ? 'tick' : 'tickAll', churn: K.CHURN, pins: K.PINS, fighters: K.FIGHTERS,
-    deaths: K.GHOST_DEATHS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS, queries: K.QUERIES, stay: K.STAY,
-    work: K.WORK,
+    deaths: K.GHOST_DEATHS, swaps: K.SWAPS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS, queries: K.QUERIES,
+    stay: K.STAY, work: K.WORK,
   },
 };
 
@@ -205,6 +206,8 @@ export class FixedOwnerStressScene extends Scene {
       letters: total(T.SENT) - calls[HOOK.LETTER],
       oneSidedEnters: total(T.ENTER_BALANCE) | 0,
       oneSidedExits: total(T.EXIT_BALANCE) | 0,
+      oneSidedHits: total(T.HIT_BALANCE) | 0,
+      strangers: total(T.STRANGERS),
       coinsUnheard,
       tornLists: total(T.TORN_LISTS),
       movedLists: total(T.MOVED_LISTS),
@@ -223,6 +226,7 @@ export class FixedOwnerStressScene extends Scene {
         enters: perFrame(calls[HOOK.ENTER]),
         stays: perFrame(calls[HOOK.STAY]),
         exits: perFrame(calls[HOOK.EXIT]),
+        hits: perFrame(calls[HOOK.HIT]),
         letters: perFrame(calls[HOOK.LETTER]),
       },
       boss: { hits, lostPlain: hits + Tally.boss[0], lostAtomic: hits + Tally.boss[16] },

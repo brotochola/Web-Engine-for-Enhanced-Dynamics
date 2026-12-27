@@ -1,5 +1,5 @@
 /** fixedOwnerStressScene's drivers: one of each on every logic worker (pinned), so each load comes from all of them. */
-import { ARENA, BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, MARGIN, PINS, QUERIES, VETERANS, VETERANS_FROM, WORLD } from './knobs.js';
+import { ARENA, BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, MARGIN, PINS, QUERIES, SWAPS, VETERANS, VETERANS_FROM, WORLD } from './knobs.js';
 import { PLAY, T, Tally, addTotal, setWorker } from './tally.js';
 import { Fighter, Walk, Walker } from './crowd.js';
 
@@ -27,7 +27,8 @@ export class Clock extends GameObject {
 
 /**
  * Every frame, births and then as many deaths, among the walkers and among the ghosts. The births take the slots the last
- * frame's deaths left and the deaths leave others, so each frame's list has rows added and rows gone.
+ * frame's deaths left and the deaths leave others, so each frame's list has rows added and rows gone. Then ghosts that die
+ * and leave their slot to the next one at once.
  */
 export class Churner extends GameObject {
   onSpawned({ young = [], ghosts = [] } = {}) {
@@ -39,6 +40,7 @@ export class Churner extends GameObject {
     if (Tally.phase[0] !== PLAY) return;
     churn(Walker, this.young, share(CHURN), inWorld);
     churn(Fighter, this.ghosts, share(GHOST_DEATHS), inArena);
+    swap(Fighter, this.ghosts, share(SWAPS), inArena);
   }
 }
 
@@ -68,6 +70,20 @@ function churn(C, alive, count, place) {
   }
   addTotal(T.BIRTHS, born);
   addTotal(T.DEATHS, dead);
+}
+
+/** One dies and another is born somewhere else, as a game does it: in its slot, the last one the pool got back. */
+function swap(C, alive, count, place) {
+  if (count === 0 || alive.length === 0) return;
+  for (let k = 0; k < count; k++) {
+    const at = Math.floor(rng() * alive.length);
+    C.despawn(alive[at]);
+    PLACE.x = place();
+    PLACE.y = place();
+    alive[at] = C.spawnIndex(PLACE);
+  }
+  addTotal(T.BIRTHS, count);
+  addTotal(T.DEATHS, count);
 }
 
 /** Fires from the middle of a fighter, which its bullet hits at its first step (or, if that one has moved off, another). */

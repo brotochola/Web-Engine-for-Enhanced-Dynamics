@@ -49,6 +49,14 @@ function contactNumber(a, b) {
 /** Lives for the whole run (a ghost may die before it is told of a contact). */
 const isVeteran = (i) => i >= Fighter.startIndex + VETERANS_FROM && i < Fighter.endIndex;
 
+/** Two that touched a few frames ago are nearer than this. */
+const FAR = 200;
+function areFar(a, b) {
+  const dx = Transform.x[a] - Transform.x[b];
+  const dy = Transform.y[a] - Transform.y[b];
+  return dx * dx + dy * dy > FAR * FAR;
+}
+
 /** Bounces about the arena, is shot, collides, gets letters. Every hook is counted for its entity and its worker. */
 export class Fighter extends GameObject {
   static components = [RigidBody, Collider, SpriteRenderer, CollisionListener];
@@ -60,6 +68,7 @@ export class Fighter extends GameObject {
     Collider.setRestitution(i, 1);
     Collider.setFriction(i, 0);
     if (ghost) Collider.setIsTrigger(i, true);
+    else Collider.setEnableHitEvents(i, true);
     RigidBody.setFixedRotation(i, true);
     push(i);
     SpriteRenderer.setSprite(i, 'ball');
@@ -93,8 +102,19 @@ export class Fighter extends GameObject {
     const k = i - Fighter.startIndex;
     const mark = beginHook(k);
     if (GameObject.is(other, Coin)) hearCoin(other - Coin.startIndex, i);
-    else if (isVeteran(i) && isVeteran(other)) addTotal(T.ENTER_BALANCE, contactNumber(i, other));
+    else if (isVeteran(other)) {
+      if (isVeteran(i)) addTotal(T.ENTER_BALANCE, contactNumber(i, other));
+      // The veteran did touch a ghost, but not this one: it was born since, in the slot of the one that did.
+      else if (areFar(i, other)) addTotal(T.STRANGERS, 1);
+    }
     endHook(HOOK.ENTER, k, mark);
+  }
+
+  static onCollisionHit(i, other) {
+    const k = i - Fighter.startIndex;
+    const mark = beginHook(k);
+    if (isVeteran(i) && isVeteran(other)) addTotal(T.HIT_BALANCE, contactNumber(i, other));
+    endHook(HOOK.HIT, k, mark);
   }
 
   static onCollisionExit(i, other) {

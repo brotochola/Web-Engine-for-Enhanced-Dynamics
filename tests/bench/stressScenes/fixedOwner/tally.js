@@ -8,8 +8,8 @@ import { COINS, FIGHTER_POOL, LOGIC, WALKER_POOL, WORK } from './knobs.js';
 const { SharedResource } = WEED;
 
 /** The hooks counted for each fighter. */
-export const HOOK = { TICK: 0, SHOT: 1, ENTER: 2, STAY: 3, EXIT: 4, LETTER: 5 };
-export const HOOKS = 6;
+export const HOOK = { TICK: 0, SHOT: 1, ENTER: 2, STAY: 3, EXIT: 4, LETTER: 5, HIT: 6 };
+export const HOOKS = 7;
 
 /** Each worker's own totals, TOTALS words a worker (two cache lines). */
 export const TOTALS = 32;
@@ -27,6 +27,8 @@ export const T = {
   MOVED_LISTS: 10, // a list that was another one at the end of the frame
   BOSS_HITS: 11,
   PLAYED: 12, // the frames of FRAMES in PLAY
+  HIT_BALANCE: 13,
+  STRANGERS: 14, // contacts told to a fighter that was nowhere near
 };
 
 /** Tally.phase: in REST nothing new is born, killed, fired, sent or moved, so what is under way lands. */

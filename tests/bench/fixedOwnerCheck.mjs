@@ -28,6 +28,8 @@ const MEANS = {
   letters: 'letters sent and not delivered',
   oneSidedEnters: 'the sum of the onCollisionEnter told to one fighter of the two (0: none)',
   oneSidedExits: 'the sum of the onCollisionExit told to one fighter of the two (0: none)',
+  oneSidedHits: 'the sum of the onCollisionHit told to one fighter of the two (0: none)',
+  strangers: 'contacts told to a fighter that was nowhere near: born in the slot of the one that touched',
   coinsUnheard: 'coins taken whose taker was not told',
   tornLists: 'lists out of order',
   movedLists: 'lists that changed inside a frame',
