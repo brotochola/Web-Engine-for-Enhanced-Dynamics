@@ -1,0 +1,9 @@
+file:///D:/a/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/src/util/wasmMemoryMap.js:66
+    if (!Number.isInteger(r.bytes) || r.bytes < 0) throw new Error(`wasm memory map: region ${r.name} has ${r.bytes} bytes`);
+                                                         ^
+
+Error: wasm memory map: region keys has NaN bytes
+    at layoutRegions (file:///D:/a/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/src/util/wasmMemoryMap.js:66:58)
+    at file:///D:/a/Web-Engine-for-Enhanced-Dynamics/Web-Engine-for-Enhanced-Dynamics/tests/bench/ci/painterCrossover.mjs:23:18
+
+Node.js v22.16.0

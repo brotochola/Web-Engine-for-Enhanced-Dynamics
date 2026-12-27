@@ -1,0 +1,25 @@
+{
+ "id": "cross-linuxArm-1",
+ "task": "script",
+ "args": {
+  "script": "tests/bench/ci/painterCrossover.mjs"
+ },
+ "machineKey": "linuxArm",
+ "machine": {
+  "platform": "linux",
+  "arch": "arm64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "Neoverse-N2",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24-arm64 20261213.212.1",
+  "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9",
+  "threadsPerCore": 1,
+  "caches": "L1d 256 KiB (4 instances), L2 4 MiB (4 instances), L3 128 MiB (1 instance)"
+ },
+ "started": "2026-12-27T23:10:35.421Z",
+ "status": 1,
+ "minutes": 0
+}

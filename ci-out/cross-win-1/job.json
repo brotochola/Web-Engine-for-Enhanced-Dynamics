@@ -1,0 +1,23 @@
+{
+ "id": "cross-win-1",
+ "task": "script",
+ "args": {
+  "script": "tests/bench/ci/painterCrossover.mjs"
+ },
+ "machineKey": "win",
+ "machine": {
+  "platform": "win32",
+  "arch": "x64",
+  "release": "10.0.26100",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "threads": 4,
+  "memoryGB": 16,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "win25-vs2026 20261213.340.1",
+  "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9"
+ },
+ "started": "2026-12-27T23:10:47.226Z",
+ "status": 1,
+ "minutes": 0
+}

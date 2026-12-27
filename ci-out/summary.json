@@ -1,0 +1,165 @@
+{
+ "jobs": [
+  {
+   "id": "cross-linux-1",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "linux",
+   "machine": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1018-aws",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "threads": 4,
+    "memoryGB": 15.3,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "ubuntu24 20261129.29.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9",
+    "threadsPerCore": 2,
+    "caches": "L1d 96 KiB (2 instances), L2 4 MiB (2 instances), L3 480 MiB (1 instance)"
+   },
+   "started": "2026-12-27T23:10:31.798Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  },
+  {
+   "id": "cross-linux-2",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "linux",
+   "machine": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1020-azure",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "threads": 4,
+    "memoryGB": 15.6,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "ubuntu24 20261129.29.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9",
+    "threadsPerCore": 2,
+    "caches": "L1d 64 KiB (2 instances), L2 1 MiB (2 instances), L3 32 MiB (1 instance)"
+   },
+   "started": "2026-12-27T23:10:34.360Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  },
+  {
+   "id": "cross-linuxArm-1",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "linuxArm",
+   "machine": {
+    "platform": "linux",
+    "arch": "arm64",
+    "release": "7.0.0-1020-azure",
+    "cpu": "Neoverse-N2",
+    "threads": 4,
+    "memoryGB": 15.6,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "ubuntu24-arm64 20261213.212.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9",
+    "threadsPerCore": 1,
+    "caches": "L1d 256 KiB (4 instances), L2 4 MiB (4 instances), L3 128 MiB (1 instance)"
+   },
+   "started": "2026-12-27T23:10:35.421Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  },
+  {
+   "id": "cross-linuxArm-2",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "linuxArm",
+   "machine": {
+    "platform": "linux",
+    "arch": "arm64",
+    "release": "7.0.0-1020-azure",
+    "cpu": "Neoverse-N2",
+    "threads": 4,
+    "memoryGB": 15.6,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "ubuntu24-arm64 20261213.212.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9",
+    "threadsPerCore": 1,
+    "caches": "L1d 256 KiB (4 instances), L2 4 MiB (4 instances), L3 128 MiB (1 instance)"
+   },
+   "started": "2026-12-27T23:10:36.128Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  },
+  {
+   "id": "cross-win-1",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "win",
+   "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.26100",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "threads": 4,
+    "memoryGB": 16,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "win25-vs2026 20261213.340.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9"
+   },
+   "started": "2026-12-27T23:10:47.226Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  },
+  {
+   "id": "cross-winArm-1",
+   "task": "script",
+   "args": {
+    "script": "tests/bench/ci/painterCrossover.mjs"
+   },
+   "machineKey": "winArm",
+   "machine": {
+    "platform": "win32",
+    "arch": "arm64",
+    "release": "10.0.26200",
+    "cpu": "Cobalt 200",
+    "threads": 4,
+    "memoryGB": 16,
+    "node": "v22.16.0",
+    "v8": "12.4.254.21-node.26",
+    "image": "win11-vs2026-arm64 20261213.244.1",
+    "sha": "7f869b2bbf0bfbaf32bfe1804c6d22e6acb025d9"
+   },
+   "started": "2026-12-27T23:10:45.230Z",
+   "status": 1,
+   "minutes": 0,
+   "result": null
+  }
+ ],
+ "kernels": [],
+ "sweep": {
+  "rows": [],
+  "failed": {}
+ },
+ "sceneAb": {
+  "rows": [],
+  "failed": {}
+ }
+}
