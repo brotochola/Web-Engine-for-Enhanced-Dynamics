@@ -33834,7 +33834,7 @@
         "scouts"
       ],
       "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), first as a `reach` of its own in nearest (R-3093); the owner wanted one distance, the visualRange, and the same API made right.",
-      "next": "Red Harvest can lower its maxNeighbors from 900 to 128 (demos/warScene/warScene.js). The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7)."
+      "next": "The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7). In the largest crowds most of the cost is the lists of the ranks with no enemy near: 17 -> 29 ms in Red Harvest with 100 000 soldiers."
     },
     {
       "id": "N-727",
@@ -62711,12 +62711,9 @@
       "date": "2026-12-26",
       "time": "21:53",
       "timeFrom": "recorded",
-      "title": "Red Harvest as it reached main: the search costs its spatial workers about 0.25 ms",
+      "title": "Red Harvest without its scouts, each soldier its own nearest: right for everybody, +0.6 ms with 20 000, +12 with 100 000",
       "verdict": "kept",
-      "text": "Red Harvest as it reached main (c0b28129: walls, gates, medics), 20 000 soldiers in battle, two runs a side, 60 fps in all; spatial ms a frame a worker, main's engine against the merge of this branch (e872b4ae). Same machine as R-3094.\n\n- its cap of 900: 4.54 4.19 -> 4.73 4.50\n- the new engine at 128: 3.97 4.59\n\nThe game is lighter than the one of R-3094 (some 1 040 lists rebuilt a frame a worker instead of 1 700), and so is the search: +0.25 ms, near the spread between two runs. The shares were not counted again: the engine is the same.",
-      "commits": [
-        "e872b4ae"
-      ]
+      "text": "Red Harvest as it reached main (c0b28129), battles in which nobody dies (its bench's own switch), against the same game with no scouts: each soldier's own nearest (16 of the other side) within its weapon's range + 50, maxNeighbors 128, on this branch's engine. Same machine as R-3094, 60 fps in all; ms a frame a worker.\n\n- 20 000 soldiers, four rounds: spatial, scouts 8.02 5.70 5.69 5.89, own 6.60 6.34 6.26 6.54 (the 8.02 is a run with every thread slow, the renderer's too: 20.4 against 12.3); logic 9.22 5.91 6.09 6.16 -> 6.45 6.40 6.18 5.73\n- 20 000, the scouts with maxNeighbors 128 on this engine: spatial 5.92 5.38 5.61\n- 100 000, two rounds: spatial, scouts 16.45 24.58, own 28.92 44.70 (the machine was slower in the whole second one); logic 19.92 27.93 -> 26.38 40.58. The scouts in two rounds before: 17.39 17.01; at 128 on this engine 20.09 19.63\n- told there is none, of the soldiers near the front with an enemy in reach: scouts 6.5 % (of 1 300), at 128 on this engine 0.1 % (1 700), own 0.0 % (1 400); nobody named past its visualRange\n- battles of 6 000 to the end of 25 s, two each: dead 2 459 + 2 626 and 2 386 + 2 619 with scouts, 2 594 + 2 573 and 2 669 + 2 567 without; vehicles 115, 116 and 116, 117\n\nWith 100 000 every soldier gathers a list as far as it sees, the ranks behind the front too; a scout gathered one for all those of its 80 px, and only where both sides were."
     }
   ],
   "leads": [
