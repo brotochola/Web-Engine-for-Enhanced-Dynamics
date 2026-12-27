@@ -1,8 +1,9 @@
 // soldier.js: the people of both sides, thousands of each: how they walk, fight, work and die.
 //
 // There is no physics engine here. A soldier goes the way its order's flow field says (nav.js), is pushed off its own by the
-// boids' separation, which the spatial workers sum for it, and asks a scout who is near (scouts.js). It thinks a few times a
-// second and moves every frame. Any logic worker may hurt one (unit.js's hurt); only its own tick kills it, so it dies once.
+// boids' separation, and knows the enemies nearest to it: the spatial workers find both (neighborAggregates, at the end of this
+// file). It thinks a few times a second and moves every frame. Any logic worker may hurt one (unit.js's hurt); only its own tick
+// kills it, so it dies once.
 
 import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
@@ -10,16 +11,16 @@ import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
-import { BLUE, CELL, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { BLUE, CELL, GHOST_LAYER, MEN_MASK, QUERY_BIT, RED, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
 import { Building } from './base.js';
 import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
-import { NAMED, SIGHT_PAST_REACH, Scout, mark } from './scouts.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
 import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
+import { SIGHT_PAST_REACH, mark } from './watch.js';
 
 const {
   Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, NeighborAggregates, ParticleEmitter, ShadowCaster, SoundManager,
@@ -85,6 +86,14 @@ const STIRS = 34;
 const STIRS_FIRING = 80;
 const SETTLES = 14;
 const SHUFFLES = 13;
+/** It keeps apart from its own that are nearer than this, px. */
+const APART = 15;
+/** Whoever mends does not walk up to an enemy it sees this near, px. */
+const WARY = 215;
+/** How far each kind sees, px: a little farther than it shoots, and whoever has nothing to shoot with, as far as it is wary. */
+const SEES = SOLDIERS.map(({ weapon }) => (weapon ? weapon.range + SIGHT_PAST_REACH : WARY));
+/** How many of the enemies nearest to it the engine names to each: more than one, so that a rank spreads its fire (aim.js). */
+const NAMED = 16;
 /** With more than ROOM touching it a walker slows down, as people do in a crowd. */
 const ROOM = 9;
 const FULL = 18;
@@ -214,7 +223,7 @@ class Soldier extends GameObject {
     ShadowCaster.setFootLength(i, 3);
     Transform.setZ(i, 0);
     Collider.setRadius(i, 4.8);
-    Collider.visualRange[i] = 15;
+    Collider.visualRange[i] = SEES[kind];
     ghost(i, false);
     if (order !== ORDER.GATHER) return;
     Man.good[i] = Nodes.good[aim];
@@ -338,7 +347,7 @@ const SPEEDS = Float32Array.from(SOLDIERS, (is) => is.speed);
 /** The dying, and who is inside a vehicle: bullets fly through. */
 function ghost(i, on) {
   Collider.isTrigger[i] = on ? 1 : 0;
-  Collider.setCollisionLayer(i, on ? SCOUT_LAYER : menLayer(Unit.side[i]));
+  Collider.setCollisionLayer(i, on ? GHOST_LAYER : menLayer(Unit.side[i]));
 }
 
 /** Moves it, along what is solid and never into it. */
@@ -441,7 +450,7 @@ function think(i, ms) {
     }
   } else {
     const sight = weapon.range + (order === ORDER.HOLD ? 0 : SIGHT_PAST_REACH);
-    if (!isEnemy(target, side) || gapTo(target, x, y) > sight || rng() < 0.12) target = pick(x, y, side, weapon, sight);
+    if (!isEnemy(target, side) || gapTo(target, x, y) > sight || rng() < 0.12) target = pick(i, weapon, sight);
     // A guard does not follow far.
     if (target >= 0 && order === ORDER.GUARD && gapTo(target, x, y) > weapon.range
       && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > LEASH * LEASH) target = -1;
@@ -582,9 +591,8 @@ function gapToBase(target, x, y) {
 
 // ---- it mends ----
 
-/** Whoever mends does not walk up to an enemy it sees this near, px. */
+/** What whoever mends looks for an enemy with: it has no weapon, and only keeps away. */
 const LOOKOUT = { arm: ARM.GUN, range: 0 };
-const WARY = 215;
 
 /**
  * Its own round (x, y) that are hurt, `reach` px away at most, of the kind `what`: the worst `most` of them into _hurt.
@@ -616,7 +624,7 @@ function hurtNear(i, side, x, y, what, reach, most) {
 /** A medic, a mechanic or an engineer: mends whoever is hurt round it, and goes to who is farther. False when it has nobody. */
 function tend(i, x, y, side, order, mends) {
   const { what, amount, most, every, range, sight } = mends;
-  const wary = order !== ORDER.GUARD && pick(x, y, side, LOOKOUT, WARY) >= 0;
+  const wary = order !== ORDER.GUARD && pick(i, LOOKOUT, WARY) >= 0;
   const passes = order === ORDER.HUNT && !wary;
   if (Man.coolMs[i] <= 0) {
     const n = hurtNear(i, side, x, y, what, range, most);
@@ -757,7 +765,7 @@ function ride(i) {
   Unit.goalX[i] = Unit.viaX[i] = x + Math.cos(angle) * (62 + rng() * 26);
   Unit.goalY[i] = Unit.viaY[i] = y + Math.sin(angle) * (50 + rng() * 22);
   Unit.target[i] = -1;
-  Collider.visualRange[i] = 15;
+  Collider.visualRange[i] = SEES[Unit.kind[i]];
   ghost(i, false);
   veil(i, Unit.side[i], toX, toY);
   // A burning one lets go of few unhurt.
@@ -1106,28 +1114,23 @@ function layDown(i) {
 
 // ---- the two sides ----
 
-/** Kept apart from its own alone: what is solid is the navigation's, and a scout that stands among them pushes nobody. */
-const apart = (own) => ({ separation: { radius: 15, floor: 3, falloff: 'linear', ofType: own } });
+/**
+ * What the engine finds for each soldier: which way its own push it (what is solid is the navigation's), and the enemies nearest
+ * to it within its visualRange.
+ */
+const finds = (own, enemy) => ({
+  separation: { radius: APART, floor: 3, falloff: 'linear', ofType: own },
+  nearest: { ofType: enemy, count: NAMED },
+});
 
 export class BlueSoldier extends Soldier {
   static get neighborAggregates() {
-    return apart(BlueSoldier);
+    return finds(BlueSoldier, RedSoldier);
   }
 }
 export class RedSoldier extends Soldier {
   static get neighborAggregates() {
-    return apart(RedSoldier);
+    return finds(RedSoldier, BlueSoldier);
   }
 }
 export const ARMY = [BlueSoldier, RedSoldier];
-
-export class BlueScout extends Scout {
-  static get neighborAggregates() {
-    return { nearest: { ofType: RedSoldier, count: NAMED } };
-  }
-}
-export class RedScout extends Scout {
-  static get neighborAggregates() {
-    return { nearest: { ofType: BlueSoldier, count: NAMED } };
-  }
-}

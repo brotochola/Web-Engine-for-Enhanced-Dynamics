@@ -1,16 +1,16 @@
-// aim.js: whom to fight: of the people the scout of the place names, and the vehicles and buildings in sight, the nearest this
-// weapon can hurt. There are few of the last two, so they are looked through one by one.
+// aim.js: whom to fight: of the enemy's people near, and the vehicles and buildings in sight, the nearest this weapon can hurt.
+// There are few of the last two, so they are looked through one by one.
 
 import { BUILDINGS } from './buildings.js';
 import { sees } from './fog.js';
-import { CELL, SOLID_MASK, WALL_MASK } from './params.js';
-import { MOST_STEEL, NAMED, Watch, scoutFor, steelNear } from './scouts.js';
+import { CELL, MEN_MASK, QUERY_BIT, SOLID_MASK, WALL_MASK } from './params.js';
+import { MOST_STEEL, Watch, steelNear } from './watch.js';
 import { Unit, gapTo } from './unit.js';
 import { gateAt } from './nav.js';
-import { ARMOR, FIRST_BUILDING, MOST_REACH, VERSUS } from './units.js';
+import { ARMOR, FIRST_BUILDING, FIRST_VEHICLE, MOST_REACH, VERSUS } from './units.js';
 import { manInReach } from './arms.js';
 
-const { NeighborAggregates, Ray, Transform, rng } = WEED;
+const { Grid, NeighborAggregates, Ray, Transform, rng } = WEED;
 
 /** The vehicles', the buildings' and the walls' classes: each puts itself here as it loads (vehicle.js, base.js, walls.js). */
 export const ROLL = { vehicles: null, buildings: null, walls: null };
@@ -97,8 +97,24 @@ export function shutBy(i, toX, toY, wayX, wayY) {
   return Ray.linecastDir(x, y, dx / d, dy / d, Math.min(SHUT, d), i, WALL_MASK[1 - Unit.side[i]], _hit).entityIndex;
 }
 
-/** The enemy that one of `side` at (x, y) should fight with `weapon`, `sight` px away at most; -1 for none. */
-export function pick(x, y, side, weapon, sight) {
+const _men = new Int32Array(4096);
+/**
+ * Fills _men with the enemy's people near unit `i` and says how many. The engine keeps the nearest of them for each soldier
+ * (soldier.js, neighborAggregates); the vehicles and the towers, which are few, ask the grid.
+ */
+function menNear(i, x, y, side, sight) {
+  if (Unit.kind[i] >= FIRST_VEHICLE) return Math.min(_men.length, Grid.overlapCircle(x, y, sight, _men, MEN_MASK[1 - side], QUERY_BIT));
+  const count = NeighborAggregates.nearestCount[i];
+  const from = NeighborAggregates.nearestOffset(i);
+  for (let k = 0; k < count; k++) _men[k] = NeighborAggregates.nearestIndex[from + k];
+  return count;
+}
+
+/** The enemy that unit `i` should fight with `weapon`, `sight` px away at most; -1 for none. */
+export function pick(i, weapon, sight) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const side = Unit.side[i];
   const vs = VERSUS[weapon.arm];
   const nearest = weapon.least ?? 0;
   let best = -1;
@@ -111,23 +127,19 @@ export function pick(x, y, side, weapon, sight) {
     // Long arms look for what does not run first.
     if (best >= 0) least = (gapTo(best, x, y) * 1.6) / vs[ARMOR.MAN];
   } else {
-    const scout = scoutFor(side, x, y);
-    if (scout >= 0) {
-      const n = NeighborAggregates.nearestCount[scout];
-      const from = NeighborAggregates.nearestOffset(scout);
-      for (let k = 0; k < n && k < NAMED; k++) {
-        const j = NeighborAggregates.nearestIndex[from + k];
-        if (Unit.alive[j] !== 1) continue;
-        const dx = Transform.x[j] - x;
-        const dy = Transform.y[j] - y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (d > sight || d < nearest) continue;
-        // Not all at the first of them: a rank spreads its fire.
-        const worth = (d * (0.7 + rng() * 0.6)) / vs[ARMOR.MAN];
-        if (worth < least) {
-          least = worth;
-          best = j;
-        }
+    const count = menNear(i, x, y, side, sight);
+    for (let k = 0; k < count; k++) {
+      const j = _men[k];
+      if (Unit.alive[j] !== 1) continue;
+      const dx = Transform.x[j] - x;
+      const dy = Transform.y[j] - y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > sight || d < nearest) continue;
+      // Not all at the first of them: a rank spreads its fire.
+      const worth = (d * (0.7 + rng() * 0.6)) / vs[ARMOR.MAN];
+      if (worth < least) {
+        least = worth;
+        best = j;
       }
     }
   }
