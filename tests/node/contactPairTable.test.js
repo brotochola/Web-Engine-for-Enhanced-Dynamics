@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
 import { collisionPairKey } from '../../src/util/utils.js';
-import { BOX2D_CONTACT_KIND, createContactWorker, logicWorkerClass, publishContactEvent } from '../bench/contactFlowHarness.mjs';
+import { BOX2D_CONTACT_KIND, createContactWorker, logicWorkerClass, contactStep } from '../bench/contactFlowHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 
 // E-282. The logic worker's contact pairs moved from a Map keyed by collisionPairKey (_pairSlot)
@@ -55,7 +55,7 @@ async function runScript({ Ctor, workerIndex, seed, stays }) {
       const a = (rng() * N) | 0;
       let b = (rng() * N) | 0;
       if (b === a) b = (a + 1) % N;
-      publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, gen[a], gen[b]);
+      contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, gen[a], gen[b]);
       live.set(collisionPairKey(Math.min(a, b), Math.max(a, b)), [a, b]);
     }
     if (frame >= 10) {
@@ -67,18 +67,18 @@ async function runScript({ Ctor, workerIndex, seed, stays }) {
         const [a, b] = pair;
         const r = rng();
         if (r < 0.8) {
-          publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, a, b, gen[a], gen[b]);
+          contactStep(BOX2D_CONTACT_KIND.CONTACT_END, a, b, gen[a], gen[b]);
           live.delete(key);
           ended.push(pair);
         } else {
           // End with a stale gen (no exit), or of a pair that never began.
-          publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, b, a, gen[b] + 1, gen[a]);
+          contactStep(BOX2D_CONTACT_KIND.CONTACT_END, b, a, gen[b] + 1, gen[a]);
         }
       }
       // Re-begin pairs that ended earlier.
       for (let e = 0; e < 20 && ended.length; e++) {
         const [a, b] = ended.splice((rng() * ended.length) | 0, 1)[0];
-        publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, b, a, gen[b], gen[a]);
+        contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, b, a, gen[b], gen[a]);
         live.set(collisionPairKey(Math.min(a, b), Math.max(a, b)), [a, b]);
       }
       // Ids reused: a body rebuilt at the same index, an entity despawned and spawned again.

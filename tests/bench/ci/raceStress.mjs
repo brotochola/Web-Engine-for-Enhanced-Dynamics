@@ -28,11 +28,11 @@ import { bindMovedBodies, copyMovedBodies, createMovedBodiesSab, publishMovedBod
   from '../../../src/box2d/box2dMovedBodies.js';
 import { bindCommandRing, createCommandRingSab, drainCommandRing, enqueueSetVelocity }
   from '../../../src/box2d/box2dCommandRing.js';
-import { bindContactHitRing, createContactHitRingSab, drainContactHitRing, publishContactHit }
+import { bindContactHitRing, closeContactHitBatch, createContactHitRingSab, drainContactHitRing, openContactHitBatch, publishContactHit }
   from '../../../src/box2d/box2dContactHitRing.js';
-import { bindContactRing, createContactRingSab, drainContactRing, publishContactEvent }
+import { bindContactRing, closeContactBatch, createContactRingSab, drainContactRing, openContactBatch, publishContactEvent }
   from '../../../src/box2d/box2dContactRing.js';
-import { bindJointBreakRing, createJointBreakRingSab, drainJointBreakRing, publishJointBreak }
+import { bindJointBreakRing, closeJointBreakBatch, createJointBreakRingSab, drainJointBreakRing, openJointBreakBatch, publishJointBreak }
   from '../../../src/box2d/box2dJointBreakRing.js';
 import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSlot, stampStep }
   from '../../../src/util/frameClock.js';
@@ -535,24 +535,24 @@ export const CASES = {
   contactRing: eventRing(
     () => createContactRingSab(256),
     bindContactRing,
-    (v) => publishContactEvent(v, v, v, v, v),
-    (i32, f32, cursor, take) => drainContactRing(i32, cursor, (kind, a, b, genA, genB) => {
+    { open: openContactBatch, write: (v) => publishContactEvent(v, v, v, v, v), close: closeContactBatch },
+    (i32, cursor, take) => drainContactRing(i32, cursor, (kind, a, b, genA, genB) => {
       take(kind, a === kind && b === kind && genA === kind && genB === kind);
     }),
   ),
   contactHitRing: eventRing(
     () => createContactHitRingSab(256),
     bindContactHitRing,
-    (v) => publishContactHit(v, v, v, v, v, v, v, v, v),
-    (i32, f32, cursor, take) => drainContactHitRing(i32, f32, cursor, (a, b, genA, genB, px, py, nx, ny, speed) => {
+    { open: openContactHitBatch, write: (v) => publishContactHit(v, v, v, v, v, v, v, v, v), close: closeContactHitBatch },
+    (i32, cursor, take) => drainContactHitRing(i32, cursor, (a, b, genA, genB, px, py, nx, ny, speed) => {
       take(a, b === a && genA === a && genB === a && px === a && py === a && nx === a && ny === a && speed === a);
     }),
   ),
   jointBreakRing: eventRing(
     () => createJointBreakRingSab(64),
     bindJointBreakRing,
-    (v) => publishJointBreak(v, v, v, v, v, v),
-    (i32, f32, cursor, take) => drainJointBreakRing(i32, cursor, (joint, a, b, genA, genB, revision) => {
+    { open: openJointBreakBatch, write: (v) => publishJointBreak(v, v, v, v, v, v), close: closeJointBreakBatch },
+    (i32, cursor, take) => drainJointBreakRing(i32, cursor, (joint, a, b, genA, genB, revision) => {
       take(joint, a === joint && b === joint && genA === joint && genB === joint && revision === joint);
     }),
   ),
@@ -679,11 +679,11 @@ function wholeParity(dst, n) {
 
 /**
  * N-732: one of physics' event rings (contacts, hits, joint breaks): one producer that never waits for its readers, each
- * with a cursor of its own. Every field of event v holds v, so one handed on with the fields of two shows, and so does one
- * handed on out of its order. The reader takes about as long over an event as the producer: it is lapped in mid drain
- * all the time, which is where a slot changes under it.
+ * with a cursor of its own. It publishes steps of 1 to 40 events. Every field of event v holds v, so one handed on with
+ * the fields of two shows, and so does one handed on out of its order. The reader takes longer over an event than the
+ * producer: it is lapped in mid drain all the time, which is where a record changes under it.
  */
-function eventRing(create, bind, publish, drain) {
+function eventRing(create, bind, { open, write, close }, drain) {
   const VALUES = 0xfffff; // whole in a float32
   return {
     kind: 'engine',
@@ -691,14 +691,21 @@ function eventRing(create, bind, publish, drain) {
     setup: () => ({ sab: create() }),
     write({ sab }, stop) {
       bind(sab);
-      return loop(stop, (k) => {
-        publish(k & VALUES);
-        pause(20);
+      let sent = 0;
+      loop(stop, (k) => {
+        const events = 1 + ((k * 7) % 40);
+        open(events);
+        for (let i = 0; i < events; i++) {
+          write(sent & VALUES);
+          sent = (sent + 1) | 0;
+          pause(20);
+        }
+        close();
       });
+      return sent;
     },
     read({ sab }, until) {
       const i32 = new Int32Array(sab);
-      const f32 = new Float32Array(sab);
       let cursor = 0;
       let at = 0;
       let accepted = 0;
@@ -713,7 +720,7 @@ function eventRing(create, bind, publish, drain) {
       while (performance.now() < until) {
         for (let i = 0; i < 64; i++) {
           at = cursor;
-          const r = drain(i32, f32, cursor, take);
+          const r = drain(i32, cursor, take);
           cursor = r.nextCursor;
           if (r.overrun) laps++;
         }

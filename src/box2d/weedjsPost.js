@@ -58,10 +58,10 @@ export function createWeedjsPost(Module) {
   const drainBox2dCommandRing = Box2dCommandRing.drainCommandRing;
   const readBox2dCommandRingOverflow = Box2dCommandRing.readCommandRingOverflow;
   const box2dCommandRingWritePosition = Box2dCommandRing.commandRingWritePosition;
-  const publishBox2dContactEvent = Box2dContactRing.publishContactEvent;
+  const { openContactBatch, publishContactEvent, closeContactBatch, getContactRingOverflow } = Box2dContactRing;
   const CONTACT_KIND = Box2dContactRing.BOX2D_CONTACT_KIND;
-  const publishContactHit = Box2dContactHitRing.publishContactHit;
-  const publishJointBreak = Box2dJointBreakRing.publishJointBreak;
+  const { openContactHitBatch, publishContactHit, closeContactHitBatch } = Box2dContactHitRing;
+  const { openJointBreakBatch, publishJointBreak, closeJointBreakBatch } = Box2dJointBreakRing;
   const publishMovedBodies = Box2dMovedBodies.publishMovedBodies;
   const markMovedForCapture = Box2dMovedBodies.markMovedForCapture;
   const bindMovedBodies = Box2dMovedBodies.bindMovedBodies;
@@ -2476,11 +2476,11 @@ export function createWeedjsPost(Module) {
   }
 
   function publishPairBuffer(buf, count, kind, stride) {
-    if (!buf || !(count > 0) || !contactRingI32) return;
+    if (!buf) return;
     for (let i = 0; i < count; i++) {
       const a = buf[i * stride] | 0;
       const b = buf[i * stride + 1] | 0;
-      publishBox2dContactEvent(kind, a, b, entityGen(a), entityGen(b));
+      publishContactEvent(kind, a, b, entityGen(a), entityGen(b));
     }
   }
 
@@ -2494,11 +2494,15 @@ export function createWeedjsPost(Module) {
     const endCount = hdr[EVENT_HEADER.CONTACT_END_COUNT] | 0;
     const sensorBeginCount = hdr[EVENT_HEADER.SENSOR_BEGIN_COUNT] | 0;
     const sensorEndCount = hdr[EVENT_HEADER.SENSOR_END_COUNT] | 0;
+    const events = beginCount + endCount + sensorBeginCount + sensorEndCount;
+    if (events === 0) return;
+    openContactBatch(events);
     // Ends before begins so logic can drop pairs before re-enter same frame
     publishPairBuffer(world._contactEnd, endCount, CONTACT_KIND.CONTACT_END, stride);
     publishPairBuffer(world._sensorEnd, sensorEndCount, CONTACT_KIND.SENSOR_END, stride);
     publishPairBuffer(world._contactBegin, beginCount, CONTACT_KIND.CONTACT_BEGIN, stride);
     publishPairBuffer(world._sensorBegin, sensorBeginCount, CONTACT_KIND.SENSOR_BEGIN, stride);
+    closeContactBatch();
   }
 
   function publishHitsFromWasm() {
@@ -2509,6 +2513,8 @@ export function createWeedjsPost(Module) {
     if (!hdr || !hits) return;
     const stride = world._contactHitStride || 8;
     const count = hdr[EVENT_HEADER.CONTACT_HIT_COUNT] | 0;
+    if (count === 0) return;
+    openContactHitBatch(count);
     for (let i = 0; i < count; i++) {
       const base = i * stride;
       const a = hits[base] | 0;
@@ -2525,19 +2531,16 @@ export function createWeedjsPost(Module) {
         hits[base + 6],
       );
     }
+    closeContactHitBatch();
   }
 
   /**
    * A joint that passed its threshold: Box2D's goes now, the game's when a logic worker reads this (Joint._removeMade).
    * Until then the slot holds no joint (-2), whatever the game changes on it. One the game removed meanwhile is not told.
    */
-  function publishJointBreaksFromWasm() {
-    if (!world || !jointBreakRingBound || !jointViews) return;
-    const hdr = world._eventHeader;
-    const events = world._jointEvents;
-    if (!hdr || !events) return;
-    const count = hdr[EVENT_HEADER.JOINT_EVENT_COUNT] | 0;
+  function publishJointBreakEvents(events, count) {
     const jv = jointViews;
+    openJointBreakBatch(count);
     for (let i = 0; i < count; i++) {
       const idx = events[i] | 0;
       if (idx < 0 || idx >= maxJoints) continue;
@@ -2550,6 +2553,16 @@ export function createWeedjsPost(Module) {
       if (jointMadeSince(idx, jointRevision(idx))) continue;
       publishJointBreak(idx, entityA, entityB, entityGen(entityA), entityGen(entityB), rev);
     }
+    closeJointBreakBatch();
+  }
+
+  function publishJointBreaksFromWasm() {
+    if (!world || !jointBreakRingBound || !jointViews) return;
+    const hdr = world._eventHeader;
+    const events = world._jointEvents;
+    if (!hdr || !events) return;
+    const count = hdr[EVENT_HEADER.JOINT_EVENT_COUNT] | 0;
+    if (count > 0) publishJointBreakEvents(events, count);
     // N-476: the glue's joint event buffer grows to a step's events while Box2D's memory keeps as much again free (it
     // held 256 and dropped the rest, uncounted); what it still had no room for is counted, and said once.
     if (!jointEventCapWarned && (hdr[EVENT_HEADER.JOINT_DROPPED_COUNT] | 0) > 0) {
@@ -3163,7 +3176,7 @@ export function createWeedjsPost(Module) {
           'teleports, body changes). Raise physics.commandRingCapacity in the scene config.',
       );
     }
-    if (!contactRingWarned && contactRingI32 && Atomics.load(contactRingI32, 2) > 0) {
+    if (!contactRingWarned && getContactRingOverflow(contactRingI32) > 0) {
       contactRingWarned = true;
       console.warn(
         '[weedjs-box2d] a logic worker fell a whole contact ring behind: the contact events it had not read were lost ' +
@@ -3258,10 +3271,7 @@ export function createWeedjsPost(Module) {
       statsF32[PS.SENSOR_END] = hdr[EVENT_HEADER.SENSOR_END_COUNT] | 0;
       const wasmContactDrop = hdr[EVENT_HEADER.CONTACT_DROPPED_COUNT] | 0;
       const wasmSensorDrop = hdr[EVENT_HEADER.SENSOR_DROPPED_COUNT] | 0;
-      const ringDrop = contactRingI32
-        ? Atomics.load(contactRingI32, 2) | 0
-        : 0;
-      statsF32[PS.CONTACT_DROPPED] = wasmContactDrop + ringDrop;
+      statsF32[PS.CONTACT_DROPPED] = wasmContactDrop + getContactRingOverflow(contactRingI32);
       statsF32[PS.SENSOR_DROPPED] = wasmSensorDrop;
     } else {
       statsF32[PS.CONTACT_BEGIN] = 0;

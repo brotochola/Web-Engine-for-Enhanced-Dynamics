@@ -23,22 +23,20 @@ import {
 import { createMessageInbox, createMessageViews, pushMessage, drainMessages } from '../../src/util/messageRing.js';
 import { Decal } from '../../src/core/decal.js';
 import { enqueueStamp } from '../helpers/enqueueStamp.mjs';
+import { contactStep, hitStep, jointBreakStep } from '../helpers/physicsEvents.mjs';
 import {
   createContactRingSab,
   bindContactRing,
-  publishContactEvent,
   drainContactRing,
 } from '../../src/box2d/box2dContactRing.js';
 import {
   createContactHitRingSab,
   bindContactHitRing,
-  publishContactHit,
   drainContactHitRing,
 } from '../../src/box2d/box2dContactHitRing.js';
 import {
   createJointBreakRingSab,
   bindJointBreakRing,
-  publishJointBreak,
   drainJointBreakRing,
 } from '../../src/box2d/box2dJointBreakRing.js';
 
@@ -63,9 +61,11 @@ function primeMpsc(sab, stride, start) {
   return cap;
 }
 
-/** An event ring (write at word 0) after `start` records published: the slots hold old records, sequences stale. */
+/** An event ring after `start` records published: how many are whole (word 0) and how far a step may write (word 3). */
 function primeEvents(sab, start) {
-  new Int32Array(sab)[0] = start | 0;
+  const i32 = new Int32Array(sab);
+  i32[0] = start | 0;
+  i32[3] = start | 0;
 }
 
 test('a requested capacity rounds up to a power of two (N-484)', () => {
@@ -201,7 +201,7 @@ test('the Box2D contact ring keeps order and sees an overrun across 2^31 (N-484)
   primeEvents(sab, START);
   const i32 = new Int32Array(sab);
   eventLaps(
-    (id) => publishContactEvent(1, id, 0, 0, 0),
+    (id) => contactStep(1, id, 0, 0, 0),
     (cursor, onId) => drainContactRing(i32, cursor, (kind, a) => onId(a)),
     i32[1],
   );
@@ -214,10 +214,9 @@ test('the Box2D hit ring keeps order and sees an overrun across 2^31 (N-484)', (
   bindContactHitRing(sab);
   primeEvents(sab, START);
   const i32 = new Int32Array(sab);
-  const f32 = new Float32Array(sab);
   eventLaps(
-    (id) => publishContactHit(id, 0, 0, 0, 0, 0, 0, 1, 5),
-    (cursor, onId) => drainContactHitRing(i32, f32, cursor, (a) => onId(a)),
+    (id) => hitStep(id, 0, 0, 0, 0, 0, 0, 1, 5),
+    (cursor, onId) => drainContactHitRing(i32, cursor, (a) => onId(a)),
     i32[1],
   );
   assert.ok(i32[0] < 0, 'the write count wrapped');
@@ -230,7 +229,7 @@ test('the Box2D joint-break ring keeps order and sees an overrun across 2^31 (N-
   primeEvents(sab, START);
   const i32 = new Int32Array(sab);
   eventLaps(
-    (id) => publishJointBreak(id, 0, 0, 0, 0),
+    (id) => jointBreakStep(id, 0, 0, 0, 0, 0),
     (cursor, onId) => drainJointBreakRing(i32, cursor, (jointIndex) => onId(jointIndex)),
     i32[1],
   );
