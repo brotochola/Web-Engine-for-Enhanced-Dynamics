@@ -1,13 +1,13 @@
 // fog.js: the fog of war. What a side has never seen is dark, what it has seen before is dim and shows no enemy that moves, and
-// round its own people it is clear. The director counts it a few times a second on the scouts' cells (scouts.js: soldiers and
-// tanks mark where they are anyway), each enemy hides itself by it as it thinks, and the page paints it, a pixel a cell, for the
+// round its own people it is clear. The director counts it a few times a second on the watch's cells (watch.js: soldiers and
+// tanks mark where they are), each enemy hides itself by it as it thinks, and the page paints it, a pixel a cell, for the
 // map and for a layer of the engine's over the world (shaders/fog.frag), which softens it at any zoom and never trails the view.
 
-import { CELLS, COLUMNS, ROWS, SCOUT_CELL, Watch, cellOf } from './scouts.js';
 import { BUILDINGS } from './buildings.js';
 import { WORLD_H, WORLD_W } from './params.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING } from './units.js';
+import { CELLS, COLUMNS, ROWS, WATCH_CELL, Watch, cellOf } from './watch.js';
 
 const { Camera, Layer, SharedResource, SpriteRenderer, Transform } = WEED;
 
@@ -39,7 +39,7 @@ export const fogLayers = {
       cache: false,
       worldRect: { width: WORLD_W, height: WORLD_H },
       textures: [{ name: 'shade', format: 'rgba8unorm', size: { width: COLUMNS, height: ROWS } }],
-      uniforms: { uCell: { value: SCOUT_CELL, type: 'f32' } },
+      uniforms: { uCell: { value: WATCH_CELL, type: 'f32' } },
     },
   },
 };
@@ -77,7 +77,7 @@ function clearRound(cell, reach) {
   }
 }
 
-/** The director's: what each side sees. `marks`: Posting's `seen`, not 0 where somebody of the side is. */
+/** The director's: what each side sees. `marks`: not 0 where somebody of the side is. */
 export function lookRound(marks, most) {
   if (Fog.on[0] === 0) return;
   const { steelCount, steelList } = Watch;
@@ -155,6 +155,6 @@ export class FogPicture {
 
   drawMap(context, w, h) {
     context.imageSmoothingEnabled = true;
-    context.drawImage(this.canvas, 0, 0, WORLD_W / SCOUT_CELL, WORLD_H / SCOUT_CELL, 0, 0, w, h);
+    context.drawImage(this.canvas, 0, 0, WORLD_W / WATCH_CELL, WORLD_H / WATCH_CELL, 0, 0, w, h);
   }
 }

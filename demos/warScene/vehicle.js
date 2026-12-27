@@ -9,11 +9,11 @@ import { BLUE, BODIES, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, 
 import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
-import { mark } from './scouts.js';
 import { STEEL } from './tuning.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
+import { mark } from './watch.js';
 
 const {
   Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Sun,
@@ -211,7 +211,7 @@ function think(i) {
   } else if (!isEnemy(target, side) || gapTo(target, x, y) > sight || tooNear(target, x, y, weapon) || rng() < 0.06) {
     if (Wheels.lookIn[i]-- === 0) {
       Wheels.lookIn[i] = LOOKS_EVERY - 1;
-      target = pick(x, y, side, weapon, sight);
+      target = pick(i, weapon, sight);
     } else if (!isEnemy(target, side) || gapTo(target, x, y) > sight * 1.1) target = -1;
   }
   // A wall of theirs shuts the way: through it.

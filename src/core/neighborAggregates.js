@@ -30,6 +30,9 @@ const EMPTY_I32 = new Int32Array(0);
  * Every aggregate is over the entity's neighbour list as published (Grid.getNeighbor), with the positions the spatial
  * worker searched with (each collider's centre, float32) on the frame it published the list: as old as the list.
  * Neighbours closer than 1 px have no direction and push nothing.
+ * The nearest are those of the whole visualRange even when the list was cut at spatial.maxNeighbors (E-724: the spatial worker
+ * then searches their type apart, src/workers/nearestSearch.js). A type whose code reads no list says `list: false`: its lists
+ * go only as far as its separation's radius, and its nearest are always searched so.
  */
 export class NeighborAggregates {
   /**

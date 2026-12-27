@@ -20,12 +20,14 @@ const { COLUMNS, Gates, ROWS, forgetGrid, isFree, treads, viaNear, wayTo } = awa
 const { Unit } = await import('../warScene/unit.js');
 const { Commander, TRAINED, slots } = await import('../warScene/commander.js');
 const { BaseState } = await import('../warScene/base.js');
-const { ARMY } = await import('../warScene/soldier.js');
 const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
 const { NARROW, Walls, gateLine, gatePicture, pictureOf, wallLine } = await import('../warScene/walls.js');
 const { KNOBS, Knobs, armOf, asText, fromText, heedKnobs, knobOf, knobsOf, onKnobs, publish, turn, turned } = await import('../warScene/knobs.js');
 const { CROWD } = await import('../warScene/tuning.js');
 const { WarScene } = await import('../warScene/warScene.js');
+const { pick } = await import('../warScene/aim.js');
+const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
+const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -411,6 +413,9 @@ test('every knob of the debug panel is a number of the game, within its slider',
 
 test('what is turned is told to whoever looks, with what is worked out from it, and goes into a link and back', () => {
   Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
+  // Nobody is on the field.
+  const kept = ARMY.map((type) => type._activeList);
+  for (const type of ARMY) type._activeList = new Int32Array(1);
   try {
     const rifle = SOLDIERS[RIFLES];
     const { damage } = rifle.weapon;
@@ -434,6 +439,33 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     publish();
     assert.deepEqual([asText(), rifle.weapon.damage, rifle.weapon.ranks[2].damage], ['', damage, damage * veteran]);
   } finally {
+    ARMY.forEach((type, side) => { type._activeList = kept[side]; });
+    Knobs.reset();
+  }
+});
+
+test('a soldier on the field sees as far as its reach that was turned; one that dies or rides goes on seeing nothing', () => {
+  const { Collider } = WEED;
+  const kept = [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList];
+  Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
+  const reach = knobOf('rifle.weapon.range');
+  const past = 50;
+  try {
+    // Two riflemen, one of them dying, and a medic; and theirs.
+    const medic = SOLDIERS.findIndex(({ weapon }) => !weapon);
+    Unit.kind = Uint8Array.of(RIFLES, RIFLES, medic, RIFLES);
+    Collider.visualRange = Float32Array.of(reach.first + past, 0, 215, reach.first + past);
+    BlueSoldier._activeList = Int32Array.of(3, 0, 1, 2);
+    RedSoldier._activeList = Int32Array.of(1, 3);
+    turn(reach, 230);
+    publish();
+    assert.deepEqual([...Collider.visualRange], [230 + past, 0, 215, 230 + past]);
+    turn(reach, reach.first);
+    publish();
+    assert.deepEqual([...Collider.visualRange], [reach.first + past, 0, 215, reach.first + past]);
+  } finally {
+    turn(reach, reach.first);
+    [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList] = kept;
     Knobs.reset();
   }
 });
@@ -448,4 +480,50 @@ test('on the debug panel\'s word a side pays nothing, needs nothing and is quick
     head.update(TRAINED[RIFLES].train + 1);
     assert.equal(head.out.length, 1);
   });
+});
+
+test('a soldier fights whom the engine names to it, alive and in sight; a tank asks the grid; and tanks are seen by both', () => {
+  const { Grid, NeighborAggregates, Transform } = WEED;
+  assert.equal(BlueSoldier.neighborAggregates.nearest.ofType, RedSoldier);
+  assert.equal(RedSoldier.neighborAggregates.nearest.ofType, BlueSoldier);
+  const kept = [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList];
+  const row = [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots];
+  const { overlapCircle } = Grid;
+  const rifle = SOLDIERS.findIndex((is) => is.key === 'rifle');
+  const { weapon } = SOLDIERS[rifle];
+  try {
+    // 0: ours. 1 to 3: theirs, in sight, dead, and too far. 4: their tank.
+    Unit.kind = Uint8Array.of(rifle, rifle, rifle, rifle, FIRST_VEHICLE + 1);
+    Unit.side = Uint8Array.of(0, 1, 1, 1, 1);
+    Unit.alive = Uint8Array.of(1, 1, 0, 1, 1);
+    Unit.radius = Float32Array.of(5, 5, 5, 5, 25);
+    Unit.armor = Uint8Array.of(0, 0, 0, 0, 2);
+    Transform.x = Float32Array.of(1000, 1150, 1020, 1400, 1060);
+    Transform.y = new Float32Array(5).fill(1000);
+    Watch.steel = new Uint8Array(2 * CELLS);
+    Watch.steelCount = Int32Array.of(0, 0);
+    Watch.steelList = new Int32Array(2 * (Watch.schema.steelList.length / 2));
+    NeighborAggregates.nearestSlots = 4;
+    NeighborAggregates.nearestCount = Uint16Array.of(3, 0, 0, 0, 0);
+    NeighborAggregates.nearestIndex = Int32Array.of(2, 1, 3, 0, ...new Array(16).fill(0));
+    assert.equal(pick(0, weapon, 228), 1);
+    Unit.alive[1] = 0;
+    assert.equal(pick(0, weapon, 228), -1);
+    // Their tank is by it.
+    showSteel(1, Transform.x[4], Transform.y[4]);
+    Watch.steelCount[1] = 1;
+    Watch.steelList[Watch.steelList.length / 2] = 4;
+    assert.equal(pick(0, weapon, 228), 4);
+    // And the tank shoots at whom the grid finds.
+    Grid.overlapCircle = (x, y, reach, out) => {
+      assert.deepEqual([x, y, reach], [1060, 1000, 290]);
+      out[0] = 0;
+      return 1;
+    };
+    assert.equal(pick(4, VEHICLES[1].weapon, 290), 0);
+  } finally {
+    Grid.overlapCircle = overlapCircle;
+    [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList] = kept;
+    [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots] = row;
+  }
 });

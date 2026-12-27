@@ -86,7 +86,8 @@ export function layoutRegions(regions) {
  * With `aggregates` (E-199, neighborAggregatesSpec.js's resolveNeighborAggregates), after the rest: the kernel's table
  * (aggTable), the class byte of each entity (aggClass, which type's config, 0 for none), and the columns of the outputs
  * a type asks for, one value per entity (the nearest ones `nearestSlots` per entity): written by publish_batch_agg for
- * the entities each spatial worker owns, read by logic (NeighborAggregates).
+ * the entities each spatial worker owns, read by logic (NeighborAggregates). With a nearest and a grid, each worker's maps of
+ * where the wanted types are too, and its copies of who is there (aggNearestSeen, aggNearestCopies, wasm/spatialNearest.c).
  * @param {number} entityCount
  * @param {number} maxNeighbors
  * @param {number} spatialWorkers
@@ -737,7 +738,23 @@ export function spatialPublishRegionList(entityCount, maxNeighbors, spatialWorke
     );
     strides = { listStride, markerStride, truncatedStride, rebuildStride, orderStride };
   }
-  if (aggregates) regions.push(...neighborAggregateRegions(count, aggregates));
+  if (aggregates) {
+    regions.push(...neighborAggregateRegions(count, aggregates));
+    if (gather && aggregates.nearestSlots > 0) {
+      // A byte a cell of the grid, and the line past them that the kernel may read.
+      const nearestSeenStride = nextColumnByte(gather.totalCells);
+      regions.push({
+        name: 'aggNearestSeen', owner: 'spatial, a map a wanted type and worker', bytes: workers * aggregates.nearestSeenTypes * nearestSeenStride,
+      });
+      // Where each cell's copy is (8 bytes), then the copies, 64 bytes for four of them. More than there is room for, and the kernel
+      // begins again: a quarter of the entities fills it when they stand in fours, and a full cell always fits.
+      const nearestFours = Math.ceil(count / 4) + Math.ceil(gather.gridBytes / gather.totalCells / id / 4);
+      const nearestFoursAt = nextColumnByte(gather.totalCells * 8);
+      const nearestCopiesStride = nextColumnByte(nearestFoursAt + nearestFours * 64);
+      regions.push({ name: 'aggNearestCopies', owner: 'spatial, a part per worker', bytes: workers * nearestCopiesStride });
+      strides = { ...strides, nearestSeenStride, nearestCopiesStride, nearestFoursAt, nearestFours };
+    }
+  }
   return { regions, ...strides };
 }
 

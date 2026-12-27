@@ -1,4 +1,4 @@
-// director.js: what nobody commands: the fields that grow back, the scouts' posts, and what the players ask of the sky. One
+// director.js: what nobody commands: the fields that grow back, who is where (watch.js), and what the players ask of the sky. One
 // entity, on one logic worker.
 
 import { feedFire, lightFireflies } from '../mistyFieldScene/mist.js';
@@ -7,15 +7,15 @@ import { ROLL } from './aim.js';
 import { POWERS } from './buildings.js';
 import { regrow } from './map.js';
 import { FLOOR_Y, WORLD_H, WORLD_W } from './params.js';
-import { MOST_STEEL, Posting, SHOWS, Watch } from './scouts.js';
 import { Unit } from './unit.js';
 import { lookRound } from './fog.js';
 import { ARM, FOOD } from './units.js';
 import { Nodes, ORDERS, War, playing } from './war.js';
+import { CELLS, MOST_STEEL, Watch, gather, showSteel } from './watch.js';
 
 const { GameObject, SoundManager, Sun, Transform, rng } = WEED;
 
-/** Ms between two rounds of the scouts: more than a soldier takes from one thought to the next. */
+/** Ms between two rounds of the watch: more than a soldier takes from one thought to the next. */
 const ROUND_MS = 240;
 
 const BIG = { arm: ARM.MISSILE, damage: 900, area: 125 };
@@ -30,8 +30,9 @@ export class Director extends GameObject {
   round = 0;
   falling = [];
   fliesIn = 0;
-  postsIn = 0;
-  posting = null;
+  watchIn = 0;
+  /** Rounds since somebody of each side stood in a cell of the watch, counted down. */
+  seen = new Uint8Array(2 * CELLS);
 
   tick(dtRatio, deltaTimeMs) {
     if (this.round !== War.round[0]) {
@@ -48,9 +49,9 @@ export class Director extends GameObject {
       this.growsIn += 500;
       this.grow(500);
     }
-    if ((this.postsIn -= deltaTimeMs) <= 0) {
-      this.postsIn = ROUND_MS;
-      this.post();
+    if ((this.watchIn -= deltaTimeMs) <= 0) {
+      this.watchIn = ROUND_MS;
+      this.watch();
     }
     while (this.done < War.asked.load()) this.order(this.done++ % ORDERS);
     for (let k = this.falling.length - 1; k >= 0; k--) {
@@ -64,23 +65,21 @@ export class Director extends GameObject {
     }
   }
 
-  /** The scouts to their posts; and where the vehicles and the buildings are seen from. */
-  post() {
-    this.posting ??= new Posting();
-    this.posting.tend();
-    Posting.fade();
+  /** Who is where, for the fog; and where the vehicles and the buildings are seen from. */
+  watch() {
+    gather(this.seen);
     const count = [0, 0];
     for (const kind of [ROLL.vehicles, ROLL.buildings]) {
       for (const i of kind.getAllActive()) {
         if (Unit.alive[i] !== 1) continue;
         const side = Unit.side[i];
-        Posting.show(side, Transform.x[i], Transform.y[i], SHOWS);
+        showSteel(side, Transform.x[i], Transform.y[i]);
         Watch.steelList[side * MOST_STEEL + count[side]++] = i;
       }
     }
     Watch.steelCount[0] = count[0];
     Watch.steelCount[1] = count[1];
-    lookRound(this.posting.seen, MOST_STEEL);
+    lookRound(this.seen, MOST_STEEL);
   }
 
   grow(ms) {

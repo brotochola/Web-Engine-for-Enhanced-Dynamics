@@ -506,6 +506,18 @@ test('a caster with a height map casts columns: each cell where it is in 3D, the
   clipped(solid, 0, maps(false), 'a cell without a map');
   clipped(renderBase({ contact: 40.3, card: true }), 0, maps(), 'a render whose sheet casts its card for the sun');
   near(runSunRow(columns, cell(1, 0), row([0, 0], -(2 + 1)), maps()).vSunZ, 10 + z, 'a caster set to cast its solid');
+  // N-727: the second float of a picture of one view is its feet's radius (frameBase.js lutBaseFloats), no footprint's row:
+  // set to cast its solid, its column goes down to the floor whatever footprints other sheets' renders have.
+  const feet = new Float32Array(2);
+  lutBaseFloats({ cx: 32, rx: 3, ry: 1.8 }, feet, 0);
+  const rows = new Float32Array(3 * 3 * 4);
+  for (let k = 0; k < 3; k++) rows.set([4, 0, 0, 0, -30, -60, 30, -60, 30, 10, -30, 10], k * 3 * 4);
+  for (const t of [0, 1]) {
+    const out = runSunRow(columns, cell(t, 0), row(Array.from(feet), -(2 + 1)), maps(true, wgslTexture(3, 3, rows)));
+    const alone = runSunRow(columns, cell(t, 0), row(solid), maps());
+    near(out.vWorld, alone.vWorld, `a picture of one view beside footprints, t ${t}`);
+    near(out.vSunZ, alone.vSunZ, `a picture of one view beside footprints, t ${t}: the height`);
+  }
 
   // The GLSL form: its interface; its arithmetic is the WGSL's, run above.
   const glsl = glslDeclarations(sunMapColumnsVertex(shader('instancedSpriteShadow.vert.glsl')));

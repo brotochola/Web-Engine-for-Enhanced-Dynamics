@@ -306,6 +306,8 @@ test('resolveNeighborAggregates: defaults, slot ranges, inheritance, and a clear
   bad({ nearest: { ofType: class Stranger {} } }, /ofType Stranger is not an entity type of this scene/);
   bad({ nearest: { ofType: Parent } }, /has no slots of its own/);
   bad({ cohesion: { velocity: true } }, /it needs physics/, { physics: false });
+  bad({ list: 0, nearest: {} }, /list must be true or false/);
+  bad({ list: false }, /asks for nothing: leave its Collider\.visualRange at 0/);
 });
 
 test('the memory lays out only the outputs some type asks for', () => {
