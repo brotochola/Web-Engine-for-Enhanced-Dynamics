@@ -288,7 +288,7 @@ class MiscWorker extends AbstractWorker {
     this._impactHeader = null;
     this._impactData = null;
     this._maxImpactsPerFrame = 0;
-    // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a hit still kills its bullet but loses its impact).
+    // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a bullet that hits waits for the next frame).
     this._impactCapWarned = false;
     this._impactRing = null;
   }
@@ -473,7 +473,7 @@ class MiscWorker extends AbstractWorker {
       this._impactCapWarned = true;
       console.warn(
         `WeedJS: ${this._maxImpactsPerFrame} bullets hit in one frame, bullet.maxImpactsPerFrame: a bullet that hits past ` +
-          'it is gone without its impact (no onGotShot). Raise bullet.maxImpactsPerFrame in the scene config.',
+          'it waits, and its onGotShot comes a frame or more later. Raise bullet.maxImpactsPerFrame in the scene config.',
       );
     }
 

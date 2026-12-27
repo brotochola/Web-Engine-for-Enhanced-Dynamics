@@ -172,17 +172,24 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
     const length = bc.speed[i] * dt;
     bc.prevX[i] = px;
     bc.prevY[i] = py;
-    bc.x[i] = px + dx;
-    bc.y[i] = py + dy;
     const hit = length > 1e-6
       ? castStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length, bc.ownerId[i], bc.ownerLife[i])
       : null;
     if (hit === null || hit.entity < 0) {
+      bc.x[i] = px + dx;
+      bc.y[i] = py + dy;
       activeData[++live] = i;
       continue;
     }
-    if (impacts < cap) {
-      const t = Math.min(hit.distance / length, 1);
+    // No room for its impact: it stays where it was, and hits a frame later. (A cap of 0: nobody is told of a hit.)
+    if (cap > 0 && impacts === cap) {
+      activeData[++live] = i;
+      continue;
+    }
+    const t = Math.min(hit.distance / length, 1);
+    bc.x[i] = px + dx * t;
+    bc.y[i] = py + dy * t;
+    if (cap > 0) {
       impactData.set([hit.entity, bc.damage[i], px + dx * t, py + dy * t, bc.ownerId[i],
         bc.shooterEntityType[i] + bc.ownerLife[i] * 256], impacts * 6);
       impacts++;

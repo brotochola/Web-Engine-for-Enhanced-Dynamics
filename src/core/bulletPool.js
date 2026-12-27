@@ -408,7 +408,8 @@ export class BulletPool extends SharedAtomicPool {
   /**
    * Advance every active bullet one step, in the kernel (wasm/bulletTick.c): move it, cast its step against the
    * colliders of the grid's cells it crosses, and write an impact and despawn it on a hit. A bullet that starts inside a
-   * collider hits it there; one flies through a trigger. Writes activeData[0] = live count.
+   * collider hits it there; one flies through a trigger. One that hits once the frame's impacts are full stays where it
+   * was, live, and hits a frame later. Writes activeData[0] = live count.
    * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
    * (util/impactRing.js's publishImpacts takes them).
    *
@@ -416,7 +417,7 @@ export class BulletPool extends SharedAtomicPool {
    * @param {Uint16Array|Uint32Array} activeData [count, index, ...], at the pool's slot width (E-129: u32 past 65 535)
    * @param {Int32Array|null} impactHeader
    * @param {Float32Array|null} impactData
-   * @param {number} maxImpacts
+   * @param {number} maxImpacts - the most a frame writes; 0: a bullet ends where it hits and nobody is told
    * @returns {{ activeCount: number, impactWrite: number }}
    */
   static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
@@ -437,15 +438,10 @@ export class BulletPool extends SharedAtomicPool {
     const back = res[3];
     const activeCount = res[0] - 1;
     const impactWrite = res[1];
-    // DX-GPUBULLETS: a hit's end is its impact's point (the n-th returned bullet wrote the n-th impact, up to the cap);
-    // past the cap, the end of its step.
+    // DX-GPUBULLETS: the kernel leaves a bullet that hit at the point where it hit.
     if (this._ends !== null) {
-      const impacts = k.impacts;
-      for (let n = 0; n < back; n++) {
-        const i = returned[n];
-        if (n < impactWrite) this._end(i, impacts[n * 6 + 2], impacts[n * 6 + 3]);
-        else this._end(i, BulletComponent.x[i], BulletComponent.y[i]);
-      }
+      const { x, y } = BulletComponent;
+      for (let n = 0; n < back; n++) this._end(returned[n], x[returned[n]], y[returned[n]]);
     }
     for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
     if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);

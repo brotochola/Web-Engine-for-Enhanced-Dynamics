@@ -101,6 +101,24 @@ async function bothTicks(w, size, { dtRatio = 1, variant, maxImpacts, kernelOnly
   }
 }
 
+/** `ticks` frames in a row by the JS, and by the kernel from the same bytes: what every frame of each left. */
+async function bothFlights(w, size, ticks, { dtRatio = 1, maxImpacts } = {}) {
+  const start = save(w);
+  const js = Array.from({ length: ticks }, () => run(w, size, dtRatio, bulletTickJs, maxImpacts));
+  restore(w, start);
+  BulletPool._wasm = await bindBullets(w);
+  try {
+    return { js, wasm: Array.from({ length: ticks }, () => run(w, size, dtRatio, (...a) => BulletPool.tick(...a), maxImpacts)) };
+  } finally {
+    BulletPool._wasm = null;
+  }
+}
+
+/** A frame's impacts as texts, one an impact. */
+function impactsOf(frame) {
+  return Array.from({ length: frame.impacts.length / 6 }, (_, k) => frame.impacts.slice(k * 6, k * 6 + 6).join(' '));
+}
+
 test('the kernel leaves the bullets, the active list, the impacts and the returned slots as the JS does', async () => {
   for (const [seed, dtRatio, variant] of [[11, 1], [12, 0.37], [13, 2.5], ...BULLET_TICK_VARIANTS.map((v, k) => [30 + k, 1, v])]) {
     const { js, wasm } = await compare(seed, { dtRatio, variant });
@@ -169,6 +187,26 @@ test('impacts stop at the cap a caller passes, and at the kernel\'s own room', a
   const asked = await compare(61, { size: small, maxImpacts: 9999, kernelOnly: true });
   assert.equal(wasm.header[0], 20);
   assert.deepEqual(asked.wasm, wasm);
+});
+
+// N-734: a bullet that hits with no room for its impact waits where it was, and hits a frame later.
+test('past the cap the hits of a frame land in the frames after it, all of them and each once', async () => {
+  const size = { ...SIZE, impacts: SIZE.bullets };
+  const w = bulletWorld(size);
+  fill(w, 62, size);
+  const start = save(w);
+  const all = impactsOf(run(w, size, 1, bulletTickJs));
+  assert.ok(all.length > 800, `the frame hits (${all.length})`);
+  restore(w, start);
+  const cap = Math.ceil(all.length / 4);
+  const { js, wasm } = await bothFlights(w, size, 12, { maxImpacts: cap });
+  assert.deepEqual(wasm, js);
+  assert.deepEqual(js.slice(0, 3).map((frame) => frame.header[0]), [cap, cap, cap]);
+  assert.ok(js.at(-1).header[0] < cap, 'the last frames have caught up');
+  const landed = new Set(js.flatMap(impactsOf));
+  assert.deepEqual(all.filter((impact) => !landed.has(impact)), [], 'no hit is lost, and each is where it was');
+  const ended = js.flatMap((frame) => frame.returned);
+  assert.equal(new Set(ended).size, ended.length, 'no bullet hits twice');
 });
 
 // Close-out group B: the lean tick's 32-bit forms. Entity ids past 65 535 (32-bit grid ids and owners), a pool

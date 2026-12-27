@@ -1,10 +1,11 @@
 /* The bullet tick (E-76 W19): BulletPool.tick (src/core/bulletPool.js) in one call per frame. Each live bullet moves,
    casts its step through the spatial grid against the colliders there (circle, box, polygon, compound polygon, chain),
-   and either hits (an impact record, the bullet off, its slot on the returned list for the JS's returnToPool) or stays
-   (the active list). A step that starts inside a shape hits it there, at distance 0. A trigger is never hit. Every
-   column is a byte offset into one shared memory, from the table: the bullets, Transform, Collider, its fixtures and
-   chain points and the grid are in the engine block. A scene without a spatial grid passes one of no cells: its bullets
-   only fly.
+   and either hits (an impact record, the bullet off and left where it hit, its slot on the returned list for the JS's
+   returnToPool) or stays (the active list). A bullet that hits when the frame's impacts are full stays too, where it
+   was: it hits a frame later (N-734). A step that starts inside a shape hits it there, at distance 0. A trigger is never
+   hit. Every column is a byte offset into one shared memory, from the table: the bullets, Transform, Collider, its
+   fixtures and chain points and the grid are in the engine block. A scene without a spatial grid passes one of no cells:
+   its bullets only fly.
    Arithmetic as Ray's JS does it (src/core/ray.js, src/core/chainPoints.js): doubles from float32 inputs, each value
    stored as the typed array stores it; tests/reference/bulletTickJs.mjs is the same tick in JS, bit for bit. The shipped
    lean variant also comes in 32-bit forms (close-out group B): _ids32 when entity ids are 32-bit (the grid's ids and the
@@ -380,24 +381,31 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
     }
     prevX[i] = (float)px;
     prevY[i] = (float)py;
-    x[i] = (float)(px + dx);
-    y[i] = (float)(py + dy);
-    if (hit >= 0) {
+    if (hit < 0) {
+      x[i] = (float)(px + dx);
+      y[i] = (float)(py + dy);
+    } else if (impactWrite < impactCap || impactCap <= 0) {
       const double tt = js_min(distance / len, 1);
-      if (impactWrite < impactCap) {
+      const float hitX = (float)(px + dx * tt);
+      const float hitY = (float)(py + dy * tt);
+      /* A cap of 0: nobody is told of a hit. */
+      if (impactCap > 0) {
         float *o = impacts + impactWrite * 6;
         o[0] = (float)hit;
         o[1] = damage[i];
-        o[2] = (float)(px + dx * tt);
-        o[3] = (float)(py + dy * tt);
+        o[2] = hitX;
+        o[3] = hitY;
         o[4] = (float)OWNER(i);
         o[5] = (float)(shooter[i] + ((uint32_t)ownerLife[i] << 8));
         impactWrite++;
       }
+      x[i] = hitX;
+      y[i] = hitY;
       active[i] = 0;
       returned[back++] = i;
       continue;
     }
+    /* It flies on, or it hit with no room left for its impact: that one has not moved, and hits a frame later. */
     if (wideSlots) activeOut32[activeWrite++] = i;
     else activeOut16[activeWrite++] = (uint16_t)i;
   }
