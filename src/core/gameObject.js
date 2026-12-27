@@ -963,6 +963,14 @@ export class GameObject {
   // list of the type's entities makes it again when it moved.
   static typeListVersions = null;
 
+  /**
+   * E-726: by entity type, 1 for those with a birth or a death in the frame a logic worker is running: the version of
+   * each moves once for all of them (_tellTypesMoved). Null outside a frame and on the threads that run none, where each
+   * birth and death moves it.
+   * @type {Uint8Array|null}
+   */
+  static _typesMoved = null;
+
   // Camera data (shared with main thread)
   static cameraData = null; // Float32Array Camera.FLOAT_COUNT (zoom, x, y, follow, targetZoom, followEntity stamp)
 
@@ -1344,13 +1352,25 @@ export class GameObject {
   }
 
   /**
-   * E-180: the type's active list changed; its version moves after the list's own writes (Atomics.add), so a logic
-   * worker that reads the new version reads the new list.
+   * One of the class's entities was born or ended (E-180), as its own flags say already: who reads the type's new version
+   * reads them (Atomics.add).
    * @param {Class} EntityClass
    */
   static _typeListChanged(EntityClass) {
+    const moved = GameObject._typesMoved;
     const versions = GameObject.typeListVersions;
-    if (versions !== null) Atomics.add(versions, EntityClass.entityType, 1);
+    if (moved !== null) moved[EntityClass.entityType] = 1;
+    else if (versions !== null) Atomics.add(versions, EntityClass.entityType, 1);
+  }
+
+  /** The version of each type marked in _typesMoved moves, once: before this worker makes its lists, and as its frame ends. */
+  static _tellTypesMoved() {
+    const moved = GameObject._typesMoved;
+    const versions = GameObject.typeListVersions;
+    for (let type = moved.indexOf(1); type !== -1; type = moved.indexOf(1, type + 1)) {
+      moved[type] = 0;
+      if (versions !== null) Atomics.add(versions, type, 1);
+    }
   }
 
   /**

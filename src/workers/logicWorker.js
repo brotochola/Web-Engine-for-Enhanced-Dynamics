@@ -595,6 +595,7 @@ class LogicWorker extends AbstractWorker {
     // entityType, from, to } (_listOwnEntities), and by type the version (GameObject.typeListVersions) it was made at.
     this._ownLists = [];
     this._listVersions = new Int32Array(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT);
+    this._typesMoved = new Uint8Array(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT); // GameObject._typesMoved in a frame
     // The column that says who is alive here, also four slots a word, and its value for this worker's entities:
     // Transform.active and 1 with one logic worker, GameObject._liveOwner and the worker's index + 1 with more.
     this._alive = new Uint8Array(0);
@@ -1587,6 +1588,8 @@ class LogicWorker extends AbstractWorker {
   update(deltaTime, dtRatio, resuming) {
     // N-701: busy before this frame's first write, so no other logic worker captures while it ticks.
     if (this.totalLogicWorkers > 1) beginLogicFrame(Transform.links, this._claimBit);
+    // From here to its end this frame's births and deaths move their types' versions together.
+    GameObject._typesMoved = this._typesMoved;
     // DX-GUARDS E2 (debug build): once a second, a field first written after onSpawned.
     auditFields(firstActiveInstance);
     // N-684: the clock this frame runs at (afterUpdate publishes it once the frame is out).
@@ -1630,6 +1633,7 @@ class LogicWorker extends AbstractWorker {
       this._drainListUpdateRings();
       this.processListUpdates();
     }
+    GameObject._tellTypesMoved();
     this._listOwnEntities();
 
     // Snapshot mouse edge flags BEFORE entity ticks so isButton0Pressed etc. are
@@ -1836,6 +1840,8 @@ class LogicWorker extends AbstractWorker {
     if (this.workerIndex !== 0) {
       this.sendListUpdatesToLogic0();
     }
+    GameObject._tellTypesMoved();
+    GameObject._typesMoved = null;
 
     Mouse.snapshotPreviousFrame();
   }

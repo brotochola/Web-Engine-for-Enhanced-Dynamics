@@ -94,6 +94,52 @@ test('interval buckets rebuild when their own type list changes, not when anothe
   }
 });
 
+test("E-726: a frame's births and deaths of a type move its version once, as the frame ends; outside a frame each does", async () => {
+  const w = await worker();
+  const saved = GameObject.typeListVersions;
+  const versions = GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * 3));
+  try {
+    const during = [];
+    const changes = {
+      index: 0,
+      tick() {
+        for (let k = 0; k < 5; k++) GameObject._typeListChanged({ entityType: 2 });
+        GameObject._typeListChanged({ entityType: 0 });
+        during.push(...versions);
+      },
+    };
+    w.gameObjects = [changes];
+    const ids = Uint16Array.of(0, 0);
+    w.nonDecimatedTypes = [{ activeList: ids, needsScreenCallbacks: false, entityType: 0, hasRigidBody: false }];
+    w._ownLists = [{ ids, entityType: 0, from: 0, to: 1 }];
+    w._listVersions.fill(-1);
+    w.frameNumber = 1;
+    w.update(16.67, 1, false);
+    assert.deepEqual(during, [0, 0, 0], 'nothing told while the frame runs');
+    assert.deepEqual(Array.from(versions), [1, 0, 1]);
+
+    GameObject._typeListChanged({ entityType: 2 });
+    GameObject._typeListChanged({ entityType: 2 });
+    assert.deepEqual(Array.from(versions), [1, 0, 3], 'a message handler, the page: at once');
+
+    // What happened in this frame before its lists were made is in them: the version moves for them too.
+    w._drainSpawnCommandRing = () => GameObject._typeListChanged({ entityType: 1 });
+    let listed = null;
+    const list = w._listOwnEntities;
+    w._listOwnEntities = function () {
+      listed = Array.from(versions);
+      list.call(this);
+    };
+    changes.tick = () => {};
+    w.update(16.67, 1, false);
+    assert.deepEqual(listed, [1, 1, 3]);
+    assert.deepEqual(Array.from(versions), [1, 1, 3], 'and not again as the frame ends');
+  } finally {
+    delete w._listOwnEntities;
+    GameObject.typeListVersions = saved;
+  }
+});
+
 test('the list helpers move their type list version', () => {
   const saved = GameObject.typeListVersions;
   GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * 4));
