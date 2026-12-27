@@ -966,6 +966,12 @@ export interface GridInitializeMetadata {
  * In an import cycle, write the property as a static getter so the class it names is defined when the scene reads it.
  */
 export interface NeighborAggregatesConfig {
+  /**
+   * false: no code reads this type's neighbour list (Grid.getNeighbor, this.neighborCount), only NeighborAggregates. The spatial
+   * workers then gather only what the separation sums, and look for the nearest apart, as far as the visualRange: much cheaper in
+   * a crowd. It saves nothing with a cohesion, or a separation without a radius, which sum the whole visualRange. Default true.
+   */
+  list?: boolean;
   /** The push away from the neighbours: NeighborAggregates.separationX/Y/Count. */
   separation?: {
     /** Neighbours closer than this push (px); default Infinity: the whole list. */

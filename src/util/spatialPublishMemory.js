@@ -86,7 +86,7 @@ export function createSpatialPublishMemory(entityCount, maxNeighbors, spatialWor
     patternBytes: gather ? regions.patterns.bytes : 0,
     colliderScanByte: colliderScan ? regions.colliderScan.byte : 0,
     colliderScanStride: colliderScan ? layout.colliderScanStride : 0,
-    aggregates: aggregates ? neighborAggregateLayout(aggregates, regions, entityCount | 0) : null,
+    aggregates: aggregates ? neighborAggregateLayout(aggregates, regions, entityCount | 0, layout) : null,
     regions,
   };
 }
@@ -96,7 +96,7 @@ export function createSpatialPublishMemory(entityCount, maxNeighbors, spatialWor
  * (writeNeighborAggregateTable) and every worker views the columns (NeighborAggregates); 0 for an output no type asks
  * for. Structured-cloneable: it travels in gridMetadata.
  */
-function neighborAggregateLayout(spec, regions, entityCount) {
+function neighborAggregateLayout(spec, regions, entityCount, layout) {
   const at = (name) => (regions[name] ? regions[name].byte : 0);
   return {
     ...spec,
@@ -114,6 +114,12 @@ function neighborAggregateLayout(spec, regions, entityCount) {
     nearestIndexByte: at('aggNearestIndex'),
     nearestDistanceSqByte: at('aggNearestDistanceSq'),
     nearestCountByte: at('aggNearestCount'),
+    nearestSeenByte: at('aggNearestSeen'),
+    nearestSeenStride: layout.nearestSeenStride | 0,
+    nearestCopiesByte: at('aggNearestCopies'),
+    nearestCopiesStride: layout.nearestCopiesStride | 0,
+    nearestFoursAt: layout.nearestFoursAt | 0,
+    nearestFours: layout.nearestFours | 0,
   };
 }
 
@@ -125,7 +131,7 @@ function spatialPublishLayout(entityCount, maxNeighbors, spatialWorkers, grid, a
   const maxN = maxNeighbors | 0;
   if (count <= 0 || maxN < 0) return null;
   const gather = grid
-    ? { gridBytes: (grid.totalCells | 0) * (grid.cellByteSize | 0), patternBytes: spatialPatternTableBytes(SPATIAL_MAX_CELL_RADIUS) }
+    ? { totalCells: grid.totalCells | 0, gridBytes: (grid.totalCells | 0) * (grid.cellByteSize | 0), patternBytes: spatialPatternTableBytes(SPATIAL_MAX_CELL_RADIUS) }
     : null;
   const layout = spatialPublishRegions(count, maxN, spatialWorkers, gather, idBytes, aggregates);
   return { ...(colliderScan ? withColliderScanRegion(layout, count, spatialWorkers) : layout), gather };

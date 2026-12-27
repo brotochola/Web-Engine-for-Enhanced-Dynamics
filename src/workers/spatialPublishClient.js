@@ -2,6 +2,7 @@
 // Candidates and poses are already stored in that memory. The module writes
 // neighbor rows in place. There is no result copy.
 
+import { Grid } from '../core/grid.js';
 import { EntityIdArray, entityIdBytes } from '../util/entityIdWidth.js';
 import { writeNeighborAggregateTable } from '../util/neighborAggregatesSpec.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
@@ -64,6 +65,44 @@ export async function bindSpatialGather(memory, layout, workerIndex, entityCount
     orderByte,
     patternByte,
     patternIndexByte,
+  };
+}
+
+/**
+ * E-724: the search of the nearest that a neighbour list cannot tell (nearestSearch.js): its kernel, where the memory has what it
+ * reads and writes, and this worker's maps. `list` is the publish's batch, free once the publish has run.
+ * @param {WebAssembly.Memory} memory
+ * @param {object} layout gridMetadata, with `aggregates`
+ * @param {number} workerIndex
+ * @param {number} entityCount
+ */
+export async function bindSpatialNearest(memory, layout, workerIndex, entityCount) {
+  const { aggregates } = layout;
+  const search = entityIdBytes() === 4 ? 'nearest_batch_u32' : 'nearest_batch';
+  const k = await loadWasmKernel('spatialNearest', engineWasmUrl, memory, ['nearest_mark', search]);
+  const listByte = (layout.listByte | 0) + (workerIndex | 0) * (layout.listStride | 0);
+  const copiesByte = aggregates.nearestCopiesByte + (workerIndex | 0) * aggregates.nearestCopiesStride;
+  return {
+    mark: k.nearest_mark,
+    search: k[search],
+    list: new (EntityIdArray())(memory.buffer, listByte, entityCount | 0),
+    listByte,
+    posByte: layout.posByte,
+    rangeByte: layout.rangeByte,
+    gridByte: layout.gridByte,
+    cellByteSize: Grid.cellByteSize,
+    cellIdStride: Grid._cellIdStride,
+    cellHeaderIds: Grid._headerIds,
+    indexByte: aggregates.nearestIndexByte,
+    distanceByte: aggregates.nearestDistanceSqByte,
+    countByte: aggregates.nearestCountByte,
+    /** A map a wanted type, seenStride apart. */
+    seenByte: aggregates.nearestSeenByte + (workerIndex | 0) * aggregates.nearestSeenTypes * aggregates.nearestSeenStride,
+    seenStride: aggregates.nearestSeenStride,
+    /** Where each cell's copy is, the copies, and how many fit. */
+    copyByte: copiesByte,
+    fourByte: copiesByte + aggregates.nearestFoursAt,
+    mostFours: aggregates.nearestFours,
   };
 }
 

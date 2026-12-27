@@ -220,6 +220,31 @@ and only neighbours of that type count; without it, every neighbour):
 | `separation` | `radius` (px, default the whole list), `floor` (px, default 0), `falloff` (`'none'` or `'linear'`), `ofType` | `separationX/Y`: the sum over the neighbours within `radius` of (entity − neighbour) / max(d², floor²), times 1 − d²/radius² with `'linear'`; `separationCount` |
 | `cohesion` | `minDistance` (px, default 0), `velocity` (needs physics), `ofType` | `centroidX/Y` of the neighbours at `minDistance` or more, `cohesionCount`; with `velocity`, their average RigidBody velocity `averageVelocityX/Y` |
 | `nearest` | `count` (1 to 16, default 1), `ofType` | `nearestCount`, and from `nearestOffset(i)` the entity indices `nearestIndex` and squared distances `nearestDistanceSq`, nearest first |
+| `list` | `true` (default) or `false` | nothing: `false` says that no code reads this type's neighbour list (below) |
+
+**`list: false`: a type whose code reads no list.** An entity's `visualRange` gives it a list of its neighbours as far as it
+sees, and in a crowd that list is most of the cost. A type that reads only `NeighborAggregates` can say so:
+
+```js
+class Soldier extends GameObject {
+  static get neighborAggregates() {
+    return {
+      list: false, // no code here calls Grid.getNeighbor for a soldier
+      separation: { radius: 15, falloff: 'linear', ofType: Soldier },
+      nearest: { ofType: Enemy },
+    };
+  }
+  onSpawned() {
+    this.collider.visualRange = 180; // how far `nearest` looks
+  }
+}
+```
+
+The spatial worker then gathers only what the separation sums (here 15 px) and looks for the nearest apart, up to the
+`visualRange`; where no enemy is near it does not look at all. The aggregates are the same. The list is no longer the
+entity's neighbours, so do not read it. With a `cohesion`, or a `separation` without a `radius`, the list goes as far as the
+`visualRange` all the same, since they sum all of it: `list: false` then saves nothing. An entity whose light casts shadows
+from walls (`lighting.walls`) keeps its list too.
 
 **What they are, exactly.**
 
@@ -230,18 +255,20 @@ and only neighbours of that type count; without it, every neighbour):
   entities it names now (a shark chases its nearest fish's `Transform.x`, not where the fish was).
 - A neighbour within 1 px has no direction and pushes nothing (it still counts for cohesion and nearest).
 - `nearest` does not depend on `spatial.maxNeighbors`. When more are in the entity's `visualRange` than its list holds, the
-  list is cut, and the spatial worker looks for the nearest apart: through every entity of the type, square by square outwards,
-  never past the `visualRange`. So in a crowd a soldier among 600 friends finds its enemy with a list of 128. The separation and
-  the cohesion sum the list as it is: keep `maxNeighbors` over what their radius holds.
-- Ties in `nearest` keep the list's order (none in particular when the list was cut). `nearestSlots` is the largest `count` of the scene's types; slots past an
-  entity's `nearestCount` hold old values.
+  list is cut, and the spatial worker looks for the nearest apart: in the grid's cells that hold somebody of the type, from the
+  entity outwards, never past the `visualRange`. So in a crowd a soldier among 600 friends finds its enemy with a list of 128. The
+  separation and the cohesion sum the list as it is: keep `maxNeighbors` over what their radius holds. And whoever a full cell
+  left out of the grid (`maxEntitiesPerCell`) is in no list and is not found here either.
+- Ties in `nearest` keep the list's order (none in particular when it was looked for apart). `nearestSlots` is the largest
+  `count` of the scene's types; slots past an entity's `nearestCount` hold old values.
 - A row cleared (the entity lost its visualRange) takes its counts to 0. An entity spawned this frame has its first
   aggregates with its first list.
 - An output no type of the scene asks for is an empty array; a scene where no type asks runs the plain publish.
 
 **Cost.** The publish of a type with aggregates does the sums in the same pass over the candidates, in its own copy of
 the loop for each mix of aggregates; the other types' rows and scenes without aggregates are published as before. The
-memory is one value per entity per output asked for (8 bytes a slot for `nearest`).
+memory is one value per entity per output asked for (8 bytes a slot for `nearest`). A nearest looked for apart costs by its
+`count` too: ask for as many as the code reads.
 
 ---
 

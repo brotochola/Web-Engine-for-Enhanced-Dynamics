@@ -25,14 +25,27 @@ no `reach`, one distance. A scene whose lists fit does not run any of it: Predat
 nobody was there. Now none. It costs 0.6 ms more a spatial worker, 5.6 → 6.2; and as the list no longer has to be long, with
 128 instead of 900 it goes to 5.4, less than before.
 
-**And the scouts went home.** They were a way round the engine, and the engine no longer needs one: each soldier says whom it
-looks for and how far it sees, and that is all. A hundred lines less. It is not free: with 20 000 soldiers 5.8 → 6.4 ms, and
-with 100 000, 17 → 29, because now each of them has a list of its own as far as it sees, the ranks at the back too. The picture
-stays at 60; in those largest battles the news of who is near come about half as often.
+**And the scouts went home, at a price.** They were a way round the engine, and the engine no longer needed one: each soldier
+says whom it looks for and how far it sees. A hundred lines less. But with 100 000 soldiers the spatial workers went from 17 ms
+to 29. So the trick in the game was still better than the engine, and that is no way to send anybody's scouts home.
+
+**What the scouts knew.** That almost nobody in an army needs a list of neighbours. Every soldier got one as far as it sees, some
+hundreds of friends, to read none of them: its code only wants the push of those who touch it, and the enemy. The engine could
+not know. Now the type says it, one line: `list: false`. The worker gathers only who pushes, 15 px round, and looks for the enemy
+apart.
+
+**Then the looking had to be cheap.** The first version sorted all 100 000 every frame in each worker, and looked in JavaScript:
+29 → 26, a disappointment. Now each worker marks the cells of the grid where the enemy is. No marked cell in reach, and the look
+is over: three out of four end there. For the rest, WebAssembly walks the marked cells outwards. And one more thing the
+counting showed: at the front a look went through 1 600 names to find 110 enemies, and the soldier beside it went through the
+same 1 600. So the first to come to a cell copies the enemies out of it, and the others read the copy. 26 → 17.
+
+**Where it stands.** With 20 000 soldiers, 5.6 ms with scouts and 4.3 without. With 100 000, 16.5 and 17.0: the scouts still win by
+a hair, and everybody else who writes a crowd gets this with one line instead of two hundred.
 
 **Two finds on the way.** A soldier born in a dead one's slot was seen for some frames where the dead one lay: the first
 version of the search fell for it, and there is a test for it now. And the ordinary list misses a neighbour now and then, on
-the diagonal, near the edge of its range: that is N-727 (the diagonal neighbours a list misses), open.
+the diagonal, near the edge of its range: that is N-728 (the diagonal neighbours a list misses), open.
 
 ## Saturday 26 December 2026 — A Shadow Belongs to Whoever Casts It
 

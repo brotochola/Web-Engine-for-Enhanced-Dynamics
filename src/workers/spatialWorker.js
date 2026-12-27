@@ -58,7 +58,7 @@ import { generateSymmetricalCirclePattern } from '../util/utils.js';
 import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.js';
 import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
-import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
+import { bindSpatialGather, bindSpatialNearest, bindSpatialPublish } from './spatialPublishClient.js';
 import { NearestSearch } from './nearestSearch.js';
 import { bindStillPoints } from './stillPoints.js';
 import { staticBlocks } from '../core/staticScenery.js';
@@ -271,19 +271,19 @@ class SpatialWorker extends AbstractWorker {
     // E-199: per entity, its type's neighbour-aggregate config (0: none; an empty array when no type asks), read where
     // a row is cleared, so its aggregates' counts go to 0 with it.
     this._aggClassOf = new Uint8Array(0);
-    /** E-724: the nearest of the entities whose list was cut (nearestSearch.js); null when no type asks for a nearest. */
+    /** E-724: the nearest that a list cannot tell, cut or ended early (nearestSearch.js); null when no type asks for a nearest. */
     this._nearest = null;
     /** How many this frame's publish left to it. */
-    this._cutNearest = 0;
+    this._nearestDue = 0;
+    /** E-724: per class byte, how far its lists go (px), Infinity for its visualRange; empty when no type has list: false. */
+    this._listReachOf = new Float32Array(0);
     /** What it reads, the same object each time. */
     this._nearestWorld = {
       classOf: new Uint8Array(0),
       active: new Uint8Array(0),
-      colliderActive: new Uint8Array(0),
-      spriteActive: new Uint8Array(0),
       life: new Uint16Array(0),
-      poses: new Float32Array(0),
       range: new Float32Array(0),
+      visualRange: new Float32Array(0),
       refreshPose: (e) => this._poseNow(e),
     };
     /** E-199: RigidBody's velocities for the cohesion average: AGG_VELOCITY_* (pending until box2dReady binds them). */
@@ -574,7 +574,9 @@ class SpatialWorker extends AbstractWorker {
     // publish (SST-2: neither needs the other). Its marker and flags are the ones the worker reads (the fill on stamp
     // wrap, _canReuseNeighbors).
     // E-615: without a physics worker, the scan that finds what moved.
-    const [wasmPub, wasmGather, colliderScan] = await Promise.all([
+    // E-724: with a type that asks for a nearest, the search of those its lists cannot tell.
+    const aggregates = data.gridMetadata.aggregates;
+    const [wasmPub, wasmGather, colliderScan, wasmNearest] = await Promise.all([
       bindSpatialPublish(
         data.spatialPublishMemory,
         data.gridMetadata,
@@ -591,6 +593,9 @@ class SpatialWorker extends AbstractWorker {
         this._maxCellRadius,
       ),
       bindColliderScan(data.spatialPublishMemory, data.gridMetadata, this.workerId | 0, this.globalEntityCount),
+      aggregates && aggregates.nearestSlots > 0
+        ? bindSpatialNearest(data.spatialPublishMemory, data.gridMetadata, this.workerId | 0, this.globalEntityCount)
+        : null,
     ]);
     this._colliderScan = colliderScan;
     // Their lives are the generations: a payload without them (a hand-made one) keeps none.
@@ -600,10 +605,14 @@ class SpatialWorker extends AbstractWorker {
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
-    const aggregates = data.gridMetadata.aggregates;
-    this._nearest = aggregates && aggregates.nearestSlots > 0
-      ? new NearestSearch(aggregates, this.globalEntityCount, Grid.gridWidth * Grid.cellSize, Grid.gridHeight * Grid.cellSize)
+    this._nearest = wasmNearest !== null
+      ? new NearestSearch(aggregates, this.globalEntityCount, wasmNearest, {
+        cellSize: Grid.cellSize, gridWidth: Grid.gridWidth, gridHeight: Grid.gridHeight,
+      })
       : null;
+    if (aggregates && aggregates.classes.some((c) => c.listReach !== Infinity)) {
+      this._listReachOf = Float32Array.from([Infinity, ...aggregates.classes.map((c) => c.listReach)]);
+    }
     this._aggVelocityState = wasmPub.velocity ? AGG_VELOCITY_PENDING : AGG_VELOCITY_UNAVAILABLE;
     this._neighborCandidateData = this._wasmPub.cand;
     this._candidateCountOf = new (EntityIdArray())(this.globalEntityCount);
@@ -834,7 +843,7 @@ class SpatialWorker extends AbstractWorker {
     // that code then deopted at its first property read every frame something was published, never replaced (Predator:
     // 391 times in 8 s).
     this._flushWasmPublish();
-    if (this._cutNearest !== 0) this._searchCutNearest();
+    if (this._nearestDue !== 0) this._searchNearest();
     if (detail) {
       this.neighborSearchTimeThisFrame = performance.now() - startTime;
     }
@@ -1010,7 +1019,7 @@ class SpatialWorker extends AbstractWorker {
     this._resetFrameCounters();
     this._findNeighbors();
     this._flushWasmPublish();
-    if (this._cutNearest !== 0) this._searchCutNearest();
+    if (this._nearestDue !== 0) this._searchNearest();
   }
 
   /**
@@ -2427,6 +2436,7 @@ class SpatialWorker extends AbstractWorker {
     this.neighborsRebuiltThisFrame += rebuilds;
     if (rebuilds) {
       const meta = this._wasmMeta;
+      if (this._listReachOf.length !== 0) this._shortenLists(rebuilds);
       // The same results in any order; in cell order the cells each entity walks are still in cache.
       if (this._gatherCellOrder && g.order) {
         g.order(rebuilds, g.rebuildByte, meta.posByte, this.invCellSize, this.gridWidth, this.gridHeight, g.orderByte);
@@ -2455,9 +2465,7 @@ class SpatialWorker extends AbstractWorker {
       );
       const cut = this._finishRebuiltRows(rebuilds, poseGen);
       this._neighborCapHits += cut;
-      if (cut !== 0 && this._nearest !== null) {
-        this._cutNearest = this._nearest.take(g.rebuild, rebuilds, this._neighborCandidateTruncated, this._aggClassOf);
-      }
+      if (this._nearest !== null && (cut !== 0 || this._nearest.always)) this._takeNearest(rebuilds);
     }
   }
 
@@ -2673,18 +2681,57 @@ class SpatialWorker extends AbstractWorker {
     return capped;
   }
 
-  /** E-724: the nearest rows the publish left alone, those of the entities whose list was cut (nearestSearch.js). */
-  _searchCutNearest() {
-    this._cutNearest = 0;
+  /**
+   * E-724: `list: false`, of the rows to rebuild: a list no code reads goes no farther than its separation's radius, whatever
+   * the entity's visualRange. A light that casts shadows keeps its whole list: they are cast by who is in it.
+   * @param {number} rebuilds
+   */
+  _shortenLists(rebuilds) {
+    const reachOf = this._listReachOf;
+    const classOf = this._aggClassOf;
+    const rebuild = this._wasmGather.rebuild;
+    const range = this._wasmPub.range;
+    const lightActive = this._raycastLights ? LightEmitter.active || null : null;
+    const lightCasts = lightActive !== null ? LightEmitter.castShadows : null;
+    for (let k = 0; k < rebuilds; k++) {
+      const e = rebuild[k];
+      const reach = reachOf[classOf[e]];
+      if (reach < range[e] && (lightActive === null || lightActive[e] === 0 || lightCasts[e] === 0)) range[e] = reach;
+    }
+  }
+
+  /**
+   * E-724: the rows just rebuilt whose nearest the publish cannot tell, for _searchNearest. Where a list ends before the
+   * visualRange, the row stands till its schedule though nobody is in the list, and its skin keeps nothing: neither the list nor
+   * how far its entity moved says who came near.
+   * @param {number} rebuilds
+   */
+  _takeNearest(rebuilds) {
+    const nearest = this._nearest;
+    this._nearestDue = nearest.take(this._wasmGather.rebuild, rebuilds, this._neighborCandidateTruncated, this._aggClassOf);
+    if (!nearest.always) return;
+    const candCountOf = this._candidateCountOf;
+    const reuseInitialized = this._entityReuseInitialized;
+    for (const { always, list, due } of nearest.askers) {
+      if (!always) continue;
+      for (let k = 0; k < due; k++) {
+        const e = list[k];
+        reuseInitialized[e] = 0;
+        if (candCountOf[e] === 0) candCountOf[e] = 1;
+      }
+    }
+  }
+
+  /** E-724: the nearest rows the publish left alone (_takeNearest's). */
+  _searchNearest() {
+    this._nearestDue = 0;
     const world = this._nearestWorld;
     world.classOf = this._aggClassOf;
     world.active = Transform.active;
-    world.colliderActive = Collider.active;
-    world.spriteActive = SpriteRenderer.active;
     world.life = this._slotLife;
-    world.poses = this.entityPosData;
     world.range = this._wasmPub.range;
-    this._nearest.run(world, NeighborAggregates);
+    world.visualRange = Collider.visualRange;
+    this._nearest.run(world);
   }
 
   /** The pose of an entity new in its slot, for that search: _poseSpawned's, or without a collider its place, a point. */

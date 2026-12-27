@@ -16,6 +16,7 @@
       "sources": [
         "wasm/spatialPublish.c",
         "wasm/spatialGather.c",
+        "wasm/spatialNearest.c",
         "wasm/colliderScan.c",
         "wasm/gpuPack.c",
         "wasm/preRenderEmit.c",
@@ -49,6 +50,9 @@
         "order_batch_by_cell",
         "gather_batch_u32",
         "order_batch_by_cell_u32",
+        "nearest_mark",
+        "nearest_batch",
+        "nearest_batch_u32",
         "scan_colliders",
         "pack_sprites_keyed_rows",
         "pack_sprites_keyed_rows_gbuf",
@@ -280,6 +284,19 @@
         "clip_end_scan",
         "lpc_event_scan",
         "lpc_event_scan_shared"
+      ],
+      "maxMemoryPages": 32768,
+      "test": true,
+      "engine": true
+    },
+    {
+      "name": "spatialNearest",
+      "source": "wasm/spatialNearest.c",
+      "output": "tests/fixtures/wasm/spatialNearest.wasm",
+      "exports": [
+        "nearest_mark",
+        "nearest_batch",
+        "nearest_batch_u32"
       ],
       "maxMemoryPages": 32768,
       "test": true,

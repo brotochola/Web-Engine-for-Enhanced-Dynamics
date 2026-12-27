@@ -11,10 +11,15 @@ In the next release (since v0.24.0):
   `visualRange`: 71 % of those with an enemy in range were told there was none. Now a list that was cut has its nearest searched
   apart, over the whole `visualRange` and never past it. A scene whose lists were cut pays for the search (Red Harvest, 20 000
   soldiers: spatial 5.6 → 6.2 ms a worker) and may lower a `maxNeighbors` it had raised for this (900 → 128 there: 5.4 ms);
-  the others cost as before. No API change.
+  the others cost as before.
+- **`list: false` in `static neighborAggregates`** (E-724), new and optional: no code reads this type's neighbour list
+  (`Grid.getNeighbor`, `neighborCount`), only `NeighborAggregates`. The spatial workers then gather no more than the `separation`
+  sums, whatever the `visualRange`, and look for the `nearest` apart, as far as the `visualRange`. In a crowd the lists are most of
+  the cost: Red Harvest with 100 000 soldiers, spatial 28.5 → 17 ms a worker. It saves nothing with a `cohesion`, or with a
+  `separation` that has no `radius`; an entity whose light casts shadows from walls keeps its list.
 - **Red Harvest asks the engine who is near** (E-724). Each soldier declares its `nearest` and its `visualRange`; the invisible
   scouts that did it for the soldiers round them are gone, and `spatial.maxNeighbors` is 128. Nobody with an enemy in range is told
-  there is none (6.5 % were). 20 000 soldiers in battle: spatial 5.8 → 6.4 ms a worker; 100 000: 17 → 29 ms.
+  there is none (6 to 12 % were, with 20 000). In battle, spatial ms a worker: 20 000 soldiers, 5.6 → 4.3; 100 000, 16.5 → 17.0.
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
   again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start
