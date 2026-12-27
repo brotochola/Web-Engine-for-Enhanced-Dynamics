@@ -61,7 +61,7 @@ const own = (name) => `/demos/warScene/sounds/${name}.mp3`;
 const farms = (name) => `/demos/survivorsScene/sounds/${name}.mp3`;
 const siege = (name) => `/demos/towerDefenseScene/sounds/${name}.mp3`;
 const shared = (name) => `/demos/audios/${name}.mp3`;
-const sheets = (json, name) => Object.fromEntries(SIDE_NAMES.map((side) => [`${name}_${side}`, { json: `${IMG}${json}.json`, png: `${IMG}${name}_${side}.png` }]));
+const sheets = (json, name, more) => Object.fromEntries(SIDE_NAMES.map((side) => [`${name}_${side}`, { json: `${IMG}${json}.json`, png: `${IMG}${name}_${side}.png`, ...more }]));
 
 /** What the title's pickers say: the page's parameters, else what was picked last, else the easiest. */
 function picked() {
@@ -101,8 +101,9 @@ export class WarScene extends Scene {
       },
     },
     // No autoQuality: at half the pixels the crops' stalks go, and the fields turn lighter as one zooms out.
+    // No pixelDepth, which the walls' heights would turn on: they are cut by the cell, and the painter does.
     // A linear atlas has mip levels; the engine reads them a whole level sharper, which leaves a crowd from far too grainy.
-    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false },
+    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false, pixelDepth: false },
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },
@@ -170,7 +171,9 @@ export class WarScene extends Scene {
       ...farmAssets.spritesheets,
       ...sheets('apc', 'apc'),
       ...sheets('turret_apc', 'turret_apc'),
-      ...sheets('walls', 'walls'),
+      // With how high each pixel is, a wall casts the solid it shows, in one piece with its neighbours. The engine takes a sheet's
+      // pictures for solids when there are eight directions or more: here, the sixteen ways to join.
+      ...sheets('walls', 'walls', { heightMap: `${IMG}walls_h.png`, directions: { joined: { count: 16, anims: 'wood_{i}' } } }),
       ...Object.assign({}, ...['light', 'heavy', 'titan', 'rockets'].map((name) => sheets('turret', `turret_${name}`))),
     },
     textures: {

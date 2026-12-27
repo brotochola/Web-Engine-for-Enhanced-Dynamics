@@ -141,6 +141,10 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
   that hang from their unit or stand on the land (`marks.js`), and the fog is a layer with a shader. On a canvas of the page they
   ran ahead of the soldiers as the view moved: the renderer is a frame or two behind the page.
 
+- **The walls cast what they show.** Their sheet brings how high each pixel is (`img/walls_h.png`, the engine's `heightMap`) and
+  the floor each piece takes, so the sun's shadow of a line of them is one. When each piece cast a block of its own, turned to the
+  sun, the shadow was a saw.
+
 ## The page's parameters
 
 `?mode=base`, `?mode=battle` or `?mission=bridge` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
@@ -178,5 +182,5 @@ The APC is the owner's (Facundo Saiegh's), painted in two colours; the other tur
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
 maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe and the menders' hammer in
 their hands (LPC's; the files credit them). The buildings, the gold and the title were drawn by Gemini; the bridge, the water and
-the walls (`tools/walls.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
+the walls, with their heights (`tools/walls.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.

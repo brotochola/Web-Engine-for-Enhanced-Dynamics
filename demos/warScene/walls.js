@@ -14,17 +14,10 @@ import { ARMOR, FIRST_BUILDING } from './units.js';
 import { War } from './war.js';
 
 const {
-  Collider, Component, Decal, GameObject, ParticleEmitter, ShadowCaster, ShapeType, SharedResource, SoundManager, SpriteRenderer, Sun, Transform, rng,
+  Collider, Component, Decal, GameObject, ParticleEmitter, ShadowCaster, ShapeType, SharedResource, SoundManager, SpriteRenderer, Transform, rng,
 } = WEED;
 
 const RISES_MS = 420;
-/** How thick one is on the floor, px. */
-const THICK = 17;
-/** Px of its shadow's height; and the steps the sun's way is told in: between two the shadows stay. */
-const SHADE_HIGH = 21;
-const SUN_STEPS = 8;
-/** `_white` is 8 px. */
-const SHADE = { frame: '_white', anchorX: 0.5, anchorY: 1, scaleX: 1, scaleY: SHADE_HIGH / 8 };
 /** Of its health, under which it looks broken. */
 const BROKEN = 0.5;
 
@@ -84,7 +77,6 @@ export class Wall extends GameObject {
 
   static tickAll(list, count, dtRatio) {
     const ms = dtRatio * 16.667;
-    sunX = Math.round(Math.abs(Sun.shadowDirX) * SUN_STEPS);
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;
@@ -120,23 +112,15 @@ export function joins(side, cell) {
     | (of[cell + COLUMNS] === own ? 4 : 0) | (column > 0 && of[cell - 1] === own ? 8 : 0);
 }
 
-/** How much of the way of the shadows goes across the screen, in SUN_STEPS. */
-let sunX = 0;
-/** Its picture, by its neighbours and its wear; and its shadow, a plain block as wide as the piece is seen from the sun. */
+/** Its picture, by its neighbours and its wear. What it casts goes with it, by the picture's heights. */
 function look(i) {
   const side = Unit.side[i];
   const { wall } = BUILDINGS[Unit.kind[i] - FIRST_BUILDING];
   const mask = joins(side, WallState.cell[i]);
   const broken = Unit.health[i] < Unit.full[i] * BROKEN;
-  const shows = mask + (broken ? 16 : 0) + (wall === 'wood' ? 0 : 32) + sunX * 64;
+  const shows = mask + (broken ? 16 : 0) + (wall === 'wood' ? 0 : 32);
   if (shows === WallState.shows[i]) return;
   WallState.shows[i] = shows;
-  const across = sunX / SUN_STEPS;
-  const along = Math.sqrt(1 - across * across);
-  const w = (mask & 10) !== 0 || mask === 0 ? CELL : THICK;
-  const d = (mask & 5) !== 0 ? CELL : THICK;
-  SHADE.scaleX = (w * along + d * across + 2) / 8;
-  ShadowCaster.setSprite(i, SHADE);
   SpriteRenderer.setSprite(i, `walls_${SIDE_NAMES[side]}`, `${wall}${broken ? '_broken' : ''}_${mask}`, 0);
 }
 
