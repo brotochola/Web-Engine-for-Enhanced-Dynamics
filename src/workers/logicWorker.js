@@ -2407,8 +2407,7 @@ class LogicWorker extends AbstractWorker {
    * DX-GPUANIM: a sprite animation or an Adobe clip played once ends when its clock passes its last frame
    * (src/util/animationClock.js), drawn or not: onAnimationEnd once a play. After the ticks and the directions, each
    * worker its own entities (of a type that ticks every N frames, those it ticked this frame). Its animationEndSeen takes
-   * the play's start + 1 through a compare-exchange, so a play is told once; another play (setAnimation, a sheet, a spawn)
-   * has another start.
+   * the play's start + 1, so a play is told once; another play (setAnimation, a sheet, a spawn) has another start.
    * @param {number} frameNum the frame update() ticked
    */
   _scanAnimationEnds(frameNum) {
@@ -2603,12 +2602,12 @@ class LogicWorker extends AbstractWorker {
     if (!(rate > 0)) return 0;
     const start = SpriteRenderer.animationStart[e];
     const seen = SpriteRenderer.animationEndSeen;
-    const told = seen[e];
-    if (told === start + 1) return 0;
+    if (seen[e] === start + 1) return 0;
     const state = SpriteRenderer.animationState[e];
     const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
     if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
-    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e)) return 0;
+    seen[e] = start + 1;
     this._deliverAnimationEnd(e, 0, state);
     return 1;
   }
@@ -2631,12 +2630,12 @@ class LogicWorker extends AbstractWorker {
     if (!(rate > 0)) return 0;
     const start = AdobeAnimComponent.animationStart[e];
     const seen = AdobeAnimComponent.animationEndSeen;
-    const told = seen[e];
-    if (told === start + 1) return 0;
+    if (seen[e] === start + 1) return 0;
     const clip = AdobeAnimComponent.clipId[e];
     const frames = AdobeAnimRegistry.getClipFrameCount(AdobeAnimComponent.assetId[e], clip);
     if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
-    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e)) return 0;
+    seen[e] = start + 1;
     this._deliverAnimationEnd(e, 1, clip);
     return 1;
   }
@@ -2661,13 +2660,13 @@ class LogicWorker extends AbstractWorker {
     if (!(rate > 0)) return 0;
     const start = LpcAnimComponent.animationStart[e];
     const seen = LpcAnimComponent.animationEndSeen;
-    const told = seen[e];
-    if (told === start + 1) return 0;
+    if (seen[e] === start + 1) return 0;
     const asset = AdobeAnimRegistry.getAsset(LpcAnimComponent.assetId[e]);
     if (asset === null || !asset.clipTiming) return 0;
     const at = LpcAnimComponent.clipId[e] * CLIP_TIMING_WORDS + 2;
     if (at >= asset.clipTiming.length || clockUnits(now, start, rate) < asset.clipTiming[at]) return 0;
-    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e)) return 0;
+    seen[e] = start + 1;
     this._deliverAnimationEnd(e, 2, LpcAnimComponent.actionId[e]);
     return 1;
   }
@@ -2701,6 +2700,7 @@ class LogicWorker extends AbstractWorker {
     const fresh = L.eventStart[e] !== start + 1;
     const from = fresh ? 0 : L.eventUnits[e];
     if (units < from) return;
+    // By a compare-exchange: a setter on another worker may have carried the told range over to a new clock meanwhile.
     const told = L.eventUnits[e];
     if (Atomics.compareExchange(L.eventUnits, e, told, units + 1) !== told) return;
     if (fresh) L.eventStart[e] = start + 1;
@@ -2789,6 +2789,7 @@ class LogicWorker extends AbstractWorker {
     const fresh = L.eventStart[e] !== start + 1;
     const from = fresh ? 0 : L.eventUnits[e];
     if (units < from) return;
+    // By a compare-exchange: a setter on another worker may have carried the told range over to a new clock meanwhile.
     const told = L.eventUnits[e];
     if (Atomics.compareExchange(L.eventUnits, e, told, units + 1) !== told) return;
     if (fresh) L.eventStart[e] = start + 1;
@@ -3465,8 +3466,8 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * WS-5: checkScreenVisibility's tell for an entity the screen scan found active and crossed: `currentlyVisible` is the
-   * kernel's Camera.isOnScreen of it (the same doubles, on the view read just before), so only the compare-exchange and
-   * the hook are left.
+   * kernel's Camera.isOnScreen of it (the same doubles, on the view read just before), so only the store and the hook
+   * are left.
    * @param {number} entityIndex
    * @param {number} currentlyVisible 1 on screen, 0 off
    */
@@ -3474,7 +3475,8 @@ class LogicWorker extends AbstractWorker {
     if (this._elsewhere(entityIndex)) return;
     const seen = this.previousScreenVisibility;
     const wasVisible = seen[entityIndex];
-    if (currentlyVisible !== wasVisible && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
+    if (currentlyVisible !== wasVisible) {
+      seen[entityIndex] = currentlyVisible;
       const type = Transform.entityType[entityIndex];
       const onScreen = (currentlyVisible === 1 ? this.staticHooks.onScreenEnter : this.staticHooks.onScreenExit)[type];
       if (onScreen !== null) {
@@ -3500,8 +3502,8 @@ class LogicWorker extends AbstractWorker {
     ) ? 1 : 0;
     const seen = this.previousScreenVisibility;
     const wasVisible = seen[entityIndex];
-    if (currentlyVisible !== wasVisible && !this._elsewhere(entityIndex)
-      && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
+    if (currentlyVisible !== wasVisible && !this._elsewhere(entityIndex)) {
+      seen[entityIndex] = currentlyVisible;
       // E-528: the type's static form, with no instance, else the instance's method.
       const type = Transform.entityType[entityIndex];
       const onScreen = (currentlyVisible === 1 ? this.staticHooks.onScreenEnter : this.staticHooks.onScreenExit)[type];
