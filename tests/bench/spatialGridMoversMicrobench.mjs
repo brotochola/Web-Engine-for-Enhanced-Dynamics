@@ -84,8 +84,6 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
   if (!hasMovers && variant !== 'base') throw new Error(`variant ${variant} needs SpatialWorker._rebuildGrid (E-126)`);
   const step = hasMovers ? () => worker._rebuildGrid() : () => worker.rebuildOwnedRows();
   worker._gridMoversMode = VARIANTS[variant];
-  const queryVersion = new Int32Array(new SharedArrayBuffer(4));
-  worker.queryVersionData = queryVersion;
   if (!noPhysics) bindMovedBodies(createMovedBodiesSab(n));
 
   // Each entity's place on the lattice: its own index, or --strewn's shuffle (its own generator, so the movers' draws stay).
@@ -118,12 +116,7 @@ async function runCase({ pct, variant, n, seed, shape = 'circle', noPhysics = fa
     SpriteRenderer.active[i] = 1;
     RigidBody.active[i] = noPhysics || points ? 0 : 1;
   }
-  const active = worker.activeEntitiesData;
-  function setActive(count) {
-    for (let i = 0; i < count; i++) active[1 + i] = i;
-    active[0] = count;
-    Atomics.add(queryVersion, 0, 1);
-  }
+  const setActive = (count) => k.living.set(Array.from({ length: count }, (_, i) => i));
 
   // The movers: pct % of the bodies, in physics' (unsorted) order, each drifting within 48 px of
   // its place. `shortMovers` are the ones in the warm-up slice.

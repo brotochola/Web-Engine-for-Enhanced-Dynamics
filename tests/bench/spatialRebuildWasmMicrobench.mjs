@@ -182,14 +182,14 @@ export async function setupRebuildKernel(opts = {}) {
   Collider.polyVertexY = moved(buffer, cols, 'vertexY', Float32Array, Collider.polyVertexY);
   SpriteRenderer.active = moved(buffer, cols, 'spriteActive', Uint8Array, SpriteRenderer.active);
   RigidBody.active = moved(buffer, cols, 'rigidActive', Uint8Array, RigidBody.active);
-  const active = moved(buffer, cols, 'active', Uint16Array, k.workers[0].activeEntitiesData.subarray(0, n + 1));
+  const active = moved(buffer, cols, 'active', Uint16Array, k.living.ids);
 
   const { rebuild_rows: rebuildRows } = await loadWasmKernel('spatialRebuild', KERNEL_URL, k.mem.memory, ['rebuild_rows']);
   const meta = k.gridMetadata;
   const tables = [];
   for (let w = 0; w < k.workers.length; w++) {
     const worker = k.workers[w];
-    worker.activeEntitiesData = active;
+    worker._living = { ids: active };
     const rows = worker.gridHeight;
     worker.rowOwnership = moved(buffer, cols, 'rowOwnership', Uint8Array, worker.rowOwnership, w * rows);
     worker.ownedRows = moved(buffer, cols, 'ownedRows', Int32Array, worker.ownedRows, w * rows * 4);
@@ -278,8 +278,8 @@ function rebuildVariant(worker, skip) {
     const rowBase = ownedRows[r] * gridWidth;
     for (let col = 0; col < gridWidth; col++) localCounts[rowBase + col] = 0;
   }
-  const activeEntitiesData = worker.activeEntitiesData;
-  const totalActiveEntities = activeEntitiesData ? activeEntitiesData[0] : 0;
+  const activeEntitiesData = worker._living.ids;
+  const totalActiveEntities = activeEntitiesData[0];
   for (let activeIdx = 0; activeIdx < totalActiveEntities; activeIdx++) {
     const i = activeEntitiesData[1 + activeIdx];
     if (!colliderActive[i] && !spriteRendererActive[i]) continue;

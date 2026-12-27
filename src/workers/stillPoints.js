@@ -1,10 +1,10 @@
 // E-720. The spatial grid's still points: the entities of the types that declare `static isStatic` and that only a sprite
 // puts in the grid (isStillPointType). A spatial worker keeps the list of them in every cell, ascending, and looks at one
 // again only when its block of ids was marked (staticScenery.js: spawned, despawned, moved by a setter, shown or hidden),
-// so a birth or a death costs that entity and its cell, and the rest of them nothing. The grid's passes walk the active
-// list without them (`moving`), and the cells come out as if they had walked them all: ids ascending, the first
-// maxEntitiesPerCell. The ones whose ids come before every other type's stay where they are at the front of their cells;
-// the others are put after (or among) the ids each pass bins.
+// so a birth or a death costs that entity and its cell, and the rest of them nothing. The grid's passes walk the living of
+// the other types, and the cells come out as if they had walked them all: ids ascending, the first maxEntitiesPerCell. The
+// ones whose ids come before every other type's stay where they are at the front of their cells; the others are put after
+// (or among) the ids each pass bins.
 //
 // Every worker keeps the lists of the whole grid, so rows that change owner (E-586) need no new list; only the owner of a
 // row writes its cells and its entities' poses.
@@ -80,39 +80,7 @@ export class StillPoints {
     this.shown = 0;
     /** One of them follows a parent: it moves unannounced, and the worker goes back to looking at every entity. */
     this.linked = false;
-    /** The active list without the still ones, [count, ids...], and the list it was made from: its version, its count. */
-    this.moving = new Int32Array(entityCount + 1);
-    this.version = 0;
-    this.listed = -1;
     this.scratch = new Int32Array(maxPerCell);
-  }
-
-  /** The active list without the still ones (`moving`), made again when the list's version or its count moved. */
-  takeList(activeData, versionData) {
-    // The version before the list: a change after this read moves it again.
-    const version = versionData ? Atomics.load(versionData, 0) : 0;
-    const total = activeData[0];
-    if (versionData && version === this.version && total === this.listed) return;
-    this.version = version;
-    this.listed = total;
-    const ranges = this.ranges;
-    const out = this.moving;
-    let n = 0;
-    let a = 1;
-    let from = 0;
-    for (let r = 0; r <= ranges.length; r += 2) {
-      const to = r < ranges.length ? ranges[r] : Infinity;
-      const end = to === Infinity ? total + 1 : firstAtLeast(activeData, a, total + 1, to);
-      // Logic may be moving the list along meanwhile: only what belongs between the two ranges is taken.
-      for (; a < end; a++) {
-        const id = activeData[a];
-        if (id >= from && id < to) out[1 + n++] = id;
-      }
-      if (to === Infinity) break;
-      from = ranges[r + 1];
-      a = firstAtLeast(activeData, a, total + 1, from);
-    }
-    out[0] = n;
   }
 
   /**
@@ -140,7 +108,7 @@ export class StillPoints {
   _lookAt(start, end, worker) {
     const { cellOf, width } = this;
     const { invCellSize, rowOwnership, workerId, entityPosData, _slotLife: slotLife } = worker;
-    const { x, y, parent } = Transform;
+    const { active, x, y, parent } = Transform;
     const { offsetX, offsetY } = Collider;
     const shown = SpriteRenderer.active;
     const maxCol = width - 1;
@@ -153,8 +121,8 @@ export class StillPoints {
       let row = 0;
       let posX = 0;
       let posY = 0;
-      // Alive (its spawn is over: Messages.activateGeneration, before its mark) and shown.
-      if ((slotLife[e] & 3) === 2 && shown[e] !== 0) {
+      // Alive (its spawn is over: Messages.activateGeneration, before its mark), active and shown.
+      if ((slotLife[e] & 3) === 2 && active[e] === 1 && shown[e] !== 0) {
         if (links && parent[e] < entityIdNone) this.linked = true;
         posX = x[e] + offsetX[e];
         posY = y[e] + offsetY[e];
@@ -433,16 +401,6 @@ function writePose(entityPosData, e, x, y) {
   entityPosData[at + 1] = y;
   entityPosData[at + 2] = 0;
   return changed;
-}
-
-/** The first position in list[lo, hi) whose id is at least v (ascending). */
-function firstAtLeast(list, lo, hi, v) {
-  while (lo < hi) {
-    const m = (lo + hi) >>> 1;
-    if (list[m] < v) lo = m + 1;
-    else hi = m;
-  }
-  return lo;
 }
 
 /**

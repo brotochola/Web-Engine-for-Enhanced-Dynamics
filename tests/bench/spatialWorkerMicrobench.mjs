@@ -52,7 +52,7 @@ import {
   initWorker,
   loadWorker,
   quietly,
-  setActiveList,
+  HandList,
   spatialBuffers,
 } from './workerHarness.mjs';
 
@@ -340,7 +340,10 @@ export async function setupSpatialKernel(opts = {}) {
     for (const c of classes) if (i >= c.startIndex && i < c.endIndex) Transform.entityType[i] = c.entityType;
     ids.push(i);
   }
-  setActiveList(buffers.activeEntitiesData, ids);
+  // Who is alive, by hand (`living.set(ids)`); with opts.classes, each worker's own lists of its scene's types.
+  const living = new HandList(n);
+  living.set(ids);
+  if (!opts.classes) for (const worker of workers) worker._living = living;
 
   function drift() {
     const tx = Transform.x;
@@ -407,7 +410,7 @@ export async function setupSpatialKernel(opts = {}) {
     return h >>> 0;
   }
 
-  return { n, workers, frame, checksum, listRates, cfg, mem, gridMetadata, classes, aggregates: mem.aggregates || null };
+  return { n, workers, living, frame, checksum, listRates, cfg, mem, gridMetadata, classes, aggregates: mem.aggregates || null };
 }
 
 async function main() {

@@ -67,7 +67,7 @@ export function createReplayEncoder(specs) {
   return {
     specs,
     /**
-     * @param {{ frame: number, queryVersion: number, movedGen: number, movedCount: number, movedSeq: number, logicFrame: number, clock: number }} h
+     * @param {{ frame: number, listMade: number, movedGen: number, movedCount: number, movedSeq: number, logicFrame: number, clock: number }} h
      * @param {Uint32Array | null} moved physics' moved list (its first `movedLen` entries are stored)
      * @param {number} movedLen
      * @param {(ArrayLike<number> | null)[]} views per column: the values as unsigned integers of its width (null: all 0)
@@ -81,7 +81,7 @@ export function createReplayEncoder(specs) {
       i32.fill(0, 0, 16);
       i32[0] = MAGIC;
       i32[1] = h.frame | 0;
-      i32[3] = h.queryVersion | 0;
+      i32[3] = h.listMade | 0;
       i32[4] = h.movedGen | 0;
       i32[5] = h.movedCount | 0;
       i32[6] = h.movedSeq | 0;
@@ -199,7 +199,7 @@ export function createReplayDecoder(specs) {
   const header = {
     frame: 0,
     byteLength: 0,
-    queryVersion: 0,
+    listMade: 0,
     movedGen: 0,
     movedCount: 0,
     movedSeq: 0,
@@ -227,7 +227,7 @@ export function createReplayDecoder(specs) {
       const dv = new DataView(buf.buffer, base, 64);
       header.frame = i32[1];
       header.byteLength = i32[2];
-      header.queryVersion = i32[3];
+      header.listMade = i32[3];
       header.movedGen = i32[4];
       header.movedCount = i32[5];
       header.movedSeq = i32[6];

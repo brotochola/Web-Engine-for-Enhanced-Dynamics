@@ -101,7 +101,9 @@ const MUTANTS = {
   // The poses of the ones in another worker's rows are written here, and those here are not.
   pose: ['_lookAt', [['rowOwnership[row] === workerId && writePose(entityPosData, e, posX, posY)', 'false']]],
   // One whose sprite is off stays.
-  hidden: ['_lookAt', [['(slotLife[e] & 3) === 2 && shown[e] !== 0', '(slotLife[e] & 3) === 2']]],
+  hidden: ['_lookAt', [[' && shown[e] !== 0', '']]],
+  // One hidden whole (entity.active) stays.
+  inactive: ['_lookAt', [[' && active[e] === 1', '']]],
   // The ones past a cell's cap are not counted.
   cap: ['seed', [['return this.crowded === 0 ? 0 : this._pastCap(ownedRows, ownedRowCount, maxPerCell);', 'return 0;']]],
 };
@@ -143,6 +145,7 @@ test('only a static type that a sprite alone puts in the grid has still points; 
 function lookingAt(n, blocks) {
   Transform.x = new Float32Array(n).map((_, i) => (i * 37) % 512);
   Transform.y = new Float32Array(n).map((_, i) => (i * 91) % 512);
+  Transform.active = new Uint8Array(n).fill(1);
   Transform.links = new Int32Array(4);
   Transform.parent = new Uint16Array(n).fill(0xffff);
   Collider.offsetX = new Float32Array(n);
