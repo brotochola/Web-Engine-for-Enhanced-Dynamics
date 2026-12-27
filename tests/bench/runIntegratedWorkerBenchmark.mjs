@@ -932,7 +932,7 @@ async function main() {
       });
       await fs.writeFile(path.join(path.dirname(outputPath), 'memory_snapshot.json'), JSON.stringify(memoryUsage, null, 2), 'utf8');
       await browser.stopTracing();
-      console.log(`Trace saved to ${path.join(path.dirname(outputPath), 'engine_trace.json')}`);
+      console.log(`Trace saved to ${path.join(path.dirname(outputPath), 'engine_trace.json')}${servedRoot === repoRoot ? '' : `: read it with --root ${servedRoot}`}`);
       console.log(`Memory snapshot saved to ${path.join(path.dirname(outputPath), 'memory_snapshot.json')}`);
     }
 

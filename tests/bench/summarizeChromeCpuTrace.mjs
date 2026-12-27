@@ -8,7 +8,8 @@
  *
  * The window is the one the benchmark page marked. --from-ms and --duration-ms ask for another, from the trace's start;
  * --warmup-ms says where to begin in a trace without the marks (an older revision's page). --limit: how many functions of each
- * worker are printed (12); cpu-summary.json has them all.
+ * worker are printed (12); cpu-summary.json has them all. --root <dir>: the tree the page was served from, when it is not this one
+ * as it stands (runIntegratedWorkerBenchmark's --root, or a trace from before an edit): in another tree's text a wait counts as work.
  *
  * Writes cpu-summary.json and hot-lines.md next to the trace (or --out dir).
  * CPU samples are not STEP_MS: this says where a worker spends its busy time,
@@ -17,10 +18,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { diffSummaries, readCpuTrace, summarizeCpuTrace } from './cpuTraceLib.mjs';
+import { diffSummaries, otherFilesText, readCpuTrace, summarizeCpuTrace } from './cpuTraceLib.mjs';
 
 function parseArgs(argv) {
-  const out = { file: null, limit: 12, fromMs: undefined, durationMs: undefined, warmupMs: undefined, vs: null, out: null };
+  const out = { file: null, limit: 12, fromMs: undefined, durationMs: undefined, warmupMs: undefined, vs: null, out: null, root: undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--limit' && argv[i + 1]) out.limit = Math.max(1, parseInt(argv[++i], 10) || 12);
@@ -29,6 +30,7 @@ function parseArgs(argv) {
     else if (a === '--warmup-ms' && argv[i + 1]) out.warmupMs = Number(argv[++i]);
     else if (a === '--vs' && argv[i + 1]) out.vs = path.resolve(argv[++i]);
     else if (a === '--out' && argv[i + 1]) out.out = path.resolve(argv[++i]);
+    else if (a === '--root' && argv[i + 1]) out.root = path.resolve(argv[++i]);
     else if (!a.startsWith('--') && !out.file) out.file = path.resolve(a);
   }
   return out;
@@ -86,8 +88,9 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const trace = await readCpuTrace(file, { fromMs: args.fromMs, durationMs: args.durationMs, warmupMs: args.warmupMs });
+  const trace = await readCpuTrace(file, { fromMs: args.fromMs, durationMs: args.durationMs, warmupMs: args.warmupMs, root: args.root });
   const summary = summarizeCpuTrace(trace);
+  const warning = otherFilesText(summary.otherFiles, trace.root);
   if (args.vs) {
     summary.vs = { file: args.vs, kinds: diffSummaries(JSON.parse(fs.readFileSync(args.vs, 'utf8')), summary) };
   }
@@ -97,8 +100,9 @@ async function main() {
   const outJson = path.join(outDir, 'cpu-summary.json');
   const outMd = path.join(outDir, 'hot-lines.md');
   fs.writeFileSync(outJson, JSON.stringify(summary, null, 2) + '\n', 'utf8');
-  fs.writeFileSync(outMd, hotLinesMarkdown(summary), 'utf8');
+  fs.writeFileSync(outMd, `${warning && `${warning}\n\n`}${hotLinesMarkdown(summary)}`, 'utf8');
 
+  if (warning) console.log(warning);
   console.log(
     `Events ${summary.events} | window ${windowText(summary.window)} | median sample interval ${summary.medianDeltaUs.toFixed(0)} µs`
   );
