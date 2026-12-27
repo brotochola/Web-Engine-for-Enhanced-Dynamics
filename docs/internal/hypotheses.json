@@ -34153,7 +34153,7 @@
       "id": "N-738",
       "kind": "js",
       "area": "engine",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "The other places that keep leaving V8's optimized code at the end of a loop",
       "aliases": [
@@ -34162,10 +34162,50 @@
         "deoptScenes places"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3107"
+      ],
+      "result": "A 4 096 px map page's levels 57-73 -> 21-24 ms at load; the statics' mirror 22-24 -> 17-19 us a frame; no uDecoCopy warning in 14 WebGPU demos",
       "statusText": "The deoptScenes task on 2026-12-27, 137 scenes with every hot loop compiled at once and 13 as Chrome compiles. In a real run, times one worker left the place: twinLevels.js:67 883 (load), stillPoints.js:319 269, staticFlowfieldFile.js:143 95 (load), keyedStatics.js:466 83 and :350 24, decorationCopy.js:173 72, gpuParticleCalls.js:179 59, decorationChunks.js:469 47, frameBase.js:155 45 (load), gpuParticleLandings.js:907 31 (wrong map), colliderFillBatch.js:1075 25, logicCapture.js:578 16, decorationGpuDraw.js:138 14, gpuParticles.js:535 14, lightTiles.js:162 13, decorationMarks.js:40 12, spatialWorker.js:1239 9. About 10 µs each: under 0.01 ms a frame.",
       "next": "The loop alone in its function where that is all it takes; the table again at the end of the architecture review's plan."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-739",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "A first visit compiles three of the light's programs in its first lit frames: the G-buffer's for a crowd, the shadow maps' columns and lathes",
+      "aliases": [
+        "late programs",
+        "gbufWhole at load",
+        "sun-map-columns-keyed late",
+        "sun-map-lathes late",
+        "first visit freeze"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs (a cold shader cache, installed Chrome, GTX 1650, WebGL). E-475 and E-494 make every program while the scene loads; three came later and nobody added them: gbufWhole (E-378: load makes the pass's two programs, a crowd draws with the single one) and its twin (N-563), sun-map-columns-keyed (E-395) and sun-map-lathes (DX-LATHE), with the lamps' two. The first lit frame waits for each. Hold the Barn: 1 261 ms blocked, the first drawn frame 1 327 ms (columns 222, lathes 174, gbufWhole 319 and its twin 421). Cops & Crops: 841 ms blocked, a first frame of 508 ms and then 423 more (gbufWhole 285, columns 254, lathes 169). Predator by night, warScene, Little City and Boids wait for none of these.",
+      "next": "Make them with the others (_makeFirstUsePrograms), each where the scene can draw it. Then: what WebGPU builds by a draw in the same frames, and a check that finds the next one (programLinkProbe.mjs --demos). Apart, known: ANGLE compiles a program of two targets again at its first draw (N-563, 0.2 to 0.3 s once); one draw while the scene loads would hide it."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-740",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "Y-sort: sprites on one foot line can swap which is in front for a frame, when two frames in a row draw the same number of rows",
+      "aliases": [
+        "painter ties",
+        "reinsert ties",
+        "painterSameSet equal count"
+      ],
+      "statusText": "Found 2026-12-27 by the prototype of E-729, whose pictures differed from today's: 58 491 of 921 600 pixels at 100 000 bunnies with a moving camera, and equal to the pixel once today's painter sorted that frame whole. painterSameSet (painterRadixClient.js) takes an equal count of rows for the same rows, so the order is last frame's with the changed rows put back in it (reinsert, wasm/painterRadix.c); among rows of one key an unchanged one goes before every changed one, and the changed ones keep last frame's order, not the queue's. In Node, synthetic movers under a moving camera: exactly the frames that repeat a count, 110 of 600 at about 510 rows, 18 of 600 at 16 000.",
+      "next": "Not tried: gather the changed rows in slot order (a pass over keys and prevKey side by side, four at a time, instead of through the order) and break the merge's ties by slot: then the result is the whole sort's, bit for bit. Test: the kept state against one sorted whole, over a moving camera."
     }
   ],
   "records": [
@@ -63188,6 +63228,20 @@
       "title": "Stage 1 of the architecture review's plan as a whole, against the engine before it",
       "verdict": "kept",
       "text": "Stage 1 of the architecture review's plan measured as a whole: src of d8f812e5 (main before it) against the stage's, the same scenes on both sides.\n\n- GitHub, the final src (316f1f3a), nothing drawn: Predator's crowd, boids, Little City and the particle emitters, 6 x64 and 8 ARM VMs, 6 pairs each. 40 rows, one past its limit: ARM, the crowd's logic, +10.3 % (0.12 ms).\n- That row is the machine's noise. Measured five times it gave +14.4 % (18 runs a side), -1.2 (60), +10.3 (48), -0.4 (72) and -3.7 % (72); in the last round the same engine against itself gave +3.8 %, 6 VMs of 8 on one side. Ten threads share 4 cores there: 36 of the older engine's 270 runs and 45 of the new one's took over 1.15 of their machine's median. Function by function on 12 VMs, nothing of logic's costs more by over 18 µs of its 2 400 a frame, and the particles alive are the same.\n- GitHub, earlier in the stage (795e770f), twelve scenes, 8 x64 and 6 ARM VMs, 3 pairs: two of about 100 rows past their limit, that one and boids' renderer (+14.6 %); 10 VMs and 6 pairs later, -1.2 and +2.9 %.\n- This PC (the installed Chrome, GTX 1650), the final src, Predator, 4 pairs: logic 0.592 → 0.581 ms, spatial 3.365 → 3.382, physics 1.782 → 1.790, renderer 1.882 → 1.862, pre-render 1.971 → 1.967, lighting 0.477 → 0.481; CPU a drawn frame 19.46 → 19.55 ms, paired -1.1 %.\n- Pictures in lockstep: nine scenes the same to the pixel; Predator (three logic workers) differs as it does between two runs of one commit.\n- Suites on Linux x64, Linux ARM and Windows: 5 519 and 347 tests, none failed. Races on Linux ARM and Windows ARM: 0 in every case of the engine; the unprotected control broke 733 million times.\n- contactDrainStressScene with 8 000 balls, garbage a frame: logic 510 → 490 bytes in its two workers, the others within 7.\n- 64 lamps at 1 200 px/s, WebGL recorder: 207 calls and 10.1 draws a frame on both sides; GPU 2.86 and 2.39 ms before (the second at a higher clock), 2.85 and 2.83 after.\n\nVerdict: no worker of any scene dearer."
+    },
+    {
+      "id": "R-3107",
+      "date": "2026-12-27",
+      "time": "10:39",
+      "timeFrom": "recorded",
+      "title": "Two loops alone in their functions (the map page's levels, the statics' mirror), one tried and dropped, the rest left",
+      "verdict": "kept",
+      "text": "N-738: two of the places cured, one tried and dropped, the rest not worth a function (branch review/loops-alone, merged into main).\n\nKept, each loop alone in its function (N-735's cure):\n- twinLevels.js, the map page's levels (a0d0c008): a row is a call, and a texel is one 32-bit word instead of four bytes. A 4 096 px page with its chain, a load's first calls: Chrome 159 57-73 → 21-24 ms, Node 24 55-73 → 20-26. The same bytes at every level for eight shapes, odd and one-texel sides among them.\n- keyedStatics.js, the mirror's loops over the rows and over the textures (7647664c): 2 000 updates of each, one frame a turn of the event loop in Chrome 159: 22-25 µs both ways for the first 16 000 frames, then 22-24 → 17-19.\n\nDropped: stillPoints.js:319, the place left most often in play (269 times in a run of Buenos Aires). Its loop alone read 24 → 30 µs in the first frames; one exit costs about 10 µs, under 0.01 ms a frame there.\n\nLeft as they are: decorationCopy.js:173 (72 in a run), gpuParticleCalls.js:179 (59), decorationChunks.js:469 (47, stage 5 rewrites it), staticFlowfieldFile.js:143 and frameBase.js:155 (at load), the others under 31.\n\nWith them, 4d7f9549: the shadow maps' programs no longer hold the decorations' copy, which their WGSL does not read: Pixi's warning is gone from fourteen WebGPU demos.\n\nAgainst main (376f3844):\n- Predator on this PC, 4 pairs, neutral: logic 0.591 → 0.617 ms, spatial 3.389 → 3.444, physics 1.790 → 1.884 (the branch does not touch it), renderer 1.865 → 1.922, misc 0.047 both, pre-render 1.992 → 1.970, lighting 0.471 → 0.465; the browser's CPU a frame 19.59 → 20.22 (3 of 4).\n- GitHub, 6 x64 and 8 ARM machines, 6 pairs each of particleEmit, boids, littleCity and predatorCrowd: no worker past its limit with more; predatorCrowd's pre-render −2.1 % on both (more on 0 of 6 and 1 of 8).\n- Pictures (dxCaptureScene at 22 h and 9 h, WebGPU and WebGL, the GTX 1650 and the Radeon, the screen and the face and ids maps): 0 of 921 600 pixels different in 8 of 8.\n- Suites on GitHub (x64, ARM, Windows) and here: green.",
+      "commits": [
+        "a0d0c008",
+        "7647664c",
+        "4d7f9549"
+      ]
     }
   ],
   "leads": [
