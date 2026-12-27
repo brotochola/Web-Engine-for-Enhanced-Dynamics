@@ -49,6 +49,20 @@ test('E-126: the header and the copy of one publish', { concurrency: false }, ()
   assert.deepEqual(Array.from(dst.subarray(0, 3)), [5, 9, 2]);
 });
 
+test('a list of more than one block is copied whole, and only its blocks', { concurrency: false }, () => {
+  for (const [cap, count] of [[3000, 2500], [3000, 3000], [2048, 1024], [1025, 1025], [5000, 1]]) {
+    bindMovedBodies(createMovedBodiesSab(cap));
+    const slots = Array.from({ length: count }, (_, i) => (i * 7 + 3) % cap);
+    publish(slots);
+    const head = new Int32Array(3);
+    readMovedBodiesHeader(head);
+    const dst = new Int32Array(cap + 5).fill(-1);
+    assert.equal(copyMovedBodies(dst, head[1], head[2]), true);
+    assert.deepEqual(Array.from(dst.subarray(0, count)), slots, `${count} of ${cap}`);
+    assert.ok(dst.subarray(Math.min(cap, Math.ceil(count / 1024) * 1024)).every((v) => v === -1), 'nothing past the last block');
+  }
+});
+
 test('E-126: a publish after the header read makes the copy false', { concurrency: false }, () => {
   bind();
   publish([1, 2, 3]);
@@ -72,10 +86,10 @@ test('E-126: a header read while a publish writes has no sequence', { concurrenc
   Atomics.sub(hdr, HDR_SEQ, 1);
 });
 
-test('E-126: a list longer than the destination is not copied', { concurrency: false }, () => {
+test('E-126: a destination shorter than the list\'s own room gets nothing', { concurrency: false }, () => {
   bind();
   publish([1, 2, 3, 4, 5]);
   const head = new Int32Array(3);
   readMovedBodiesHeader(head);
-  assert.equal(copyMovedBodies(new Int32Array(4), head[1], head[2]), false);
+  assert.equal(copyMovedBodies(new Int32Array(CAP - 1), head[1], head[2]), false);
 });
