@@ -10,7 +10,8 @@
  *   ?pins=0           the share of the births pinned to a logic worker drawn at random (0 to 1)
  *   ?fighters=4000    bodies that bounce about a walled arena, with every hook an entity can hear there
  *   ?deaths=20        of the fighters, the ghosts (triggers) that die and are born every frame, among their contacts
- *   ?swaps=20         ghosts that die every frame and leave their slot, at once, to another born somewhere else
+ *   ?swaps=20         ghosts that die every frame and leave their slot, at once, to another born somewhere else (`swapped`:
+ *                     how many did; the others' slot waits for a birth of their logic worker's)
  *   ?bullets=2000     shots a frame, each from inside a fighter
  *   ?messages=4000    letters (sendFast) a frame, to fighters
  *   ?coins=4000       coins, each of which ends itself when a fighter touches it (they are made again for each count)
@@ -27,7 +28,7 @@
  */
 import * as K from './fixedOwner/knobs.js';
 import {
-  COIN_HEARD, COIN_TAKERS, FAR_COLUMNS, FAR_NUMBERS, FAR_ROWS, HOOK, HOOKS, PLAY, REST, T, TOTALS, Tally,
+  COIN_HEARD, COIN_TAKERS, FAR_COLUMNS, FAR_NUMBERS, FAR_ROWS, HOOK, HOOKS, OF_THE_LIVING, PLAY, REST, T, TOTALS, Tally,
 } from './fixedOwner/tally.js';
 import { Coin, Fighter, Walk, Walker, Wall, inArena } from './fixedOwner/crowd.js';
 import { Churner, Clock, EarlyReader, Gunner, LateReader, Postman } from './fixedOwner/drivers.js';
@@ -83,7 +84,12 @@ export class FixedOwnerStressScene extends Scene {
 
   create() {
     const walkers = Array.from({ length: K.WALKERS }, () => Walker.spawnIndex({ x: this.rng() * K.WORLD, y: this.rng() * K.WORLD }));
-    const fighters = Array.from({ length: K.FIGHTERS }, () => Fighter.spawnIndex({ x: inArena(), y: inArena() }));
+    const fighters = Array.from({ length: K.FIGHTERS }, (_, k) => Fighter.spawnIndex({ x: inArena(), y: inArena(), veteran: k < K.VETERANS }));
+    /** The walkers that live for the whole run. */
+    this.veteranWalkers = walkers.slice(0, K.WALKERS - K.YOUNG);
+    const young = walkers.slice(K.WALKERS - K.YOUNG);
+    const ghosts = fighters.slice(K.VETERANS);
+    Tally.veterans.set(fighters.slice(0, K.VETERANS));
     const { ARENA, MARGIN, WALL } = K;
     const middle = MARGIN + ARENA / 2;
     const long = ARENA + 2 * WALL;
@@ -92,12 +98,7 @@ export class FixedOwnerStressScene extends Scene {
       Wall.spawn({ x: side, y: middle, width: WALL, height: long });
     }
     this.mintCoins();
-    // Each worker's drivers, with the slots that die and are born dealt out among the Churners.
-    const young = walkers.filter((i) => i < Walker.startIndex + K.VETERAN_WALKERS_FROM);
-    const ghosts = fighters.filter((i) => i < Fighter.startIndex + K.VETERANS_FROM);
-    if (young.length !== K.VETERAN_WALKERS_FROM - K.CHURN || ghosts.length !== K.VETERANS_FROM - K.GHOST_DEATHS) {
-      throw new Error('fixedOwnerStressScene: the pools hand out their slots in another order than knobs.js says');
-    }
+    // Each worker's drivers, with those that die and are born dealt out among the Churners.
     for (let w = 0; w < K.LOGIC; w++) {
       const mine = (_, k) => k % K.LOGIC === w;
       for (const Driver of DRIVERS) {
@@ -119,8 +120,8 @@ export class FixedOwnerStressScene extends Scene {
   /** What the workers counted over `ms` of play, from a moment of rest to another. */
   async count(ms) {
     await this._rest();
-    // The phase too: PLAY. Not when each was born: those alive go on living.
-    for (const name of Object.keys(Tally.schema)) if (name !== 'bornAt') Tally[name].fill(0);
+    // The phase too: PLAY.
+    for (const name of Object.keys(Tally.schema)) if (!OF_THE_LIVING.has(name)) Tally[name].fill(0);
     this.mintCoins();
     this.resume();
     await wait(ms);
@@ -172,7 +173,7 @@ export class FixedOwnerStressScene extends Scene {
       if (ran < 0 || (workers === 1 && ticks !== frames[ran]) || ticks < Math.min(...frames) || ticks > mostFrames) wrong.ticks++;
       if (workers === 1) share[ran]++;
     };
-    for (let k = K.VETERAN_WALKERS_FROM; k < K.WALKER_POOL; k++) checkTicks((w) => Tally.ticks[w * K.WALKER_POOL + k]);
+    for (const i of this.veteranWalkers) checkTicks((w) => Tally.ticks[w * K.WALKER_POOL + i - Walker.startIndex]);
 
     const hooked = (w, hook, k) => Tally.hooks[(w * HOOKS + hook) * K.FIGHTER_POOL + k];
     const calls = new Array(HOOKS).fill(0);
@@ -191,7 +192,7 @@ export class FixedOwnerStressScene extends Scene {
         if (here > hooked(w, HOOK.TICK, k)) hookWorkers++;
       }
       marks += Tally.mark[k];
-      if (k < K.VETERANS_FROM) continue; // a ghost's slot has many lives, each on the worker it was given
+      if (Tally.veteranSlot[k] === 0) continue; // a ghost's slot has many lives, each on the worker it was given
       if (workers > 1) wrong.severalWorkers++;
       if (hookWorkers > 1) wrong.hooksOnSeveral++;
       checkTicks((w) => hooked(w, HOOK.TICK, k));
@@ -210,7 +211,7 @@ export class FixedOwnerStressScene extends Scene {
         const at = heard.indexOf(taker);
         if (at >= 0) heard[at] = 0;
         // With several workers a ghost may die between the coin's hook and its own, each on its worker: the dead hear nothing.
-        else if (K.LOGIC > 1 && taker - 1 < Fighter.startIndex + K.VETERANS_FROM) takersGone++;
+        else if (K.LOGIC > 1 && Tally.veteranSlot[taker - 1 - Fighter.startIndex] === 0) takersGone++;
         else coinsUnheard++;
       }
     }
@@ -233,10 +234,11 @@ export class FixedOwnerStressScene extends Scene {
     return {
       frames,
       wrong,
-      of: { walkers: K.WALKER_POOL - K.VETERAN_WALKERS_FROM, fighters: K.VETERANS, calls: allCalls, coinsTaken, takersGone, share },
+      of: { walkers: this.veteranWalkers.length, fighters: K.VETERANS, calls: allCalls, coinsTaken, takersGone, share },
       perFrame: {
         births: perFrame(total(T.BIRTHS)),
         deaths: perFrame(total(T.DEATHS)),
+        swapped: perFrame(total(T.SWAPPED)),
         fired: perFrame(total(T.FIRED)),
         shots: perFrame(calls[HOOK.SHOT]),
         enters: perFrame(calls[HOOK.ENTER]),

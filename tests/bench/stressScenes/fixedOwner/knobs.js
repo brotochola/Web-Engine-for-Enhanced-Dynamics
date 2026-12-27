@@ -25,19 +25,17 @@ export const QUERIES = count('queries', 1, 0, 10);
 export const WORK = count('work', 0, 0, 100_000);
 
 // Each pool is what lives plus a frame's deaths: those slots are the next frame's births. The entities that die and are
-// born are the first of the pool, below its veterans, which live for the whole run: so every row of a type's list after
-// them moves at every birth and death. (A pool hands its slots out from the last down: create() fills the veterans' first.)
+// born are the last ones create() makes, after the veterans, which live for the whole run. A pool hands its slots out from
+// the last down (each logic worker's part of it, with several), so those that die are below their worker's veterans, and
+// every row of its list after them moves at every birth and death.
 
-const YOUNG = CHURN === 0 ? 0 : Math.min(WALKERS >> 1, Math.max(4000, CHURN * 4));
+/** Of the walkers, those that die and are born. */
+export const YOUNG = CHURN === 0 ? 0 : Math.min(WALKERS >> 1, Math.max(4000, CHURN * 4));
 export const WALKER_POOL = WALKERS + CHURN;
-/** The first slot of the walkers' pool whose walker lives for the whole run. */
-export const VETERAN_WALKERS_FROM = CHURN + YOUNG;
 
 /** Of the fighters, the ghosts: triggers no bullet hits, which die and are born in the middle of their contacts. */
 const GHOSTS = GHOST_DEATHS + SWAPS === 0 ? 0 : Math.min(FIGHTERS >> 1, Math.max(FIGHTERS >> 3, (GHOST_DEATHS + SWAPS) * 4));
 export const FIGHTER_POOL = FIGHTERS + GHOST_DEATHS;
-/** The first slot of the fighters' pool whose fighter lives for the whole run. */
-export const VETERANS_FROM = GHOST_DEATHS + GHOSTS;
 export const VETERANS = FIGHTERS - GHOSTS;
 
 /** The fighters' arena, a walled square with 30 x 30 px for each. */

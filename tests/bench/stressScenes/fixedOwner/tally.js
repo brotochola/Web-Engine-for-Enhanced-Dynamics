@@ -3,7 +3,7 @@
  * many workers run one entity's code, and the page adds them up. `busy` and `mark` are the other way round on purpose:
  * one cell a fighter for every worker, where two of its hooks at the same moment show.
  */
-import { COINS, FIGHTER_POOL, LOGIC, REMINT, WALKER_POOL, WORK } from './knobs.js';
+import { COINS, FIGHTER_POOL, LOGIC, REMINT, VETERANS, WALKER_POOL, WORK } from './knobs.js';
 
 const { SharedResource } = WEED;
 
@@ -30,6 +30,7 @@ export const T = {
   HIT_BALANCE: 13,
   STRANGERS: 14, // contacts told to a fighter that cannot have been there
   FAR_CONTACTS: 15, // contacts told to a fighter that is FAR from the other by now
+  SWAPPED: 16, // ghosts born, at once, in the slot of the one that died
 };
 
 /** Of each worker's first FAR_ROWS far contacts, the numbers that say whether the two can have touched (crowd.js). */
@@ -61,6 +62,9 @@ export class Tally extends SharedResource {
     boss: { type: Int32Array, length: 32 },
     /** When each fighter was born, in ms (any thread's: whole ms since 1970, the low 32 bits). */
     bornAt: { type: Int32Array, length: Math.max(1, FIGHTER_POOL) },
+    /** The fighters that live for the whole run, by index, and which slots theirs are. */
+    veterans: { type: Int32Array, length: Math.max(1, VETERANS) },
+    veteranSlot: { type: Uint8Array, length: Math.max(1, FIGHTER_POOL) },
     farContacts: { type: Float32Array, length: LOGIC * FAR_ROWS * FAR_COLUMNS },
     /** Of each coin: the fighters its own hook named (index + 1), and the fighters whose hook named it. */
     taker: { type: Int32Array, length: Math.max(1, COINS * COIN_TAKERS) },
@@ -69,6 +73,9 @@ export class Tally extends SharedResource {
     heardCount: { type: Int32Array, length: Math.max(1, COINS) },
   };
 }
+
+/** What is true of those alive: a new count (scene.count) leaves it. */
+export const OF_THE_LIVING = new Set(['bornAt', 'veterans', 'veteranSlot']);
 
 /** This thread's logic worker, as its Clock tells it every frame (0 before the first one), and when that frame's ticks began. */
 export let here = 0;

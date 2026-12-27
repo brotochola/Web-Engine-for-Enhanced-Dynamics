@@ -1,24 +1,27 @@
 #!/usr/bin/env node
 /**
  * E-726 kernel: several logic workers that tick at the same moment, each over a list of its own entities, by how a type's
- * ids are dealt to them. Two workers that write entities of one cache line pass it to and fro between their cores.
- *   ranks     today's split of an active list: one run of ids a worker
- *   shipped   src/util/logicOwner.js: the first 256 one by one, by blocks of 16 (a line of floats) up to 4 096, then of 64
- *   1, 16, 64 blocks of that many ids
+ * ids are shared out among them. Two workers that write entities of one cache line pass it to and fro between their cores,
+ * and one that reads every other block of a column has the processor fetch ahead lines that are the other's.
+ *   shipped   src/util/logicOwner.js's
+ *   1, 16, 64 turns of that many ids (16: a line of floats)
  * The ticks, on columns as the engine lays them out:
  *   move      x and y, from vx and vy: 16 entities a line
  *   mark      the same, and a byte that says the entity moved (Transform._poseMoved): 64 a line, four blocks of 16
+ *   person    a dozen columns, as Predator's Person.tickAll and its state machines read them, and a thread that writes
+ *             half of them between two frames, as physics does: a block's first lines come from another core
+ * With --interval above 1 a frame ticks the ids of its phase (tickInterval), so a block has as many times fewer of them.
  * One thread a worker. They start each frame together (a word they spin on), and a frame's time is the slowest worker's.
  * A round is new threads, which may land on other cores (they are not pinned), and runs every split in turn, the order
  * reversed in every second round; a split's number is the median over the rounds of its frames' median.
- *   node tests/bench/ownerBlocksMicrobench.mjs [--workers 2,3] [--splits ranks,shipped,1,16,64] [--ticks move,mark]
- *     [--entities 100000] [--frames 200] [--rounds 7] [--output path]
+ *   node tests/bench/ownerBlocksMicrobench.mjs [--workers 2,3] [--splits shipped,1,16,64,1024] [--ticks move,mark,person]
+ *     [--interval 1] [--entities 100000] [--frames 200] [--rounds 7] [--output path]
  */
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
-import { fillLogicOwners } from '../../src/util/logicOwner.js';
+import { fillLogicOwners, tickBucketPhase } from '../../src/util/logicOwner.js';
 import { nextColumnByte } from '../../src/util/schemaLayout.js';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -28,29 +31,29 @@ const GO = 0;
 const DONE = 16;
 const BARRIER_BYTES = 128;
 
-/** Two floats an entity, and the two they move by. */
+/** Where an entity is and what it moves by, its mark, and what a person's tick reads besides. */
+const FLOATS = ['x', 'y', 'vx', 'vy', 'speed', 'ax', 'ay', 'health', 'elapsed'];
+const BYTES = ['moved', 'dead', 'state'];
+
 function layColumns(n) {
-  const at = [];
+  const at = {};
   let end = 0;
-  for (const bytes of [4, 4, 4, 4, 1]) {
-    at.push(end === 0 ? 0 : nextColumnByte(end));
-    end = at[at.length - 1] + n * bytes;
+  for (const name of [...FLOATS, ...BYTES]) {
+    at[name] = end === 0 ? 0 : nextColumnByte(end);
+    end = at[name] + n * (FLOATS.includes(name) ? 4 : 1);
   }
   return { at, bytes: end };
 }
 
 function bindColumns(sab, n) {
   const { at } = layColumns(n);
-  return {
-    x: new Float32Array(sab, at[0], n),
-    y: new Float32Array(sab, at[1], n),
-    vx: new Float32Array(sab, at[2], n),
-    vy: new Float32Array(sab, at[3], n),
-    moved: new Uint8Array(sab, at[4], n),
-  };
+  const columns = {};
+  for (const name of FLOATS) columns[name] = new Float32Array(sab, at[name], n);
+  for (const name of BYTES) columns[name] = new Uint8Array(sab, at[name], n);
+  return columns;
 }
 
-function tickMove(list, count, x, y, vx, vy) {
+function tickMove(list, count, { x, y, vx, vy }) {
   for (let k = 0; k < count; k++) {
     const i = list[k];
     x[i] += vx[i];
@@ -58,7 +61,7 @@ function tickMove(list, count, x, y, vx, vy) {
   }
 }
 
-function tickMark(list, count, x, y, vx, vy, moved) {
+function tickMark(list, count, { x, y, vx, vy, moved }) {
   for (let k = 0; k < count; k++) {
     const i = list[k];
     x[i] += vx[i];
@@ -67,11 +70,45 @@ function tickMark(list, count, x, y, vx, vy, moved) {
   }
 }
 
+/** A person that lives: the clock of its state, the world's edges, a push, and it stops when it is slow. */
+function tickPerson(list, count, { x, y, vx, vy, speed, ax, ay, health, elapsed, dead, state }) {
+  for (let k = 0; k < count; k++) {
+    const i = list[k];
+    if (dead[i] !== 0) continue;
+    if (health[i] <= 0) dead[i] = 1;
+    elapsed[i] += 16;
+    if (state[i] === 2) continue;
+    const px = x[i];
+    const py = y[i];
+    let pushX = vx[i] * -0.1;
+    let pushY = vy[i] * -0.1;
+    if (px < 50) pushX += 360;
+    else if (px > 9950) pushX -= 360;
+    if (py < 50) pushY += 360;
+    else if (py > 9950) pushY -= 360;
+    ax[i] = pushX;
+    ay[i] = pushY;
+    if (speed[i] < 0.1) state[i] = 1;
+  }
+}
+
+/** What physics writes of every body between two frames of the ticks. */
+function writeBodies(n, { x, y, vx, vy, speed }) {
+  for (let i = 0; i < n; i++) {
+    x[i] += vx[i] * 0.01;
+    y[i] += vy[i] * 0.01;
+    vx[i] = -vx[i];
+    vy[i] = -vy[i];
+    speed[i] = 1;
+  }
+}
+
+const TICKS = { move: tickMove, mark: tickMark, person: tickPerson };
+
 /** The ids of worker `me` under a split, ascending. */
 function idsOf(split, n, workers, me) {
   const owners = new Uint8Array(n);
-  if (split === 'shipped') fillLogicOwners(owners, 0, 0, n, workers);
-  else if (split === 'ranks') for (let i = 0; i < n; i++) owners[i] = Math.floor((i * workers) / n);
+  if (split === 'shipped') fillLogicOwners(owners, 0, 0, n, workers, interval);
   else for (let i = 0; i < n; i++) owners[i] = Math.floor(i / Number(split)) % workers;
   const ids = [];
   for (let i = 0; i < n; i++) if (owners[i] === me) ids.push(i);
@@ -82,29 +119,40 @@ function waitFor(words, at, value) {
   while (Atomics.load(words, at) !== value);
 }
 
-function threadMain({ me, workers, n, frames, runs, columns, barrier, times }) {
-  const { x, y, vx, vy, moved } = bindColumns(columns, n);
+/** A thread's frames, each of two turns: the workers tick, then the last thread writes the bodies of a run that has them. */
+function threadMain({ me, workers, n, frames, runs, interval, columns: memory, barrier, times }) {
+  const columns = bindColumns(memory, n);
   const words = new Int32Array(barrier);
   const out = new Float64Array(times);
   const perRun = WARM_FRAMES + frames;
   const took = new Float64Array(frames);
-  let frame = 0;
+  let turn = 0;
+  // The last one to end a turn lets the next one go.
+  const nextTurn = () => {
+    turn++;
+    if (Atomics.add(words, DONE, 1) === workers) {
+      Atomics.store(words, DONE, 0);
+      Atomics.store(words, GO, turn);
+    } else waitFor(words, GO, turn);
+  };
   for (let r = 0; r < runs.length; r++) {
-    const list = idsOf(runs[r].split, n, workers, me);
-    const tick = runs[r].tick === 'mark' ? tickMark : tickMove;
+    const ids = me < workers ? idsOf(runs[r].split, n, workers, me) : [];
+    const phases = Array.from({ length: interval }, (_, p) => ids.filter((i) => tickBucketPhase(i, interval) === p));
+    const tick = TICKS[runs[r].tick];
+    const writes = me === workers && runs[r].tick === 'person';
     for (let f = 0; f < perRun; f++) {
-      // The last one to end a frame lets the next one go.
-      if (Atomics.add(words, DONE, 1) === workers - 1) {
-        Atomics.store(words, DONE, 0);
-        Atomics.store(words, GO, frame + 1);
-      } else waitFor(words, GO, frame + 1);
-      frame++;
-      const t0 = performance.now();
-      tick(list, list.length, x, y, vx, vy, moved);
-      const ms = performance.now() - t0;
-      if (f >= WARM_FRAMES) took[f - WARM_FRAMES] = ms;
+      const list = phases[f % interval];
+      nextTurn();
+      if (me < workers) {
+        const t0 = performance.now();
+        tick(list, list.length, columns);
+        const ms = performance.now() - t0;
+        if (f >= WARM_FRAMES) took[f - WARM_FRAMES] = ms;
+      }
+      nextTurn();
+      if (writes) writeBodies(n, columns);
     }
-    out.set(took, (r * workers + me) * frames);
+    if (me < workers) out.set(took, (r * workers + me) * frames);
   }
 }
 
@@ -120,17 +168,21 @@ const median = (a) => {
 };
 
 /** New threads, every run in the order given: the median over a run's frames of its slowest worker's ms. */
-async function runRound(runs, { workers, n, frames }) {
+async function runRound(runs, { workers, n, frames, interval }) {
   const columns = new SharedArrayBuffer(layColumns(n).bytes);
-  const { vx, vy } = bindColumns(columns, n);
+  const { x, y, vx, vy, speed, health } = bindColumns(columns, n);
+  x.fill(5000);
+  y.fill(5000);
+  speed.fill(1);
+  health.fill(1);
   for (let i = 0; i < n; i++) {
     vx[i] = 0.5 + (i & 7) * 0.25;
     vy[i] = 0.25 - (i & 3) * 0.125;
   }
   const barrier = new SharedArrayBuffer(BARRIER_BYTES);
   const times = new SharedArrayBuffer(runs.length * workers * frames * 8);
-  await Promise.all(Array.from({ length: workers }, (_, me) => new Promise((resolve, reject) => {
-    const thread = new Worker(SELF, { argv: ['--worker'], workerData: { me, workers, n, frames, runs, columns, barrier, times } });
+  await Promise.all(Array.from({ length: workers + 1 }, (_, me) => new Promise((resolve, reject) => {
+    const thread = new Worker(SELF, { argv: ['--worker'], workerData: { me, workers, n, frames, runs, interval, columns, barrier, times } });
     thread.on('error', reject);
     thread.on('exit', resolve);
   })));
@@ -145,18 +197,18 @@ async function runRound(runs, { workers, n, frames }) {
   });
 }
 
-export async function runOwnerBlocks({ workers, splits, ticks, entities, frames, rounds }) {
+export async function runOwnerBlocks({ workers, splits, ticks, interval = 1, entities, frames, rounds }) {
   const out = [];
   for (const W of workers) {
     const runs = ticks.flatMap((tick) => splits.map((split) => ({ tick, split })));
     const each = [];
     for (let round = 0; round < rounds; round++) {
-      each.push(...await runRound(round % 2 ? [...runs].reverse() : runs, { workers: W, n: entities, frames }));
+      each.push(...await runRound(round % 2 ? [...runs].reverse() : runs, { workers: W, n: entities, frames, interval }));
     }
     for (const { tick, split } of runs) {
       const ms = each.filter((r) => r.tick === tick && r.split === split).map((r) => r.ms);
       let most = 0;
-      for (let w = 0; w < W; w++) most = Math.max(most, idsOf(split, entities, W, w).length);
+      for (let w = 0; w < W; w++) most = Math.max(most, idsOf(split, entities, W, w).length / interval);
       out.push({ workers: W, tick, split, ms: median(ms), nsPerEntity: (median(ms) * 1e6) / most, rounds: ms });
     }
   }
@@ -168,8 +220,9 @@ if (isCli(import.meta.url) && process.argv[2] !== '--worker') {
   const list = (value, fallback) => String(value ?? fallback).split(',');
   const opts = {
     workers: list(args.workers, '2,3').map(Number),
-    splits: list(args.splits, 'ranks,shipped,1,16,64'),
-    ticks: list(args.ticks, 'move,mark'),
+    splits: list(args.splits, 'shipped,1,16,64,1024'),
+    ticks: list(args.ticks, 'move,mark,person'),
+    interval: Number(args.interval ?? 1),
     entities: Number(args.entities ?? 100_000),
     frames: Number(args.frames ?? 200),
     rounds: Number(args.rounds ?? 7),

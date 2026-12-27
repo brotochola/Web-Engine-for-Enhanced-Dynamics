@@ -1,5 +1,5 @@
 /** fixedOwnerStressScene's entities: the walkers, and the fighters, walls and coins of the arena. */
-import { ARENA, MARGIN, RADIUS, REMINT, SPEED, STAY, TICK, VETERANS_FROM, WALKER_POOL, WORLD } from './knobs.js';
+import { ARENA, MARGIN, RADIUS, REMINT, SPEED, STAY, TICK, WALKER_POOL, WORLD } from './knobs.js';
 import {
   COIN_HEARD, COIN_TAKERS, FAR_COLUMNS, FAR_NUMBERS, FAR_ROWS, HOOK, REST, T, TOTALS, Tally, addTotal, beginHook, endHook, framedAt, here, wholeMs,
 } from './tally.js';
@@ -49,7 +49,7 @@ function contactNumber(a, b) {
 }
 
 /** Lives for the whole run (a ghost may die before it is told of a contact). */
-const isVeteran = (i) => i >= Fighter.startIndex + VETERANS_FROM && i < Fighter.endIndex;
+const isVeteran = (i) => i >= Fighter.startIndex && i < Fighter.endIndex && Tally.veteranSlot[i - Fighter.startIndex] === 1;
 
 /** How fast it has gone of late: as fast as now, or as it set off, which another contact since may have taken from it. */
 const speedOf = (i) => Math.max(SPEED, Math.sqrt(RigidBody.vx[i] * RigidBody.vx[i] + RigidBody.vy[i] * RigidBody.vy[i]));
@@ -93,8 +93,9 @@ function cannotHaveTouched(ghost, veteran) {
 export class Fighter extends GameObject {
   static components = [RigidBody, Collider, SpriteRenderer, CollisionListener];
 
-  static onSpawned(i) {
-    const ghost = !isVeteran(i);
+  static onSpawned(i, { veteran = false } = {}) {
+    const ghost = !veteran;
+    Tally.veteranSlot[i - Fighter.startIndex] = veteran ? 1 : 0;
     Tally.bornAt[i - Fighter.startIndex] = wholeMs();
     Collider.setRadius(i, RADIUS);
     Collider.visualRange[i] = 0;

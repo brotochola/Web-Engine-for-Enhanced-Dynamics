@@ -1,5 +1,5 @@
 /** fixedOwnerStressScene's drivers: one of each on every logic worker (pinned), so each load comes from all of them. */
-import { BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, PINS, QUERIES, SWAPS, VETERANS, VETERANS_FROM, WORLD } from './knobs.js';
+import { BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, PINS, QUERIES, SWAPS, VETERANS, WORLD } from './knobs.js';
 import { PLAY, T, Tally, addTotal, beginFrame } from './tally.js';
 import { Fighter, Walk, Walker, inArena } from './crowd.js';
 
@@ -8,7 +8,7 @@ const { GameObject, Transform, BulletPool, Query, rng } = WEED;
 const BULLET_SPEED = 1500;
 /** A worker's part of a load of `n` a frame. */
 const share = (n) => Math.ceil(n / LOGIC);
-const aVeteran = () => Fighter.startIndex + VETERANS_FROM + Math.floor(rng() * VETERANS);
+const aVeteran = () => Tally.veterans[Math.floor(rng() * VETERANS)];
 const inWorld = () => rng() * WORLD;
 
 /** Its ticks are its worker's frames; it ticks before the others and tells this thread which worker it is. */
@@ -71,16 +71,23 @@ function churn(C, alive, count, place) {
   addTotal(T.DEATHS, dead);
 }
 
-/** One dies and another is born somewhere else, as a game does it: in its slot, the last one the pool got back. */
+/**
+ * One dies and another is born somewhere else, as a game does it: in its slot, the last one the pool got back. (With several
+ * logic workers a birth may go to another's part of the pool, where fewer are alive: SWAPPED counts those in the slot.)
+ */
 function swap(C, alive, count, place) {
   if (count === 0 || alive.length === 0) return;
+  let swapped = 0;
   for (let k = 0; k < count; k++) {
     const at = Math.floor(rng() * alive.length);
-    C.despawn(alive[at]);
+    const dead = alive[at];
+    C.despawn(dead);
     PLACE.x = place();
     PLACE.y = place();
     alive[at] = C.spawnIndex(PLACE);
+    if (alive[at] === dead) swapped++;
   }
+  addTotal(T.SWAPPED, swapped);
   addTotal(T.BIRTHS, count);
   addTotal(T.DEATHS, count);
 }
