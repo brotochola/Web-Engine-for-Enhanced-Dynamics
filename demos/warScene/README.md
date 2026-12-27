@@ -148,6 +148,25 @@ parts of a burst are apart. The renderer's own ms on
 the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pieces and 20.1 without; what is drawn, 279 000 and
 48 000; the sun's shadow map, 10.5 ms and 1.6.
 
+## Box2D, or the separation
+
+`?bodies=1` makes the soldiers circles and the tanks kinematic hulls of Box2D's, in place of the separation; `?depth=1` turns the
+renderer's `pixelDepth` on. A battle as the two armies march and meet, no pixels drawn, 2 cores (so Box2D has one thread), 27
+December 2026, ms a frame, the mean of three runs:
+
+| Soldiers in all | Spatial, now → Box2D | Logic (2 workers together) | Physics |
+|---|---|---|---|
+| 4 000 | 1.6 → 0.8 | 2.4 → 2.2 | 2.4 |
+| 10 000 | 3.4 → 1.9 | 4.3 → 4.7 | 7.6 |
+| 20 000 | 6.0 → 2.8 | 6.9 → 6.3 | 14.0 |
+| 40 000 | 8.7 → 4.7 | 11.5 → 9.1 | 41.2 |
+
+Fewer substeps change little (`?substeps=1`: 13.2 at 20 000). How they walk, 3 000 in a battle and 160 that cross each other, now →
+Box2D: sharp turns in 2.6 → 6.4 % and 1.5 → 2.7 % of the tenths of a second; backwards 3.4 → 4.1 % and 1.7 → 10.9 %; walkers that
+get nowhere 1.8 → 2.8 % and 0.8 → 13.8 %. With Box2D nobody walks through a tank that stands (0 of 60; now, 35).
+
+`?mode=bench&compare=1&army=20000` runs the three ways one after another on this machine, and gives one table.
+
 ## How the rest goes
 
 - **No physics engine.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go

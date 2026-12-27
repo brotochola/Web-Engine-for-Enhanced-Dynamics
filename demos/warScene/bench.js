@@ -3,11 +3,14 @@
 // thread. It stops by itself where the machine no longer copes.
 
 import { el } from '../survivorsScene/hud.js';
-import { ARMY, WORLD_H, WORLD_W } from './params.js';
+import { ARMY, COMPARE, WORLD_H, WORLD_W } from './params.js';
 
 const { Camera } = WEED;
 
-const STEPS = [500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 50000, 75000, 100000].filter((n) => n <= ARMY);
+const STEPS = COMPARE ? [4, 2, 1].map((part) => Math.round(ARMY / part)) : [500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 50000, 75000, 100000].filter((n) => n <= ARMY);
+/** ?compare=1: what each turn of the page adds to its address. */
+const WAYS = [['As now', {}], ['Box2D', { bodies: '1' }], ['pixelDepth', { depth: '1' }], ['As now, again', {}]];
+const KEPT = 'rh-compare';
 /** Ms from the start of a battle till it is thick; to get used to a view; and measured. */
 const WARM_MS = 5000;
 const TURN_MS = 1500;
@@ -32,7 +35,7 @@ export class Bench {
     const { scene } = this;
     this.step++;
     const last = this.rows[this.rows.length - 1];
-    if (this.step >= STEPS.length || (last && last.near.fps < COPES)) {
+    if (this.step >= STEPS.length || (!COMPARE && last && last.near.fps < COPES)) {
       this.finish();
       return;
     }
@@ -84,7 +87,7 @@ export class Bench {
     const { numberOfSpatialWorkers = 1 } = scene.config.spatial;
     const step = scene.readWorkerStepMs();
     // The threads of a kind are added up there.
-    const each = { spatial: step.spatial / numberOfSpatialWorkers, logic: step.logic / numberOfLogicWorkers, preRender: step.preRender, lighting: step.lighting, renderer: step.renderer };
+    const each = { spatial: step.spatial / numberOfSpatialWorkers, logic: step.logic / numberOfLogicWorkers, physics: step.physics, preRender: step.preRender, lighting: step.lighting, renderer: step.renderer };
     sum.n++;
     sum.fps += new Float32Array(scene.buffers.rendererStats)[FPS];
     for (const [name, v] of Object.entries(each)) sum.steps[name] = (sum.steps[name] ?? 0) + v;
@@ -95,6 +98,7 @@ export class Bench {
     this.scene.halt();
     const holds = (fps, view) => this.rows.filter((row) => row[view].fps >= fps).reduce((most, row) => Math.max(most, row.army * 2), 0);
     this.result = { cores: navigator.hardwareConcurrency, screen: `${Camera.canvasWidth}x${Camera.canvasHeight}`, world: `${WORLD_W}x${WORLD_H}`, at55: [holds(55, 'near'), holds(55, 'far')], at30: [holds(30, 'near'), holds(30, 'far')], rows: this.rows };
+    if (COMPARE && this.turnOver()) return;
     console.info('war bench', JSON.stringify(this.result));
     this.show('Done');
     const copy = el('button', '', 'Copy');
@@ -102,11 +106,33 @@ export class Bench {
     this.box.append(copy);
   }
 
+  /** Keeps what this turn found, and opens the page again for the next. False after the last: all of them are in `result`. */
+  turnOver() {
+    const url = new URL(location.href);
+    const turn = Number(url.searchParams.get('turn') ?? 0);
+    const found = turn === 0 ? [] : JSON.parse(sessionStorage.getItem(KEPT) ?? '[]');
+    found.push({ way: WAYS[turn][0], rows: this.rows });
+    if (turn + 1 < WAYS.length) {
+      sessionStorage.setItem(KEPT, JSON.stringify(found));
+      for (const key of ['bodies', 'depth']) url.searchParams.delete(key);
+      for (const [key, value] of Object.entries(WAYS[turn + 1][1])) url.searchParams.set(key, value);
+      url.searchParams.set('turn', turn + 1);
+      location.replace(url);
+      return true;
+    }
+    sessionStorage.removeItem(KEPT);
+    this.result.ways = found;
+    delete this.result.rows;
+    this.rows = found.flatMap(({ way, rows }) => rows.map((row) => ({ ...row, way })));
+    return false;
+  }
+
   show(title) {
     const cells = this.rows.flatMap((row) => [
-      (row.army * 2).toLocaleString('en-US'), row.near.fps, row.far.fps, ...['spatial', 'logic', 'preRender', 'renderer'].map((name) => `${row.near.ms[name]} / ${row.far.ms[name]}`),
+      ...(COMPARE ? [row.way ?? WAYS[Number(new URLSearchParams(location.search).get('turn') ?? 0)][0]] : []),
+      (row.army * 2).toLocaleString('en-US'), row.near.fps, row.far.fps, ...['spatial', 'logic', 'physics', 'preRender', 'renderer'].map((name) => `${row.near.ms[name]} / ${row.far.ms[name]}`),
     ]);
-    const heads = ['Soldiers', 'fps near', 'fps far', 'spatial ms', 'logic ms', 'pre-render ms', 'renderer ms'];
+    const heads = [...(COMPARE ? ['Way'] : []), 'Soldiers', 'fps near', 'fps far', 'spatial ms', 'logic ms', 'physics ms', 'pre-render ms', 'renderer ms'];
     const table = [...heads.map((h) => `<b>${h}</b>`), ...cells.map((c) => `<span>${c}</span>`)].join('');
     this.box.innerHTML = `<div>${title}</div>${this.rows.length > 0 ? `<div style="display:grid;grid-template-columns:repeat(${heads.length},auto);gap:.15em 1.2em;margin:.5em 0">${table}</div>` : ''}`;
   }

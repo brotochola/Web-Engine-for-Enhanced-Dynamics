@@ -6,7 +6,7 @@
 // Every soldier says where it is as it thinks (`mark`); a few times a second the director (director.js) sends the scouts where
 // both sides are, so the thousands behind a front cost nobody anything, however large the armies are.
 
-import { MOST_BUILDINGS, MOST_VEHICLES, SCOUT_LAYER, WORLD_H, WORLD_W } from './params.js';
+import { BODIES, MOST_BUILDINGS, MOST_VEHICLES, SCOUT_LAYER, WORLD_H, WORLD_W } from './params.js';
 import { MOST_REACH } from './units.js';
 
 const { Collider, GameObject, NeighborAggregates, SharedResource, Transform } = WEED;
@@ -51,7 +51,9 @@ export class Scout extends GameObject {
     Collider.setRadius(i, 1);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, SCOUT_LAYER);
-    Collider.isTrigger[i] = 1;
+    // A body that meets nothing costs less than one that looks for whoever it touches.
+    if (BODIES) Collider.setCollisionMask(i, 0);
+    else Collider.isTrigger[i] = 1;
     Watch.scouts[side * SCOUTS + number] = i;
   }
 }

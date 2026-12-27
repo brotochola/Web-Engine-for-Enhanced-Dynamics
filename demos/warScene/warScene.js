@@ -25,8 +25,8 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
-  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
+  SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
 import { Rival } from './rival.js';
@@ -84,7 +84,7 @@ export class WarScene extends Scene {
     seed: 1996,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // No bodies: a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
-    physics: { enabled: false },
+    physics: BODIES ? { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 } : { enabled: false },
     // Few have a long list (scouts.js): the rest only who touches them. The lists stand for some frames, longer in the greatest armies.
     spatial: {
       cellSize: 32, maxNeighbors: 900, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
@@ -105,7 +105,7 @@ export class WarScene extends Scene {
     // No autoQuality: at half the pixels the crops' stalks go, and the fields turn lighter as one zooms out.
     // No pixelDepth, which the walls' heights would turn on: they are cut by the cell, and the painter does.
     // A linear atlas has mip levels; the engine reads them a whole level sharper, which leaves a crowd from far too grainy.
-    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false, pixelDepth: false },
+    renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false, pixelDepth: DEPTH, noLimitFPS: COMPARE },
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
     layers: {
       floor: { kind: LAYER_KIND.TILING, texture: 'fieldFloor', tileScale: 1, parallax: 1, zIndex: 0 },

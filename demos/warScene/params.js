@@ -16,6 +16,10 @@
 //   ?zoom=<z>          how near a battle is looked at as it starts
 //   ?knobs=<key>:<n>,… numbers of the game turned (knobs.js): the debug panel's "Copy link"
 //   ?panel=1           the debug panel, open (debug.js; F2 opens it any time)
+//   ?bodies=1          soldiers and tanks are Box2D's bodies, not kept apart by the separation: to measure one against the other
+//   ?compare=1         with ?mode=bench: a fourth, a half and all of ?army=, as it is now, with ?bodies=1, with ?depth=1 and as it is now
+//                      again, the page opening itself for each; the renderer draws with no limit of frames; and one table at the end
+//   ?depth=1           the renderer's pixelDepth: each pixel is sorted by its place on the floor: to measure it
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
 import { GRASS, numberParam } from '../survivorsScene/params.js';
@@ -57,6 +61,10 @@ export const SPEED = numberParam('speed', 1, 0.1, 4);
 export const START_HOUR = numberParam('hour', 10, 0, 24);
 export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
 export const KNOBS_TEXT = param('knobs') ?? '';
+export const BODIES = param('bodies') === '1';
+export const SUBSTEPS = Math.round(numberParam('substeps', 4, 1, 8));
+export const COMPARE = param('mode') === 'bench' && param('compare') === '1';
+export const DEPTH = param('depth') === '1';
 export const PANEL = param('panel') === '1';
 export const ZOOM = numberParam('zoom', 0, 0, 2.6);
 export const MIP_BIAS = numberParam('bias', -0.5, -2, 1);

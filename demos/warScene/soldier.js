@@ -10,7 +10,7 @@ import { flatten } from '../survivorsScene/crops.js';
 import { bloodPool, stampBody } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
-import { BLUE, CELL, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
+import { BLUE, BODIES, CELL, MEN_MASK, QUERY_BIT, RED, SCOUT_LAYER, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
 import { heedKnobs, onKnobs } from './knobs.js';
 import { Building } from './base.js';
@@ -24,7 +24,7 @@ import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
 
 const {
-  Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, NeighborAggregates, ParticleEmitter, ShadowCaster, SoundManager,
+  Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, NeighborAggregates, ParticleEmitter, RigidBody, ShadowCaster, SoundManager,
   SpriteRenderer, Transform, rng,
 } = WEED;
 const TAU = Math.PI * 2;
@@ -144,8 +144,12 @@ function setPose(i, pose) {
   LpcAnimComponent.setPlaybackRate(i, stride === undefined ? 0.9 + ((i * 7) % 10) * 0.02 : stride === 0 ? 0 : SOLDIERS[Unit.kind[i]].speed / stride);
 }
 
+/** How far each asks for its neighbours, for the separation; and how wide it is as a body. */
+const ROUND = BODIES ? 0 : 15;
+const BODY = 6;
+
 class Soldier extends GameObject {
-  static components = [Collider, LpcAnimComponent, ShadowCaster, Unit, Man];
+  static components = BODIES ? [RigidBody, Collider, LpcAnimComponent, ShadowCaster, Unit, Man] : [Collider, LpcAnimComponent, ShadowCaster, Unit, Man];
 
   /** Its side is its class's, whoever spawns it. */
   static onSpawned(i, { kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, rank = 0, facing = Math.PI / 2 } = {}) {
@@ -183,8 +187,12 @@ class Soldier extends GameObject {
     veil(i, side, Transform.x[i], Transform.y[i]);
     ShadowCaster.setFootLength(i, 3);
     Transform.setZ(i, 0);
-    Collider.setRadius(i, 4.8);
-    Collider.visualRange[i] = 15;
+    Collider.setRadius(i, BODIES ? BODY : 4.8);
+    if (BODIES) {
+      RigidBody.fixedRotation[i] = 1;
+      RigidBody.setLinearDamping(i, 1);
+    }
+    Collider.visualRange[i] = ROUND;
     ghost(i, false);
     if (order !== ORDER.GATHER) return;
     Man.good[i] = Nodes.good[aim];
@@ -244,8 +252,11 @@ class Soldier extends GameObject {
           continue;
         }
         if (kx !== 0 || ky !== 0) {
-          vx[i] += kx * 0.8;
-          vy[i] += ky * 0.8;
+          if (BODIES) RigidBody.setVelocity(i, RigidBody.vx[i] + kx * 0.8, RigidBody.vy[i] + ky * 0.8);
+          else {
+            vx[i] += kx * 0.8;
+            vy[i] += ky * 0.8;
+          }
           kickX[i] = 0;
           kickY[i] = 0;
         }
@@ -264,6 +275,10 @@ class Soldier extends GameObject {
       }
       if (fights[i] === 1) attack(i, ms);
       else if (coolMs[i] > 0) coolMs[i] -= ms;
+      if (BODIES) {
+        push(i, wayX[i], wayY[i], SPEEDS[kind[i]] * (wet[i] === 1 ? wades : 1));
+        continue;
+      }
       // Where it goes: its way, and aside for its neighbours.
       const px = (pushX[i] += (separationX[i] * pushes - pushX[i]) * gives);
       const py = (pushY[i] += (separationY[i] * pushes - pushY[i]) * gives);
@@ -305,6 +320,29 @@ class Soldier extends GameObject {
     }
   }
 }
+/** ?bodies=1: Box2D moves it, and keeps it off whoever and whatever it touches: it only leans to its way at `pace`, or brakes. */
+function push(i, wx, wy, pace) {
+  const vx = RigidBody.vx[i];
+  const vy = RigidBody.vy[i];
+  if (wx === 0 && wy === 0) {
+    if (vx * vx + vy * vy < 4) return;
+    RigidBody.ax[i] = -vx * CROWD.stops;
+    RigidBody.ay[i] = -vy * CROWD.stops;
+    return;
+  }
+  let toX = wx * pace;
+  let toY = wy * pace;
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const side = Unit.side[i];
+  // The water is no body.
+  if (!treads(side, x + toX * 0.08, y + toY * 0.08) && treads(side, x, y)) {
+    if (treads(side, x + toX * 0.08, y)) toY = 0;
+    else if (treads(side, x, y + toY * 0.08)) toX = 0;
+  }
+  RigidBody.ax[i] = (toX - vx) * CROWD.takesTo;
+  RigidBody.ay[i] = (toY - vy) * CROWD.takesTo;
+}
 const SPEEDS = Float32Array.from(SOLDIERS, (is) => is.speed);
 onKnobs(() => SPEEDS.set(SOLDIERS.map((is) => is.speed)));
 
@@ -312,6 +350,7 @@ onKnobs(() => SPEEDS.set(SOLDIERS.map((is) => is.speed)));
 function ghost(i, on) {
   Collider.isTrigger[i] = on ? 1 : 0;
   Collider.setCollisionLayer(i, on ? SCOUT_LAYER : menLayer(Unit.side[i]));
+  if (BODIES) Collider.setCollisionMask(i, on ? 0 : 0xffffffff);
 }
 
 /** Moves it, along what is solid and never into it. */
@@ -711,7 +750,7 @@ function ride(i) {
     Man.wasX[i] = Transform.x[car];
     Man.wasY[i] = Transform.y[car];
     // Out of everybody's way meanwhile.
-    Transform.setPosition(i, 60 + (i % 50) * 18, 30);
+    if (!BODIES || Transform.y[i] !== 30) Transform.setPosition(i, 60 + (i % 50) * 18, 30);
     return;
   }
   const x = Man.wasX[i];
@@ -730,7 +769,7 @@ function ride(i) {
   Unit.goalX[i] = Unit.viaX[i] = x + Math.cos(angle) * (62 + rng() * 26);
   Unit.goalY[i] = Unit.viaY[i] = y + Math.sin(angle) * (50 + rng() * 22);
   Unit.target[i] = -1;
-  Collider.visualRange[i] = 15;
+  Collider.visualRange[i] = ROUND;
   ghost(i, false);
   veil(i, Unit.side[i], toX, toY);
   // A burning one lets go of few unhurt.
@@ -1020,10 +1059,12 @@ function die(i, kx, ky) {
     Man.vz[i] = 100 + kick * 0.28;
     Man.vx[i] = kx * 0.5;
     Man.vy[i] = ky * 0.5;
+    if (BODIES) RigidBody.setVelocity(i, kx * 0.5, ky * 0.5);
     LpcAnimComponent.play(i, 'blast_launch', false);
     return;
   }
   Man.act[i] = DYING;
+  if (BODIES) RigidBody.setVelocity(i, RigidBody.vx[i] + kx, RigidBody.vy[i] + ky);
   Man.vx[i] += kx;
   Man.vy[i] += ky;
   LpcAnimComponent.play(i, cause === CAUSE.FIRE || cause === CAUSE.BOLT ? 'fall_backward' : DEATHS[Math.floor(rng() * DEATHS.length)], false);
@@ -1034,10 +1075,15 @@ function die(i, kx, ky) {
 function fall(i, ms, s) {
   const x = Transform.x[i];
   const y = Transform.y[i];
-  const slows = Math.exp(-4 * s);
-  Man.vx[i] *= slows;
-  Man.vy[i] *= slows;
-  Transform.setPosition(i, x + Man.vx[i] * s, y + Man.vy[i] * s);
+  if (BODIES) {
+    RigidBody.ax[i] = -4 * RigidBody.vx[i];
+    RigidBody.ay[i] = -4 * RigidBody.vy[i];
+  } else {
+    const slows = Math.exp(-4 * s);
+    Man.vx[i] *= slows;
+    Man.vy[i] *= slows;
+    Transform.setPosition(i, x + Man.vx[i] * s, y + Man.vy[i] * s);
+  }
   if ((Man.ms[i] += ms) >= DYING_MS || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) layDown(i);
   else if (Unit.cause[i] !== CAUSE.FIRE && rng() < 0.08 && watched(x, y)) ParticleEmitter.emitPreset(DRIP, x, y, 14, 5);
 }
@@ -1051,7 +1097,7 @@ function fly(i, ms, s) {
   const vy = Man.vy[i];
   const x = Transform.x[i] + vx * s;
   const y = Transform.y[i] + vy * s;
-  Transform.setPosition(i, x, y);
+  if (!BODIES) Transform.setPosition(i, x, y);
   if (z > 0 || Man.vz[i] > 0) {
     Transform.setZ(i, Math.max(0, z));
     if (watched(x, y)) bleedInFlight({ x, y, z, vx, vy, vz: Man.vz[i], dtMs: ms, amount: 0.7 });
@@ -1078,7 +1124,7 @@ function layDown(i) {
 // ---- the two sides ----
 
 /** Kept apart from its own alone: what is solid is the navigation's, and a scout that stands among them pushes nobody. */
-const apart = (own) => ({ separation: { radius: 15, floor: 3, falloff: 'linear', ofType: own } });
+const apart = (own) => (BODIES ? null : { separation: { radius: 15, floor: 3, falloff: 'linear', ofType: own } });
 
 export class BlueSoldier extends Soldier {
   static side = BLUE;

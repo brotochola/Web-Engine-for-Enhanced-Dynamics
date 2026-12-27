@@ -9,7 +9,7 @@ import { takeBullet } from './arms.js';
 import { BaseState } from './base.js';
 import { BUILDINGS } from './buildings.js';
 import { COLUMNS, Gates, ROWS } from './nav.js';
-import { BLUE, CELL, MEN_MASK, QUERY_BIT, SIDE_NAMES, STEEL_MASK, wallLayer } from './params.js';
+import { BLUE, BODIES, CELL, MEN_MASK, QUERY_BIT, SIDE_NAMES, STEEL_MASK, wallLayer } from './params.js';
 import { ORDER, Unit, enlist } from './unit.js';
 import { ARMOR, FIRST_BUILDING } from './units.js';
 import { War } from './war.js';
@@ -72,6 +72,8 @@ export class Wall extends GameObject {
     Collider.setSize(i, CELL - 0.5, CELL - 0.5);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, wallLayer(side));
+    // Its own go through a gate.
+    if (BODIES) Collider.setCollisionMask(i, b.gate ? ~(MEN_MASK[side] | STEEL_MASK[side]) >>> 0 : 0xffffffff);
     War.solids.add(1);
   }
 

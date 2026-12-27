@@ -179,6 +179,7 @@ export class Bank extends GameObject {
     // Bullets fly over the water.
     Collider.setCollisionLayer(i, SCOUT_LAYER);
     Collider.isTrigger[i] = 1;
+    Collider.setCollisionMask(i, 0);
   }
 }
 
