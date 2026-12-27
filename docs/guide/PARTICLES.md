@@ -449,6 +449,7 @@ BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, th
 - **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. Any other key throws and lists these.
 - **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticlesPerThread`.
 - **Ending one.** `BulletPool.despawn(i)` from any thread: the misc worker ends it at its next frame, and its streak drains where it is.
+- **Hits a frame.** Each hit runs the target's `onGotShot`, at most `bullet.maxImpactsPerFrame` a frame: by default a quarter of `bullet.maxBullets`, from 64 to 4 096. No hit is lost past it: the bullets left wait where they were and hit in the frames after, which the console says once with the key to raise. A value of 0 tells nobody: bullets only end where they hit.
 
 ## Following an entity
 

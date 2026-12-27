@@ -150,7 +150,7 @@ Box2D writes its begin/end events into its own memory each step. The physics wor
 
 | Property         | Value                                                                         |
 | ---------------- | ----------------------------------------------------------------------------- |
-| **Size**         | `64 + slots * 24` bytes; `slots` holds 8 frames of `maxImpactsPerFrame`, a power of two, 256 at least. Default 64 impacts = 512 slots, ~12 KB |
+| **Size**         | `64 + slots * 24` bytes; `slots` holds 8 frames of `bullet.maxImpactsPerFrame`, a power of two, 256 at least. By default a frame keeps a quarter of `bullet.maxBullets`, from 64 to 4 096: 2 048 bullets are 512 impacts a frame, 4 096 slots, ~98 KB |
 | **Stride**       | 24 bytes (6 floats): `[targetId, damage, hitX, hitY, ownerId, shooterType + 256 * (the target's life & 0xffff)]`; an impact on a life that ended is skipped |
 | **Layout**       | A ring (`src/util/impactRing.js`): a 64-byte header whose word 0 counts the impacts ever published, then the records |
 | **Typed arrays** | `Int32Array` (the header), `Float32Array` (the records, at byte 64)           |

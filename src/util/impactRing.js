@@ -23,6 +23,20 @@ const HEADER_BYTES = 64;
 const RING_FRAMES = 8;
 const MIN_SLOTS = 256;
 
+/** The most impacts a frame keeps when the scene does not say: one for every POOL_FRAMES bullets, between these two. */
+const POOL_FRAMES = 4;
+const DEFAULT_LEAST = 64;
+const DEFAULT_MOST = 4096;
+
+/**
+ * bullet.maxImpactsPerFrame of a scene's config.bullet: its own number, or (null) a quarter of its bullets, from 64 to
+ * 4 096. A bullet that hits past it waits for a later frame (wasm/bulletTick.c), so a whole pool that lands at once has
+ * landed in four (up to 16 384 bullets). The scene writes it back into its config: every worker reads one number.
+ */
+export function maxImpactsPerFrameOf({ maxBullets, maxImpactsPerFrame }) {
+  return maxImpactsPerFrame ?? Math.min(DEFAULT_MOST, Math.max(DEFAULT_LEAST, Math.ceil(maxBullets / POOL_FRAMES)));
+}
+
 /** The ring's records for up to `maxImpactsPerFrame` impacts a frame: RING_FRAMES frames, a power of two. */
 function impactRingSlots(maxImpactsPerFrame) {
   const want = Math.max(1, maxImpactsPerFrame | 0) * RING_FRAMES;

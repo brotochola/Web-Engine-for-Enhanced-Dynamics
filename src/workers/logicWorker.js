@@ -722,8 +722,7 @@ class LogicWorker extends AbstractWorker {
 
     if (data.impactBuffer) {
       // N-129: the impacts the misc worker publishes (impactRing.js), read from where this worker stopped.
-      const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
-      this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
+      this._impactRing = bindImpactRing(data.impactBuffer, data.config.bullet.maxImpactsPerFrame);
       this._impactData = this._impactRing.data;
       this._impactMask = this._impactRing.mask;
       this._impactRead = Atomics.load(this._impactRing.header, 0);

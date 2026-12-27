@@ -12,6 +12,7 @@ import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { GpuParticles } from '../../src/core/gpuParticles.js';
 import { Grid } from '../../src/core/grid.js';
+import { Scene } from '../../src/core/scene.js';
 import { createBulletEnds } from '../../src/util/bulletEnds.js';
 import { GPU_ENDS } from '../../src/util/gpuParticleLayout.js';
 import { bindImpactRing } from '../../src/util/impactRing.js';
@@ -85,6 +86,19 @@ async function warnings(body) {
   }
   return said.filter((message) => message.includes('maxImpactsPerFrame'));
 }
+
+test('the cap a scene does not set is a quarter of its bullets, 64 to 4 096, and one it sets is its own', () => {
+  const capOf = (bullet) => {
+    class Range extends Scene {
+      static config = { worldWidth: 2000, worldHeight: 2000, ...(bullet && { bullet }) };
+    }
+    return new Range({}).config.bullet.maxImpactsPerFrame;
+  };
+  const ofPools = [100, 256, 258, 2048, 16384, 200000].map((maxBullets) => capOf({ maxBullets }));
+  assert.deepEqual(ofPools, [64, 64, 65, 512, 4096, 4096]);
+  assert.equal(capOf(undefined), 64, 'a scene with no bullets');
+  assert.deepEqual([0, 3, 9000].map((maxImpactsPerFrame) => capOf({ maxBullets: 2048, maxImpactsPerFrame })), [0, 3, 9000]);
+});
 
 test('500 bullets that land in one frame at a cap of 64 are 500 onGotShot, eight frames long', async () => {
   const { shots, frame } = await range(500, 64);

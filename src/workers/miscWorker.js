@@ -307,8 +307,7 @@ class MiscWorker extends AbstractWorker {
     this.globalEntityCount = data.globalEntityCount || 0;
 
     if (data.impactBuffer && this.maxBullets > 0) {
-      // Sizes derive from config (buffer is allocated as 8 + maxImpactsPerFrame * 24)
-      const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
+      const maxImpacts = data.config.bullet.maxImpactsPerFrame;
       this._maxImpactsPerFrame = maxImpacts;
       this._impactHeader = new Int32Array(2);
       this._impactData = new Float32Array(maxImpacts * IMPACT_FLOATS);
