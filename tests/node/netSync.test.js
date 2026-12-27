@@ -18,9 +18,6 @@ class Soldier extends GameObject {
   tick() {
     return 'host';
   }
-  clientTick() {
-    return 'client';
-  }
 }
 class Captain extends Soldier {
   tick() {
@@ -30,9 +27,6 @@ class Captain extends Soldier {
 class Crowd extends GameObject {
   static networkSync = true;
   static tickAll() {}
-}
-class Flock extends Crowd {
-  static clientTickAll() {}
 }
 class Tree extends GameObject {
   tick() {
@@ -104,24 +98,19 @@ test('two pages with another pool, another field or another class are told which
   assert.match(fingerprintDifference(host, host.slice(0, 2)), /the client's nothing/);
 });
 
-test('on a client the synced classes run clientTick or nothing, until the scene ends', () => {
+test('on a client the synced classes tick nothing, until the scene ends', () => {
   const ticks = () => [Soldier, Captain, Tree].map((C) => C.prototype.tick.call({}));
+  const all = [Soldier, Captain, Crowd, Tree];
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
-  bindNetworkTicks([Soldier, Captain, Crowd, Tree], null);
+  bindNetworkTicks(all, null);
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
-  bindNetworkTicks([Soldier, Captain, Crowd, Tree], {});
-  assert.deepEqual(ticks(), ['client', 'client', 'tree']);
-  assert.equal(GameObject.typeNeedsLogicTick(Soldier), true);
-  assert.equal(GameObject.typeHasTickAll(Crowd), false);
-  assert.equal(GameObject.typeNeedsLogicTick(Crowd), false);
-  bindNetworkTicks([Soldier, Captain, Crowd, Flock, Tree], {}); // the next scene, with none between
-  assert.equal(Flock.tickAll, Flock.clientTickAll);
-  assert.equal(GameObject.typeHasTickAll(Flock), true);
-  assert.deepEqual(ticks(), ['client', 'client', 'tree']);
+  bindNetworkTicks(all, {});
+  assert.deepEqual(all.map((C) => [GameObject.typeNeedsLogicTick(C), GameObject.typeHasTickAll(C)]), [[false, false], [false, false], [false, false], [true, false]]);
+  bindNetworkTicks(all, {}); // the next scene, with none between
+  assert.equal(GameObject.typeNeedsLogicTick(Soldier), false);
   resetEngineModules([], [], null);
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
   assert.equal(GameObject.typeHasTickAll(Crowd), true);
-  assert.equal(Flock.tickAll, Crowd.tickAll);
   assert.ok(!Object.hasOwn(Crowd.prototype, 'tick'));
 });
 
@@ -131,9 +120,6 @@ test("what a PlayerInput makes of a class: its playerId travels, and on its play
     static components = [SpriteRenderer, Health, PlayerInput];
     tick(dtRatio) {
       ran.push(`hero ${dtRatio}`);
-    }
-    clientTick() {
-      ran.push('client');
     }
   }
   class Herd extends GameObject {
@@ -167,10 +153,10 @@ test("what a PlayerInput makes of a class: its playerId travels, and on its play
   driven.here = (i) => i === 7;
   Hero.prototype.tick.call({ index: 7 }, 1.5);
   Hero.prototype.tick.call({ index: 8 }, 1.5);
-  assert.deepEqual(ran, ['hero 1.5', 'client']);
+  assert.deepEqual(ran, ['hero 1.5'], 'its own, and no other');
   Herd.prototype.tick.call({ index: 8 }, 2);
   Herd.prototype.tick.call({ index: 7 }, 2);
-  assert.deepEqual(herd, [[7, 2]], 'and nothing where there is no clientTick');
+  assert.deepEqual(herd, [[7, 2]]);
   assert.equal(Hero.forceProcessOnLogicWorker, 0);
   // What its tick says, spawns or despawns there is nothing, and nothing is said of it: the host's tick of the same one does it.
   class Talker extends Hero {
@@ -202,8 +188,7 @@ test("what a PlayerInput makes of a class: its playerId travels, and on its play
   assert.ok(!Object.hasOwn(Hero, 'forceProcessOnLogicWorker'));
   assert.equal(GameObject.typeHasTickAll(Herd), true);
   bindNetworkTicks([Hero], { predictOnClient: false });
-  Hero.prototype.tick.call({ index: 7 }, 1);
-  assert.equal(ran.at(-1), 'client', 'drawn where the host has it, as the rest');
+  assert.equal(GameObject.typeNeedsLogicTick(Hero), false, 'drawn where the host has it, as the rest');
   resetEngineModules([], [], null);
 });
 

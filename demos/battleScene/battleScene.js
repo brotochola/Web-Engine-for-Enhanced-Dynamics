@@ -5,7 +5,7 @@
 // What the network asks of it, by the order one meets it below:
 // - Unit.networkSync: a soldier's health, what it does and at whom go besides where it is. What only the host thinks with, or
 //   what only this page knows (whom its player has chosen), does not.
-// - clientTickAll: what is seen of a soldier is made on each page from those three: its walk, its shots, their smoke and noise.
+// - tickAllOnAllScreens: what is seen of a soldier is made on each page from those three: its walk, its shots, their smoke and noise.
 //   Nothing of that travels.
 // - Fallen, Ring, Bar, Box: classes with no networkSync, each page's own.
 // - Network.sendToHost('order'): what a player wants. The host checks it and obeys.
@@ -220,11 +220,10 @@ class Soldier extends GameObject {
       const slow = v > SPEED * 1.2 ? (SPEED * 1.2) / v : 1;
       step(i, x[i] + vx * slow * ms, y[i] + vy * slow * ms);
     }
-    for (let k = 0; k < count; k++) show(list[k]);
   }
 
-  /** On the others: only what is seen. */
-  static clientTickAll(list, count) {
+  /** On every page, the host's too: what is seen of them. */
+  static tickAllOnAllScreens(list, count) {
     for (let k = 0; k < count; k++) show(list[k]);
   }
 }

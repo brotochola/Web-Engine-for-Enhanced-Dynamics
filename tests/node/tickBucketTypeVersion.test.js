@@ -29,6 +29,7 @@ async function worker() {
   w.decimatedTypes = [];
   w.nonDecimatedTypes = [];
   w.tickAllTypes = [];
+  w.allScreensTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w.config = { logic: {} };

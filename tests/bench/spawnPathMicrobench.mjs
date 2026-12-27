@@ -63,6 +63,7 @@ async function setup() {
   lw.nonDecimatedTypes = [];
   lw.decimatedTypes = [];
   lw.tickAllTypes = [];
+  lw.allScreensTypes = [];
   lw.tickAllBucketTypes = [];
   lw.directionalTypes = [];
   lw.screenTypes = [];

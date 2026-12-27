@@ -123,7 +123,7 @@
           return { at: performance.now(), misc: of('misc'), logic: of('logic'), preRender: of('preRender') };
         },
         up: () => Boolean(game.currentScene?._lifecycleDone) && game.state === 1,
-        /** What each side's scene is: { physics, active units, a clientTick's count }. */
+        /** What each side's scene is: { physics, active units, the client's tickOnAllScreens' count }. */
         about: () => {
           const scene = game.currentScene;
           const { Transform } = WEED;

@@ -207,49 +207,37 @@ export function isPredicted(EntityClass, network) {
 const NONE = () => false;
 export const driven = { here: NONE };
 
-/** A class's `one` (tick or clientTick), or its `all` (tickAll or clientTickAll) for one entity where it has no `one`. */
-function tickOf(EntityClass, one, all, plain) {
-  if (one !== plain || typeof all !== 'function') return one;
-  const list = new Int32Array(1);
-  return function tickOne(dtRatio) {
-    list[0] = this.index;
-    all.call(EntityClass, list, 1, dtRatio);
-  };
-}
-
 /**
- * What a class ticks on a client: its clientTickAll or its clientTick, or nothing. Of a class that isPredicted, the entities that
- * this page's player drives run the host's, with its controls and at once (netPredict.js), one by one, and the others that.
- * @returns {{ tick: Function, tickAll: Function | undefined }}
+ * What a class ticks on a client. Nothing: the host thinks for it (its tickOnAllScreens runs there as everywhere, logicWorker.js).
+ * Of a class that isPredicted, the entities that this page's player drives run their own tick(), or their tickAll one by one, with
+ * its controls and at once (netPredict.js).
  */
-function clientTicks(EntityClass, plain, predicted) {
-  const { tick, clientTick = plain } = EntityClass.prototype;
-  const { tickAll, clientTickAll } = EntityClass;
-  if (!predicted) {
-    return { tick: clientTick, tickAll: clientTick === plain ? clientTickAll : undefined };
+function tickOnClient(EntityClass, plain, predicted) {
+  if (!predicted) return plain;
+  const { tick } = EntityClass.prototype;
+  const { tickAll } = EntityClass;
+  let own = tick;
+  if (tick === plain) {
+    const list = new Int32Array(1);
+    own = function tickOne(dtRatio) {
+      list[0] = this.index;
+      tickAll.call(EntityClass, list, 1, dtRatio);
+    };
   }
-  const own = tickOf(EntityClass, tick, tickAll, plain);
-  const theirs = tickOf(EntityClass, clientTick, clientTickAll, plain);
-  return {
-    tick(dtRatio, deltaTime, accumulatedTime, frameNumber) {
-      if (!driven.here(this.index)) {
-        theirs.call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
-        return;
-      }
-      Network._predicting = true;
-      try {
-        own.call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
-      } finally {
-        Network._predicting = false;
-      }
-    },
-    tickAll: undefined,
+  return function predictedTick(dtRatio, deltaTime, accumulatedTime, frameNumber) {
+    if (!driven.here(this.index)) return;
+    Network._predicting = true;
+    try {
+      own.call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
+    } finally {
+      Network._predicting = false;
+    }
   };
 }
 
 /**
- * On a client, the synced classes of `classes` run their clientTick() or clientTickAll() in place of tick() and tickAll(), or
- * nothing: the host thinks for them. A scene change gives the classes their ticks back, on the page and in every worker kept for the next scene.
+ * On a client, the synced classes of `classes` run no tick() nor tickAll(), but for what this page's player drives: the host thinks
+ * for them. A scene change gives the classes their ticks back, on the page and in every worker kept for the next scene.
  * @param {Function[]} classes
  * @param {{ predictOnClient?: boolean } | null} network a client's config.network; null on the host and on a page alone
  */
@@ -260,7 +248,7 @@ export function bindNetworkTicks(classes, network) {
   const synced = classes.filter((C) => C && isNetworkSynced(C));
   // Every class's own first: a subclass must not read its parent's as already bound.
   const predicted = synced.map((C) => isPredicted(C, network));
-  const ticks = synced.map((C, i) => clientTicks(C, plain, predicted[i]));
+  const ticks = synced.map((C, i) => tickOnClient(C, plain, predicted[i]));
   synced.forEach((C, i) => {
     hostTicks.set(C, {
       tick: Object.getOwnPropertyDescriptor(C.prototype, 'tick'),
@@ -270,8 +258,8 @@ export function bindNetworkTicks(classes, network) {
     });
     // Those this page drives tick on logic0, which moves them where the host says besides.
     if (predicted[i]) Object.defineProperty(C, 'forceProcessOnLogicWorker', { value: 0, configurable: true, writable: true });
-    Object.defineProperty(C.prototype, 'tick', { value: ticks[i].tick, configurable: true, writable: true });
-    Object.defineProperty(C, 'tickAll', { value: ticks[i].tickAll, configurable: true, writable: true });
+    Object.defineProperty(C.prototype, 'tick', { value: ticks[i], configurable: true, writable: true });
+    Object.defineProperty(C, 'tickAll', { value: undefined, configurable: true, writable: true });
     GameObject.networkPuppets.add(C);
   });
 }

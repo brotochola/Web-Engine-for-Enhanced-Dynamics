@@ -89,7 +89,7 @@ try {
     const near = ha.velocity.filter((v, i) => Math.abs(v - ca.velocity[i]) < 25).length;
     check(near > ha.velocity.length * 0.85, `the client reads the velocity of ${near} of ${ha.velocity.length} bodies as the host has it`);
   }
-  if (ca.waits.length > 0) check(ca.waits.every((w) => w > 100), `clientTick ran for ${ca.waits.length} tanks, and tick for none`);
+  if (ca.waits.length > 0) check(ca.waits.every((w) => w > 100), `tickOnAllScreens ran for ${ca.waits.length} tanks, and tick for none`);
   const sent = Object.fromEntries(Object.keys(after.channel).map((k) => [k, after.channel[k] - before.channel[k]]));
   const mean = (f) => samples.reduce((sum, s) => sum + f(s), 0) / samples.length;
   const round = (v, d = 2) => Number(v.toFixed(d));

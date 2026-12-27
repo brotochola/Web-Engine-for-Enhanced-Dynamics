@@ -69,8 +69,8 @@ const SHAPE_STATICS = [
   'forceProcessOnLogicWorker',
 ];
 
-/** Hooks whose presence the engine reads once (tick lists, listener gates, inboxes): tick and the hook table's. */
-const SHAPE_HOOKS = ['tick', ...ENTITY_HOOKS.filter((hook) => hook.presenceReadOnce).map((hook) => hook.name)];
+/** Hooks whose presence the engine reads once (tick lists, listener gates, inboxes): the ticks and the hook table's. */
+const SHAPE_HOOKS = ['tick', 'tickOnAllScreens', ...ENTITY_HOOKS.filter((hook) => hook.presenceReadOnce).map((hook) => hook.name)];
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -181,8 +181,8 @@ export function shapeChange(old, fresh) {
       return `${old.name}: ${hook}() was ${definesOwn(fresh, hook) ? 'added' : 'removed'}`;
     }
   }
-  if ((typeof old.tickAll === 'function') !== (typeof fresh.tickAll === 'function')) {
-    return `${old.name}: tickAll was added or removed`;
+  for (const all of ['tickAll', 'tickAllOnAllScreens']) {
+    if ((typeof old[all] === 'function') !== (typeof fresh[all] === 'function')) return `${old.name}: ${all} was added or removed`;
   }
   // DX-CUSTOMWORKER: a custom worker's host reads once whether its class has update() (its frames) and onMessage.
   if (old.prototype instanceof CustomWorker) {

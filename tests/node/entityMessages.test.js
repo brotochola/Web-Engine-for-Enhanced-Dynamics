@@ -209,6 +209,7 @@ test('the logic worker delivers the ring, then the sends, before its ticks; drop
   w.nonDecimatedTypes = [{ activeList: Uint16Array.of(4, 0, 1, 2, 3), needsScreenCallbacks: false, entityType: 0 }];
   w.decimatedTypes = [];
   w.tickAllTypes = [];
+  w.allScreensTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};

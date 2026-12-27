@@ -138,6 +138,7 @@ async function crateWorld() {
   w.nonDecimatedTypes = [];
   w.decimatedTypes = [];
   w.tickAllTypes = [];
+  w.allScreensTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w.globalEntityCount = N;

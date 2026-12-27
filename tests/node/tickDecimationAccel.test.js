@@ -73,6 +73,7 @@ test('logicWorker replaces the accelerations on tick and does not scale them by 
   }));
   w.nonDecimatedTypes = [];
   w.tickAllTypes = [];
+  w.allScreensTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};

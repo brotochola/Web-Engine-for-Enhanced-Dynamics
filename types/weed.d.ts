@@ -2214,8 +2214,8 @@ export declare class GameObject {
    * this way, by {@link FSM.tickAll}; a tickAll of its own can call that too.
    */
   static tickAll?(list: ArrayLike<number>, count: number, dtRatio: number): void;
-  /** On a network client, in place of tickAll and of tick() for a class with networkSync, as clientTick() is for each one. */
-  static clientTickAll?(list: ArrayLike<number>, count: number, dtRatio: number): void;
+  /** {@link GameObject.tickOnAllScreens} for a crowd: once with the indices of its entities. Not called when there is that one. */
+  static tickAllOnAllScreens?(list: ArrayLike<number>, count: number, dtRatio: number): void;
   static typeHasTickAll(EntityClass?: typeof GameObject): boolean;
   /**
    * True when the logic workers run this type's FSMs through {@link FSM.tickAll}:
@@ -2692,10 +2692,11 @@ export declare class GameObject {
    */
   tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
   /**
-   * On a network client, in place of tick() for a class with networkSync: effects and animation. Its place is the host's to
-   * say, so it does not move the entity. One that this page's player drives runs tick() there ({@link PlayerInput}).
+   * What is only seen or heard: a flame's flicker, smoke, the noise of a shot. After every entity's tick(), every frame (whatever the
+   * tickInterval). In a scene played over the network it runs on every player's page, the host's too, while tick(), which decides
+   * what happens, runs on the host's alone. It does not move the entity: where it is comes from the host.
    */
-  clientTick?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
+  tickOnAllScreens?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }
 
 export declare class GameEngine {

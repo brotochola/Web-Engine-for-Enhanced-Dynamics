@@ -3,7 +3,7 @@
 // every send, the worst there is), ?tanks= of them with a rotation. Both pages make the same crowd (the engine's rng has the
 // scene's seed): the host does not tell of spawns until stage 2.
 
-const { Scene, GameObject, SpriteRenderer, Collider, RigidBody, Component, Transform, params, rng } = WEED;
+const { Scene, GameObject, SpriteRenderer, Collider, RigidBody, Component, Transform, params, rng, Network } = WEED;
 
 const number = (name, fallback) => Number(params.get(name) ?? fallback);
 export const UNITS = number('units', 4000);
@@ -74,8 +74,8 @@ export class Tank extends GameObject {
     this.rotation = Math.atan2(Math.sin(this.walk.heading), Math.cos(this.walk.heading));
   }
 
-  clientTick() {
-    Walk.wait[this.index] += 1; // the client's own: the page sees it ran
+  tickOnAllScreens() {
+    if (!Network.isHost) Walk.wait[this.index] += 1; // the client's own: the page sees it ran
   }
 }
 

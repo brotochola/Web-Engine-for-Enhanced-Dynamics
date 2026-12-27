@@ -233,6 +233,47 @@ function existingInstanceAt(index) {
 // what is stored stays the value a load gives back, so every tick call passes the same three.
 const TICK_ARGS = [null, null, null];
 
+/** A tickAll type's ticker for the entities of a class with tickOnAllScreens(): each one's, on its instance. */
+class EachOnAllScreens {
+  constructor(worker) {
+    this.worker = worker;
+  }
+
+  tickAll(list, count) {
+    const { worker } = this;
+    const { gameObjects, frameNumber } = worker;
+    const { active } = Transform;
+    const dtRatio = TICK_ARGS[0];
+    const deltaTime = TICK_ARGS[1];
+    const accumulatedTime = TICK_ARGS[2];
+    let k = 0;
+    for (;;) {
+      try {
+        for (; k < count; k++) {
+          const i = list[k];
+          if (active[i] === 0) continue; // one before it despawned it
+          (gameObjects[i] ?? worker._makeInstance(i)).tickOnAllScreens(dtRatio, deltaTime, accumulatedTime, frameNumber);
+        }
+        return;
+      } catch (error) {
+        worker._entityThrew(error, list[k], 'tickOnAllScreens');
+        k++;
+      }
+    }
+  }
+}
+
+/** And for a class with a static tickAllOnAllScreens. */
+class AllOnAllScreens {
+  constructor(EntityClass) {
+    this.EntityClass = EntityClass;
+  }
+
+  tickAll(list, count, dtRatio) {
+    this.EntityClass.tickAllOnAllScreens(list, count, dtRatio);
+  }
+}
+
 // E-282: the contact pair table (LogicWorker._pairFind). An empty row has min = PAIR_EMPTY; a lookup that finds
 // nothing returns NO_PAIR, a Smi under 31-bit Smis below every foreign value -(slot + 1).
 /** N-711: a body column a scene does not have (no RigidBody or Collider registered): read as 0. */
@@ -581,6 +622,9 @@ class LogicWorker extends AbstractWorker {
     this.tickAllTypes = [];      // static tickAll, no tick() override (or FSMs and neither: FSM.tickAll, E-526)
     // E-527: the tickAll types with tickInterval > 1 (logic.staggeredUpdates): tickAll gets one bucket a frame.
     this.tickAllBucketTypes = [];
+    // The types with a tickOnAllScreens() or a static tickAllOnAllScreens: what is only seen, after every tick, each frame.
+    this.allScreensTypes = [];
+    this._eachOnAllScreens = new EachOnAllScreens(this);
     // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections); DX-LPCFACING: and
     // those with an LpcAnimComponent, which faces on the same core.
     this.directionalTypes = [];
@@ -1030,6 +1074,20 @@ class LogicWorker extends AbstractWorker {
           // FSM.tickAll (its FSMs, components order; no instance: states get the index, E-532).
           const fsmTickAll = !needsTick && GameObject.typeRunsFsmTickAll(EntityClass);
           const hasTickAll = fsmTickAll || GameObject.typeHasTickAll(EntityClass);
+          const eachOnAllScreens = definesMethodBelow(EntityClass, GameObject, 'tickOnAllScreens');
+          if (eachOnAllScreens || typeof EntityClass.tickAllOnAllScreens === 'function') {
+            // As a tickAll type, with a ticker that runs those: so in this worker's part of its list, and with no body to reset.
+            this.allScreensTypes.push({
+              EntityClass,
+              ticker: eachOnAllScreens ? this._eachOnAllScreens : new AllOnAllScreens(EntityClass),
+              activeList: EntityClass._activeList,
+              startIndex,
+              entityType,
+              hasRigidBody: false,
+              view: EntityClass._activeList.subarray(1),
+              viewFrom: 0,
+            });
+          }
           // The class whose static tickAll runs; it is given the entity class too (FSM.tickAll's fourth argument).
           const ticker = fsmTickAll ? FSM : EntityClass;
           // E-528: a type without tick() that lists CameraInOutListener hears onScreenEnter / onScreenExit from a pass
@@ -1940,10 +1998,11 @@ class LogicWorker extends AbstractWorker {
       }
     }
 
-    activeCount += this._runTickAllTypes(dtRatio, transformActive, rbAx, rbAy, rbAa);
+    activeCount += this._runTickAllTypes(this.tickAllTypes, dtRatio, transformActive, rbAx, rbAy, rbAa);
     if (this.tickAllBucketTypes.length > 0) {
       activeCount += this._runTickAllBucketTypes(frameNum, tickDtRatio, transformActive, rbAx, rbAy, rbAa);
     }
+    if (this.allScreensTypes.length > 0) this._runTickAllTypes(this.allScreensTypes, dtRatio, transformActive, rbAx, rbAy, rbAa);
     if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(transformActive);
     if (this.directionalTypes.length > 0) this._resolveDirections(frameNum);
     if (this.animEndTypes.length > 0) this._scanAnimationEnds(frameNum);
@@ -1985,8 +2044,7 @@ class LogicWorker extends AbstractWorker {
     Network._endFrame();
   }
 
-  _runTickAllTypes(dtRatio, transformActive, rbAx, rbAy, rbAa) {
-    const types = this.tickAllTypes;
+  _runTickAllTypes(types, dtRatio, transformActive, rbAx, rbAy, rbAa) {
     const typeCount = types.length;
     if (typeCount === 0) return 0;
     let packed = 0;
