@@ -85,5 +85,5 @@ export const MAN_ROOM = 15;
 export const VEHICLE_ROOM = 72;
 /** How wide a vehicle is on the floor (its circle's radius), px, for a size of 1. */
 export const HULL_RADIUS = 25;
-/** The farthest a soldier's weapon reaches: what a scout has to see (scouts.js). */
+/** The farthest a soldier's weapon reaches: past it somebody else has to see for who shoots (aim.js). */
 export const MOST_REACH = Math.max(...SOLDIERS.map((s) => s.weapon?.range ?? 0));

@@ -29,13 +29,13 @@ import {
 } from './params.js';
 import { Rival } from './rival.js';
 import { BANKS, BRIDGES, Bank, Bridge, RiverBed, fillRiver, riverLayers } from './river.js';
-import { SCOUTS, Watch, postScouts } from './scouts.js';
-import { BlueScout, BlueSoldier, RedScout, RedSoldier, armyAssets } from './soldier.js';
+import { BlueSoldier, RedSoldier, armyAssets } from './soldier.js';
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, GOODS, MAN_ROOM, WORKER } from './units.js';
 import { Turret, Vehicle } from './vehicle.js';
 import { NARROW, Wall, Walls, gatePicture, solidWalls } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
+import { Watch } from './watch.js';
 
 const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
 
@@ -83,9 +83,10 @@ export class WarScene extends Scene {
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // No bodies: a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
     physics: { enabled: false },
-    // Few have a long list (scouts.js): the rest only who touches them. The lists stand for some frames, longer in the greatest armies.
+    // A soldier's list holds only who pushes it (soldier.js, `list: false`), so 128 are plenty. The lists, and the enemies named,
+    // stand for some frames, longer in the greatest armies.
     spatial: {
-      cellSize: 32, maxNeighbors: 900, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
+      cellSize: 32, maxNeighbors: 128, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
     },
     navigation: { enabled: true, cellSize: NAV_CELL, maxFlowfields: SIZE > 2 ? 32 : 64, maxPaths: 1, maxProcessingMsPerFrame: 4 },
     bullet: { maxBullets: Math.min(24576, 6144 + ARMY_SIZE), maxImpactsPerFrame: 2048 },
@@ -159,8 +160,6 @@ export class WarScene extends Scene {
     [Tree, POOLS.trees],
     [BlueSoldier, MEN_POOL],
     [RedSoldier, MEN_POOL],
-    [BlueScout, SCOUTS],
-    [RedScout, SCOUTS],
     [Ring, RINGS],
     [Bar, BARS],
     [Sign, SIGNS],
@@ -269,7 +268,6 @@ export class WarScene extends Scene {
 
   createNewGame() {
     buildMap();
-    postScouts(BlueScout, RedScout);
     Director.spawn({ x: 100, y: 100 });
     War.phase[0] = PHASE.TITLE;
     this._raf = requestAnimationFrame(this.frame);

@@ -22,6 +22,9 @@ const { BaseState } = await import('../warScene/base.js');
 const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
 const { NARROW, Walls, gateLine, gatePicture, pictureOf, wallLine } = await import('../warScene/walls.js');
 const { WarScene } = await import('../warScene/warScene.js');
+const { pick } = await import('../warScene/aim.js');
+const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
+const { BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -384,5 +387,51 @@ test('the workers have a tool for each thing, in the hand and at work', async ()
     for (const action of ['dig', 'chop', 'reap', 'dig_walk', 'chop_walk', 'reap_walk', 'bag_walk']) {
       for (const direction of ['up', 'left', 'down', 'right']) assert.ok(doc.actions[action]?.directions[direction].length >= 5, `${name} ${action} ${direction}`);
     }
+  }
+});
+
+test('a soldier fights whom the engine names to it, alive and in sight; a tank asks the grid; and tanks are seen by both', () => {
+  const { Grid, NeighborAggregates, Transform } = WEED;
+  assert.equal(BlueSoldier.neighborAggregates.nearest.ofType, RedSoldier);
+  assert.equal(RedSoldier.neighborAggregates.nearest.ofType, BlueSoldier);
+  const kept = [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList];
+  const row = [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots];
+  const { overlapCircle } = Grid;
+  const rifle = SOLDIERS.findIndex((is) => is.key === 'rifle');
+  const { weapon } = SOLDIERS[rifle];
+  try {
+    // 0: ours. 1 to 3: theirs, in sight, dead, and too far. 4: their tank.
+    Unit.kind = Uint8Array.of(rifle, rifle, rifle, rifle, FIRST_VEHICLE + 1);
+    Unit.side = Uint8Array.of(0, 1, 1, 1, 1);
+    Unit.alive = Uint8Array.of(1, 1, 0, 1, 1);
+    Unit.radius = Float32Array.of(5, 5, 5, 5, 25);
+    Unit.armor = Uint8Array.of(0, 0, 0, 0, 2);
+    Transform.x = Float32Array.of(1000, 1150, 1020, 1400, 1060);
+    Transform.y = new Float32Array(5).fill(1000);
+    Watch.steel = new Uint8Array(2 * CELLS);
+    Watch.steelCount = Int32Array.of(0, 0);
+    Watch.steelList = new Int32Array(2 * (Watch.schema.steelList.length / 2));
+    NeighborAggregates.nearestSlots = 4;
+    NeighborAggregates.nearestCount = Uint16Array.of(3, 0, 0, 0, 0);
+    NeighborAggregates.nearestIndex = Int32Array.of(2, 1, 3, 0, ...new Array(16).fill(0));
+    assert.equal(pick(0, weapon, 228), 1);
+    Unit.alive[1] = 0;
+    assert.equal(pick(0, weapon, 228), -1);
+    // Their tank is by it.
+    showSteel(1, Transform.x[4], Transform.y[4]);
+    Watch.steelCount[1] = 1;
+    Watch.steelList[Watch.steelList.length / 2] = 4;
+    assert.equal(pick(0, weapon, 228), 4);
+    // And the tank shoots at whom the grid finds.
+    Grid.overlapCircle = (x, y, reach, out) => {
+      assert.deepEqual([x, y, reach], [1060, 1000, 290]);
+      out[0] = 0;
+      return 1;
+    };
+    assert.equal(pick(4, VEHICLES[1].weapon, 290), 0);
+  } finally {
+    Grid.overlapCircle = overlapCircle;
+    [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList] = kept;
+    [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots] = row;
   }
 });
