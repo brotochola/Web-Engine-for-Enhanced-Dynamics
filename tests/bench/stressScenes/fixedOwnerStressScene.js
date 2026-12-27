@@ -149,7 +149,7 @@ export class FixedOwnerStressScene extends Scene {
     const frames = Array.from({ length: K.LOGIC }, (_, w) => Tally.totals[w * TOTALS + T.FRAMES]);
     const mostFrames = Math.max(1, ...frames);
     const played = Math.max(1, total(T.PLAYED) / K.LOGIC);
-    const wrong = { ticks: 0, movedWorker: 0, severalWorkers: 0 };
+    const wrong = { ticks: 0, movedWorker: 0, severalWorkers: 0, hooksOnSeveral: 0 };
     const share = new Array(K.LOGIC).fill(0);
 
     /** An entity alive all along: one tick in each frame of the one worker that runs it. */
@@ -175,6 +175,7 @@ export class FixedOwnerStressScene extends Scene {
     let marks = 0;
     for (let k = 0; k < K.FIGHTER_POOL; k++) {
       let workers = 0;
+      let hookWorkers = 0;
       for (let w = 0; w < K.LOGIC; w++) {
         let here = 0;
         for (let hook = 0; hook < HOOKS; hook++) {
@@ -183,20 +184,26 @@ export class FixedOwnerStressScene extends Scene {
           here += n;
         }
         if (here > 0) workers++;
+        if (here > hooked(w, HOOK.TICK, k)) hookWorkers++;
       }
       marks += Tally.mark[k];
       if (k < K.VETERANS_FROM) continue; // a ghost's slot has many lives, each on the worker it was given
       if (workers > 1) wrong.severalWorkers++;
+      if (hookWorkers > 1) wrong.hooksOnSeveral++;
       checkTicks((w) => hooked(w, HOOK.TICK, k));
     }
 
     let coinsTaken = 0;
     let coinsUnheard = 0;
+    let takersGone = 0;
     for (let c = 0; c < K.COINS; c++) {
       if (Tally.taker[c] === 0) continue;
       coinsTaken++;
       const heard = Tally.heard.subarray(c * COIN_HEARD, c * COIN_HEARD + Math.min(COIN_HEARD, Tally.heardCount[c]));
-      if (!heard.includes(Tally.taker[c]) && Tally.heardCount[c] <= COIN_HEARD) coinsUnheard++;
+      if (heard.includes(Tally.taker[c]) || Tally.heardCount[c] > COIN_HEARD) continue;
+      // With several workers a ghost may die between the coin's hook and its own, each on its worker: the dead hear nothing.
+      if (K.LOGIC > 1 && Tally.taker[c] - 1 < Fighter.startIndex + K.VETERANS_FROM) takersGone++;
+      else coinsUnheard++;
     }
     const allCalls = calls.reduce((a, b) => a + b, 0);
     Object.assign(wrong, {
@@ -217,7 +224,7 @@ export class FixedOwnerStressScene extends Scene {
     return {
       frames,
       wrong,
-      of: { walkers: K.WALKER_POOL - K.VETERAN_WALKERS_FROM, fighters: K.VETERANS, calls: allCalls, coinsTaken, share },
+      of: { walkers: K.WALKER_POOL - K.VETERAN_WALKERS_FROM, fighters: K.VETERANS, calls: allCalls, coinsTaken, takersGone, share },
       perFrame: {
         births: perFrame(total(T.BIRTHS)),
         deaths: perFrame(total(T.DEATHS)),

@@ -22,6 +22,7 @@ const MEANS = {
   ticks: "entities with another number of ticks than their worker's frames",
   movedWorker: 'entities ticked by more than one worker',
   severalWorkers: 'fighters whose hooks and ticks ran on more than one worker',
+  hooksOnSeveral: 'the same, their ticks apart: shots, contacts and letters of one fighter on more than one worker',
   atOnce: 'hooks that began while another of the same fighter ran',
   lostWrites: "writes of a fighter's own hooks to its own column, lost",
   shots: 'shots that hit and nobody was told of',
@@ -83,7 +84,8 @@ async function main() {
           `${logic} logic worker${logic === 1 ? '' : 's'}, ${mode}`,
           off.length === 0 && r.errors.length === 0,
           `frames ${r.frames.join(', ')}; a frame: ${Object.entries(r.perFrame).map(([k, n]) => `${n} ${k}`).join(', ')}; ` +
-            `lives on each worker ${r.of.share.join(' + ')}; ${r.of.coinsTaken} coins taken; ` +
+            `lives on each worker ${r.of.share.join(' + ')}; ${r.of.coinsTaken} coins taken, ` +
+            `${r.of.takersGone} by a ghost that died before it was told; ` +
             `the boss lost ${r.boss.lostPlain} of ${r.boss.hits} plain hits and ${r.boss.lostAtomic} atomic ones` +
             (r.errors.length ? `; page errors: ${r.errors.slice(0, 2).join(' | ')}` : ''),
         );
