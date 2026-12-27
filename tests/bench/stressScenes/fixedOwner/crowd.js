@@ -51,7 +51,8 @@ function contactNumber(a, b) {
 /** Lives for the whole run (a ghost may die before it is told of a contact). */
 const isVeteran = (i) => i >= Fighter.startIndex + VETERANS_FROM && i < Fighter.endIndex;
 
-const speedOf = (i) => Math.sqrt(RigidBody.vx[i] * RigidBody.vx[i] + RigidBody.vy[i] * RigidBody.vy[i]);
+/** How fast it has gone of late: as fast as now, or as it set off, which another contact since may have taken from it. */
+const speedOf = (i) => Math.max(SPEED, Math.sqrt(RigidBody.vx[i] * RigidBody.vx[i] + RigidBody.vy[i] * RigidBody.vy[i]));
 
 /** Two that touched a few frames ago are nearer than this. */
 const FAR = 200;
@@ -61,8 +62,8 @@ const EARLIER = 50;
 /**
  * Whether a ghost that is told of a contact with a veteran cannot be the one that touched it: the two are further apart
  * than they can have gone, at their speeds, since this worker last took its contacts (a contact it is told now came after
- * that) or since the ghost was born. A worker held up for a third of a second tells contacts of two that are FAR by then:
- * those are counted and written down too, with their ages.
+ * that) or since the ghost was born, the later of the two. A worker held up for a third of a second tells contacts of
+ * two that are FAR by then: those are counted and written down too, with their ages.
  */
 function cannotHaveTouched(ghost, veteran) {
   const dx = Transform.x[ghost] - Transform.x[veteran];
