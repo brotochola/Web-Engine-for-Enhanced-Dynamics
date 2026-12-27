@@ -178,25 +178,29 @@ export class DecorationPool extends SharedAtomicPool {
 
   /**
    * N-141: slot `i`'s reach from its position to the farthest corner of its sprite: the frame scaled from its anchor
-   * (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. -1 when the texture's size
-   * is not known here.
+   * (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. A shear, its own (skewX,
+   * skewY) or its sway's (swaySkew), slides a corner along one axis by its slope times the corner's place on the other.
+   * -1 when the texture's size is not known here.
    */
   static decorationReach(i) {
-    const dims = SpriteSheetRegistry.textureSizeOf(DecorationComponent.textureId[i]);
+    const D = DecorationComponent;
+    const dims = SpriteSheetRegistry.textureSizeOf(D.textureId[i]);
     if (!dims) return -1;
-    const ax = DecorationComponent.anchorX[i];
-    const ay = DecorationComponent.anchorY[i];
+    const ax = D.anchorX[i];
+    const ay = D.anchorY[i];
     const mx = ax > 1 - ax ? ax : 1 - ax;
     const my = ay > 1 - ay ? ay : 1 - ay;
-    const rx = dims.w * Math.abs(DecorationComponent.scaleX[i]) * mx;
-    const ry = dims.h * Math.abs(DecorationComponent.scaleY[i]) * my;
-    const ox = DecorationComponent.offsetX[i];
-    const oy = DecorationComponent.offsetY[i];
+    const w = dims.w * Math.abs(D.scaleX[i]) * mx;
+    const h = dims.h * Math.abs(D.scaleY[i]) * my;
+    const rx = w + Math.abs(D.sway[i] === SWAY_LOOP_SKEW ? D.swayAmplitude[i] : D.skewX[i]) * h;
+    const ry = h + Math.abs(D.skewY[i]) * w;
+    const ox = D.offsetX[i];
+    const oy = D.offsetY[i];
     return Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy);
   }
 
   /**
-   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset).
+   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor, offset or shear).
    * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
    * reach (the local's setters through noteLocal).
    */
