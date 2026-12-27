@@ -15937,7 +15937,8 @@
         "R-1315",
         "R-1959",
         "R-2700",
-        "R-3076"
+        "R-3076",
+        "R-3099"
       ]
     },
     {
@@ -33874,6 +33875,27 @@
       "result": "",
       "statusText": "Filed 2026-12-26 from E-724 (the nearest of a cut list), whose test held the lists to looking at everybody. generateSymmetricalCirclePattern (src/util/utils.js) keeps the cells within cellRadius cells of the CENTRE of the home cell; an entity near a corner of its cell reaches past them. The real SpatialWorker, 3 000 entities, no skin: visualRange 250 on cells of 128 px misses 0.27 % of the neighbours (4.7 % of the entities miss one, the nearest at 220 px); 120 on 64, 0.10 %; 60 on 32, 0.07 %; 150 on 128, 100 on 64 and 180 on 32, none.",
       "next": "Keep the cells that a circle of the search range round any point of the home cell touches (the closest points of the two cells), and count what the extra cells cost the gather in Predator (150 and 250 px on 128)."
+    },
+    {
+      "id": "N-729",
+      "kind": "bug",
+      "area": "tools",
+      "status": "kept-hygiene",
+      "date": "2026-12-27",
+      "title": "gpuPassBench times passes that draw nothing or do not compile: sunColumns' maps table empty, sunMap and gbufferMrt left behind by the shaders",
+      "aliases": [
+        "sunColumns draws nothing",
+        "gpuPassAbab",
+        "weedTurnCode undeclared",
+        "inputs drawn 0.0 %"
+      ],
+      "refs": [],
+      "records": [
+        "R-3099"
+      ],
+      "result": "Every pass draws on both backends again; a pass that draws nothing is an error, and a node test holds the maps table",
+      "statusText": "Filed 2026-12-27 while measuring N-727: gpuPassBench printed \"inputs drawn: sunMap 0.0 %\" beside a time.",
+      "next": "Nothing runs the bench's shaders between sittings: a run of its 14 passes on SwiftShader in checks.yml would name the commit that breaks one."
     }
   ],
   "records": [
@@ -62767,6 +62789,18 @@
       "text": "**kept: right on both GPUs and both backends, at no cost.** 2026-12-27, 86566309 against main c0b28129 (the merge of main badceafa changes no lighting, shadow or shader file).\n\n**Pictures** (compareCaptures, headed, GTX 1650 in the installed Chrome and the Radeon iGPU in Playwright's Chromium, WebGL and WebGPU). lightBenchScene, still, `carSun=heightmap`: 0 pixels differ, nor a texel of the sun, lamp and light targets, in all four. A throwaway scene, eight of the war demo's walls as a sheet of one view with setHeightMap(), beside the same eight as sixteen directions and an ambulance (twenty footprints): the one-view walls cover 29 950 texels of the sun's map on main, 21 017 here, the reference walls 22 514. The 7 % left is the reference's own footprints (walls.json), which a sheet of one view does not read. The same counts in all four.\n\n**The pass** (gpuPassAbab, sunColumns, 200 renders, half of them with a footprint, 8 pairs, B against A): GTX WebGL 0.682 -> 0.684 ms (+0.2 %, 2 of 8 faster); GTX WebGPU 0.389 -> 0.389 (0.0 %, 4 of 8, 24 samples; a first sitting of 12 samples read +3.8 % with its A side spread over 10 %, and the A/A of 24 samples reads 0.0 %); Radeon WebGL 2.935 -> 2.903 (-1.3 %, 7 of 8); Radeon WebGPU 0.832 -> 0.832 (-0.1 %, 4 of 8).\n\n**The bench was blind.** passes.js gives packMapsTable a list where it now takes an atlas: the table is empty, every column is dropped and the pass draws 0.0 % of the map. These times are with the table made by hand (12.1 % drawn), a repair that is not in this change. Earlier sunColumns numbers may be of culled vertices.\n\n**GitHub** (requests pr76-n727, pr76-webgpu-main, pr76-webgpu-pr): test:node and test:demos pass on Linux x64, Linux ARM and Windows; the 54 demos boot, the six WebGPU ones in a window. sceneAb of predator, littleCity and boids, 4 VMs x64 and 4 ARM: no worker past its limit. Predator's physics read +14 % on x64 (limit 43 %) and -7 % on ARM, its runs inside main's range; no worker but the Pixi one loads sunShadowMap.js.\n\nHere test:node (5 427 pass, 6 skipped) and test:demos (338) too. Predator's gate was not run: no worker's code changes.",
       "commits": [
         "7374b1d4"
+      ]
+    },
+    {
+      "id": "R-3099",
+      "date": "2026-12-27",
+      "time": "03:34",
+      "timeFrom": "recorded",
+      "title": "N-729 fixed: gpuPassBench draws its 14 passes on both GPUs and backends; R-2700's colorDepth measured again holds",
+      "verdict": "kept-hygiene",
+      "text": "**fixed: gpuPassBench draws every pass again, and says so when one draws nothing.** 2026-12-27, GTX 1650 (installed Chrome) and the Radeon iGPU (Playwright's Chromium), WebGL and WebGPU.\n\n**What was broken.** Four things, each the engine moving on and the bench not:\n- the maps table was empty since 4f6f052e (E-602, 2026-12-10 15:36), when packMapsTable began to take an atlas's tables: sunColumns was timed with every column dropped (0.0 % of the map drawn), and the normals and heights were missing from the face maps, colorDepth and what reads them;\n- sunMap did not compile: spriteIndexed.js declares weedTurnCode since 82cc6edd (2026-12-06), the bench's plain rows had none; so light3d and selfShadow ran without the sun's map;\n- gbufferMrt did not compile: the atlas is a texture array;\n- on WebGPU gbufferMrt also discarded the colour with the face, whose body is in weedFace now.\n\n**Now.** The 14 passes run in all four; the face maps cover 93.7 % of their target, sunMap 96.2 %, sunColumns 12.0 %, gbufferMrt's second target 6.0 % on both backends, its colour the colour pass's image to the byte. A pass whose target comes out empty is an error (tried with the table emptied: `it drew nothing`, exit 1); benchMapsTable throws when the packer marks fewer heights than asked (tests/node/gpuPassBench.test.js). `footprints=1` gives half the renders a footprint, the swept branch no run timed.\n\n**What was measured with it.** By ancestry one record is after 4f6f052e and reads the maps: R-2700 (N-185, ids of 20 bits), its colorDepth. Again, 7d4ca9a8 against b9f5a69b, 4 pairs, B against A:\n\n| | GTX WebGL | GTX WebGPU | Radeon WebGL | Radeon WebGPU |\n|---|---|---|---|---|\n| colorDepth | 1.751 -> 1.752 ms (+0.1 %) | 2.040 -> 2.050 (+0.1 %) | 3.175 -> 3.161 (-0.6 %) | 4.036 -> 4.019 (-0.2 %) |\n| sunMap | 0.757 -> 0.758 (0.0 %) | 0.621 -> 0.623 (+0.4 %) | 1.323 -> 1.327 (+0.3 %) | 0.867 -> 0.868 (-0.3 %) |\n| gbufferMrt | 1.987 -> 1.997 (+0.7 %) | 2.292 -> 2.309 (+0.5 %) | 3.828 -> 3.815 (-0.3 %) | 4.703 -> 4.699 (+0.2 %) |\n\nIts verdict holds; an A/A of the same passes went up to 1.4 %. sunMap and gbufferMrt it could not time then. R-3098's times had the table made by hand and stand.",
+      "commits": [
+        "ded17e57"
       ]
     }
   ],
