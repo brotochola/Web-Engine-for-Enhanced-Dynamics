@@ -466,23 +466,34 @@ export class BulletPool extends SharedAtomicPool {
     k.tick(k.tableByte, this.maxCount, dtRatio * (1 / 60), Grid.invCellSize, Grid.cellSize, k.gridCols, k.gridRows,
       Grid.cellByteSize);
     // The kernel wrote in regions of its own: the slots that hit go back to the pool in the walk's order, the lists to
-    // the buffers other workers read.
-    const returned = k.returned;
+    // the buffers other workers read. No loop here: what follows one in its function costs V8 its code (E-668).
     const back = res[3];
     const activeCount = res[0] - 1;
     const impactWrite = res[1];
-    // DX-GPUBULLETS: the kernel leaves a bullet that hit at the point where it hit.
-    if (this._ends !== null) {
-      const { x, y } = BulletComponent;
-      for (let n = 0; n < back; n++) this._end(returned[n], x[returned[n]], y[returned[n]]);
-    }
-    for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
+    if (this._ends !== null) this._tellEnds(k.returned, back);
+    this.returnAllToPool(k.returned, back);
     if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);
     activeData[0] = activeCount;
     this._tickResult.activeCount = activeCount;
     this._tickResult.impactWrite = impactWrite;
     this._tickResult.impacts = k.impacts;
     return this._tickResult;
+  }
+
+  /**
+   * _end for the first `count` of `slots`, bullets that hit, which the kernel left where they did. The loop is written
+   * out: thousands land in one frame, and V8 would take a short one into tick, into its middle tier (N-735).
+   */
+  static _tellEnds(slots, count) {
+    const { x, y, startX, startY, speed, generation } = BulletComponent;
+    const ends = this._ends;
+    for (let n = 0; n < count; n++) {
+      const i = slots[n];
+      const dx = x[i] - startX[i];
+      const dy = y[i] - startY[i];
+      const v = speed[i];
+      writeBulletEnd(ends, i, generation[i], v > 0 ? (Math.sqrt(dx * dx + dy * dy) / v) * 1000 : 0);
+    }
   }
 
   /** The ends written this frame, to the renderer (the misc worker, after its tick). */

@@ -139,8 +139,9 @@ function restore(w, saved) {
 /** One tick by `tick` (BulletPool.tick's arguments) and every byte it left. */
 function run(w, size, dtRatio, tick) {
   const returned = [];
-  const realReturn = BulletPool.returnToPool;
+  const { returnToPool, returnAllToPool } = BulletPool;
   BulletPool.returnToPool = (i) => returned.push(i);
+  BulletPool.returnAllToPool = (slots, count) => returned.push(...slots.subarray(0, count));
   try {
     const active = new (size.bullets > 65535 ? Uint32Array : Uint16Array)(size.bullets + 1);
     const { impactWrite, impacts } = tick(dtRatio, active, size.impacts);
@@ -153,7 +154,8 @@ function run(w, size, dtRatio, tick) {
       returned,
     };
   } finally {
-    BulletPool.returnToPool = realReturn;
+    BulletPool.returnToPool = returnToPool;
+    BulletPool.returnAllToPool = returnAllToPool;
   }
 }
 

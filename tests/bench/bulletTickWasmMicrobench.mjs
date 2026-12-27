@@ -189,6 +189,9 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   const countReturn = () => {
     returnedCount++;
   };
+  const countReturns = (slots, count) => {
+    returnedCount += count;
+  };
   const active = new Uint16Array(POOL + 1);
   let last = { impactWrite: 0, impacts: new Float32Array(0) };
   const k = await bindBullets(w, kernel);
@@ -198,6 +201,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   const run = (tick, bullets) => {
     w.bind();
     BulletPool.returnToPool = countReturn;
+    BulletPool.returnAllToPool = countReturns;
     restore();
     BulletPool.maxCount = bullets;
     tick(bullets);
