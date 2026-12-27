@@ -66,6 +66,7 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 | `chromeKernel` | [`chromeKernel.mjs`](../../tests/bench/chromeKernel.mjs) | a kernel written for a page (`module`, `args` as JSON text), in Chrome with its workers |
 | `scenes` | [`sceneSmoke.mjs`](../../tests/bench/ci/sceneSmoke.mjs) | does every demo boot, draw and stay quiet in a browser |
 | `sceneAb` | [`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs) | scenes of two revisions, each worker's own time, without drawing; `--set all`: every scene both have |
+| `deoptScenes` | [`deoptScenes.mjs`](../../tests/bench/ci/deoptScenes.mjs) | which places of the engine keep leaving V8's optimized code, in every scene (`shards` splits them): loops compiled at once, so no luck of the run |
 | `frameProbe` | [`frameProbe.mjs`](../../tests/bench/ci/frameProbe.mjs) | how many frames each worker runs on that machine, by the way Chromium is started |
 | `bench` | `runIntegratedWorkerBenchmark.mjs` | one scene run, where the machine has a GPU |
 | `script` | any of `tests/bench` or `scripts` (`script`, its path) | whatever it prints: the end of its log is in the page. `browser`: the one it needs; `words`: its arguments without a `--key`; the rest are its own |

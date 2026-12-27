@@ -40,6 +40,7 @@ export const TASKS = Object.freeze({
   scenes: { script: 'tests/bench/ci/sceneSmoke.mjs', minutes: 120, browsers: (args) => [args.browser || 'chromium'] },
   frameProbe: { script: 'tests/bench/ci/frameProbe.mjs', minutes: 60, browsers: ['chromium'] },
   sceneAb: { script: 'tests/bench/ci/sceneAb.mjs', minutes: 120, browsers: ['chromium'] },
+  deoptScenes: { script: 'tests/bench/ci/deoptScenes.mjs', minutes: 120, browsers: ['chromium'] },
   bench: { script: 'tests/bench/runIntegratedWorkerBenchmark.mjs', minutes: 30, browsers: (args) => [args.channel || 'chrome'] },
   script: { minutes: 60, browsers: (args) => (args.browser ? [args.browser] : []) },
 });

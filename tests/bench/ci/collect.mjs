@@ -216,6 +216,23 @@ export function framesDoubt(framesA, framesB, windowMs) {
   return Math.max(framesA, framesB) > 1.25 * Math.min(framesA, framesB) ? 'other frames' : null;
 }
 
+/** Every deoptScenes job's rows as one table: a line a place, with its scenes, the most left place first. */
+export function deoptTable(results) {
+  const byPlace = new Map();
+  for (const r of results) {
+    for (const scene of r.rows) {
+      for (const d of scene.deopts ?? []) {
+        const key = `${d.where} | ${d.reason}`;
+        const row = byPlace.get(key) ?? { where: d.where, line: d.line, reason: d.reason, most: 0, scenes: [] };
+        row.most = Math.max(row.most, d.most);
+        if (!row.scenes.includes(scene.scene)) row.scenes.push(scene.scene);
+        byPlace.set(key, row);
+      }
+    }
+  }
+  return [...byPlace.values()].sort((a, b) => b.scenes.length - a.scenes.length || b.most - a.most);
+}
+
 /**
  * The scenes' workers: per pair of revisions, machine, scene and worker, each VM's median pair and the VMs' mean and limit, the frames each side
  * ran, why the row is not to be read (`doubt`) and the scene's modules that are not the same on both sides (`changed`).
@@ -343,6 +360,17 @@ export function summarize(dir) {
       sceneAb.rows.map((r) => [r.a?.slice(0, 8), r.b?.slice(0, 8), r.machine, r.scene, r.worker, r.n, r.aMs, r.bMs, `${r.meanPct} %`, r.limitPct, `${r.more}/${r.n}`,
         r.framesA === null ? '' : `${r.framesA} / ${r.framesB}`, [r.doubt, r.changed?.length ? 'scene changed' : null].filter(Boolean).join(', ')])));
     for (const [key, error] of Object.entries(sceneAb.failed)) md.push(`- ${key}: ${error.slice(0, 200)}`);
+  }
+  for (const asChrome of [false, true]) {
+    const results = jobs.map((j) => j.result).filter((r) => r?.kind === 'deoptScenes' && Boolean(r.asChrome) === asChrome);
+    if (!results.length) continue;
+    const rows = results.flatMap((r) => r.rows);
+    const failed = rows.filter((x) => x.error);
+    md.push(`## Places of the engine that a worker keeps leaving its optimized code at, ${asChrome ? 'as Chrome compiles' : 'every hot loop compiled at once'}`, '',
+      `${rows.length} runs of a scene, ${failed.length} failed; ${results[0].least} times or more in one worker.`, '',
+      table(['place', 'line', 'reason', 'most', 'scenes'], deoptTable(results).map((d) => [d.where, `\`${d.line}\``, d.reason, d.most,
+        `${d.scenes.length}: ${d.scenes.slice(0, 4).join(', ')}`])));
+    for (const x of failed) md.push(`- ${x.scene}: ${x.error}`);
   }
   for (const j of jobs.filter((x) => x.task === 'script')) {
     md.push(`## ${j.id}: ${j.args?.script}`, '', '```', logTail(path.join(dir, j.id, 'log.txt')), '```', '');
