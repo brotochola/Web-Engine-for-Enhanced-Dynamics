@@ -259,6 +259,8 @@ const CONTACT_HOOKS = ENTER_STATIC | EXIT_STATIC | HIT_STATIC | ENTER_METHOD | E
 
 /** E-726: _tells of an event that is nobody's news here. */
 const TELLS_NOBODY = -1;
+/** E-726: a pair whose two entities are both told here (_pairSides, _tells). */
+const BOTH_SIDES = 3;
 /** E-726: beside a pair's sides (_pairSides): the last walk found one of its two gone. */
 const SEEN_GONE = 4;
 
@@ -4366,15 +4368,22 @@ class LogicWorker extends AbstractWorker {
           const beganNow = began[s] === frame;
           s++;
           if (beganNow) continue;
+          // The one told first, picked with no branch: the lower index, or with several workers the only one of the two
+          // that is this worker's, which is the lower or the higher as it falls (a branch would guess wrong one in three).
           const sides = pairSides[s - 1];
-          const aStay = (sides & 1) !== 0 ? stayFlags[entityType[minE]] : STAY_NONE;
-          const bStay = (sides & 2) !== 0 ? stayFlags[entityType[maxE]] : STAY_NONE;
-          calling = minE;
-          if (aStay === STAY_METHOD) (gameObjects[minE] ?? this._makeInstance(minE))?.onCollisionStay(maxE);
-          else if (aStay === STAY_STATIC) staticStay[entityType[minE]].call(classByType[entityType[minE]], minE, maxE);
-          calling = maxE;
-          if (bStay === STAY_METHOD) (gameObjects[maxE] ?? this._makeInstance(maxE))?.onCollisionStay(minE);
-          else if (bStay === STAY_STATIC) staticStay[entityType[maxE]].call(classByType[entityType[maxE]], maxE, minE);
+          const first = maxE ^ ((minE ^ maxE) & -(sides & 1));
+          const other = minE ^ maxE ^ first;
+          const type = entityType[first];
+          const stay = stayFlags[type];
+          calling = first;
+          if (stay === STAY_METHOD) (gameObjects[first] ?? this._makeInstance(first))?.onCollisionStay(other);
+          else if (stay === STAY_STATIC) staticStay[type].call(classByType[type], first, other);
+          if ((sides & BOTH_SIDES) !== BOTH_SIDES) continue;
+          const otherType = entityType[other];
+          const otherStay = stayFlags[otherType];
+          calling = other;
+          if (otherStay === STAY_METHOD) (gameObjects[other] ?? this._makeInstance(other))?.onCollisionStay(first);
+          else if (otherStay === STAY_STATIC) staticStay[otherType].call(classByType[otherType], other, first);
         }
         break;
       } catch (error) {
