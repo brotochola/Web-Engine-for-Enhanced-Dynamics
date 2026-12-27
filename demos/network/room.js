@@ -1,6 +1,6 @@
 // The room of the games for two: make one, join one, and what goes between the two pages while they play.
 //   ?join=<code>   straight into a room; &db=<url> with the Firebase database its pages meet in
-//   ?scene=armies|balls&size=<n>&kbps=<n>   what the form starts with
+//   ?scene=armies|balls|dig|battle&size=<n>&kbps=<n>   what the form starts with
 //   ?debug, ?log   the engine's debug bar; each step of the connection in the console
 import WEED from '/src/index.js';
 
@@ -29,6 +29,12 @@ const GAMES = [
     says: 'A mine that everyone digs. Only what is dug goes over the network.',
     controls: 'WASD: walk. The mouse aims; hold its button to dig.',
     sizes: [160, 240, 480, 960, 2000], size: 240, unit: 'cells wide',
+  },
+  {
+    id: 'battle', name: 'Battle', url: at('../battleScene/battleScene.js'), param: 'units',
+    says: 'Two armies, two headquarters. Whoever loses theirs loses.',
+    controls: 'Drag: take soldiers (E: all). The right button: go there, or at the enemy under it. Wheel and WASD: the view.',
+    sizes: [100, 300, 600, 1200, 3000, 6000, 12000], size: 600, unit: 'soldiers',
   },
 ];
 
@@ -178,7 +184,7 @@ function showWho() {
   const hosting = Network.state === 'hosting';
   const together = Network.inRoom > 1;
   $('invite').hidden = !hosting || together;
-  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : hosting ? (together ? 'blue, hosting' : 'waiting for red') : 'red';
+  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : !hosting ? `player ${Network.me.id + 1} of ${Network.players.length}` : together ? `hosting, ${Network.inRoom} here` : 'waiting for another';
 }
 
 /** What the last second took, from the counts since the scene began. */
@@ -190,6 +196,7 @@ async function showNumbers() {
   const scene = game.currentScene;
   if (!scene || $('panel').hidden) return;
   if (!$('controls').textContent) $('controls').textContent = GAMES.find((g) => g.url === scene.constructor.scriptUrl)?.controls ?? '';
+  showWho();
   const now = performance.now();
   const stats = await Network.stats();
   const rows = [];
