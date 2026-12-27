@@ -242,6 +242,13 @@ if (direct) {
     }
   }
 
+  // Its own page: the engine there is made with a network, and there is a room to make or to join.
+  const forTwo = document.createElement('a');
+  forTwo.id = 'for_two';
+  forTwo.href = 'network/';
+  forTwo.textContent = '🌐 For two, over the network';
+  document.getElementById('games_grid').after(forTwo);
+
   layoutSceneList();
   window.addEventListener('resize', layoutSceneList);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', layoutSceneList);

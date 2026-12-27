@@ -1,0 +1,283 @@
+:root {
+  color-scheme: dark;
+  --ink: #e9ecf1;
+  --quiet: #98a1b0;
+  --line: #2b323d;
+  --ground: #0d1015;
+  --raised: #161b23;
+  --mine: #4aa3ff;
+  --theirs: #ff6152;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+}
+
+#room {
+  box-sizing: border-box;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: max(7vh, 24px) 20px 40px;
+  display: grid;
+  gap: 18px;
+}
+
+#room[hidden],
+#panel[hidden] {
+  display: none;
+}
+
+h1 {
+  margin: 0;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+}
+
+/* One colour a player, as in the games. */
+h1::after {
+  content: "";
+  display: block;
+  width: 88px;
+  height: 5px;
+  margin-top: 10px;
+  background: linear-gradient(90deg, var(--mine) 50%, var(--theirs) 50%);
+}
+
+p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.lead,
+details,
+.back,
+#controls,
+#panel_who {
+  color: var(--quiet);
+}
+
+form {
+  display: grid;
+  gap: 12px;
+}
+
+#join {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend,
+label {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.scene:has(input:checked) {
+  border-color: var(--mine);
+}
+
+.scene b {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.scene span {
+  grid-column: 2;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.row > label {
+  flex: 1;
+  display: grid;
+  gap: 5px;
+}
+
+input:not([type="radio"], [type="checkbox"]),
+select,
+button,
+#open_other {
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 0 12px;
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 15px;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.row > input {
+  flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+details input {
+  width: 100%;
+  margin: 6px 0 10px;
+}
+
+details {
+  font-size: 14px;
+}
+
+details p {
+  margin: 10px 0;
+}
+
+summary {
+  cursor: pointer;
+}
+
+button,
+#open_other {
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+button:hover,
+#open_other:hover {
+  border-color: var(--quiet);
+}
+
+button.main,
+#open_other {
+  background: var(--mine);
+  border-color: var(--mine);
+  color: #06121f;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+#problem:not(:empty) {
+  padding: 12px 14px;
+  background: #2b1614;
+  border: 1px solid var(--theirs);
+  border-radius: 8px;
+}
+
+#panel {
+  position: fixed;
+  top: calc(var(--bar, 0px) + max(12px, env(safe-area-inset-top, 0px)));
+  left: max(12px, env(safe-area-inset-left, 0px));
+  z-index: 10;
+  box-sizing: border-box;
+  width: 252px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  background: rgb(13 16 21 / 88%);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+#panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#panel_code {
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+#invite {
+  display: grid;
+  gap: 8px;
+}
+
+#invite[hidden] {
+  display: none;
+}
+
+#open_other {
+  display: grid;
+  place-items: center;
+}
+
+#numbers {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+#numbers dt {
+  color: var(--quiet);
+}
+
+#numbers dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  #panel {
+    width: auto;
+    right: 12px;
+  }
+
+  #controls {
+    display: none;
+  }
+}
