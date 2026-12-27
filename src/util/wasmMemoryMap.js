@@ -14,6 +14,7 @@ import { childWalkBytes } from '../core/childWalkLayout.js';
 import { logicScanBytes } from '../core/logicScanLayout.js';
 import { childPlaceBytes } from '../core/childPlaceLayout.js';
 import { layChannels, nextColumnByte } from './schemaLayout.js';
+import { netStateBytes } from '../core/network/netStateLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -362,6 +363,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // N-714, WS-7: the local poses each logic frame's capture copies of the children under a body (logicCapture.js
       // bindCaptureLocals, the scene's buffers.captureLocals), which the children passes' kernel reads.
       { name: 'captureLocals', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureLocalBytes(e) },
+      // A scene played over the network (core/network/netStateLayout.js): what its host sent, or what its client draws.
+      { name: 'netState', owner: "misc on the host; on the client logic0, the ring's packets misc's", bytes: netStateBytes(collect.netRole | 0, e) },
     );
   }
   if (painter) {

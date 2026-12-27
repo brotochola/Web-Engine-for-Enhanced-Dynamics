@@ -36,7 +36,12 @@ export function hostSide(views, now) {
   };
 }
 
+/** A position as far as it is told: past an eighth of the world outside it, the edge. */
+const within = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
 export function measure(h, args, from, to, now) {
+  const hiX = f(args.originX + f(args.stepX * 65535));
+  const hiY = f(args.originY + f(args.stepY * 65535));
   for (let i = from; i < to; i++) {
     if (h.nowActive[i] === 0) {
       h.mark[i] = 0;
@@ -49,8 +54,8 @@ export function measure(h, args, from, to, now) {
     } else {
       const since = (now - h.sentAt[i]) | 0;
       const dt = f(f(since) * 0.125);
-      const ex = f(h.nowX[i] - f(h.sentX[i] + f(h.sentVx[i] * dt)));
-      const ey = f(h.nowY[i] - f(h.sentY[i] + f(h.sentVy[i] * dt)));
+      const ex = f(within(h.nowX[i], args.originX, hiX) - f(h.sentX[i] + f(h.sentVx[i] * dt)));
+      const ey = f(within(h.nowY[i], args.originY, hiY) - f(h.sentY[i] + f(h.sentVy[i] * dt)));
       const ratio = f(f(f(ex * ex) + f(ey * ey)) * args.invTol2);
       if (ratio > 1) m = bucketOf(ratio);
       const turns = f(f(h.nowC[i] * h.sentC[i]) + f(h.nowS[i] * h.sentS[i])) < args.cosTol;
@@ -110,6 +115,8 @@ export function pack(h, args, from, to, now, room, least, turned, quota) {
     }
     const qx = placeOf(h.nowX[e], args.originX, args.invStepX);
     const qy = placeOf(h.nowY[e], args.originY, args.invStepY);
+    if (qx === 0 || qx === 65535) vx = 0;
+    if (qy === 0 || qy === 65535) vy = 0;
     const qvx = speedByte(vx, invMax);
     const qvy = speedByte(vy, invMax);
     out.push(qx & 255, qx >> 8, qy & 255, qy >> 8, qvx & 255, qvy & 255);
@@ -218,6 +225,9 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
     c.bvy[e] = vy;
     c.tb[e] = then;
     c.seq[e] = seq;
+    c.bodyVx[e] = f(vx * 1000);
+    c.bodyVy[e] = f(vy * 1000);
+    c.bodySpeed[e] = f(f(Math.sqrt(f(f(vx * vx) + f(vy * vy)))) * 1000);
     taken++;
   }
   return taken;

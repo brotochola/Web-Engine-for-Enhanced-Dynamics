@@ -1115,6 +1115,29 @@ export const NAVIGATION_DEFAULTS = Object.freeze({
 });
 
 // ============================================================================
+// NETWORK DEFAULTS
+// ============================================================================
+
+/**
+ * A scene played over the network (GameEngine network): what its host sends and how its client draws it. The same on both
+ * pages. Read only by such a scene.
+ */
+export const NETWORK_DEFAULTS = Object.freeze({
+  /** Sends a second: the client fills the frames between them. */
+  sendsPerSecond: 10,
+  /** How far (px) the client may have a unit from where it is on the host before it is sent again. */
+  tolerance: 1,
+  /** The most a send may take, as kbit/s; a link that bears less gets less. */
+  maxKbps: 3000,
+  /** How far behind the host the client draws (ms): a correction is known this long before its moment. */
+  delayMs: 100,
+  /** The fastest a synced unit goes (px a second). A faster one is sent on every send. */
+  maxSpeed: 1000,
+  /** A correction past this (px) is a jump: the unit does not walk there. */
+  snapDistance: 200,
+});
+
+// ============================================================================
 // DEBUG DEFAULTS
 // ============================================================================
 

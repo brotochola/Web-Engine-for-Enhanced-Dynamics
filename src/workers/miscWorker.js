@@ -291,6 +291,9 @@ class MiscWorker extends AbstractWorker {
     // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a hit still kills its bullet but loses its impact).
     this._impactCapWarned = false;
     this._impactRing = null;
+
+    // The network's side of this scene (core/network/netWorker.js NetSender or NetReceiver), null in a scene of one page.
+    this._net = null;
   }
 
   /**
@@ -390,8 +393,32 @@ class MiscWorker extends AbstractWorker {
 
     this.cellSleeping = data.config?.spatial?.cellSleeping === true;
 
+    if (data.config?.network?.role > 0) {
+      kernelBinds.push(import('../core/network/netWorker.js').then((m) => m.createNetChannelSide(data, self)).then((net) => {
+        this._net = net;
+      }));
+    }
+
     await Promise.all(kernelBinds);
     // console.log('[MISC WORKER] ✅ Initialize() completed!');
+  }
+
+  handleCustomMessage(data) {
+    if (data.msg === 'networkChannel') {
+      // The scene's state channel, in the task that brought it here.
+      if (this._net !== null) this._net.attach(data.channel, data.scene);
+    } else if (data.msg === 'networkStats') {
+      data.port.postMessage(this._net !== null ? { ...this._net.stats } : null);
+      data.port.close();
+    } else {
+      super.handleCustomMessage(data);
+    }
+  }
+
+  /** The scene ended: its channel closes with it, on both pages. */
+  async releaseSceneResources() {
+    if (this._net !== null && this._net.channel !== null) this._net.channel.close();
+    this._net = null;
   }
 
   /**
@@ -441,6 +468,8 @@ class MiscWorker extends AbstractWorker {
 
     // RigidBody.speed and sleeping come from Box2D's exports (E-353).
     if (this.cellSleeping) this.updateCellSleepingStates();
+
+    if (this._net !== null) this._net.frame(performance.now());
   }
 
   // ========================================

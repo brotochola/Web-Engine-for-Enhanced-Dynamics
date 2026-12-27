@@ -34,6 +34,8 @@ const CLIENT_COLUMNS = [
   ['synced', U8],
   ['ax', F32], ['ay', F32], ['avx', F32], ['avy', F32], ['bx', F32], ['by', F32], ['bvx', F32], ['bvy', F32],
   ['t0', I32], ['tb', I32], ['te', I32], ['aRot', F32], ['dRot', F32], ['turning', U8], ['seq', U32],
+  // RigidBody's hot columns, which live in Box2D's memory where there is physics (box2dHotFields.js bindWeedPoseFields).
+  ['bodyVx', F32], ['bodyVy', F32], ['bodySpeed', F32], ['bodySpin', F32], ['bodySleeping', U8],
 ];
 
 /** What each half has once, not for each entity: [name, type, length]. */

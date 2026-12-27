@@ -96,9 +96,9 @@ function crowd(n, rnd) {
 /** A send: the crowd's pose, the marks, every packet of [from, to) (a cap: `most` units). */
 function send(host, u, time, ms, from, to, most = Infinity) {
   const { kernel, views } = host;
-  kernel.turnOver();
-  u.into(kernel.pose());
-  kernel.setInterval(ms);
+  const next = 1 - kernel.now;
+  u.into(kernel.pose(next));
+  kernel.use(next, ms);
   views.histogram.fill(0);
   kernel.measure(from, to, time);
   let least = NET_BUCKETS;
@@ -131,9 +131,9 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
   const { kernel, views } = host;
   for (let k = 1; k <= 60; k++) {
     u.step(100);
-    kernel.turnOver();
-    u.into(kernel.pose());
-    kernel.setInterval(100);
+    const next = 1 - kernel.now;
+    u.into(kernel.pose(next));
+    kernel.use(next, 100);
     views.histogram.fill(0);
     const [from, to] = [k % 5, n - (k % 7)];
     const ref = js.hostSide(copyOf(views), kernel.now);
@@ -190,7 +190,7 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
       const [from, to] = [frame % 5, n - (frame % 3)];
       const a = client.kernel.pose(from, to, now);
       assert.equal(a, js.pose(ref, from, to, now));
-      for (const c of ['x', 'y', 'rotation', 'rotC', 'rotS', 'moved', 'turned', 'aRot', 'dRot', 'turning', 'ax', 'avx', 'te']) {
+      for (const c of ['x', 'y', 'rotation', 'rotC', 'rotS', 'moved', 'turned', 'aRot', 'dRot', 'turning', 'ax', 'avx', 'te', 'bodyVx', 'bodyVy', 'bodySpeed']) {
         assert.deepEqual(live[c], ref[c], `${c}, send ${k}, frame ${frame}`);
       }
     }
@@ -260,6 +260,22 @@ test('a unit that stands or walks straight costs nothing, and between two sends 
     }
   }
   assert.ok(units <= 64, `${units} units in 17 sends of 32 that walk straight and 32 that stand`);
+});
+
+test('a unit far outside the world is told once, at the edge, and costs nothing more', async () => {
+  const n = 8;
+  const host = await side(NET_ROLE.HOST, n);
+  const u = crowd(n, () => 0.5);
+  u.a.fill(0);
+  u.v.fill(0.1);
+  let units = 0;
+  for (let k = 1; k <= 30; k++) {
+    for (let i = 0; i < n; i++) u.x[i] = 9000 + k * 10;
+    const sent = send(host, u, k * 800, 100, 0, n).reduce((sum, p) => sum + p.count, 0);
+    if (k > 1) units += sent;
+  }
+  assert.equal(units, 0);
+  assert.ok(Math.abs(host.views.sentX[0] - WORLD.width * 1.125) < 1);
 });
 
 test('with less room than units, the furthest off go first and none waits for good', async () => {

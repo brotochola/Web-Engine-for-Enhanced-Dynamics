@@ -482,6 +482,7 @@ export const NET_CLIENT_SLOTS = [
   'aRot', 'dRot', // f32: the angle at t0, and how far it turns until te
   'turning', // u8: 1 until it is there
   'seq', // u32: the send its data came in; 0: none
+  'bodyVx', 'bodyVy', 'bodySpeed', // f32: RigidBody's, px a second: the host's last word on each
   // Transform's.
   'x', 'y', 'rotation', 'rotC', 'rotS', // f32
   'active', 'moved', 'turned', // u8

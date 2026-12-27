@@ -190,6 +190,61 @@ export interface GameEngineConfig {
    * workers load from /src/). The first visit reloads once. false never registers one.
    */
   isolationServiceWorker?: string | false;
+  /** One against one between two pages: makes game.network. */
+  network?: GameNetworkConfig;
+}
+
+/** One against one over WebRTC: one of the two pages hosts and runs the game, the other draws it. */
+export interface GameNetworkConfig {
+  /**
+   * The scenes played over the network, classes or module URLs, the same list on both pages: a client loads nothing
+   * else, whatever the host says.
+   */
+  scenes: ReadonlyArray<typeof Scene | string>;
+  /**
+   * Where the two pages find each other: 'firebase' (the default with `firebase`), 'local' (tabs of one browser, to develop
+   * and to test), or a store of one's own.
+   */
+  signaling?: 'firebase' | 'local' | object;
+  /** The Firebase project's web config, with its databaseURL (Realtime Database). */
+  firebase?: Record<string, unknown>;
+  /** STUN and TURN servers. Google's STUN by default; two networks that block direct connections need a TURN server. */
+  iceServers?: RTCIceServer[];
+  joinTimeoutMs?: number;
+  /** Each step of the connection to the console. */
+  log?: boolean;
+}
+
+/** game.network: the room, the other player, and the scenes both play. */
+export declare class GameNetwork {
+  readonly state: 'idle' | 'connecting' | 'hosting' | 'connected' | 'disconnected';
+  readonly isHost: boolean;
+  readonly isClient: boolean;
+  /** The room's code, as XXXX-XXXX; '' outside one. */
+  readonly code: string;
+  /** Whether the other player is there. */
+  readonly connected: boolean;
+  /** The round trip to the other player in ms, smoothed; NaN with nobody there. */
+  readonly rtt: number;
+  /** Make a room and host the game; resolves with its code. From then on loadScene loads the scene on both pages. */
+  host(options?: { code?: string }): Promise<string>;
+  /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. */
+  join(code: string): Promise<void>;
+  leave(): Promise<void>;
+  /** 'error': the two pages found something in each other, as another version of the scene. Returns what stops hearing it. */
+  on(event: 'peerJoined' | 'peerLeft', listener: (peerId: string) => void): () => void;
+  on(event: 'state', listener: (state: GameNetwork['state']) => void): () => void;
+  on(event: 'error', listener: (error: Error) => void): () => void;
+  /** What went over the network since the scene started; null in a scene of one page. */
+  stats(): Promise<{ channel: Record<string, number> | null; puppets: Record<string, number> | null } | null>;
+}
+
+/** Who this page is in a scene (scene.network). A page on its own is its own host. */
+export interface SceneNetwork {
+  /** Whether the scene is played over the network. */
+  readonly active: boolean;
+  readonly isHost: boolean;
+  readonly isClient: boolean;
 }
 
 /** Main-thread camera snapshot synced from {@link Camera} static state. */
@@ -614,6 +669,21 @@ export type SceneConfig = Record<string, unknown> & {
   /** The renderer: the backend, the painter and pixel depth ({@link SceneRendererConfig}). */
   renderer?: SceneRendererConfig;
   /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
+  /** A scene played over the network (GameEngineConfig.network): the same on both pages. */
+  network?: {
+    /** Sends a second (10). The client fills the frames between them. */
+    sendsPerSecond?: number;
+    /** How far (px) the client may have a unit from where the host has it before it is sent again (1). */
+    tolerance?: number;
+    /** The most a send may take, as kbit/s (3000); a link that bears less gets less. */
+    maxKbps?: number;
+    /** How far behind the host the client draws, ms (100). */
+    delayMs?: number;
+    /** The fastest a synced unit goes, px a second (1000). */
+    maxSpeed?: number;
+    /** A correction past this (px) is a jump: the unit does not walk there (200). */
+    snapDistance?: number;
+  };
   spatial?: Record<string, unknown> & {
     /**
      * When a spatial worker's frame starts. 'vsync' (default): on the vsync, with every other worker. 'logicDone':
@@ -2010,6 +2080,14 @@ export declare class GameObject {
    * 1 = every frame. >1 = every N frames when logic.staggeredUpdates is on (tick() and tickAll alike).
    */
   static tickInterval: number;
+  /**
+   * In a scene played over the network the other player sees this class's entities: where they are and which way they turn go
+   * by themselves. `true`, or the fields of its components that go too: `{ Health: ['hp'] }`. A class without it is each
+   * page's own (scenery, the mark of a click).
+   */
+  static networkSync?: true | Record<string, string[]>;
+  /** The classes a network client's host thinks for (the engine's). */
+  static networkPuppets: Set<typeof GameObject>;
   /** False if the type has no tick override or tickInterval is 0. */
   static typeNeedsLogicTick(EntityClass?: typeof GameObject): boolean;
   /**
@@ -2496,6 +2574,11 @@ export declare class GameObject {
    * @param frameNumber the logic worker's frame, from 1
    */
   tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
+  /**
+   * On a network client, in place of tick() for a class with networkSync: effects and animation. Its place is the host's to
+   * say, so it does not move the entity.
+   */
+  clientTick?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }
 
 export declare class GameEngine {
@@ -2514,6 +2597,8 @@ export declare class GameEngine {
   canvas: HTMLCanvasElement | null;
   currentScene: Scene | null;
   state: number;
+  /** One against one between two pages (GameEngineConfig.network); null in a game without it. */
+  network: GameNetwork | null;
   transitionCooldown: number;
   debugEnabled: boolean;
   /** The debug overlay, once it is in (it loads with the first loadScene); null before that and with debug off. */
@@ -2850,6 +2935,8 @@ export declare class Scene {
   /** Optional scene module href. `loadScene(url)` sets this when missing. */
   static scriptUrl?: string | null;
   game: GameEngine;
+  /** Who this page is, in a scene played over the network; a page on its own is its own host. */
+  readonly network: SceneNetwork;
   loadedTextures: unknown;
   /**
    * The absolute URL of the scene module the workers import(): loadScene's URL, its `scriptUrl` option, the scene

@@ -865,6 +865,13 @@ export class GameObject {
   static tickInterval = 1;
 
   /**
+   * On a network client, the classes the host thinks for (`static networkSync`): their FSMs do not run either
+   * (src/core/network/netSync.js bindNetworkTicks).
+   * @type {Set<Function>}
+   */
+  static networkPuppets = new Set();
+
+  /**
    * False if logic workers should skip this type's active list.
    * tickInterval 0, or tick still GameObject.prototype.tick.
    * CameraInOutListener still visits even when this is false.
@@ -890,7 +897,7 @@ export class GameObject {
    */
   static typeRunsFsmTickAll(EntityClass) {
     const Type = EntityClass || this;
-    if ((Type.tickInterval | 0) === 0) return false;
+    if ((Type.tickInterval | 0) === 0 || GameObject.networkPuppets.has(Type)) return false;
     if (Type.prototype.tick !== GameObject.prototype.tick || typeof Type.tickAll === 'function') return false;
     const components = collectComponents(Type, GameObject, Transform);
     for (let c = 0; c < components.length; c++) {

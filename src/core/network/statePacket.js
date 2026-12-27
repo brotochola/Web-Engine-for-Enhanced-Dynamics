@@ -11,7 +11,7 @@ export const STATE_PACKET = Object.freeze({
   TURN: 3,
 });
 
-/** type u8, scene u8, units u16, send u32, host's clock i32 (eighths of a ms), first unit u32. */
+/** type u8, scene u8, units u16, send u32, host's clock i32 (TIMES_A_MS), first unit u32. */
 export const STATE_HEADER_BYTES = 16;
 
 export function writeStateHeader(view, type, scene, count, send, time, first) {
@@ -35,7 +35,8 @@ export function readStateHeader(view) {
   };
 }
 
-/** The host's clock (Time.simNowMs) as a packet carries it. */
-export function packetTime(simMs) {
-  return Math.round(simMs * 8) | 0;
-}
+/**
+ * A packet's time is the host's clock in eighths of a ms (an i32: 74 hours) from when the client's channel opened: the
+ * vsync that the frame which moved its units began on.
+ */
+export const TIMES_A_MS = 8;

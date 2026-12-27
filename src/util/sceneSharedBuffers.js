@@ -714,6 +714,8 @@ export function renderQueueMemorySpec(scene) {
         visibility,
         // WS-5: the screen pass's seen bytes, where its scan reads them.
         screenSeen: listensToScreen(scene),
+        // The network's region, by the role of this page (0: none).
+        netRole: config.network?.role | 0,
       }
     : null;
   // W10: the painter sort's state for the worker that sorts the main queue (preRender.sortSprites, which the

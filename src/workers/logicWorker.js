@@ -44,6 +44,7 @@ import {
 } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ChildLinks } from '../core/childLinks.js';
+import { NET_ROLE } from '../core/network/netStateLayout.js';
 import {
   COMPOSE_LATE,
   beginCompose,
@@ -662,6 +663,8 @@ class LogicWorker extends AbstractWorker {
     this._despawnSortedClass = new Array(256);
     this._despawnTypeScratch = new Int32Array(256);
     this._despawnN = 0;
+    // A network client's units (core/network/netWorker.js NetPuppets), logic0's; null in any other scene.
+    this._puppets = null;
     // E-165: GameObject's spawn and despawn read this worker through a module reference, not self.logicWorker.
     bindLogicWorkerRef(this);
   }
@@ -743,6 +746,13 @@ class LogicWorker extends AbstractWorker {
     // Note: ParticleEmitter and DecorationPool are now initialized by AbstractWorker.initializeCommonBuffers()
     // with shared free lists, enabling any worker to spawn particles/decorations
 
+    // On a network client the host thinks for the synced classes: before their ticks are looked up below.
+    const netClient = data.config?.network?.role === NET_ROLE.CLIENT;
+    if (netClient) {
+      const { bindNetworkTicks } = await import('../core/network/netSync.js');
+      bindNetworkTicks(data.registeredClasses.map((info) => self[info.name]), true);
+    }
+
     // E-540: no instance table until an instance is made (createGameObjectInstances and _makeInstance).
     this.gameObjects = emptyInstanceTable();
     this._gameObjectInstancesCreated = false;
@@ -769,6 +779,10 @@ class LogicWorker extends AbstractWorker {
     if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
     // N-714: the children's local poses it copies, in the scene's buffer of them.
     if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
+    if (netClient && this.workerIndex === 0) {
+      const { createNetPuppets } = await import('../core/network/netWorker.js');
+      this._puppets = await createNetPuppets(data, self, Transform);
+    }
     // E-721: the static scenery's blocks.
     if (this._capture !== null) bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
   }
@@ -1610,6 +1624,8 @@ class LogicWorker extends AbstractWorker {
       this._drainSpawnCommandRing();
       this._drainListUpdateRings();
       this.processListUpdates();
+      // A network client: the units where the host has them, before anything of this frame reads them.
+      if (this._puppets !== null) this._puppets.frame(TIME_ORIGIN + this.frameVsyncStart());
     }
 
     // Snapshot mouse edge flags BEFORE entity ticks so isButton0Pressed etc. are
@@ -4659,6 +4675,11 @@ class LogicWorker extends AbstractWorker {
     const { msg } = data;
 
     switch (msg) {
+      case 'networkStats':
+        data.port.postMessage(this._puppets !== null ? { ...this._puppets.stats } : null);
+        data.port.close();
+        break;
+
       case 'box2dReady': {
         // The hot fields, the command ring, the query buffers, the moved list and LiquidFun's heap: AbstractWorker's
         // binders, as every worker binds them (N-303 CR-21). Logic adds the event rings it drains.

@@ -8,6 +8,7 @@ import { PACKET_BYTES, positionScale } from './netStateLayout.js';
 import { STATE_HEADER_BYTES } from './statePacket.js';
 
 const EXPORTS = ['net_measure', 'net_pack', 'net_unpack', 'net_pose'];
+const INV_DT = NET_HOST_ARGS.indexOf('invDt');
 const RESULT = Object.fromEntries(NET_RESULTS.map((name, i) => [name, i]));
 /** A direction further than this from the one sent is sent: about 3 degrees, two of the 256 directions. */
 const TURN_TOLERANCE = Math.fround(Math.cos((3 * Math.PI) / 180));
@@ -41,7 +42,7 @@ export class HostKernel {
   constructor(exports, views, { world, tolerance, maxSpeed }) {
     this._k = exports;
     this.views = views;
-    /** Which of the two poses is this send's. */
+    /** Which of the two poses is this send's, in the table. */
     this.now = 0;
     this._table = views.table.byteOffset;
     this._payload = views.packet.byteOffset + STATE_HEADER_BYTES;
@@ -69,24 +70,19 @@ export class HostKernel {
     write(NET_HOST_SLOTS, table, v.table);
   }
 
-  /**
-   * The other pose is this send's: write it into `pose()`, taken `ms` after the one before (0: no velocity from it).
-   */
-  turnOver() {
-    this.now = 1 - this.now;
-    this._writeTable();
-  }
-
-  /** This send's pose columns. */
-  pose() {
+  /** One of the two poses' columns, to write a send's into. */
+  pose(n) {
     const v = this.views;
-    const n = this.now;
     return { x: v[`x${n}`], y: v[`y${n}`], c: v[`c${n}`], s: v[`s${n}`], life: v[`life${n}`], active: v[`active${n}`] };
   }
 
-  /** The ms between this send's pose and the one before. */
-  setInterval(ms) {
-    this.views.args[NET_HOST_ARGS.indexOf('invDt')] = ms > 0 ? 1 / ms : 0;
+  /** Pose `n` is this send's and the other the one before, taken `ms` earlier (0: no velocity from it). */
+  use(n, ms) {
+    if (n !== this.now) {
+      this.now = n;
+      this._writeTable();
+    }
+    this.views.args[INV_DT] = ms > 0 ? 1 / ms : 0;
   }
 
   /** The marks of units [from, to) at the host's clock `time` (eighths of a ms), added to views.histogram. */

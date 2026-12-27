@@ -10,7 +10,7 @@
    net_unpack    client: a packet's units into the path each one is on
    net_pose      client: each unit's pose at a time, into Transform, marked where it changed
 
-   Times are the host's simulation clock in eighths of a millisecond (i32: 74 hours). Every pointer is a byte offset into
+   Times are the host's clock in eighths of a millisecond (i32). Every pointer is a byte offset into
    the engine block, from the side's table (NET_HOST_SLOTS, NET_CLIENT_SLOTS in src/wasm/kernelTables.js).
    tests/reference/netStateJs.mjs is the same arithmetic in JavaScript, one unit at a time. */
 #include <stdint.h>
@@ -55,6 +55,10 @@ INLINE uint32_t bucket_of(float ratio) {
   return b > BUCKETS - 2 ? BUCKETS - 1 : b + 1;
 }
 
+/* A position is told within an eighth of the world outside it (place_of): past that a unit is told at the edge, standing,
+   and is where it was told. Else it was off by more on every send, for good. */
+INLINE float within(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 /* Units [from, to): their marks, and the histogram's counts moved on. A unit that is not live is forgotten: whoever
    takes its place is new to the client. */
 EXPORT("net_measure") void net_measure(const uint32_t *t, uint32_t from, uint32_t to, int32_t now) {
@@ -77,6 +81,14 @@ EXPORT("net_measure") void net_measure(const uint32_t *t, uint32_t from, uint32_
   uint32_t *histogram = PTR(uint32_t, H_HISTOGRAM);
   const float invTol2 = args[HA_INV_TOL2];
   const float cosTol = args[HA_COS_TOL];
+  const float loX = args[HA_ORIGIN_X];
+  const float loY = args[HA_ORIGIN_Y];
+  const float hiX = loX + args[HA_STEP_X] * 65535.0f;
+  const float hiY = loY + args[HA_STEP_Y] * 65535.0f;
+  const v128_t vLoX = wasm_f32x4_splat(loX);
+  const v128_t vLoY = wasm_f32x4_splat(loY);
+  const v128_t vHiX = wasm_f32x4_splat(hiX);
+  const v128_t vHiY = wasm_f32x4_splat(hiY);
   const v128_t vNow = wasm_i32x4_splat(now);
   const v128_t vMs = wasm_f32x4_splat(MS);
   const v128_t vInv = wasm_f32x4_splat(invTol2);
@@ -93,9 +105,9 @@ EXPORT("net_measure") void net_measure(const uint32_t *t, uint32_t from, uint32_
       const v128_t oldKey = wasm_v128_load(key + e);
       const v128_t newKey = wasm_v128_or(wasm_i32x4_shl(wasm_v128_load(life + e), 1), vBit);
       const v128_t dt = wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_sub(vNow, wasm_v128_load(at + e))), vMs);
-      const v128_t ex = wasm_f32x4_sub(wasm_v128_load(x + e),
+      const v128_t ex = wasm_f32x4_sub(wasm_f32x4_pmax(vLoX, wasm_f32x4_pmin(vHiX, wasm_v128_load(x + e))),
                                        wasm_f32x4_add(wasm_v128_load(sx + e), wasm_f32x4_mul(wasm_v128_load(svx + e), dt)));
-      const v128_t ey = wasm_f32x4_sub(wasm_v128_load(y + e),
+      const v128_t ey = wasm_f32x4_sub(wasm_f32x4_pmax(vLoY, wasm_f32x4_pmin(vHiY, wasm_v128_load(y + e))),
                                        wasm_f32x4_add(wasm_v128_load(sy + e), wasm_f32x4_mul(wasm_v128_load(svy + e), dt)));
       const v128_t ratio = wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(ex, ex), wasm_f32x4_mul(ey, ey)), vInv);
       const v128_t dot = wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(c + e), wasm_v128_load(sc + e)),
@@ -120,8 +132,8 @@ EXPORT("net_measure") void net_measure(const uint32_t *t, uint32_t from, uint32_
       } else {
         const int32_t since = (int32_t)((uint32_t)now - (uint32_t)at[i]);
         const float dt = (float)since * MS;
-        const float ex = x[i] - (sx[i] + svx[i] * dt);
-        const float ey = y[i] - (sy[i] + svy[i] * dt);
+        const float ex = within(x[i], loX, hiX) - (sx[i] + svx[i] * dt);
+        const float ey = within(y[i], loY, hiY) - (sy[i] + svy[i] * dt);
         const float ratio = (ex * ex + ey * ey) * invTol2;
         if (ratio > 1.0f) m = bucket_of(ratio);
         const uint32_t turns = c[i] * sc[i] + s[i] * ss[i] < cosTol;
@@ -247,6 +259,8 @@ EXPORT("net_pack") uint32_t net_pack(const uint32_t *t, uint32_t from, uint32_t 
     }
     const uint32_t qx = place_of(x[e], ox, invX);
     const uint32_t qy = place_of(y[e], oy, invY);
+    if (qx == 0 || qx == 65535) vx = 0.0f;
+    if (qy == 0 || qy == 65535) vy = 0.0f;
     const int32_t qvx = speed_byte(vx, invMax);
     const int32_t qvy = speed_byte(vy, invMax);
     out[0] = (uint8_t)qx;
@@ -322,6 +336,9 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
   float *dRot = PTR(float, C_D_ROT);
   uint8_t *turning = PTR(uint8_t, C_TURNING);
   uint32_t *seen = PTR(uint32_t, C_SEQ);
+  float *bodyVx = PTR(float, C_BODY_VX);
+  float *bodyVy = PTR(float, C_BODY_VY);
+  float *bodySpeed = PTR(float, C_BODY_SPEED);
   const float *rotation = PTR(float, C_ROTATION);
   const float ox = args[CA_ORIGIN_X];
   const float oy = args[CA_ORIGIN_Y];
@@ -412,6 +429,9 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
     bvy[e] = vy;
     tb[e] = then;
     seen[e] = seq;
+    bodyVx[e] = vx * 1000.0f;
+    bodyVy[e] = vy * 1000.0f;
+    bodySpeed[e] = __builtin_sqrtf(vx * vx + vy * vy) * 1000.0f;
     taken++;
   }
   return taken;

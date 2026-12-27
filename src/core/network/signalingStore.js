@@ -110,8 +110,6 @@ const HEARTBEAT_MS = 1000;
 /** …and treated as gone when its heartbeat is older than this. */
 const STALE_MS = 4000;
 
-let localPushCounter = 0;
-
 /**
  * Tabs of one browser on one machine: the store is localStorage, change
  * notifications are the 'storage' event other tabs receive, plus a direct call
@@ -129,6 +127,8 @@ export class LocalStorageStore {
     this.storage = options.storage || globalThis.localStorage;
     this.eventTarget = options.eventTarget || (typeof window !== 'undefined' ? window : null);
     this.now = options.now || (() => Date.now());
+    /** The children pushed so far, in each one's key: two in one ms keep their order. */
+    this.pushes = 0;
     if (!this.storage) throw new Error('LocalStorageStore: localStorage is not available here');
 
     /** @type {Set<{ kind: string, path: string, cb: Function, last: string|Set<string>|null }>} */
@@ -260,8 +260,7 @@ export class LocalStorageStore {
   }
 
   async push(path, value) {
-    localPushCounter = (localPushCounter + 1) % 1e6;
-    const key = `${this.now().toString(36)}-${localPushCounter.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const key = `${this.now().toString(36)}-${(this.pushes++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await this.set(`${trimPath(path)}/${key}`, value);
     return key;
   }

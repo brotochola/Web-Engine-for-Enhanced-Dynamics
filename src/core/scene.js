@@ -102,6 +102,7 @@ import {
   VOLUME_LAYER,
   VOLUME_LAYER_Z,
   NAVIGATION_DEFAULTS,
+  NETWORK_DEFAULTS,
   DEBUG_DEFAULTS,
   SUN_DEFAULTS,
   ASSETS_DEFAULTS,
@@ -134,6 +135,8 @@ import {
 import { sceneUsesLightingWorker } from '../util/lightingWorkerRule.js';
 import { CustomWorker } from './customWorker.js';
 import { parseCustomWorkers } from './customWorkerRoutes.js';
+import { NO_NETWORK, networkRoleOf } from './network/sceneNetwork.js';
+import { NET_ROLE } from './network/netStateLayout.js';
 import { ParticleEmitter } from './particleEmitter.js';
 import { Joint } from './joint.js';
 import { SoundManager } from './soundManager.js';
@@ -195,6 +198,7 @@ const SECTION_DEFAULTS = [
   ['preRender', PRE_RENDER_DEFAULTS],
   ['lighting', LIGHTING_DEFAULTS],
   ['navigation', NAVIGATION_DEFAULTS],
+  ['network', NETWORK_DEFAULTS],
   ['debug', DEBUG_DEFAULTS],
 ];
 
@@ -288,6 +292,12 @@ class Scene extends SceneCore {
      * name, posted with its ready message (Pixi's again after its first drawn frame). tests/bench/loadWaterfall.mjs.
      */
     this._loadMarks = { main: [], workers: {} };
+
+    /**
+     * Who this page is in a scene played over the network (game.network): { active, isHost, isClient }. A page on its own is
+     * its own host.
+     */
+    this.network = game?.network?._sceneRole() ?? NO_NETWORK;
 
     // Merge static config with any runtime config
     this.config = { ...declaredSceneConfig(this.constructor) };
@@ -1032,6 +1042,10 @@ class Scene extends SceneCore {
     for (const [key, defaults] of SECTION_DEFAULTS) {
       this.config[key] = { ...defaults, ...(this.config[key] || {}) };
     }
+
+    // The host has the physics: the client's units go where it says.
+    this.config.network.role = networkRoleOf(this.network);
+    if (this.config.network.role === NET_ROLE.CLIENT) this.config.physics.enabled = false;
 
     // particle: its decal tile in px
     this.config.particle.decalsTilePixelSize = Math.floor(
@@ -1800,6 +1814,7 @@ class Scene extends SceneCore {
       this.weedPose = collect
         ? createWeedPosePayload(this.totalEntityCount, this.renderQueueMemory.buffer, collect.poseByte)
         : createWeedPosePayload(this.totalEntityCount);
+      if (this.network?.isClient && collect) this.weedPose.netStateByte = collect.netStateByte;
       initWeedPoseDefaults(this.weedPose);
     } else {
       this.weedPose = null;

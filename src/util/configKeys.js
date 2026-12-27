@@ -26,6 +26,7 @@ import {
   LIGHTING_DEFAULTS,
   LOGIC_DEFAULTS,
   NAVIGATION_DEFAULTS,
+  NETWORK_DEFAULTS,
   PARTICLE_DEFAULTS,
   PHYSICS_DEFAULTS,
   PRE_RENDER_DEFAULTS,
@@ -103,6 +104,7 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   },
   camera: keys(CAMERA_DEFAULTS),
   navigation: keys(NAVIGATION_DEFAULTS),
+  network: keys(NETWORK_DEFAULTS, ['role']),
   debug: keys(DEBUG_DEFAULTS),
   layers: { [NAMED]: LAYER },
 });
