@@ -35,8 +35,11 @@ test('the block plan: physics on and the switch on, Box2D grown by the block', (
   const scene = (over = {}) => ({
     _physicsEnabled: true,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: {},
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { wasmMemoryMB: 64 },
       wasm: {},
       renderer: { maxVisibleRenderables: 500 },
@@ -73,6 +76,7 @@ test('the block plan: physics on and the switch on, Box2D grown by the block', (
       spatial: { numberOfSpatialWorkers: 2, cellSize: 128, maxEntitiesPerCell: 64, maxNeighbors },
     }),
     totalEntityCount: 60000,
+    registeredClasses: [],
   });
   try {
     const fits = box2dBlockPlan(spatial(64));
@@ -177,12 +181,15 @@ test('the spec: with physics the collect asks for the body variant, which needs 
   const scene = (physics, wasm = {}) => ({
     _physicsEnabled: physics,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: {
       Transform: { ComponentClass: Transform },
       RigidBody: { ComponentClass: RigidBody },
       SpriteRenderer: { ComponentClass: SpriteRenderer },
     },
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { enabled: physics, wasmMemoryMB: 64 },
       wasm,
       renderer: { maxVisibleRenderables: 500 },
@@ -210,8 +217,11 @@ test('the spec: with shadows the stamp spec carries the light slots, and the blo
   const scene = (shadows) => ({
     _physicsEnabled: false,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: { Transform: { ComponentClass: Transform }, SpriteRenderer: { ComponentClass: SpriteRenderer } },
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { enabled: false, wasmMemoryMB: 64 },
       wasm: {},
       renderer: { maxVisibleRenderables: 500 },
@@ -269,8 +279,11 @@ test('the block plan sizes the spatial part after the render-queue part', () => 
   const scene = (spatial) => ({
     _physicsEnabled: true,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: {},
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { wasmMemoryMB: 64 },
       wasm: {},
       renderer: { maxVisibleRenderables: 500 },
@@ -301,8 +314,11 @@ test('W19: with physics the bodies part carries the bullet tick regions, for any
   const scene = (over = {}) => ({
     _physicsEnabled: true,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: { Transform: { ComponentClass: Transform }, RigidBody: { ComponentClass: RigidBody } },
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { enabled: true, wasmMemoryMB: 64, maxFixturePoolSize: over.fixtures ?? 0, maxChainPoints: over.points ?? 0 },
       wasm: over.wasm || {},
       renderer: { maxVisibleRenderables: 500 },
@@ -363,6 +379,7 @@ test('W2b: with physics and walls (lighting.walls) the bodies part carries Light
   const scene = (over = {}) => ({
     _physicsEnabled: true,
     totalEntityCount: 1000,
+    registeredClasses: [],
     componentPools: {
       Transform: { ComponentClass: Transform },
       RigidBody: { ComponentClass: RigidBody },
@@ -370,6 +387,8 @@ test('W2b: with physics and walls (lighting.walls) the bodies part carries Light
       ...(over.noOccluders ? {} : { LightOccluder: { ComponentClass: LightOccluder } }),
     },
     config: {
+      logic: { numberOfLogicWorkers: 1 },
+      spatial: { numberOfSpatialWorkers: 1 },
       physics: { enabled: true, wasmMemoryMB: 64, maxFixturePoolSize: over.fixtures ?? 300 },
       wasm: over.wasm || {},
       renderer: { maxVisibleRenderables: 500 },

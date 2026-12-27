@@ -11,11 +11,12 @@
 // (newLivingFrame); on the page and in a custom worker without update() the turn of the event loop does.
 import { Transform } from '../components/transform.js';
 import { getFreeListCount } from '../util/atomicFreeList.js';
-import { EntityIdArray } from '../util/entityIdWidth.js';
+import { EntityIdArray, entityIdBytes } from '../util/entityIdWidth.js';
 import { listLive, wordsOf } from '../util/liveList.js';
 import { memoryFence } from '../util/memoryFence.js';
 import { onSceneReset } from '../util/sceneReset.js';
 import { GameObject } from './gameObject.js';
+import { lineUp } from './liveListLayout.js';
 
 const NO_BYTES = new Uint8Array(0);
 
@@ -57,6 +58,31 @@ function turnOver() {
 export function newLivingFrame() {
   framed = true;
   advance();
+}
+
+/**
+ * Where this thread's lists take their ids' room, `at` the next one's, up to `to` of `buffer` (its slice of the engine
+ * block: liveListClient.js); none: arrays of their own. And the scan in WebAssembly on that memory, once loaded.
+ */
+let room = null;
+let kernel = null;
+
+export function useLivingRoom(buffer, from, to) {
+  room = { buffer, to, at: from };
+}
+
+export function useLivingKernel(loaded) {
+  kernel = loaded;
+}
+
+/** An empty list with room for `length` numbers, in the thread's slice while they fit. */
+function newIds(length) {
+  const Ids = EntityIdArray();
+  if (room === null || room.at + length * Ids.BYTES_PER_ELEMENT > room.to) return new Ids(length);
+  const ids = new Ids(room.buffer, room.at, length);
+  room.at = lineUp(room.at + ids.byteLength);
+  ids[0] = 0;
+  return ids;
 }
 
 export class LivingList {
@@ -118,7 +144,7 @@ export class LivingList {
 
   /** `ids`, with its room taken before the list is made: for who keeps the array. */
   reserve() {
-    if (this.ids.length === 0) this.ids = new (EntityIdArray())(1 + this.slots);
+    if (this.ids.length === 0) this.ids = newIds(1 + this.slots);
     return this.ids;
   }
 
@@ -148,10 +174,17 @@ export class LivingList {
     }
     if (parts.length === 0) {
       const { bytes, words, value } = this.source;
-      for (let r = 0; r < ranges.length; r += 2) n = listLive(bytes, words, value, ranges[r], ranges[r + 1], ids, n);
-      // Another thread may have ended a spawn while this one looked: its byte was seen, so what the spawn wrote before it
-      // is seen from here on too (GameObject._entityBorn).
-      memoryFence();
+      if (kernel !== null && ids.buffer === kernel.buffer && bytes.buffer === kernel.buffer) {
+        const list = entityIdBytes() === 4 ? kernel.wide : kernel.narrow;
+        for (let r = 0; r < ranges.length; r += 2) {
+          n = list(bytes.byteOffset, value, ranges[r], ranges[r + 1], ids.byteOffset, n, kernel.offsets);
+        }
+      } else {
+        for (let r = 0; r < ranges.length; r += 2) n = listLive(bytes, words, value, ranges[r], ranges[r + 1], ids, n);
+        // Another thread may have ended a spawn while this one looked: its byte was seen, so what the spawn wrote before it
+        // is seen from here on too (GameObject._entityBorn). The kernel has its fence.
+        memoryFence();
+      }
     }
     ids[0] = n;
     this.made++;
@@ -220,6 +253,8 @@ export function countOutOfPools(classes) {
 }
 
 onSceneReset(() => {
+  room = null;
+  kernel = null;
   bindLivingLists([]);
   EVERYONE.use(NO_BYTES);
   frame = 0;

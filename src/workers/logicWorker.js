@@ -79,6 +79,7 @@ import {
   fillTickBucket,
 } from '../util/logicOwner.js';
 
+import { logicSlice } from '../core/liveListLayout.js';
 import { LivingList, LivingSource, bindLivingLists, countOutOfPools, livingOf, newLivingFrame } from '../core/livingList.js';
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
@@ -539,6 +540,10 @@ class LogicWorker extends AbstractWorker {
    * Initialize the logic worker (implementation of AbstractWorker.initialize)
    * Sets up shared memory and creates GameObject instances
    */
+  _livingSlice(spec, data) {
+    return logicSlice(spec, data.workerIndex | 0);
+  }
+
   async initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;

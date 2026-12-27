@@ -1,7 +1,8 @@
 /**
  * The ids of a stretch of slots whose byte in a column says one value, going up: how a thread lists who is alive
  * (core/livingList.js), from Transform.active (value 1), or, a logic worker among several, its own, from
- * GameObject._liveOwner.
+ * GameObject._liveOwner. The threads whose lists are in the engine block list them with wasm/liveList.c instead, the same
+ * ids (liveListClient.js); this is for the others, and for a list with no room there.
  *
  * Four bytes a step. A pool is mostly long stretches of slots that are all listed or all not (it hands out its slots from
  * the last one down), and each such word is one test; a mixed one is written without a branch a slot, since whether a slot

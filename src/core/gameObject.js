@@ -1127,7 +1127,7 @@ export class GameObject {
    * @param {SharedArrayBuffer} [typeListVersionsBuffer] - Int32 per entityType: moved by its births and deaths (E-180)
    * @param {SharedArrayBuffer} [logicOwnerBuffer] - Uint8 per entity: the logic worker that owns it
    * @param {number} [logicWorkerCount] - the scene's logic workers
-   * @param {SharedArrayBuffer} [liveOwnerBuffer] - Uint8 per entity, with several logic workers (_liveOwner)
+   * @param {Uint8Array | null} [liveOwner] - a byte per entity, with several logic workers (_liveOwner)
    */
   static initializeArrays(
     count,
@@ -1140,7 +1140,7 @@ export class GameObject {
     typeListVersionsBuffer = null,
     logicOwnerBuffer = null,
     logicWorkerCount = 1,
-    liveOwnerBuffer = null
+    liveOwner = null
   ) {
     this.globalEntityCount = count;
 
@@ -1169,7 +1169,7 @@ export class GameObject {
     this._logicOwner = logicOwnerBuffer ? new Uint8Array(logicOwnerBuffer) : null;
     Messages.owners = this._logicOwner;
     this._logicWorkerCount = logicWorkerCount;
-    this._liveOwner = liveOwnerBuffer ? new Uint8Array(liveOwnerBuffer) : null;
+    this._liveOwner = liveOwner;
   }
 
   /**

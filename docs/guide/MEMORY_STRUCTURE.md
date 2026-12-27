@@ -124,7 +124,7 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 ## 3. Active / Visible Index Lists
 
-Entities have no shared list. Each thread lists the living for itself, `[count, id, id, ...]` in the scene's id width and in its own memory, by a scan of `Transform.active` over the slots of the types it wants, made again in the frame after one of them had a birth or a death (`typeListVersions`; `src/core/livingList.js`).
+Entities have no shared list. Each thread lists the living for itself, `[count, id, id, ...]` in the scene's id width and where no other thread writes (the logic, spatial and pre-render workers in the [`liveList` region](#who-is-alive-liveowner-and-livelist-in-the-render-queue-memory), the others in arrays of their own), by a scan of `Transform.active` over the slots of the types it wants, made again in the frame after one of them had a birth or a death (`typeListVersions`; `src/core/livingList.js`).
 
 Decorations and bullets have compact lists, `[count, idx0, idx1, ...]`, so workers go through the ones that are alive or visible, in their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
 
@@ -396,6 +396,23 @@ walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
 | **Size**   | `childWalkBytes(entities)`: a 16-byte header, the table (88 bytes), then 18 bytes an entity |
 | **Writer** | the logic worker composing the trees (`childLinks.js` rebuild and walk, `childComposeClient.js`) |
 | **Reader** | the same; no other worker |
+
+### Who is alive (`liveOwner` and `liveList`, in the render-queue memory)
+
+The lists of the living that a thread makes again in the frame after a birth or a death, for the threads that do it every
+frame: each logic worker, each spatial worker and pre-render. `liveList` holds the table of the scan's kernel
+(`wasm/liveList.c`: 16 slots a step), written once, and a slice for each of those threads, a line apart, with room for a
+list of each entity type, `[count, id, id, ...]` (with several logic workers, for two: of a worker's own entities and of
+everyone's; a list that finds no room left is an array of its own). `liveOwner` is the column of `liveOwnerData` (below), here because the
+kernel reads it, as it reads `Transform.active`. Only in a scene with the collect's regions; elsewhere, and in the threads
+that seldom make a list, the lists are arrays of their own and the scan is JavaScript (`src/util/liveList.js`). Layout:
+`src/core/liveListLayout.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | `liveOwner`: a byte an entity with two or more logic workers, else none. `liveList`: `liveListBytes(spec)`, the table (2 KB), then for each of the threads the bytes of every entity's id and 128 a type, twice with several logic workers |
+| **Writer** | `liveOwner`: whoever spawns or despawns the entity. `liveList`: each thread its own slice |
+| **Reader** | `liveOwner`: the logic workers. `liveList`: the thread that wrote the slice |
 
 ### The lighting worker's regions
 
@@ -785,7 +802,7 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `screenVisibilityData` | `totalEntityCount` bytes, when a type lists `CameraInOutListener` | 1 byte/entity: on screen when a logic worker last looked; 0 at each spawn | Logic workers | Logic workers (`onScreenEnter` / `onScreenExit`) |
 | `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = not pinned | Logic spawn/despawn | Logic tick |
 | `logicOwnerData` | `totalEntityCount` bytes | Uint8 per entity: the logic worker that runs its code (its pin, or what its index says) | Scene init, logic spawn/despawn of a pinned one | Logic workers |
-| `liveOwnerData` | `totalEntityCount` bytes, with two or more logic workers | Uint8 per entity: that worker + 1 while it is alive, else 0 | Whoever spawns or despawns it | Logic workers (their own lists, their tick loops) |
+| `liveOwnerData` | `totalEntityCount` bytes, with two or more logic workers (the render-queue memory's `liveOwner` region in a scene with the collect's regions) | Uint8 per entity: that worker + 1 while it is alive, else 0 | Whoever spawns or despawns it | Logic workers (their own lists, their tick loops) |
 | `typeListVersions` | `entity types * 4` | Int32 per entity type, moved by its births and deaths (by a logic worker's once a frame) | Whoever spawns or despawns | Every thread that keeps a list of the living |
 | `entityTypeHasForcedLogicWorker` | 256 bytes | Uint8 flag per entityType; 1 while any live instance is forced | Logic spawn/despawn | Logic tick |
 | `entityTypeForcedLogicWorkerCount` | 512 bytes | Uint16 live forced count per entityType | Logic spawn/despawn | Logic (via the flag) |

@@ -61,6 +61,7 @@ import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialNearest, bindSpatialPublish } from './spatialPublishClient.js';
 import { NearestSearch } from './nearestSearch.js';
 import { bindStillPoints } from './stillPoints.js';
+import { spatialSlice } from '../core/liveListLayout.js';
 import { LivingList, livingEntities, livingOfTypes } from '../core/livingList.js';
 import { isStillPointType, staticBlocks } from '../core/staticScenery.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
@@ -461,6 +462,10 @@ class SpatialWorker extends AbstractWorker {
    * Initialize spatial worker
    * @param {Object} data - Initialization data from Scene
    */
+  _livingSlice(spec, data) {
+    return spatialSlice(spec, data.workerIndex | 0);
+  }
+
   async initialize(data) {
     // Set worker identity
     this.workerId = data.workerIndex || 0;

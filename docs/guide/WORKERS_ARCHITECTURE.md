@@ -198,7 +198,8 @@ type was born or died since. An entity born during a frame ticks from the next o
 **Who is alive:** no list of the living is shared. A spawn and a despawn write `Transform.active` and move their type's
 number in `typeListVersions`; a thread that wants the entities of some types (a query, `getAllActive()`, spatial's grid,
 pre-render's sprites) keeps a list of its own, and makes it again by a scan of those slots at its first look of a frame
-after one of the numbers moved (`src/core/livingList.js`). A list holds for the thread's whole frame, so a loop over it
+after one of the numbers moved (`src/core/livingList.js`; in WebAssembly, 16 slots a step, on the threads that do it every
+frame: logic, spatial and pre-render). A list holds for the thread's whole frame, so a loop over it
 may spawn and despawn: who is born or dies meanwhile shows in the next frame's, and `Transform.active` says of each
 whether it lives still.
 

@@ -93,6 +93,7 @@ import { Query } from '../core/query.js';
 import { SharedResource } from '../core/sharedResource.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
+import { liveOwnerView } from '../core/liveListLayout.js';
 import { bindLivingLists, livingOf } from '../core/livingList.js';
 import {
   bindEntityIdWidth,
@@ -302,7 +303,11 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     }
   }
   // Which of them runs each entity that lives (GameObject._liveOwner): one worker goes by Transform.active.
-  buffers.liveOwnerData = logicWorkers > 1 ? new SharedArrayBuffer(totalEntityCount) : null;
+  // In the engine block, where the scan of the living reads it (liveListClient.js), when the scene has its collect's regions.
+  buffers.liveOwnerData = logicWorkers > 1
+    ? liveOwnerView(scene.renderQueueMemory, scene.renderQueueMemory?.layout.collect, totalEntityCount)
+      ?? new Uint8Array(new SharedArrayBuffer(totalEntityCount))
+    : null;
 
   GameObject.initializeArrays(
     totalEntityCount,
@@ -724,6 +729,11 @@ export function renderQueueMemorySpec(scene) {
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
         // WS-1: a slice of the logicScan region each.
         logicWorkers: config.logic?.numberOfLogicWorkers | 0,
+        // E-726: the threads that list the living every frame, and the room a list of each type takes.
+        liveList: {
+          entities: n, types: scene.registeredClasses.length, idBytes: entityIdBytes(),
+          logicWorkers: config.logic?.numberOfLogicWorkers | 0, spatialWorkers: config.spatial?.numberOfSpatialWorkers | 0,
+        },
         bullets,
         visibility,
         // WS-5: the screen pass's seen bytes, where its scan reads them.

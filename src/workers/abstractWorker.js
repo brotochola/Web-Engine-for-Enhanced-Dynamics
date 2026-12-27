@@ -59,6 +59,8 @@ import { ChainPoints } from '../core/chainPoints.js';
 import { SoundManager } from '../core/soundManager.js';
 import { QuerySystem } from '../core/querySystem.js';
 import { Query } from '../core/query.js';
+import { bindLivingRoom, loadLivingKernel } from '../core/liveListClient.js';
+import { liveOwnerView } from '../core/liveListLayout.js';
 import { bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
 import { Box2d } from '../core/box2d.js';
 import { Decal } from '../core/decal.js';
@@ -691,7 +693,7 @@ export class AbstractWorker {
       data.buffers?.typeListVersions,
       data.buffers?.logicOwnerData,
       data.config?.logic?.numberOfLogicWorkers || 1,
-      data.buffers?.liveOwnerData,
+      liveOwnerView(data.renderQueueMemory, data.renderQueueLayout?.collect, this.globalEntityCount) ?? data.buffers?.liveOwnerData ?? null,
     );
 
     // Initialize DecorationComponent arrays (separate decoration pool system)
@@ -1008,6 +1010,8 @@ export class AbstractWorker {
     }
 
     // Who is alive, as this thread lists it (livingList.js): each class's own list, for getAllActive(), and the queries'.
+    const slice = this._livingSliceOf(data);
+    if (slice >= 0) bindLivingRoom(data.renderQueueMemory, data.renderQueueLayout.collect, slice);
     bindLivingLists(this.registeredClasses);
     for (const { name, entityType } of this.registeredClasses) {
       if (self[name]) self[name]._living = livingOf(entityType);
@@ -1333,6 +1337,7 @@ export class AbstractWorker {
         debugWorkerLog(`[${this.constructor.name}] Common buffers initialized, setting up worker ports...`);
         this.initializeWorkerPorts(e.data.workerPorts); // Initialize direct worker communication
         debugWorkerLog(`[${this.constructor.name}] Worker ports initialized, calling worker-specific initialize()...`);
+        if (this._livingSliceOf(e.data) >= 0) await loadLivingKernel(e.data.renderQueueMemory, e.data.renderQueueLayout.collect);
         await this.initialize(e.data);
         // SST-1: a boot that failed fails the init (a subclass's initialize may have waited for it already).
         if (this._bootPromise !== null) await this._bootPromise;
@@ -1610,6 +1615,19 @@ export class AbstractWorker {
   // ==========================================
   // ABSTRACT METHODS - Must be implemented by subclasses
   // ==========================================
+
+  /**
+   * E-726: this thread's slice of the engine block for its lists of the living (liveListLayout.js), -1 for a thread that
+   * seldom makes one, or without the block: the logic workers, the spatial workers and pre-render say theirs.
+   */
+  _livingSliceOf(data) {
+    const spec = data.renderQueueMemory ? data.renderQueueLayout?.collect?.liveList : null;
+    return spec ? this._livingSlice(spec, data) : -1;
+  }
+
+  _livingSlice(_spec, _data) {
+    return -1;
+  }
 
   /**
    * Initialize the worker with data from Scene

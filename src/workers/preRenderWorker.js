@@ -13,6 +13,7 @@ import { AdobeAnimComponent as AdobeAnimComponentImport } from '../components/ad
 import { LpcAnimComponent as LpcAnimComponentImport } from '../components/lpcAnimComponent.js';
 import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
 import { FlashComponent as FlashComponentImport } from '../components/flashComponent.js';
+import { preRenderSlice } from '../core/liveListLayout.js';
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { gbufWanted } from '../render/gbufWord.js';
@@ -712,6 +713,10 @@ class PreRenderWorker extends AbstractWorker {
      * buffers, the emit's state and the kernels on the render-queue memory, and the custom layers' queues; the texture
      * metadata.
      */
+    _livingSlice(spec) {
+        return preRenderSlice(spec);
+    }
+
     async initialize(data) {
         this._initSettings(data);
 
