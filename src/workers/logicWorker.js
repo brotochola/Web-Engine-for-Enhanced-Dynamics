@@ -3890,8 +3890,13 @@ class LogicWorker extends AbstractWorker {
     return owners === null || owners[e] === this.workerIndex;
   }
 
+  /**
+   * The generation of entity i's body. A plain read, as the walk's (E-131): an event is read after an atomic load of its
+   * ring, so this sees every body made or ended before physics told of it, and one that ends just after is missed by both.
+   */
   _entityGen(i) {
-    return this.bodyGeneration ? Atomics.load(this.bodyGeneration, i) | 0 : 0;
+    const gen = this.bodyGeneration;
+    return gen !== null ? gen[i] | 0 : 0;
   }
 
   /** Entity e is alive, with the body that one of physics' events is about. */
@@ -4084,8 +4089,7 @@ class LogicWorker extends AbstractWorker {
     if (!active[minE] || !active[maxE]) return false;
     const gen = this.bodyGeneration;
     return gen
-      ? (Atomics.load(gen, minE) >>> 0) === this._foreignGenMin[slot] &&
-          (Atomics.load(gen, maxE) >>> 0) === this._foreignGenMax[slot]
+      ? (gen[minE] >>> 0) === this._foreignGenMin[slot] && (gen[maxE] >>> 0) === this._foreignGenMax[slot]
       : this._foreignGenMin[slot] === 0 && this._foreignGenMax[slot] === 0;
   }
 
