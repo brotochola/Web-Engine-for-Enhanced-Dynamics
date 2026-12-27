@@ -461,7 +461,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | A hook | `onGotShot(damage, x, y)` | `static onGotShot(i, damage, x, y)` |
 | A component's value | `this.x`, `this.rigidBody.vx` | `Transform.x[i]`, `RigidBody.vx[i]` |
 | Push this tick | `this.addAcceleration(ax, ay)` | `RigidBody.ax[i] += ax` |
-| Set the velocity | `this.setVelocity(vx, vy)` | `RigidBody.setVelocity(i, vx, vy)` |
+| Set the velocity | `this.setVelocity(vx, vy)` | `RigidBody.setVelocity(i, vx, vy)` (a write to `RigidBody.vx[i]` does not reach Box2D) |
 | A force or an impulse | `this.applyForce(fx, fy)` | `RigidBody.applyForce(i, fx, fy)` |
 | The animation's rate | `this.setAnimationSpeed(s)` | `SpriteRenderer.setAnimationSpeed(i, s)` |
 | The sprite, its animation, its look | `this.setAnimation('walk')`, `this.setTint(c)`, `this.setAlpha(a)` | `SpriteRenderer.setAnimation(i, 'walk')`, `SpriteRenderer.setTint(i, c)`, `SpriteRenderer.setAlpha(i, a)` |

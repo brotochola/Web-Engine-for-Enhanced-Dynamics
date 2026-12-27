@@ -495,16 +495,21 @@ test('the RigidBody facade\'s setters run its statics: active, static, damping, 
   assert.deepEqual([RigidBody.mass[B], RigidBody.invMass[B]], [0, 0]);
 });
 
-test('the facades\' column writes stay column writes: rigidBody.vx and fixedRotation send nothing', () => {
+test('N-748: rigidBody.vx, vy and angularVelocity do what the entity\'s do; its fixedRotation writes the column alone', () => {
   bindWorld();
   place(A, KINDS.crate);
   const body = new RigidBody(A);
   const g0 = staticSceneryGen();
   body.vx = 9;
+  body.vy = 4;
+  body.angularVelocity = 2;
   body.fixedRotation = 1;
-  assert.equal(RigidBody.vx[A], 9);
-  assert.equal(RigidBody.fixedRotation[A], 1);
-  assert.deepEqual(drain(A), []);
+  assert.deepEqual([body.vx, body.vy, body.angularVelocity, body.fixedRotation], [9, 4, 2, 1]);
+  assert.deepEqual(drain(A), [
+    ['setVelocity', 'E', 9, NaN],
+    ['setVelocity', 'E', NaN, 4],
+    ['setAngularVelocity', 'E', 2],
+  ]);
   assert.equal(staticSceneryGen(), g0);
 });
 

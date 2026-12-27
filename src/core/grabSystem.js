@@ -155,7 +155,6 @@ export class GrabSystem {
     if (isDynamicRigidBody(i)) {
       box.setVelocity(0, 0);
       box.angularVelocity = 0;
-      RigidBody.sleeping[i] = 0;
     }
   }
 
@@ -168,7 +167,6 @@ export class GrabSystem {
     const box = GameObject.get(i);
     box.setVelocity(this._tossVx, this._tossVy);
     box.angularVelocity = this._tossOmega;
-    RigidBody.sleeping[i] = 0;
   }
 }
 

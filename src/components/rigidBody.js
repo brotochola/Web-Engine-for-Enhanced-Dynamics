@@ -97,30 +97,34 @@ export class RigidBody extends Component {
    */
   static _bornVelocity = NO_BORN_VELOCITY;
 
-  // HEAP-bound (not in ARRAY_SCHEMA)
+  // HEAP-bound (not in ARRAY_SCHEMA). Box2D writes these columns and reads none of them (N-748): the setters do the work of
+  // the entity's own (entity.vx = v, entity.setAwake()), which reaches the body.
   get vx() {
     return RigidBody.vx[this.index];
   }
   set vx(value) {
-    RigidBody.vx[this.index] = value;
+    SETTER_ARGS[0] = value;
+    vxAt(this.index, HAS_BODY);
   }
   get vy() {
     return RigidBody.vy[this.index];
   }
   set vy(value) {
-    RigidBody.vy[this.index] = value;
+    SETTER_ARGS[0] = value;
+    vyAt(this.index, HAS_BODY);
   }
   get angularVelocity() {
     return RigidBody.angularVelocity[this.index];
   }
   set angularVelocity(value) {
-    RigidBody.angularVelocity[this.index] = value;
+    SETTER_ARGS[0] = value;
+    angularVelocityAt(this.index, HAS_BODY);
   }
   get sleeping() {
     return RigidBody.sleeping[this.index];
   }
   set sleeping(value) {
-    RigidBody.sleeping[this.index] = value;
+    awakeAt(this.index, HAS_BODY, !value);
   }
   /** px/s. Read only: Box2D writes it with the velocities (E-353). */
   get speed() {
@@ -791,11 +795,9 @@ export function scaleVelocityAt(i, bits) {
 }
 
 /**
- * addAcceleration's work, ax and ay in SETTER_ARGS64. N-290: RigidBody.sleeping is physics' paint of Box2D's sleep,
- * not a request: physics wakes a sleeping body that has an acceleration only where its paint still says asleep
- * (bodies_apply_accelerations), so a 0 stored here before physics' turn kept the body asleep and lost the
- * acceleration. Physics paints and clears that byte every step on its own core, so a store also took the line from it
- * every call (E-434).
+ * addAcceleration's work, ax and ay in SETTER_ARGS64. RigidBody.sleeping is physics' paint of Box2D's sleep, not a
+ * request: physics wakes a sleeping body that has an acceleration by itself (bodies_apply_accelerations), and paints and
+ * clears that byte every step on its own core, so a store here would only take the line from it every call (E-434).
  * @param {number} i
  * @param {number} bits
  */
@@ -936,8 +938,8 @@ function kinematicMoveRefused(i, reason) {
 }
 
 /**
- * setAwake's work: the sleeping paint at once, and Box2D's body through the ring (writing RigidBody.sleeping alone
- * does not change the solver).
+ * setAwake's work: the sleeping paint at once, for who reads it before physics' next step, and Box2D's body through the
+ * ring (physics does not read the paint: N-748).
  * @param {number} i
  * @param {number} bits
  * @param {boolean} awake
