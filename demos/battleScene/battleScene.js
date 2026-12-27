@@ -590,7 +590,7 @@ export class BattleScene extends Scene {
   makeHud() {
     const hud = (this.hud = document.createElement('div'));
     hud.style.cssText = 'position:fixed;left:50%;top:calc(var(--bar,0px) + 10px);transform:translateX(-50%);font:600 14px system-ui,sans-serif;color:#fff;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000';
-    hud.innerHTML = '<div class="score" style="display:flex;gap:18px;justify-content:center"><span style="color:#8cc6ff"></span><span style="color:#ff9b90"></span></div><div class="over" hidden style="margin-top:22vh"><div style="font-size:44px;font-weight:800"></div><button style="pointer-events:auto;margin-top:12px;padding:10px 22px;font:inherit;border:0;border-radius:8px;cursor:pointer">Again</button></div>';
+    hud.innerHTML = '<div class="score" style="display:flex;gap:18px;justify-content:center"><span style="color:#8cc6ff"></span><span style="color:#ff9b90"></span></div><div class="over" hidden style="margin-top:22vh"><div style="font-size:44px;font-weight:800"></div><button style="pointer-events:auto;margin-top:12px;padding:10px 22px;font:inherit;border:0;background:#161b23;color:#e9ecf1;border-radius:8px;cursor:pointer">Again</button></div>';
     hud.querySelector('button').onclick = () => Network.send('again');
     document.body.append(hud);
   }

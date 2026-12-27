@@ -38,14 +38,15 @@ canvas {
   display: none;
 }
 
-h1 {
+/* The room's own and the panel's: the engine's debug bar has buttons in this page too. */
+:where(#room, #panel) h1 {
   margin: 0;
   font-size: 34px;
   letter-spacing: -0.02em;
 }
 
 /* One colour a player, as in the games. */
-h1::after {
+:where(#room, #panel) h1::after {
   content: "";
   display: block;
   width: 88px;
@@ -54,20 +55,20 @@ h1::after {
   background: linear-gradient(90deg, var(--mine) 50%, var(--theirs) 50%);
 }
 
-p {
+:where(#room, #panel) p {
   margin: 0;
   line-height: 1.5;
 }
 
-.lead,
-details,
-.back,
+:where(#room, #panel) .lead,
+:where(#room, #panel) details,
+:where(#room, #panel) .back,
 #controls,
 #panel_who {
   color: var(--quiet);
 }
 
-form {
+:where(#room, #panel) form {
   display: grid;
   gap: 12px;
 }
@@ -77,7 +78,7 @@ form {
   border-top: 1px solid var(--line);
 }
 
-fieldset {
+:where(#room, #panel) fieldset {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -85,13 +86,13 @@ fieldset {
   border: 0;
 }
 
-legend,
-label {
+:where(#room, #panel) legend,
+:where(#room, #panel) label {
   color: var(--quiet);
   font-size: 13px;
 }
 
-.scene {
+:where(#room, #panel) .scene {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 2px 12px;
@@ -103,35 +104,35 @@ label {
   cursor: pointer;
 }
 
-.scene:has(input:checked) {
+:where(#room, #panel) .scene:has(input:checked) {
   border-color: var(--mine);
 }
 
-.scene b {
+:where(#room, #panel) .scene b {
   color: var(--ink);
   font-size: 16px;
 }
 
-.scene span {
+:where(#room, #panel) .scene span {
   grid-column: 2;
   font-size: 14px;
   line-height: 1.4;
 }
 
-.row {
+:where(#room, #panel) .row {
   display: flex;
   gap: 10px;
 }
 
-.row > label {
+:where(#room, #panel) .row > label {
   flex: 1;
   display: grid;
   gap: 5px;
 }
 
-input:not([type="radio"], [type="checkbox"]),
-select,
-button,
+:where(#room, #panel) input:not([type="radio"], [type="checkbox"]),
+:where(#room, #panel) select,
+:where(#room, #panel) button,
 #open_other {
   box-sizing: border-box;
   min-height: 42px;
@@ -144,62 +145,62 @@ button,
   font-size: 15px;
 }
 
-.check {
+:where(#room, #panel) .check {
   display: flex;
   gap: 8px;
   align-items: baseline;
   cursor: pointer;
 }
 
-.row > input {
+:where(#room, #panel) .row > input {
   flex: 1;
   min-width: 0;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
-details input {
+:where(#room, #panel) details input {
   width: 100%;
   margin: 6px 0 10px;
 }
 
-details {
+:where(#room, #panel) details {
   font-size: 14px;
 }
 
-details p {
+:where(#room, #panel) details p {
   margin: 10px 0;
 }
 
-summary {
+:where(#room, #panel) summary {
   cursor: pointer;
 }
 
-button,
+:where(#room, #panel) button,
 #open_other {
   cursor: pointer;
   font-weight: 600;
   text-decoration: none;
 }
 
-button:hover,
+:where(#room, #panel) button:hover,
 #open_other:hover {
   border-color: var(--quiet);
 }
 
-button.main,
+:where(#room, #panel) button.main,
 #open_other {
   background: var(--mine);
   border-color: var(--mine);
   color: #06121f;
 }
 
-button:disabled {
+:where(#room, #panel) button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 
-:focus-visible {
+:where(#room, #panel) :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -277,7 +278,7 @@ button:disabled {
     right: 12px;
   }
 
-  #controls {
+#controls {
     display: none;
   }
 }

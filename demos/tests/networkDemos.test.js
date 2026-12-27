@@ -33,3 +33,11 @@ test('every game of the room is a scene with a class the other player sees', asy
     }
   }
 });
+
+test("the room's styles are its own: the debug bar and a game's own panels have buttons in that page too", () => {
+  const css = readFileSync(new URL('../network/room.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((s) => !s.startsWith('@'));
+  const each = selectors.flatMap((s) => s.replaceAll('(#room, #panel)', '(#room;#panel)').replaceAll('[type="radio"], ', '').split(/,\s*/));
+  const loose = each.filter((s) => !/^(#|:root$|html$|body$|canvas$|:where\(#room;#panel\) )/.test(s));
+  assert.deepEqual(loose, []);
+});
