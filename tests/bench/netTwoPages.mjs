@@ -3,8 +3,8 @@
  * One against one between two pages of one Chromium: the engine from source, real WebRTC, and a UDP relay between the
  * two that delays and drops (docs/internal/MULTIPLAYER_PLAN.md, stage 1).
  *
- *   node tests/bench/netTwoPages.mjs [--rtt 60] [--loss 0.02] [--seconds 15] [--query units=4000 --query mix=steer]
- *                                    [--chromium path] [--headed] [--json]
+ *   node tests/bench/netTwoPages.mjs [--rtt 60] [--loss 0.02] [--seconds 15] [--query units=4000 --query mix=steer] [--scene netStressScene]
+ *                                    [--trace trace.json] [--chromium path] [--headed] [--json]
  *
  * It fails (exit code 1) when the two do not connect, a page errors, the client runs physics, or the client's units are
  * further from the host's than --most-mean (px) on average. It prints the traffic, what the link left out, and how far the
@@ -26,6 +26,8 @@ const flag = (name) => argv.includes(`--${name}`);
 const RTT = Number(arg('rtt', 0));
 const LOSS = Number(arg('loss', 0));
 const SECONDS = Number(arg('seconds', 12));
+/** Between two comparisons, ms: the pages compute them, so a scene at its limits asks for few. */
+const EVERY = Number(arg('every', 150));
 const MOST_MEAN = Number(arg('most-mean', 1.5));
 const query = argv.flatMap((a, i) => (a === '--query' ? [argv[i + 1]] : [])).join('&');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -115,7 +117,7 @@ try {
         return c ? add.call(this, c) : undefined;
       };
     });
-    await page.goto(`http://localhost:${port}/tests/bench/netScenes/index.html?${query}`);
+    await page.goto(`http://localhost:${port}/tests/bench/netScenes/index.html?${arg('scene') ? `scene=${arg('scene')}&` : ''}${query}`);
     await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
     return page;
   };
@@ -134,18 +136,34 @@ try {
   Object.assign(relay.link, { delay: RTT / 2, loss: LOSS });
   await sleep(1500);
   const before = await host.evaluate(() => net.game.network.stats());
+  const totals = [await host.evaluate(() => net.totals()), await client.evaluate(() => net.totals())];
   const wire = relay.link.bytes.host;
+  // Both pages' threads are in it: NetSender is the host's misc worker, NetPuppets the client's logic0.
+  if (arg('trace')) {
+    await browser.startTracing(host, {
+      path: arg('trace'),
+      categories: ['disabled-by-default-v8.cpu_profiler', 'devtools.timeline', 'toplevel', 'v8.execute', 'disabled-by-default-v8.gc'],
+    });
+  }
   const start = performance.now();
   const samples = [];
   while (performance.now() - start < SECONDS * 1000) {
     const heard = host.evaluate(() => net.heard());
-    await sleep(150 + Math.random() * 100);
+    await sleep(EVERY + Math.random() * 100);
     await client.evaluate(() => net.tell());
     samples.push(await heard);
   }
   const seconds = (performance.now() - start) / 1000;
+  if (arg('trace')) await browser.stopTracing();
   const after = await host.evaluate(() => net.game.network.stats());
   const theirs = await client.evaluate(() => net.game.network.stats());
+  const ends = [await host.evaluate(() => net.totals()), await client.evaluate(() => net.totals())];
+  /** A worker's frames a second and ms a frame while the test ran. */
+  const work = (page, role) => {
+    const [a, b] = [totals[page], ends[page]];
+    const frames = b[role].frames - a[role].frames;
+    return `${((frames * 1000) / (b.at - a.at)).toFixed(0)} fps, ${((b[role].stepSum - a[role].stepSum) / frames).toFixed(2)} ms`;
+  };
   const [ha, ca] = [await host.evaluate(() => net.about()), await client.evaluate(() => net.about())];
   if (ha.velocity.length > 1) {
     const near = ha.velocity.filter((v, i) => Math.abs(v - ca.velocity[i]) < 25).length;
@@ -170,6 +188,8 @@ try {
     angle: round(Math.max(...samples.map((s) => s.angle)), 1),
     behindMs: Math.round(mean((s) => s.behind)),
     samples: samples.length,
+    hostWorkers: { misc: work(0, 'misc'), logic: work(0, 'logic'), preRender: work(0, 'preRender') },
+    clientWorkers: { misc: work(1, 'misc'), logic: work(1, 'logic'), preRender: work(1, 'preRender') },
     client: theirs,
   };
   check(theirs.channel.refused === 0 && theirs.puppets.refused === 0, 'no packet was refused');

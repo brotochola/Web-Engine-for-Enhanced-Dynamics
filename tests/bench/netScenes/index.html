@@ -6,15 +6,19 @@
       // A page of tests/bench/netTwoPages.mjs. The host keeps the last frames of its logic captures; the client sends a frame of
       // its own through a BroadcastChannel, and the host finds the moment of its own it is a picture of, and how far off it is.
       import WEED from '/src/index.js';
+      import { bindFrameTotals, readTotals } from '/src/util/frameTotals.js';
+      import { frameClockSlot } from '/src/util/frameClock.js';
       import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '/src/util/logicCapture.js';
-      import { CrowdNetScene } from './crowdNetScene.js';
 
       const page = new URLSearchParams(location.search);
+      // ?scene=netStressScene: a module of this folder with one scene.
+      const module = await import(`./${(page.get('scene') || 'crowdNetScene').replace(/\W/g, '')}.js`);
+      const PlayedScene = Object.values(module).find((C) => C.prototype instanceof WEED.Scene);
       const game = new WEED.GameEngine({
         debug: false,
         canvasWidth: 480,
         canvasHeight: 270,
-        network: { signaling: 'local', scenes: [CrowdNetScene], log: page.has('log') },
+        network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log') },
       });
       const errors = [];
       game.network.on('error', (e) => errors.push(e.message));
@@ -37,11 +41,13 @@
         const scene = game.currentScene;
         const read = captureOf(scene);
         recording = true;
+        // Fewer of a large crowd: a frame of 200 000 is 3.4 MB.
+        const keep = Math.max(30, Math.min(150, Math.round(2e6 / scene.totalEntityCount)));
         const step = () => {
           if (!recording || game.currentScene !== scene) return;
           const f = read();
           if (f !== null && (history.length === 0 || history[history.length - 1].frame !== f.frame)) history.push(f);
-          if (history.length > 150) history.shift();
+          if (history.length > keep) history.shift();
           requestAnimationFrame(step);
         };
         step();
@@ -98,7 +104,13 @@
         heard: () => new Promise((resolve) => waiting.push(resolve)),
         /** The client's: its frame now. */
         tell: () => air.postMessage(captureOf(game.currentScene)()),
-        load: () => game.loadScene(CrowdNetScene),
+        load: () => game.loadScene(PlayedScene),
+        /** The frames and the ms of each worker since the page began (frameTotals.js). */
+        totals: () => {
+          const view = bindFrameTotals(game.currentScene.buffers.frameTotals);
+          const of = (role) => readTotals(view, frameClockSlot(role, 0));
+          return { at: performance.now(), misc: of('misc'), logic: of('logic'), preRender: of('preRender') };
+        },
         up: () => Boolean(game.currentScene?._lifecycleDone) && game.state === 1,
         /** What each side's scene is: { physics, active units, a clientTick's count }. */
         about: () => {
@@ -108,8 +120,8 @@
           for (let i = 0; i < scene.totalEntityCount; i++) active += Transform.active[i];
           const balls = scene.registeredClasses.find((r) => r.class.name === 'Ball');
           const tanks = scene.registeredClasses.find((r) => r.class.name === 'Tank');
-          const velocity = WEED.RigidBody.vx ? [...WEED.RigidBody.vx.slice(balls.startIndex, balls.startIndex + balls.count)] : [];
-          const waits = [...globalThis.Walk.wait.slice(tanks.startIndex, tanks.startIndex + tanks.count)];
+          const velocity = balls && WEED.RigidBody.vx ? [...WEED.RigidBody.vx.slice(balls.startIndex, balls.startIndex + balls.count)] : [];
+          const waits = !tanks ? [] : [...globalThis.Walk.wait.slice(tanks.startIndex, tanks.startIndex + tanks.count)];
           return { velocity, waits, physics: scene.workers.physics !== null, isHost: scene.network.isHost, active, fps: scene.workerStats?.renderer?.fps };
         },
       };
