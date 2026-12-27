@@ -6,18 +6,21 @@
  *   node tests/bench/bulletVolleyCheck.mjs [--only <case>[,<case>]] [--duration-ms 4000] [--headed]
  *
  * Exit 1, with what is off, when a case lost a hit, told one twice or to somebody else, finished fewer than MIN_VOLLEYS, or
- * did not do what it is there for (no bullet waited half way, nobody died).
+ * did not do what it is there for (no bullet waited half way, nobody died); and when anything went wrong on its page, in a
+ * worker or on the GPU (pageFaults.mjs).
  */
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { chromium } from './benchChromium.mjs';
+import { repoRoot } from './measureLib.mjs';
+import { parseArgs, pickNamed } from './microbenchHelpers.mjs';
+import { pageFaults } from './pageFaults.mjs';
 
-import { parseArgs } from './microbenchHelpers.mjs';
-
-const root = fileURLToPath(new URL('../../', import.meta.url));
 const MIN_VOLLEYS = 3;
+/** A headed window that another one covers draws at full rate. */
+const CHROME_ARGS = [
+  '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion',
+];
 
 /**
  * By name: the scene's query (its header says what each knob is), and what the case takes to the limit. `halfWay`: bullets
@@ -50,23 +53,27 @@ const NONE_OF = {
   unfired: 'shots the pool refused',
 };
 
-/** The scene's probe after a run of `query`. */
-function fire(query, durationMs, headed) {
-  const output = path.join(os.tmpdir(), `bulletVolleyCheck-${process.pid}.json`);
-  const run = spawnSync(process.execPath, [
-    path.join(root, 'tests/bench/runIntegratedWorkerBenchmark.mjs'), '--src', '--no-collect-detailed-stats',
-    '--scene', '/tests/bench/stressScenes/bulletVolleyStressScene.js', '--scene-export', 'BulletVolleyStressScene',
-    '--query', query, '--warmup-ms', '1000', '--duration-ms', String(durationMs), '--output', output, ...(headed ? ['--headed'] : []),
-  ], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (run.status !== 0) throw new Error(`the run failed (exit ${run.status}):\n${(run.stdout + run.stderr).slice(-2000)}`);
-  const report = JSON.parse(fs.readFileSync(output, 'utf8')).metadata.sceneProbe;
-  fs.rmSync(output, { force: true });
-  return report;
+/** The scene's probe after a run of `query`, and what went wrong meanwhile, each thing once. */
+async function fire(browser, port, query, durationMs) {
+  const page = await browser.newPage();
+  const faults = await pageFaults(page);
+  try {
+    await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1&${query}`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });
+    const { metadata } = await page.evaluate((options) => window.__WEED_BENCHMARK__.run(options), {
+      sceneModule: '/tests/bench/stressScenes/bulletVolleyStressScene.js', sceneExport: 'BulletVolleyStressScene',
+      warmupMs: 1000, durationMs, sampleIntervalMs: 1000, collectDetailedStats: false,
+    });
+    if (metadata.fatalError) faults.push(metadata.fatalError);
+    return { report: metadata.sceneProbe, faults: [...new Set(faults)] };
+  } finally {
+    await page.close();
+  }
 }
 
 /** What is off in a case's report, in words; empty when nothing is. */
-function whatIsOff(report, { halfWay, dies }) {
-  const off = [];
+function whatIsOff(report, faults, { halfWay, dies }) {
+  const off = faults.map((text) => text.slice(0, 300));
   if (report.volleys < MIN_VOLLEYS) off.push(`only ${report.volleys} volleys ended`);
   for (const [count, meaning] of Object.entries(NONE_OF)) {
     if (report[count] !== 0) off.push(`${report[count]} ${meaning}`);
@@ -88,19 +95,18 @@ function told(name, { query, why }, report, off) {
     (off.length > 0 ? `\n     ${off.join('; ')}` : '');
 }
 
-function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const only = args.only ? String(args.only).split(',') : null;
-  const durationMs = Number(args['duration-ms'] ?? 4000);
-  let failed = 0;
-  for (const [name, volley] of Object.entries(CASES)) {
-    if (only !== null && !only.includes(name)) continue;
-    const report = fire(volley.query, durationMs, Boolean(args.headed));
-    const off = whatIsOff(report, volley);
-    if (off.length > 0) failed++;
-    console.log(told(name, volley, report, off));
+const args = parseArgs(process.argv.slice(2));
+const names = pickNamed(Object.keys(CASES), args.only);
+const server = await createStaticBenchmarkServer(repoRoot);
+const browser = await chromium.launch({ headless: !args.headed, channel: 'chrome', args: CHROME_ARGS });
+try {
+  for (const name of names) {
+    const { report, faults } = await fire(browser, server.port, CASES[name].query, Number(args['duration-ms'] ?? 4000));
+    const off = whatIsOff(report, faults, CASES[name]);
+    if (off.length > 0) process.exitCode = 1;
+    console.log(told(name, CASES[name], report, off));
   }
-  process.exitCode = failed > 0 ? 1 : 0;
+} finally {
+  await browser.close();
+  await server.close();
 }
-
-main();
