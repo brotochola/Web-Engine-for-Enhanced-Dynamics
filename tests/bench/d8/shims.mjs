@@ -3,7 +3,9 @@
 /** The node:* modules a kernel imports, as small ES modules. */
 export const STUBS = {
   'node:fs': `
-    const fs = { writeFileSync() {}, mkdirSync() {}, existsSync() { return false }, readFileSync(p) { throw new Error('d8: no fs ' + p) },
+    const read = (p, as) => { const b = new Uint8Array(readbuffer(String(p))); return as ? new TextDecoder().decode(b) : b; };
+    const exists = (p) => { try { readbuffer(String(p)); return true; } catch { return false; } };
+    const fs = { writeFileSync() {}, mkdirSync() {}, existsSync: exists, readFileSync: read,
       readdirSync() { return [] }, rmSync() {}, statSync() { throw new Error('d8: no fs') } };
     export default fs; export const { writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, rmSync, statSync } = fs;`,
   'node:path': `

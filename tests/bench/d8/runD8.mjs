@@ -113,7 +113,9 @@ async function main() {
     }
     fs.rmSync(bundle);
     fs.rmSync(prelude, { force: true });
-    if (row.status !== 0) row.error = (r.stderr || text).trim().split('\n').slice(-5).join(' | ').slice(0, 600);
+    // d8 says what a kernel threw on stdout.
+    const threw = text.match(/^.*\b\w*Error: .*$/gm);
+    if (row.status !== 0) row.error = (threw ?? (r.stderr || text).trim().split('\n')).slice(-5).join(' | ').slice(0, 600);
     console.log(`${name}: exit ${row.status}, ${row.seconds} s${row.functions ? `, ${row.functions} optimized functions` : ''}${row.error ? ` ${row.error}` : ''}`);
   }
   if (args.output) fs.writeFileSync(path.resolve(String(args.output)), `${JSON.stringify(result, null, 1)}\n`);
