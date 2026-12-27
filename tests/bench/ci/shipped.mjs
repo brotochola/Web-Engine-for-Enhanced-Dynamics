@@ -12,7 +12,7 @@ export const SHIPPED_ARGS = Object.freeze({
   preRenderCollectWasmMicrobench: ['--variant wasm'],
   preRenderEmitAdobeMicrobench: ['--variant wasm'],
   preRenderEmitWasmMicrobench: ['', '--variant wasmKeyedSkip'],
-  preRenderPersistWasmMicrobench: ['--variant wasm', '--variant keyed'],
+  preRenderPersistWasmMicrobench: ['--variant wasm', '--variant keyed', '--variant keyed --animated 1'],
   solidSegmentsWasmMicrobench: ['--variant shipped'],
   spatialGatherWasmMicrobench: ['--variant ordered'],
   spatialGridMoversMicrobench: ['--variant auto'],

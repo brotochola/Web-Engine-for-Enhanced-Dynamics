@@ -12,6 +12,10 @@
  *             the next is emitted): emitSpriteQueue whole, so what it decides a frame is timed too
  *
  *   --dead 0.05 leaves that share of the sprites out of the queue: the rows' ids then come in runs (of twenty there).
+ *   --animated 1 (E-727) that share of the sprites plays a clip of eight frames at 12 frames a second, each from a moment of
+ *             its own: a fifth of them moves to another frame every drawn one. With --variant keyed they are animation
+ *             records (src/render/animRecord.js), whose frame the GPU picks. The report's `frames`: the rows that moved to
+ *             another frame of their clip in a timed frame, and the share of the timed frames whose walk went over the keys.
  *
  *   js    the shipped functions, as emitSpriteQueue calls them
  *   wasm  the kernel as emitSpriteQueue calls it: the column table written (preRenderEmitClient.js), then
@@ -49,15 +53,22 @@ const SCALE = Number(ARGS.scale ?? 1);
 const N = Math.max(1024, Math.round(250000 * SCALE));
 const MAX_ITEMS = N;
 const DT = 1000 / 60;
+/** The sprites' clock (sim ms) at the first frame. */
+const CLOCK_START = 424242;
 
-/** BunnyMark's metadata: sheet 1's state 0 is the one-frame 'bunny', then the builtin textures. */
-function textureMetadata() {
+/** --animated's clip: its frames, and its animationSpeed (12 frames a second). */
+const ANIMATED_FRAMES = 8;
+const ANIMATED_SPEED = 0.2;
+
+/** BunnyMark's metadata: sheet 1's state 0 is the 'bunny' (one frame, --animated's more), then the builtin textures. */
+function textureMetadata(bunnyFrames) {
   const animationNameToIndex = { bunny: 0 };
   const animationFrameStart = [0];
-  const animationFrameCount = [1];
+  const animationFrameCount = [bunnyFrames];
+  let totalFrames = bunnyFrames;
   for (const name of ['_lightHalo', '_whiteCircle', '_bulletTrail']) {
     animationNameToIndex[name] = animationFrameStart.length;
-    animationFrameStart.push(animationFrameStart.length);
+    animationFrameStart.push(totalFrames++);
     animationFrameCount.push(1);
   }
   return {
@@ -65,9 +76,9 @@ function textureMetadata() {
     animationFrameCount,
     proxyToGlobalAnim: { 1: [0] }, // a state's array, as buildTextureMetadata makes it
     animationNameToIndex,
-    totalFrames: animationFrameStart.length,
-    frameWidth: Uint16Array.from([26, 64, 64, 64]),
-    frameHeight: Uint16Array.from([37, 64, 64, 64]),
+    totalFrames,
+    frameWidth: new Uint16Array(totalFrames).fill(64).fill(26, 0, bunnyFrames),
+    frameHeight: new Uint16Array(totalFrames).fill(64).fill(37, 0, bunnyFrames),
   };
 }
 
@@ -103,7 +114,7 @@ export async function setupPersistKernel(opts = {}) {
       componentDataByte: { SpriteRenderer: e.spriteRendererByte },
     },
     extra: {
-      textureMetadata: textureMetadata(),
+      textureMetadata: textureMetadata(opts.animated ? ANIMATED_FRAMES : 1),
       renderQueueMemory: m.memory,
       renderQueueLayout: m.layout,
       renderQueue: {
@@ -150,6 +161,15 @@ export async function setupPersistKernel(opts = {}) {
     sr.animationRate[i] = SPEED_1_RATE;
     sr.loop[i] = 1;
   }
+  // Their own random numbers: the rest of the scene is the one without them.
+  const clips = mulberry32(0xc11b);
+  for (let i = 0; opts.animated && i < N; i++) {
+    if (clips() >= opts.animated) continue;
+    sr.isAnimated[i] = 1;
+    sr.animationSpeed[i] = ANIMATED_SPEED;
+    sr.animationRate[i] = clockRate(ANIMATED_SPEED);
+    sr.animationStart[i] = CLOCK_START - Math.floor(clips() * 4000);
+  }
 
   // The collector after the sprite collect (skipCull: every bunny, in index order), poses in each buffer.
   const cType = worker._renderableType;
@@ -177,7 +197,7 @@ export async function setupPersistKernel(opts = {}) {
   /** Pre-render's next frame: the other queue buffer, its emit source as buildRenderQueue fills it. */
   const nextFrame = () => {
     // DX-GPUANIM: each frame 1/60 s later on the sprites' clock.
-    worker._clockNow = (424242 + Math.floor(frame * DT)) & 0x3fffffff;
+    worker._clockNow = (CLOCK_START + Math.floor(frame * DT)) & 0x3fffffff;
     const buf = frame++ & 1;
     worker._queueBuf = buf;
     worker._setWriteBuffer(buf);
@@ -223,10 +243,16 @@ export async function setupPersistKernel(opts = {}) {
 
   /** A keyed scene's frame: emitSpriteQueue, Pixi having drawn the frame before (its header's DRAWN). */
   let hits = 0;
+  let movedRows = 0;
+  let keyFrames = 0;
   const frameHit = b.persistFrame;
   b.persistFrame = (...args) => {
     const others = frameHit(...args);
-    if (others >= 0) hits++;
+    if (others >= 0) {
+      hits++;
+      movedRows += b.results[1];
+      keyFrames += b.results[3];
+    }
     return others;
   };
   const emitKeyed = (rows = count) => {
@@ -251,7 +277,9 @@ export async function setupPersistKernel(opts = {}) {
     for (const bytes of hashed) h = hashBytes(h, bytes);
     return h;
   };
-  return { worker, count, persistJs, rememberJs, persistWasm, rememberWasm, emitKeyed, hits: () => hits, hashState, kernel: b };
+  /** The persist hits so far, the rows that moved to another frame of their clip in them, and the hits that went over the keys. */
+  const counts = () => ({ hits, movedRows, keyFrames });
+  return { worker, count, persistJs, rememberJs, persistWasm, rememberWasm, emitKeyed, counts, hashState, kernel: b };
 }
 
 function hashBytes(h, bytes) {
@@ -263,7 +291,9 @@ async function main() {
   const args = parseArgs();
   const variant = String(args.variant || 'js');
   if (!['js', 'wasm', 'keyed'].includes(variant)) throw new Error(`unknown variant ${variant}`);
-  const k = await setupPersistKernel({ seed: Number(args.seed ?? 0xb0b), keyed: variant === 'keyed', dead: Number(args.dead ?? 0) });
+  const k = await setupPersistKernel({
+    seed: Number(args.seed ?? 0xb0b), keyed: variant === 'keyed', dead: Number(args.dead ?? 0), animated: Number(args.animated ?? 0),
+  });
   if (variant === 'keyed') return mainKeyed(args, k);
   const persist = variant === 'wasm' ? k.persistWasm : k.persistJs;
   const remember = variant === 'wasm' ? k.rememberWasm : k.rememberJs;
@@ -314,15 +344,24 @@ async function mainKeyed(args, k) {
   const tier = await warmWasm(k.kernel.emitRows, () => k.emitKeyed(64));
   for (let f = 0; f < 400; f++) k.emitKeyed(64);
   for (let f = 0; f < 10; f++) k.emitKeyed();
-  const before = k.hits();
+  const before = k.counts();
   const cases = {
     keyed: timeIt(`preRender keyed persist frame (${k.count} sprites)`, () => k.emitKeyed(), { iterations: 60, warmup: 20 }),
   };
-  if (k.hits() - before < 80) throw new Error('a timed frame was no persist hit');
+  const after = k.counts();
+  const hits = after.hits - before.hits;
+  if (hits < 80) throw new Error('a timed frame was no persist hit');
+  const frames = {
+    movedRows: Math.round((after.movedRows - before.movedRows) / hits),
+    withKeys: Number(((after.keyFrames - before.keyFrames) / hits).toFixed(3)),
+  };
   const report = { feature: 'preRender-persist-keyed', variant: 'keyed', functions: ['PreRenderWorker.emitSpriteQueue', 'preRenderEmit.persist_frame'],
-    rows: k.count, checksum, wasmTier: tier, machine: machineState(), cases };
+    rows: k.count, animated: Number(args.animated ?? 0), frames, checksum, wasmTier: tier, machine: machineState(), cases };
   if (args.output) writeReport(String(args.output), report);
-  else console.log(`checksum ${checksum} rows ${k.count}${tier ? ` tier ${tier}` : ''} keyed ${cases.keyed.opsPerSec.toFixed(1)} ops/s (${(1e3 / cases.keyed.opsPerSec).toFixed(3)} ms)`);
+  else {
+    console.log(`checksum ${checksum} rows ${k.count}${tier ? ` tier ${tier}` : ''} keyed ${cases.keyed.opsPerSec.toFixed(1)} ops/s `
+      + `(${(1e3 / cases.keyed.opsPerSec).toFixed(3)} ms); ${frames.movedRows} rows moved a frame, the keys walked in ${(frames.withKeys * 100).toFixed(0)} % of the frames`);
+  }
 }
 
 if (isCli(import.meta.url)) await main();
