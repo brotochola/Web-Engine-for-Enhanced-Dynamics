@@ -79,6 +79,8 @@ async function setup() {
     C.freeList = links;
     C.freeListTop = top;
   }
+  // A frame of this worker is open, as in update(): a birth marks its type, whose version moves once, at the frame's end.
+  GameObject._typesMoved = lw._typesMoved;
   return { lw, n };
 }
 

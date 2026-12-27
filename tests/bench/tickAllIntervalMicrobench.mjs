@@ -29,6 +29,9 @@ export const CASES = {
   i4: { interval: 4, body: false, workers: 1, worker: 0 },
   'i4-body': { interval: 4, body: true, workers: 1, worker: 0 },
   'i4-w2': { interval: 4, body: false, workers: 2, worker: 1 },
+  'i1-gone': { interval: 1, body: false, workers: 1, worker: 0, gone: true },
+  'i1-body-gone': { interval: 1, body: true, workers: 1, worker: 0, gone: true },
+  'i4-body-gone': { interval: 4, body: true, workers: 1, worker: 0, gone: true },
 };
 
 const RESULT_PREFIX = '@@tickAllInterval ';
@@ -103,6 +106,8 @@ export async function runCase(name, { entities = 200000, frames = 200, rounds = 
   await quietly(() => warmNormalCompile(frame, 3000));
   setAlive(entities);
   for (let f = 0; f < 50; f++) frame();
+  // gone: the ones at half the list died after it was made (their flag is down, the type's version did not move).
+  if (c.gone) Transform.active.fill(0, entities >> 1, (entities >> 1) + c.interval);
 
   // Each round runs the same frame numbers, so the same buckets: the same ids every round.
   const runRound = () => {

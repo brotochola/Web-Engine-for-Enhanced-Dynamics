@@ -2,8 +2,9 @@
  * The interval buckets of a type that is born and dies all the time: a logic worker's update() (workerHarness, the
  * types classified by the shipped createGameObjectInstances) over one tickAll type with a tickInterval. The births and
  * deaths (Transform.active, the owner column and the type's version) come before each frame, outside the timed part. Each
- * frame's time is update() alone: the worker's list of the type, its buckets kept up to date and one of them ticked. The checksum folds every id tickAll got, in order, so two revisions that tick other entities, in another
- * order or split otherwise, print another one.
+ * frame's time is update() alone: the worker's list of the type (scanned by the WebAssembly kernel, in a memory laid out
+ * as a scene's engine block), its buckets kept up to date and one of them ticked. The checksum folds every id tickAll
+ * got, in order, so two revisions that tick other entities, in another order or split otherwise, print another one.
  *
  * Cases (pool, interval, share alive, births and deaths a frame): plants of an ecosystem at 200 000 and 700 000, on the
  * first and the second of two logic workers; animals; a crowd on a short interval, dense and sparse; a pool almost
@@ -12,6 +13,7 @@
  *   node tests/bench/tickBucketChurnMicrobench.mjs [--frames 400] [--rounds 5] [--case plants200k] [--output path]
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { isCli, parseArgs, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -20,6 +22,10 @@ import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { livingKernelOf } from '../../src/core/liveListClient.js';
+import { fillOffsets, lineUp, liveListBytes, liveListSlice, logicSlice } from '../../src/core/liveListLayout.js';
+import { useLivingKernel, useLivingRoom } from '../../src/core/livingList.js';
+import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import { fillLogicOwners } from '../../src/util/logicOwner.js';
 
 export const CASES = {
@@ -70,6 +76,27 @@ function numbers(seed) {
   };
 }
 
+/**
+ * What a scene's engine block has for the logic worker's lists: who lives, on which worker (with several), its slice for
+ * the ids and the scan's kernel on that memory.
+ */
+function bindEngineBlock(pool, workers, worker) {
+  const spec = { entities: pool, types: 1, idBytes: EntityIdArray().BYTES_PER_ELEMENT, logicWorkers: workers, spatialWorkers: 1 };
+  const activeAt = 65536; // past what the kernel's module keeps for itself
+  const ownersAt = activeAt + lineUp(pool);
+  const listsAt = ownersAt + lineUp(pool);
+  const pages = Math.ceil((listsAt + liveListBytes(spec)) / 65536);
+  const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+  Transform.active = new Uint8Array(memory.buffer, activeAt, pool);
+  GameObject._liveOwner = workers > 1 ? new Uint8Array(memory.buffer, ownersAt, pool) : null;
+  fillOffsets(memory.buffer, listsAt);
+  const { from, to } = liveListSlice(listsAt, spec, logicSlice(spec, worker));
+  useLivingRoom(memory.buffer, from, to);
+  const module = new WebAssembly.Module(readFileSync(new URL('../fixtures/wasm/liveList.wasm', import.meta.url)));
+  useLivingKernel(livingKernelOf(new WebAssembly.Instance(module, { env: { memory } }).exports, memory, listsAt));
+  return memory;
+}
+
 /** One case in this process: update()'s median ms a frame over `rounds` runs of `frames` frames. */
 export async function runCase(name, { frames = 400, rounds = 5 } = {}) {
   const c = CASES[name];
@@ -92,9 +119,10 @@ export async function runCase(name, { frames = 400, rounds = 5 } = {}) {
   // Whose each slot is, and with several workers who lives on which, as a scene binds them.
   GameObject._logicOwner = new Uint8Array(pool);
   fillLogicOwners(GameObject._logicOwner, 0, 0, pool, c.workers, c.interval);
-  GameObject._liveOwner = c.workers > 1 ? new Uint8Array(pool) : null;
+  const memory = bindEngineBlock(pool, c.workers, c.worker);
   lw.registeredClasses = [{ name: 'Plant', poolSize: pool, startIndex: 0, endIndex: pool - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
+  if (lw.tickAllBucketTypes[0].activeList.buffer !== memory.buffer) throw new Error('the list found no room beside the kernel');
 
   const rng = numbers(0x2545f491);
   const active = Transform.active;
