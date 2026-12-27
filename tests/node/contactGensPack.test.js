@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BOX2D_CONTACT_KIND, begin, createContactWorker, end, publishContactEvent } from '../bench/contactFlowHarness.mjs';
+import { BOX2D_CONTACT_KIND, begin, createContactWorker, end, contactStep } from '../bench/contactFlowHarness.mjs';
 
 /** Engine store after Hyp 6: two uint32 maps, never BigInt, never Float64. */
 function setGens(genAMap, genBMap, key, genA, genB) {
@@ -60,7 +60,7 @@ test('logicWorker contact gens are two uint32 columns, not BigInt or packed floa
   begin(1, 2, gen);
   worker.processCollisionCallbacks();
   log.length = 0;
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, 1, 2, gen[2], gen[1]);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_END, 1, 2, gen[2], gen[1]);
   worker.processCollisionCallbacks();
   assert.deepEqual(log, []);
   for (const column of [worker._pairGenMin, worker._pairGenMax]) assert.equal(column.constructor, Uint32Array);

@@ -2959,7 +2959,7 @@ class Scene extends SceneCore {
     const dayCycleConfig = this.config.lighting?.sun?.dayCycle;
     if (!dayCycleConfig?.enabled) return;
 
-    const dayDurationMinutes = dayCycleConfig.dayDurationMinutes || 1440;
+    const dayDurationMinutes = dayCycleConfig.dayDurationMinutes || SUN_DEFAULTS.dayCycle.dayDurationMinutes;
 
     Sun.advanceTime(deltaTime, 1, dayDurationMinutes);
   }

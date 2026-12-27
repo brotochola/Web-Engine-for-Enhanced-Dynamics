@@ -103,18 +103,15 @@ import { bindNavRequestRing } from '../util/navRequestRing.js';
 import { NavGrid } from '../core/navGrid.js';
 import { EntityIdArray, entityIdNone, unpackPair } from '../util/entityIdWidth.js';
 import {
-  bindContactRing,
   drainContactRing,
   initialContactCursor,
   BOX2D_CONTACT_KIND,
 } from '../box2d/box2dContactRing.js';
 import {
-  bindContactHitRing,
   drainContactHitRing,
   initialContactHitCursor,
 } from '../box2d/box2dContactHitRing.js';
 import {
-  bindJointBreakRing,
   drainJointBreakRing,
   initialJointBreakCursor,
 } from '../box2d/box2dJointBreakRing.js';
@@ -521,7 +518,7 @@ class LogicWorker extends AbstractWorker {
     // N-507: one held record of the hold's ring (its state is Messages', with this realm's send queue).
     this._onHeldFastEvent = this._onHeldFastEvent.bind(this);
 
-    // Box2D sequenced contact ring (msg box2dReady)
+    // Box2D contact ring (msg box2dReady)
     this.box2dContactRingI32 = null;
     this.box2dContactCursor = 0;
     this.bodyGeneration = null;
@@ -529,7 +526,6 @@ class LogicWorker extends AbstractWorker {
 
     // Box2D contact-hit + joint-break rings (msg box2dReady, opt-in)
     this.box2dHitRingI32 = null;
-    this.box2dHitRingF32 = null;
     this.box2dHitCursor = 0;
     this.useBox2dHits = false;
     this.box2dJointBreakRingI32 = null;
@@ -2707,7 +2703,6 @@ class LogicWorker extends AbstractWorker {
   _processBox2dHitCallbacks() {
     const result = drainContactHitRing(
       this.box2dHitRingI32,
-      this.box2dHitRingF32,
       this.box2dHitCursor,
       this._onHitRingEvent,
     );
@@ -4664,7 +4659,6 @@ class LogicWorker extends AbstractWorker {
         super.handleCustomMessage(data);
         connectRayKernel();
         if (data.contactSab) {
-          bindContactRing(data.contactSab);
           this.box2dContactRingI32 = new Int32Array(data.contactSab);
           // Snap to write head — physics may already be producing events.
           this.box2dContactCursor = initialContactCursor(this.box2dContactRingI32);
@@ -4675,14 +4669,11 @@ class LogicWorker extends AbstractWorker {
           this.useBox2dContacts = false;
         }
         if (data.hitSab) {
-          bindContactHitRing(data.hitSab);
           this.box2dHitRingI32 = new Int32Array(data.hitSab);
-          this.box2dHitRingF32 = new Float32Array(data.hitSab);
           this.box2dHitCursor = initialContactHitCursor(this.box2dHitRingI32);
           this.useBox2dHits = true;
         } else {
           this.box2dHitRingI32 = null;
-          this.box2dHitRingF32 = null;
           this.useBox2dHits = false;
         }
         // DX-QUERYHOOK: this worker's own ring of the physics queries answered a frame later.
@@ -4690,7 +4681,6 @@ class LogicWorker extends AbstractWorker {
         this.useQueryRing = !!data.queryRingSab;
         this._queryHits = queryRingHits();
         if (data.jointBreakSab) {
-          bindJointBreakRing(data.jointBreakSab);
           this.box2dJointBreakRingI32 = new Int32Array(data.jointBreakSab);
           this.box2dJointBreakCursor = initialJointBreakCursor(this.box2dJointBreakRingI32);
           this.useBox2dJointBreaks = true;

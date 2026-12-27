@@ -220,6 +220,11 @@ export class PixiLampMap {
     const rotS = Transform.rotS;
     const offsetX = LightEmitter.offsetX;
     const offsetY = LightEmitter.offsetY;
+    // N-731: a lamp listed with the queue frame drawn stands where pre-render drew it, the centre the light pass gives its
+    // pool (lighting.js packLightData): from its Transform, already logic's next step, every shadow it casts fell ahead of it.
+    const poseFrame = this.worker._lightPoseFrame;
+    const poseStamp = this.worker._lightQueueStamp;
+    const drawnPose = this.worker._lightQueuePose;
     for (let t = 0; t < n; t++) {
       const id = ids[t];
       this.tileIds[t] = id;
@@ -229,8 +234,19 @@ export class PixiLampMap {
       }
       const ox = offsetX[id];
       const oy = offsetY[id];
-      const x = worldX[id] + ox * rotC[id] - oy * rotS[id];
-      const y = (worldY[id] + ox * rotS[id] + oy * rotC[id]) * groundInvY;
+      let px = worldX[id];
+      let py = worldY[id];
+      let pc = rotC[id];
+      let ps = rotS[id];
+      if (poseFrame > 0 && id < poseStamp.length && poseStamp[id] === poseFrame) {
+        const d = id * 4;
+        px = drawnPose[d];
+        py = drawnPose[d + 1];
+        pc = drawnPose[d + 2];
+        ps = drawnPose[d + 3];
+      }
+      const x = px + ox * pc - oy * ps;
+      const y = (py + ox * ps + oy * pc) * groundInvY;
       // DX-WORLD3D 1d: the source's height above the floor, its elevation over its entity's z.
       const elevation = LightEmitter.elevation[id] + Transform.z[id];
       // E-510: the tile spans how far its shadows reach: its shadowRange where that is under its radius (the light

@@ -8,6 +8,8 @@ import {
   getSharedBufferSize,
 } from '../../src/util/sceneBufferMemory.js';
 import { PHYSICS_STATS } from '../../src/util/workersUtils.js';
+import { BulletComponent } from '../../src/components/bulletComponent.js';
+import { DecorationComponent } from '../../src/components/decorationComponent.js';
 
 test('buildMemoryUsageSummary summarizes nested SharedArrayBuffer trees', () => {
   const buffers = {
@@ -161,6 +163,27 @@ test('buildSceneMemoryUsageReport includes component allocation metadata', () =>
   assert.equal(report.componentAllocations.DecorationComponent.estimatedUsedSlots, 20);
   assert.equal(report.componentAllocations.DecorationComponent.estimatedUnusedSlots, 0);
   assert.equal(report.componentAllocations.DecorationComponent.dedicatedPool, true);
+});
+
+test('N-733: a pool laid in the render-queue memory is charged its own block, not the whole memory', () => {
+  // Decorations and bullets sit at a byte of one shared memory (componentDataByte). The bullets were charged all of it.
+  const memory = new SharedArrayBuffer(16 * 1024 * 1024);
+  const report = buildSceneMemoryUsageReport({
+    totalEntityCount: 10,
+    config: { decoration: { maxDecorations: 1000 }, bullet: { maxBullets: 2000 } },
+    registeredClasses: [],
+    buffers: {
+      renderQueue: memory,
+      componentData: { DecorationComponent: memory, BulletComponent: memory },
+      componentDataByte: { DecorationComponent: 4096, BulletComponent: 2 * 1024 * 1024 },
+    },
+  });
+  const { DecorationComponent: decorations, BulletComponent: bullets } = report.componentAllocations;
+  assert.equal(decorations.bytes, DecorationComponent.getBufferSize(1000));
+  assert.equal(bullets.bytes, BulletComponent.getBufferSize(2000));
+  assert.ok(bullets.bytesPerSlot < 200, `${bullets.bytesPerSlot} bytes a bullet`);
+  assert.equal(bullets.dedicatedPool, true);
+  assert.equal(bullets.estimatedUnusedSlots, 0);
 });
 
 test('buildSceneMemoryUsageReport reads Box2D HEAP used from physics stats', () => {
