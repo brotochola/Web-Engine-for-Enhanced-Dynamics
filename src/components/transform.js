@@ -268,13 +268,14 @@ export class Transform extends Component {
    * the child walk finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
    * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
    * (the free list's push, an atomic, comes after). N-701: then the count of lives ended moves, after the life, so
-   * pre-render, drawing a logic frame captured before it, looks for the entities gone since. N-744: an atomic store, for
-   * physics' exports, which look at it before they write the slot's columns (box2d/columnWriters.js).
+   * pre-render, drawing a logic frame captured before it, looks for the entities gone since. N-744: and so do physics'
+   * exports, which look at the life before they write the slot's columns: a spawn that takes the slot waits for them, by
+   * that count (box2d/columnWriters.js), whose atomic add is what puts the life before the wait.
    */
   static endLife(i) {
     const life = Transform.life;
     if (i < life.length) {
-      Atomics.store(life, i, ((life[i] | 1) + 1) | 0);
+      life[i] = ((life[i] | 1) + 1) | 0;
       const links = Transform.links;
       Transform.lifeEnd[i] = links[LINK_DRAW_FRAME];
       Atomics.add(links, LINK_LIVES_ENDED, 1);

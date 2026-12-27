@@ -685,14 +685,16 @@ function enqueueFrameMark(time) {
 /**
  * @param {Int32Array} i32
  * @param {Float32Array} f32
- * @param {object} handlers a function for each command, by its name here; and takeBodyCommand(entity, stamp), asked before
- *   a body command (BODY_COMMANDS; its lifeStamp): 1 it is handled, 0 it is left out (its entity died since), -1 it waits
- *   for the next drain, and so does every command after it
+ * @param {object} handlers a function for each command, by its name here
  * @param {number} [limit] N-701: a poseTimeOf time; the drain stops at the mark of a logic frame that began at it or
  *   after (the mark and what follows wait for the next drain). 0 (or none): every mark is passed.
+ * @param {Int32Array} [bodyLives] N-744: the life each entity's body was made for. A body command (BODY_COMMANDS) sent in
+ *   that life is handled, and so is every one with none given. Of any other handlers.takeBodyCommand(entity, stamp) says
+ *   (stamp: its lifeStamp): 1 it is handled, 0 it is left out (its entity died since), -1 it waits for the next drain, and
+ *   so does every command after it.
  * @returns {number} the commands taken (a frame mark is not one)
  */
-function drainCommandRing(i32, f32, handlers, limit) {
+function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
   if (!i32 || !f32 || !handlers) return 0;
   var cap = i32[HDR_CAP] | 0;
   if (!(cap > 0)) return 0;
@@ -712,10 +714,13 @@ function drainCommandRing(i32, f32, handlers, limit) {
     var d = f32[base + 6];
     // N-701: a logic frame too new for this step: it and every command after it wait.
     if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) << 2) >= 0) break;
-    if (BODY_COMMANDS[op] === 1 && handlers.takeBodyCommand) {
-      var taken = handlers.takeBodyCommand(entity, i32[base + 7] | 0);
-      if (taken < 0) break;
-      if (taken === 0) op = 0;
+    if (BODY_COMMANDS[op] === 1 && bodyLives) {
+      var stamp = i32[base + 7] | 0;
+      if (lifeStamp(bodyLives[entity]) !== stamp) {
+        var taken = handlers.takeBodyCommand(entity, stamp);
+        if (taken < 0) break;
+        if (taken === 0) op = 0;
+      }
     }
     switch (op) {
       case BOX2D_CMD.SET_TRANSFORM:

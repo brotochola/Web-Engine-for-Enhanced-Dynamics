@@ -53,15 +53,14 @@ test("a dead entity's velocity, impulse and kinematic target are told apart from
   });
   let asked = [];
   const handlers = {
-    // The life each command was sent in, as the physics step reads it.
-    takeBodyCommand: (e, stamp) => (stamp === lifeStamp(Transform.life[e]) ? 1 : 0),
+    takeBodyCommand: () => 0, // one of a life that ended
     setVelocity: (e, vx, vy) => asked.push(['velocity', e, vx, vy]),
     applyImpulse: (e, ix, iy) => asked.push(['impulse', e, ix, iy]),
     moveKinematic: (e, x, y) => asked.push(['target', e, x, y]),
   };
   const drain = () => {
     asked = [];
-    drainCommandRing(new Int32Array(commandSab), new Float32Array(commandSab), handlers);
+    drainCommandRing(new Int32Array(commandSab), new Float32Array(commandSab), handlers, 0, Transform.life);
     return asked;
   };
   try {
@@ -143,9 +142,10 @@ test("the physics step gives a body none of what a dead entity in its slot asked
   }
 });
 
-test('the drain asks about each body command: taken, left out, or kept for the next drain with all that follows', () => {
+test("the drain asks about a body command of another life than its slot's body: taken, left out, or kept for the next drain with all that follows", () => {
   const sab = createCommandRingSab(4);
-  bindCommandRing(sab, new Int32Array([0, 5, 9]));
+  bindCommandRing(sab, new Int32Array([0, 5, 9, 7]));
+  const bodyLives = new Int32Array([0, 3, 7, 7]); // entity 3's body was made for the life it is in
   const i32 = new Int32Array(sab);
   const f32 = new Float32Array(sab);
   try {
@@ -161,7 +161,7 @@ test('the drain asks about each body command: taken, left out, or kept for the n
     };
     const drain = () => {
       seen = [];
-      return [drainCommandRing(i32, f32, handlers), seen];
+      return [drainCommandRing(i32, f32, handlers, 0, bodyLives), seen];
     };
     // Twice around the ring's 4 slots.
     for (let lap = 0; lap < 2; lap++) {
@@ -177,6 +177,8 @@ test('the drain asks about each body command: taken, left out, or kept for the n
       assert.deepEqual(drain(), [2, [
         ['asked', 2, lifeStamp(9)], ['velocity', 2, 20], ['asked', 1, lifeStamp(5)], ['velocity', 1, 30],
       ]]);
+      enqueueSetVelocity(3, 40, 0);
+      assert.deepEqual(drain(), [1, [['velocity', 3, 40]]], "one of its slot's body's own life goes in unasked");
     }
   } finally {
     bindCommandRing(null);

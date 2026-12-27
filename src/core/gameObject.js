@@ -3493,7 +3493,7 @@ export class GameObject {
     const has = instance !== null ? instance._hasComponents : plan.has;
     // N-744: physics may still have the body of the slot's last entity, and be at the end of a step with it (life 1: it is
     // the slot's first).
-    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 1) waitForLastBody(i);
+    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 1) waitForLastBody(i, Transform.links);
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);

@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { bindColumnWriters, waitForColumnWriters } from '../../src/box2d/columnWriters.js';
 import { bindBodySyncBuffers, bumpBodyGeneration, waitForLastBody } from '../../src/box2d/box2dBodySync.js';
+import { LINK_LIVES_ENDED, LINK_WORDS } from '../../src/components/transformLayout.js';
 
 const STRIDE = 16;
 /** The words of three threads, at the values given. */
@@ -16,6 +17,12 @@ function writersAt(...values) {
   values.forEach((v, k) => (words[k * STRIDE] = v));
   bindColumnWriters(words.buffer, { byteOffset: 0, count: 3, stride: STRIDE });
   return words;
+}
+/** Transform.links once so many lives have ended. */
+function ended(lives) {
+  const links = new Int32Array(LINK_WORDS);
+  links[LINK_LIVES_ENDED] = lives;
+  return links;
 }
 /** How long fn took, in ms. */
 function msOf(fn) {
@@ -27,11 +34,11 @@ function msOf(fn) {
 test('no thread writes: the spawn goes on at once', () => {
   writersAt(4, 0, 1002);
   try {
-    assert.ok(msOf(waitForColumnWriters) < 20);
+    assert.ok(msOf(() => waitForColumnWriters(ended(1))) < 20);
   } finally {
     bindColumnWriters(null);
   }
-  assert.ok(msOf(waitForColumnWriters) < 20, 'without physics there is nobody to wait for');
+  assert.ok(msOf(() => waitForColumnWriters(ended(1))) < 20, 'without physics there is nobody to wait for');
 });
 
 test('a thread in the middle of its bodies is waited for until its word moves, even or odd', async () => {
@@ -50,7 +57,7 @@ test('a thread in the middle of its bodies is waited for until its word moves, e
   try {
     await once(thread, 'message');
     thread.postMessage('move');
-    waitForColumnWriters();
+    waitForColumnWriters(ended(1));
     assert.equal(Atomics.load(words, STRIDE), 9, 'it had moved by the time the spawn went on');
   } finally {
     bindColumnWriters(null);
@@ -61,11 +68,11 @@ test('a thread in the middle of its bodies is waited for until its word moves, e
 test('a thread that died in the middle is given up after a tenth of a second, once', () => {
   const words = writersAt(4, 7, 2);
   try {
-    const first = msOf(waitForColumnWriters);
+    const first = msOf(() => waitForColumnWriters(ended(1)));
     assert.ok(first >= 99 && first < 1000, `${first} ms`);
-    assert.ok(msOf(waitForColumnWriters) < 20, 'its word is known now');
+    assert.ok(msOf(() => waitForColumnWriters(ended(2))) < 20, 'its word is known now');
     words[STRIDE] = 9;
-    assert.ok(msOf(waitForColumnWriters) >= 99, 'another word is waited for again');
+    assert.ok(msOf(() => waitForColumnWriters(ended(3))) >= 99, 'another word is waited for again');
   } finally {
     bindColumnWriters(null);
   }
@@ -79,12 +86,35 @@ test('a spawn waits only while physics may still have the last body of its slot'
   });
   const words = writersAt(4, 7, 2);
   try {
-    assert.ok(msOf(() => waitForLastBody(1)) < 20, 'no despawn waits for physics');
+    assert.ok(msOf(() => waitForLastBody(1, ended(5))) < 20, 'no despawn waits for physics');
     bumpBodyGeneration(1); // one, not read by physics yet
-    assert.ok(msOf(() => waitForLastBody(1)) >= 99);
+    assert.ok(msOf(() => waitForLastBody(1, ended(5))) >= 99);
     words[STRIDE] = 9;
     Atomics.store(dirtyFlags, 1, 0); // physics took it, and the body away
-    assert.ok(msOf(() => waitForLastBody(1)) < 20, 'no step can be writing it');
+    assert.ok(msOf(() => waitForLastBody(1, ended(6))) < 20, 'no step can be writing it');
+  } finally {
+    bindColumnWriters(null);
+    bindBodySyncBuffers(null);
+  }
+});
+
+test('one wait does for every life that had ended by then: a tick that despawns many and spawns as many waits once', () => {
+  bindBodySyncBuffers({
+    bodyDirtyFlags: new SharedArrayBuffer(8),
+    bodyDirtyWords: new SharedArrayBuffer(4),
+    bodyGeneration: new SharedArrayBuffer(8),
+  });
+  const words = writersAt(4, 7, 2);
+  try {
+    bumpBodyGeneration(0);
+    bumpBodyGeneration(1);
+    assert.ok(msOf(() => waitForLastBody(1, ended(2))) >= 99, 'two lives ended, and the first of the two slots is taken');
+    words[STRIDE] = 9; // the exports go on, with bodies of other slots
+    assert.ok(msOf(() => waitForLastBody(0, ended(2))) < 20, 'the other slot');
+    assert.ok(msOf(() => waitForLastBody(0, ended(3))) >= 99, 'a third life ended since');
+    words[STRIDE] = 11;
+    writersAt(4, 7, 2);
+    assert.ok(msOf(() => waitForLastBody(0, ended(3))) >= 99, "another scene's threads, and its own count of lives");
   } finally {
     bindColumnWriters(null);
     bindBodySyncBuffers(null);

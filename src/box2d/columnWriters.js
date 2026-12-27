@@ -5,6 +5,7 @@
 // So each of those threads has a word, odd while it writes, that moves on every few bodies: a spawn in the slot of a body
 // physics may still have waits for each odd one to move once. After that no export that saw the old life is writing.
 
+import { LINK_LIVES_ENDED } from '../components/transformLayout.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 const NO_WORDS = new Int32Array(0);
@@ -14,6 +15,8 @@ let words = NO_WORDS;
 let stride = 1;
 /** The value a word was given up at (WAIT_MS): a physics worker that died in the middle of a step is waited for once. */
 let givenUp = NO_WORDS;
+/** The lives that had ended when this thread last waited (LINK_LIVES_ENDED). */
+let waitedAt = -1;
 
 /** Looks at a word before the thread sleeps: about 20 us, ten times what a thread takes to move it on. */
 const SPINS = 4096;
@@ -25,16 +28,34 @@ export function bindColumnWriters(sab, at) {
   words = at ? new Int32Array(sab, at.byteOffset, at.count * at.stride) : NO_WORDS;
   stride = at ? at.stride : 1;
   givenUp = at ? new Int32Array(at.count) : NO_WORDS;
+  waitedAt = -1;
 }
 
 onSceneReset(() => bindColumnWriters(null, undefined));
 
-/** Until every export running now is done with the body it is at. The slot's last life has ended before the call. */
-export function waitForColumnWriters() {
+/**
+ * Whether this thread has waited since a life last ended, on any thread: one wait does for every life over by then. Asked
+ * once the slot is taken from its pool: the end of its last life is counted by then.
+ * @param {Int32Array} links Transform.links
+ */
+export function hasWaitedSinceLastEnd(links) {
+  return links[LINK_LIVES_ENDED] === waitedAt;
+}
+
+/**
+ * Until every export running now is done with the body it is at.
+ * @param {Int32Array} links Transform.links
+ */
+export function waitForColumnWriters(links) {
+  // The count first, and atomic: no word is looked at before it, so the lives it counts were over, for the exports too,
+  // when the words are (an ARM CPU may turn two plain reads round, and count one that ended after them). The words are
+  // plain: a call of Atomics costs 7 ns, a load's too.
+  const livesEnded = Atomics.load(links, LINK_LIVES_ENDED);
   for (let at = 0, k = 0; at < words.length; at += stride, k++) {
-    const seen = Atomics.load(words, at);
+    const seen = words[at];
     if ((seen & 1) !== 0 && seen !== givenUp[k]) waitForWriter(at, seen, k);
   }
+  waitedAt = livesEnded;
 }
 
 function waitForWriter(at, seen, k) {

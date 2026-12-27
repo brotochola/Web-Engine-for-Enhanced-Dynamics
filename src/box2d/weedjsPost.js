@@ -1277,9 +1277,9 @@ export function createWeedjsPost(Module) {
     const want = alive && (views.rbActive[i] !== 0 || views.colActive[i] !== 0) ? 1 : 0;
     let have = hasBody[i];
     const sameLife = bodyLives[i] === life;
-    const generation = bodyGeneration
-      ? Atomics.load(bodyGeneration, i)
-      : 0;
+    // Plain, after the atomic look at active (a call of Atomics costs 7 ns): a spawn moves it on before it is active, and
+    // a body to be made again has it moved on before its slot is marked.
+    const generation = bodyGeneration ? bodyGeneration[i] : 0;
 
     if (have && (!want || !sameLife || seenBodyGeneration[i] !== generation)) {
       // Made again in its entity's life (remakeBody), or gone and back later: with the velocity it has now.
@@ -1357,18 +1357,16 @@ export function createWeedjsPost(Module) {
   const HELD_STEPS_MAX = 8;
 
   /**
-   * N-744: what the drain does with a body command for entity e, sent in the life `stamp` says (lifeStamp; 0: the one e is
-   * in). 1: its handler runs (hasBody[e] says whether e has a body: one with its RigidBody and Collider off has none). 0: the
-   * command is left out, its life is over. -1: the drain ends here, and the command waits for the next step.
+   * N-744: what the drain does with a body command for entity e that was not sent in the life its slot was last synced in
+   * (drainCommandRing handles those by itself), but in the one `stamp` says (lifeStamp; 0: the one e is in). 1: its handler
+   * runs (hasBody[e] says whether e has a body: one with its RigidBody and Collider off has none). 0: the command is left
+   * out, its life is over. -1: the drain ends here, and the command waits for the next step.
    */
   function takeBodyCommand(e, stamp) {
     const life = entityLives[e];
     if (stamp !== 0 && stamp !== lifeStamp(life)) return 0;
-    return bodyLives[e] === life ? 1 : takeUnsynced(e, stamp, life);
-  }
-
-  /** takeBodyCommand for an entity spawned after this step's sync: its body is made here, once its spawn has marked it. */
-  function takeUnsynced(e, stamp, life) {
+    if (bodyLives[e] === life) return 1;
+    // Spawned after this step's sync: its body is made here, once its spawn has marked it.
     if (Atomics.load(bodyDirtyFlags, e) & BODY_DIRTY.LIFECYCLE) {
       syncBodySlot(e, Atomics.exchange(bodyDirtyFlags, e, 0));
       if (bodyLives[e] === life) return 1;
@@ -2118,7 +2116,7 @@ export function createWeedjsPost(Module) {
 
   function drainCommands() {
     if (!cmdI32 || !cmdF32) return 0;
-    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLimit);
+    return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLimit, bodyLives);
   }
 
   // E-257: the services' query callbacks are made once, here, not by each service* call: those ran six times a
