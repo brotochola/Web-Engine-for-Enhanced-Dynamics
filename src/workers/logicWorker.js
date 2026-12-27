@@ -255,6 +255,12 @@ const HIT_STATIC = 8;
 const ENTER_METHOD = 16;
 const EXIT_METHOD = 32;
 const HIT_METHOD = 64;
+const CONTACT_HOOKS = ENTER_STATIC | EXIT_STATIC | HIT_STATIC | ENTER_METHOD | EXIT_METHOD | HIT_METHOD;
+
+/** E-726: _tells of an event that is nobody's news here. */
+const TELLS_NOBODY = -1;
+/** E-726: beside a pair's sides (_pairSides): the last walk found one of its two gone. */
+const SEEN_GONE = 4;
 
 /**
  * Finding one id of a bucket in the type's sorted active list costs about as much as this many rows of the walk that
@@ -451,8 +457,8 @@ class LogicWorker extends AbstractWorker {
     // Tracked contact pairs: (minE, maxE) → slot in dense columns
     // (min, max, gen of min, gen of max). Delete swaps the last slot in, so the
     // stay loop walks the columns without iterating a Set or unpacking keys.
-    // Pairs this worker fires callbacks for (one side at least: see
-    // _runsCallbacksOf) are validated every frame; _pairSides says which sides.
+    // Pairs with an entity of this worker's (one of the two at least: see
+    // _tells) are validated every frame; _pairSides says which.
     // The others sit in the foreign columns and are validated when
     // isCollidingWith asks, plus a sweep every FOREIGN_SWEEP_FRAMES.
     // Table value: slot ≥ 0 own, −(slot+1) foreign.
@@ -495,7 +501,8 @@ class LogicWorker extends AbstractWorker {
     this._foreignSweepIn = FOREIGN_SWEEP_FRAMES;
 
     // E-302: when no type defines onCollisionStay, own pairs are treated like foreign ones: no walk each frame, a
-    // check when has() asks, a sweep every FOREIGN_SWEEP_FRAMES. _lazyPairs says this frame runs that way.
+    // check when has() asks, a sweep every FOREIGN_SWEEP_FRAMES. _lazyPairs: has() checks the own ones too (this frame
+    // runs that way, or there are several workers, whose walk leaves a pair in for a frame after one of its two is gone).
     this._lazyPairs = false;
     this._ownSweepIn = FOREIGN_SWEEP_FRAMES;
     // Latest completed frame's pairs, for isCollidingWith (has(key)).
@@ -507,7 +514,7 @@ class LogicWorker extends AbstractWorker {
     // Chrome a key from minE 16384 on is a heap number (Predator's soldiers, trees
     // and rocks: 4.2 MB/s of them).
     this._pairBegan = new Uint32Array(0);
-    // Bit 0: this worker runs the lower index's callbacks, bit 1 the higher's.
+    // Bit 0: this worker tells the lower index of the two, bit 1 the higher. SEEN_GONE: the last walk found one gone.
     this._pairSides = new Uint8Array(0);
     this._contactFrame = 0;
     this._onContactRingEvent = this._onContactRingEvent.bind(this);
@@ -2595,9 +2602,7 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * Process bullet impact events from misc_worker.
-   * Partitioned by targetId % totalWorkers - each worker processes impacts for its entities. N-129: an entity pinned
-   * to a worker (forceProcessOnLogicWorker) is shot on that worker, the one that ticks it and runs its other callbacks
-   * (_runsCallbacksOf); the modulo sent it to another, whose instance of it is not the one that ticks.
+   * Every worker reads every impact, and runs those of the entities it owns (GameObject._logicOwner).
    */
   /**
    * N-129: the impacts published since the last poll. A worker further behind than the ring holds (impactRing.js) runs
@@ -2628,7 +2633,7 @@ class LogicWorker extends AbstractWorker {
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
     const gameObjects = this.gameObjects;
-    const pins = GameObject.forceProcessOnLogicWorker;
+    const owners = totalWorkers > 1 ? GameObject._logicOwner : null;
     const entityType = Transform.entityType;
     const active = Transform.active;
     const life = Transform.life;
@@ -2638,8 +2643,7 @@ class LogicWorker extends AbstractWorker {
     for (let c = from; c !== to; c = (c + 1) | 0) {
       const base = (c & mask) * IMPACT_FLOATS;
       const targetId = impactData[base] | 0;
-      const pin = pins !== null ? pins[targetId] : -1;
-      if (pin >= 0 ? pin !== myIndex : targetId % totalWorkers !== myIndex) continue;
+      if (owners !== null && owners[targetId] !== myIndex) continue;
       // It died since it was hit, of the pellet before this one as a rule: the dead are not shot, nor the entity that
       // has the slot now (impactRing.js: the target's life above the shooter's type).
       const typeAndLife = impactData[base + 5] | 0;
@@ -2676,16 +2680,9 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Process collision callbacks (Unity-style)
-   * Determines Enter/Stay/Exit states and calls appropriate callbacks
-   * Partitions CALLBACK dispatch across workers using modulo (minEntity % workers == myIndex),
-   * but EVERY worker records EVERY pair in its collision set so isCollidingWith()
-   * works regardless of which worker ticks the querying entity.
-   * OPTIMIZED: Normalized (min,max) ordering - ONE key per collision pair (half the storage)
-   * ZERO ALLOC: Cantor pairing (exact float math, no Int32 overflow) + inline min/max, no string concat
-   */
-  /**
-   * Unity-style Enter/Stay/Exit from Box2D begin/end (Delta Stay).
+   * What physics told since the last frame: contacts (enter, stay and exit from Box2D's begins and ends), hits and broken
+   * joints. Every worker reads every event and tells the entities it owns (_tells); it keeps every pair that touches, so
+   * isCollidingWith answers for any two entities on any worker.
    */
   processCollisionCallbacks() {
     if (this.anyTypeNeedsCollisions) {
@@ -2698,8 +2695,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Drain contact-hit ring (opt-in Collider.enableHitEvents) — same worker
-   * partition + gen-validation rules as begin/end contacts.
+   * Drain contact-hit ring (opt-in Collider.enableHitEvents): told as contacts are (_tells).
    */
   _processBox2dHitCallbacks() {
     const result = drainContactHitRing(
@@ -2711,17 +2707,13 @@ class LogicWorker extends AbstractWorker {
   }
 
   _onHitRingEvent(a, b, genA, genB, px, py, nx, ny, speed) {
-    if (this._entityGen(a) !== (genA | 0) || this._entityGen(b) !== (genB | 0)) return;
-    if (!Transform.active[a] || !Transform.active[b]) return;
-    const minE = a < b ? a : b;
-    const runA = this._runsCallbacksOf(a, minE);
-    const runB = this._runsCallbacksOf(b, minE);
-    if (!runA && !runB) return;
+    const told = this._tells(a, b, genA, genB);
+    if (told <= 0) return;
     const entityType = Transform.entityType;
     const collisionFlags = this.collisionListenerByType;
     const gameObjects = this.gameObjects;
-    const aFlags = runA ? collisionFlags[entityType[a]] : 0;
-    const bFlags = runB ? collisionFlags[entityType[b]] : 0;
+    const aFlags = (told & 1) !== 0 ? collisionFlags[entityType[a]] : 0;
+    const bFlags = (told & 2) !== 0 ? collisionFlags[entityType[b]] : 0;
     // A throw is caught per call so the ring drain still advances its cursor. E-528: a type's static form (its flag
     // says so), with no instance, else the instance's method.
     if (aFlags !== 0) {
@@ -2756,8 +2748,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Drain joint-break ring — same worker partition + gen-validation rules as contacts.
-   * Dispatch only to entity types with JointBreakListener.
+   * Drain joint-break ring: told as contacts are (_tells), to entity types with JointBreakListener.
    */
   _processBox2dJointBreakCallbacks() {
     const result = drainJointBreakRing(
@@ -2770,17 +2761,13 @@ class LogicWorker extends AbstractWorker {
 
   _onJointBreakRingEvent(jointIndex, entityA, entityB, genA, genB, revision) {
     Joint._removeMade(jointIndex, revision);
-    if (this._entityGen(entityA) !== (genA | 0) || this._entityGen(entityB) !== (genB | 0)) return;
-    if (!Transform.active[entityA] || !Transform.active[entityB]) return;
-    const minE = entityA < entityB ? entityA : entityB;
-    const runA = this._runsCallbacksOf(entityA, minE);
-    const runB = this._runsCallbacksOf(entityB, minE);
-    if (!runA && !runB) return;
+    const told = this._tells(entityA, entityB, genA, genB);
+    if (told <= 0) return;
     const entityType = Transform.entityType;
     const jointBreakFlags = this.jointBreakListenerByType;
     const gameObjects = this.gameObjects;
-    const aListens = runA && jointBreakFlags[entityType[entityA]];
-    const bListens = runB && jointBreakFlags[entityType[entityB]];
+    const aListens = (told & 1) !== 0 && jointBreakFlags[entityType[entityA]];
+    const bListens = (told & 2) !== 0 && jointBreakFlags[entityType[entityB]];
     if (!aListens && !bListens) return;
     // E-528: a type's static form, with no instance, else the instance's method.
     const staticBreak = this.staticHooks.onJointBreak;
@@ -3897,19 +3884,42 @@ class LogicWorker extends AbstractWorker {
     reportWorkerError(error, phase, className, entityIndex);
   }
 
-  /**
-   * Does this worker run entity e's callbacks for a pair whose lower index is
-   * minE? A pinned entity's run on its worker (one writer, as for its tick);
-   * the others on minE % workers, which runs both sides of the pair.
-   */
-  _runsCallbacksOf(e, minE) {
-    const pins = GameObject.forceProcessOnLogicWorker;
-    const pin = pins ? pins[e] : -1;
-    return pin >= 0 ? pin === this.workerIndex : minE % this.totalLogicWorkers === this.workerIndex;
+  /** Entity e's code runs on this worker (GameObject._logicOwner). */
+  _owns(e) {
+    const owners = GameObject._logicOwner;
+    return owners === null || owners[e] === this.workerIndex;
   }
 
   _entityGen(i) {
     return this.bodyGeneration ? Atomics.load(this.bodyGeneration, i) | 0 : 0;
+  }
+
+  /** Entity e is alive, with the body that one of physics' events is about. */
+  _livesAs(e, gen) {
+    return Transform.active[e] === 1 && this._entityGen(e) === (gen | 0);
+  }
+
+  /**
+   * E-726: which of the two entities of an event of physics' (a contact, a hit, a broken joint) this worker tells: bit 0,
+   * a; bit 1, b. 0: both are other workers'. TELLS_NOBODY: it is nobody's news here.
+   * Each of the two is told on the worker that owns it, in that worker's own time, so the other may be gone by then: told
+   * first, it ended itself in its hook (a coin that is taken, a shell that bursts). The one left is told all the same, as
+   * one worker tells both. If the one gone has no such hook, somebody else ended it, and nobody is told, as with one
+   * worker: two players touch a gem, one of them takes it, and the other does not take it again.
+   */
+  _tells(a, b, genA, genB) {
+    const aLives = this._livesAs(a, genA);
+    const bLives = this._livesAs(b, genB);
+    if (this.totalLogicWorkers === 1) return aLives && bLives ? 3 : TELLS_NOBODY;
+    if (aLives && bLives) return (this._owns(a) ? 1 : 0) | (this._owns(b) ? 2 : 0);
+    if (aLives === bLives || !this._owns(aLives ? a : b) || !this._hearsPhysics(aLives ? b : a)) return TELLS_NOBODY;
+    return aLives ? 1 : 2;
+  }
+
+  /** Entity e's class has a hook that an event of physics' calls. */
+  _hearsPhysics(e) {
+    const type = Transform.entityType[e];
+    return (this.collisionListenerByType[type] & CONTACT_HOOKS) !== 0 || this.jointBreakListenerByType[type] === 1;
   }
 
   _growPairColumns() {
@@ -4091,7 +4101,7 @@ class LogicWorker extends AbstractWorker {
       : this._pairGenMin[slot] === 0 && this._pairGenMax[slot] === 0;
   }
 
-  /** isCollidingWith: own pairs were validated this frame unless it skipped the walk (E-302); foreign ones are checked here. */
+  /** isCollidingWith: own pairs were validated by this frame's walk, or are checked here (_lazyPairs), as the foreign ones. */
   _hasPair(key) {
     const pair = unpackPair(key, this._pairUnpack);
     return this._hasPairOf(pair.a, pair.b);
@@ -4102,7 +4112,7 @@ class LogicWorker extends AbstractWorker {
     if (v === NO_PAIR) return false;
     if (v >= 0) {
       if (!this._lazyPairs || this._ownPairValid(v)) return true;
-      this._removePairSlot(v);
+      if (this.totalLogicWorkers === 1) this._removePairSlot(v); // with several, its end may be on its way (the walk)
       return false;
     }
     const slot = -v - 1;
@@ -4130,18 +4140,20 @@ class LogicWorker extends AbstractWorker {
       this._removeForeignSlot(-slot - 1);
       return;
     }
-    // E-302: without the walk, a pair whose entity went inactive or whose body was replaced is still here; the walk
-    // would have dropped it silently, so does this (no exit on a despawned entity).
-    if (this._lazyPairs && !this._ownPairValid(slot)) {
-      this._removePairSlot(slot);
-      return;
+    // Physics stamps an end with the generations its two have at that moment: others than the pair's, and one of them
+    // was gone already (no exit on a despawned entity).
+    const genMin = (rawA < rawB ? genA : genB) >>> 0;
+    const genMax = (rawA < rawB ? genB : genA) >>> 0;
+    let sides = this._pairGenMin[slot] === genMin && this._pairGenMax[slot] === genMax ? this._pairSides[slot] : 0;
+    if (this.totalLogicWorkers > 1) {
+      if (sides !== 0) sides = this._tells(minE, maxE, genMin, genMax);
+    } else if (this._lazyPairs && !this._ownPairValid(slot)) {
+      // E-302: without the walk, a pair whose entity went inactive or whose body was replaced is still here; the walk
+      // would have dropped it silently, so does this.
+      sides = 0;
     }
-    const match =
-      this._pairGenMin[slot] === ((rawA < rawB ? genA : genB) >>> 0) &&
-      this._pairGenMax[slot] === ((rawA < rawB ? genB : genA) >>> 0);
-    const sides = this._pairSides[slot];
     this._removePairSlot(slot);
-    if (!match) return;
+    if (sides <= 0) return;
     const entityType = Transform.entityType;
     const collisionFlags = this.collisionListenerByType;
     const gameObjects = this.gameObjects;
@@ -4174,48 +4186,54 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  _applyContactBegin(rawA, rawB, genA, genB) {
-    // Reject stale gens relative to current bodyGeneration
-    if (this._entityGen(rawA) !== (genA | 0) || this._entityGen(rawB) !== (genB | 0)) {
-      return;
+  /** A pair whose two are other workers': kept for isCollidingWith, told to nobody here. */
+  _noteForeignPair(minE, maxE, genMin, genMax) {
+    let v = this._pairFind(minE, maxE);
+    if (v >= 0) {
+      this._removePairSlot(v); // of the last entities in these two slots, one of them this worker's
+      v = NO_PAIR;
     }
-    if (!Transform.active[rawA] || !Transform.active[rawB]) return;
+    let f = -v - 1;
+    if (v === NO_PAIR) {
+      if (this._foreignCount === this._foreignCapacity) this._growForeignColumns();
+      f = this._foreignCount++;
+      this._pairPut(minE, maxE, -(f + 1));
+      this._foreignMin[f] = minE;
+      this._foreignMax[f] = maxE;
+    }
+    this._foreignGenMin[f] = genMin;
+    this._foreignGenMax[f] = genMax;
+  }
 
+  _applyContactBegin(rawA, rawB, genA, genB) {
+    // Box2D orders the event (shapeA, shapeB); the pairs are kept as (min, max).
     const minE = rawA < rawB ? rawA : rawB;
     const maxE = rawA < rawB ? rawB : rawA;
-    const sides = (this._runsCallbacksOf(minE, minE) ? 1 : 0) | (this._runsCallbacksOf(maxE, minE) ? 2 : 0);
+    const genMin = (rawA < rawB ? genA : genB) >>> 0;
+    const genMax = (rawA < rawB ? genB : genA) >>> 0;
+    const sides = this._tells(minE, maxE, genMin, genMax);
+    if (sides < 0) return;
     if (sides === 0) {
-      const v = this._pairFind(minE, maxE);
-      let f;
-      if (v === NO_PAIR) {
-        if (this._foreignCount === this._foreignCapacity) this._growForeignColumns();
-        f = this._foreignCount++;
-        this._pairPut(minE, maxE, -(f + 1));
-        this._foreignMin[f] = minE;
-        this._foreignMax[f] = maxE;
-      } else {
-        f = -v - 1;
-      }
-      this._foreignGenMin[f] = (rawA < rawB ? genA : genB) >>> 0;
-      this._foreignGenMax[f] = (rawA < rawB ? genB : genA) >>> 0;
+      this._noteForeignPair(minE, maxE, genMin, genMax);
       return;
     }
     let slot = this._pairFind(minE, maxE);
-    const absent = slot === NO_PAIR;
-    let isNew = absent;
-    // E-302: without the walk, the slot may be a stale pair of a despawned or rebuilt body at the same index: this
-    // begin is a new contact and fires enter (the walk would have dropped the slot first).
-    if (!isNew && this._lazyPairs && !this._ownPairValid(slot)) isNew = true;
-    if (absent) {
+    if (slot < 0 && slot !== NO_PAIR) {
+      this._removeForeignSlot(-slot - 1); // of the last entities in these two slots, both of them other workers'
+      slot = NO_PAIR;
+    }
+    // Two bodies begin a contact for each two of their shapes that touch: told once. A pair kept with other generations
+    // is of bodies that are gone, and this is a new contact.
+    const isNew = slot === NO_PAIR || this._pairGenMin[slot] !== genMin || this._pairGenMax[slot] !== genMax;
+    if (slot === NO_PAIR) {
       if (this._pairCount === this._pairCapacity) this._growPairColumns();
       slot = this._pairCount++;
       this._pairPut(minE, maxE, slot);
       this._pairMin[slot] = minE;
       this._pairMax[slot] = maxE;
     }
-    // Box2D orders the event (shapeA, shapeB); the stay loop reads gens as (min, max).
-    this._pairGenMin[slot] = (rawA < rawB ? genA : genB) >>> 0;
-    this._pairGenMax[slot] = (rawA < rawB ? genB : genA) >>> 0;
+    this._pairGenMin[slot] = genMin;
+    this._pairGenMax[slot] = genMax;
     this._pairBegan[slot] = this._contactFrame;
     this._pairSides[slot] = sides;
     if (!isNew) return;
@@ -4271,7 +4289,8 @@ class LogicWorker extends AbstractWorker {
     // themselves this frame (_lazyPairs); it then runs as a sweep every FOREIGN_SWEEP_FRAMES. Set before the drain.
     const stayFlags = this.collisionStayByType;
     const lazy = stayFlags === null || (stayFlags.indexOf(STAY_METHOD) === -1 && stayFlags.indexOf(STAY_STATIC) === -1);
-    this._lazyPairs = lazy;
+    const alone = this.totalLogicWorkers === 1;
+    this._lazyPairs = lazy || !alone;
 
     const result = drainContactRing(
       this.box2dContactRingI32,
@@ -4313,7 +4332,9 @@ class LogicWorker extends AbstractWorker {
     const staticStay = this.staticHooks.onCollisionStay;
     const classByType = this._entityClassByType;
 
-    // Purge pairs whose generation changed or entities went inactive.
+    // Purge pairs whose generation changed or entities went inactive. With several workers, at the second walk that
+    // finds one so: its end may be in the ring still, told before one of the two ended itself on hearing it (_tells), and
+    // by the second walk it has been read.
     // A throwing onCollisionStay is reported and the walk resumes at the next
     // pair (s is already past it); the try sits outside the loop.
     // E-528: a side's stay flag says the method (STAY_METHOD) or the static form (STAY_STATIC, no instance).
@@ -4334,7 +4355,8 @@ class LogicWorker extends AbstractWorker {
               ? (gen[minE] >>> 0) === genMin[s] && (gen[maxE] >>> 0) === genMax[s]
               : genMin[s] === 0 && genMax[s] === 0);
           if (!valid) {
-            this._removePairSlot(s);
+            if (alone || (pairSides[s] & SEEN_GONE) !== 0) this._removePairSlot(s);
+            else pairSides[s++] |= SEEN_GONE;
             continue;
           }
           const beganNow = began[s] === frame;

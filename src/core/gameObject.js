@@ -1149,12 +1149,12 @@ export class GameObject {
     this.entityTypeHasForcedLogicWorker = entityTypeHasForcedLogicWorkerBuffer
       ? new Uint8Array(entityTypeHasForcedLogicWorkerBuffer)
       : null;
-    Messages.pins = this.forceProcessOnLogicWorker;
     this.entityTypeForcedLogicWorkerCount = entityTypeForcedLogicWorkerCountBuffer
       ? new Uint16Array(entityTypeForcedLogicWorkerCountBuffer)
       : null;
     this.typeListVersions = typeListVersionsBuffer ? new Int32Array(typeListVersionsBuffer) : null;
     this._logicOwner = logicOwnerBuffer ? new Uint8Array(logicOwnerBuffer) : null;
+    Messages.owners = this._logicOwner;
     this._logicWorkerCount = logicWorkerCount;
   }
 
