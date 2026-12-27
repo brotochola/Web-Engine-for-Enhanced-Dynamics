@@ -2051,8 +2051,8 @@ export declare class GameObject {
    */
   static isStatic: boolean;
   /**
-   * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. −1 means stride.
+   * After initializeArrays: Int16 per entity. The logic worker the entity is
+   * pinned to, which runs its logic; −1: not pinned.
    * Not the LogicWorker instance (`this.logicWorker`).
    */
   static forceProcessOnLogicWorker: Int16Array | null;

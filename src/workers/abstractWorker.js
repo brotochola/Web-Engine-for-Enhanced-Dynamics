@@ -685,6 +685,8 @@ export class AbstractWorker {
       data.buffers?.entityTypeForcedLogicWorkerCount,
       data.gridMetadata?.neighborByte | 0,
       data.buffers?.typeListVersions,
+      data.buffers?.logicOwnerData,
+      data.config?.logic?.numberOfLogicWorkers || 1,
     );
 
     // Initialize DecorationComponent arrays (separate decoration pool system)

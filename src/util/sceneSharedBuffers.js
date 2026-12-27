@@ -108,6 +108,7 @@ import {
 import { bindStaticSceneryGen, bindStaticTypes, staticBlocks, staticSceneryBytes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
 import { createListUpdateRings } from './listUpdateRing.js';
+import { fillLogicOwners } from './logicOwner.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
 import { impactRingBytes } from './impactRing.js';
@@ -291,6 +292,13 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   );
   // E-180: each entity type's active list version (GameObject.typeListVersions).
   buffers.typeListVersions = new SharedArrayBuffer(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT * 4);
+  // The logic worker that owns each entity (GameObject._logicOwner); with one worker, zeros.
+  buffers.logicOwnerData = new SharedArrayBuffer(totalEntityCount);
+  const logicWorkers = config.logic.numberOfLogicWorkers;
+  if (logicWorkers > 1) {
+    const owners = new Uint8Array(buffers.logicOwnerData);
+    for (const { startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, startIndex, count, logicWorkers);
+  }
 
   GameObject.initializeArrays(
     totalEntityCount,
@@ -301,6 +309,8 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.entityTypeForcedLogicWorkerCount,
     scene.spatialPublish ? scene.spatialPublish.neighborByte : 0,
     buffers.typeListVersions,
+    buffers.logicOwnerData,
+    logicWorkers,
   );
 
   for (const [componentName, pool] of Object.entries(componentPools)) {

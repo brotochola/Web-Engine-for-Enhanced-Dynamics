@@ -1,12 +1,56 @@
 /**
- * Which logic worker must run an entity’s tick / callbacks / onSpawned.
+ * Which logic worker owns an entity. One, from its spawn to its despawn: a byte an entity (GameObject._logicOwner), so
+ * any thread can tell.
  *
- * `forceProcessOnLogicWorker` is a worker index (0 = logic0), not a boolean.
- * Worker 0 is a real worker, so “do not force” cannot be 0.
+ * A pinned entity's is the worker it is pinned to (its class's or its spawn's forceProcessOnLogicWorker, a worker index:
+ * 0 is logic0, a real worker, so "not pinned" cannot be 0). The others' comes from their index: each type's pool goes
+ * to the workers by blocks of ids, in turns.
  */
 
-/** Do not force this entity onto one worker: use stride `activeListSlot % logicWorkerCount`. */
+/** Not pinned: the entity's block of ids says its worker (blockLogicWorker). */
 export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE = -1;
+
+/** The largest block: 64 ids. They fill the cache lines of every column, a byte one too. */
+const OWNER_BLOCK_SHIFT_MAX = 6;
+
+/**
+ * The blocks of ids a type's pool goes to the logic workers by, as a power of two: up to 64 ids, so two workers that write
+ * their own entities' columns do not write the same cache line, and at least eight blocks a worker, so a pool that is small
+ * or nearly empty (it hands out its ids one after another, from the last down) is shared out too. Thirty tanks go id by id.
+ * @param {number} poolSize
+ * @param {number} logicWorkerCount
+ * @returns {number} 0 to 6
+ */
+export function ownerBlockShift(poolSize, logicWorkerCount) {
+  const ids = Math.floor(poolSize / (logicWorkerCount * 8));
+  return ids < 2 ? 0 : Math.min(31 - Math.clz32(ids), OWNER_BLOCK_SHIFT_MAX);
+}
+
+/**
+ * The logic worker of an entity that is not pinned. A block starts at a multiple of its size, whatever id the pool starts
+ * at: the columns' cache lines do. The pool's first block may be a short one, and is worker 0's.
+ * @param {number} entityIndex
+ * @param {number} startIndex its type's first id
+ * @param {number} shift its type's ownerBlockShift
+ * @param {number} logicWorkerCount
+ * @returns {number}
+ */
+export function blockLogicWorker(entityIndex, startIndex, shift, logicWorkerCount) {
+  return ((entityIndex >> shift) - (startIndex >> shift)) % logicWorkerCount;
+}
+
+/**
+ * Every entity of a type's pool given to its block's worker: no pool has a pinned entity before the first spawn.
+ * @param {Uint8Array} owners a worker index an entity
+ * @param {number} startIndex
+ * @param {number} poolSize
+ * @param {number} logicWorkerCount
+ */
+export function fillLogicOwners(owners, startIndex, poolSize, logicWorkerCount) {
+  const shift = ownerBlockShift(poolSize, logicWorkerCount);
+  const end = startIndex + poolSize;
+  for (let i = startIndex; i < end; i++) owners[i] = blockLogicWorker(i, startIndex, shift, logicWorkerCount);
+}
 
 /**
  * Clamp a spawn request. One worker or a negative request → not forced.

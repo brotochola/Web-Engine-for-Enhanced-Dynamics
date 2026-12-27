@@ -117,6 +117,8 @@ import {
 } from '../box2d/box2dBodySync.js';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
+  blockLogicWorker,
+  ownerBlockShift,
   resolveForceProcessOnLogicWorker,
 } from '../util/logicOwner.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
@@ -900,11 +902,21 @@ export class GameObject {
   }
 
   /**
-   * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1) means do not force:
-   * use stride activeListSlot % logicWorkerCount. Not the LogicWorker instance.
+   * After initializeArrays: Int16 per entity. The logic worker the entity is pinned
+   * to, which runs its logic; FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1): not pinned.
+   * Not the LogicWorker instance.
    */
   static forceProcessOnLogicWorker = null;
+
+  /**
+   * The logic worker that owns each entity (logicOwner.js), a byte an entity, for every slot, live or free: its pin, else
+   * its block of ids'. It never changes while the entity lives. Null where no scene's memory is bound: one worker has all.
+   * @type {Uint8Array|null}
+   */
+  static _logicOwner = null;
+
+  /** The scene's logic workers (config.logic.numberOfLogicWorkers), on every thread. */
+  static _logicWorkerCount = 1;
 
   /** 1 while any live instance of that entityType has a forced worker. */
   static entityTypeHasForcedLogicWorker = null;
@@ -1103,6 +1115,8 @@ export class GameObject {
    * @param {SharedArrayBuffer} [entityTypeForcedLogicWorkerCountBuffer] - Uint16 per entityType
    * @param {number} [neighborByte] - the neighbour rows' offset in neighborBuffer
    * @param {SharedArrayBuffer} [typeListVersionsBuffer] - Int32 per entityType: its active list's version (E-180)
+   * @param {SharedArrayBuffer} [logicOwnerBuffer] - Uint8 per entity: the logic worker that owns it
+   * @param {number} [logicWorkerCount] - the scene's logic workers
    */
   static initializeArrays(
     count,
@@ -1112,7 +1126,9 @@ export class GameObject {
     entityTypeHasForcedLogicWorkerBuffer = null,
     entityTypeForcedLogicWorkerCountBuffer = null,
     neighborByte = 0,
-    typeListVersionsBuffer = null
+    typeListVersionsBuffer = null,
+    logicOwnerBuffer = null,
+    logicWorkerCount = 1
   ) {
     this.globalEntityCount = count;
 
@@ -1139,9 +1155,20 @@ export class GameObject {
       ? new Uint16Array(entityTypeForcedLogicWorkerCountBuffer)
       : null;
     this.typeListVersions = typeListVersionsBuffer ? new Int32Array(typeListVersionsBuffer) : null;
+    this._logicOwner = logicOwnerBuffer ? new Uint8Array(logicOwnerBuffer) : null;
+    this._logicWorkerCount = logicWorkerCount;
+  }
+
+  /** The logic worker of entity `entityIndex` while nobody pins it: its block of ids'. */
+  static _unpinnedLogicWorker(entityIndex, entityType) {
+    const { startIndex, poolSize } = GameObject.classByType[entityType];
+    const workers = GameObject._logicWorkerCount;
+    return blockLogicWorker(entityIndex, startIndex, ownerBlockShift(poolSize, workers), workers);
   }
 
   /**
+   * The entity's pin, and its owner with it: a spawn writes them before it activates the entity, a despawn gives them
+   * back once it is not active.
    * @param {number} entityIndex
    * @param {number} entityType
    * @param {number} workerIndex FORCE_PROCESS_ON_LOGIC_WORKER_NONE or 0..logicWorkerCount-1
@@ -1152,6 +1179,9 @@ export class GameObject {
     const prev = this.forceProcessOnLogicWorker[entityIndex] | 0;
     if (prev === next) return;
     this.forceProcessOnLogicWorker[entityIndex] = next;
+    if (this._logicOwner !== null) {
+      this._logicOwner[entityIndex] = next >= 0 ? next : this._unpinnedLogicWorker(entityIndex, entityType);
+    }
 
     const counts = this.entityTypeForcedLogicWorkerCount;
     const flags = this.entityTypeHasForcedLogicWorker;
