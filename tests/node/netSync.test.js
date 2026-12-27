@@ -30,6 +30,9 @@ class Crowd extends GameObject {
   static networkSync = true;
   static tickAll() {}
 }
+class Flock extends Crowd {
+  static clientTickAll() {}
+}
 class Tree extends GameObject {
   tick() {
     return 'tree';
@@ -110,11 +113,14 @@ test('on a client the synced classes run clientTick or nothing, until the scene 
   assert.equal(GameObject.typeNeedsLogicTick(Soldier), true);
   assert.equal(GameObject.typeHasTickAll(Crowd), false);
   assert.equal(GameObject.typeNeedsLogicTick(Crowd), false);
-  bindNetworkTicks([Soldier, Captain, Crowd, Tree], true); // the next scene, with none between
+  bindNetworkTicks([Soldier, Captain, Crowd, Flock, Tree], true); // the next scene, with none between
+  assert.equal(Flock.tickAll, Flock.clientTickAll);
+  assert.equal(GameObject.typeHasTickAll(Flock), true);
   assert.deepEqual(ticks(), ['client', 'client', 'tree']);
   resetEngineModules([], [], null);
   assert.deepEqual(ticks(), ['host', 'captain', 'tree']);
   assert.equal(GameObject.typeHasTickAll(Crowd), true);
+  assert.equal(Flock.tickAll, Crowd.tickAll);
   assert.ok(!Object.hasOwn(Crowd.prototype, 'tick'));
 });
 

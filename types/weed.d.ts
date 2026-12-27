@@ -2180,6 +2180,8 @@ export declare class GameObject {
    * this way, by {@link FSM.tickAll}; a tickAll of its own can call that too.
    */
   static tickAll?(list: ArrayLike<number>, count: number, dtRatio: number): void;
+  /** On a network client, in place of tickAll and of tick() for a class with networkSync, as clientTick() is for each one. */
+  static clientTickAll?(list: ArrayLike<number>, count: number, dtRatio: number): void;
   static typeHasTickAll(EntityClass?: typeof GameObject): boolean;
   /**
    * True when the logic workers run this type's FSMs through {@link FSM.tickAll}:

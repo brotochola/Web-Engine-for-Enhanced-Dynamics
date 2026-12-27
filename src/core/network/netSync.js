@@ -202,27 +202,40 @@ export function networkPredictField(EntityClass) {
 const NONE = () => false;
 export const driven = { here: NONE };
 
-/**
- * On a client, the tick of a class with networkPredict: the entities that this page's player drives run the host's, with its
- * controls and at once (netPredict.js); the others, their clientTick() if there is one.
- */
-function predictedTick(EntityClass, plain, theirs) {
-  const { tick } = EntityClass.prototype;
-  const { tickAll } = EntityClass;
-  const one = new Int32Array(1);
-  return function predicted(dtRatio, ...rest) {
-    if (!driven.here(this.index)) {
-      if (theirs !== plain) theirs.call(this, dtRatio, ...rest);
-    } else if (typeof tickAll === 'function') {
-      one[0] = this.index;
-      tickAll.call(EntityClass, one, 1, dtRatio);
-    } else tick.call(this, dtRatio, ...rest);
+/** A class's `one` (tick or clientTick), or its `all` (tickAll or clientTickAll) for one entity where it has no `one`. */
+function tickOf(EntityClass, one, all, plain) {
+  if (one !== plain || typeof all !== 'function') return one;
+  const list = new Int32Array(1);
+  return function tickOne(dtRatio) {
+    list[0] = this.index;
+    all.call(EntityClass, list, 1, dtRatio);
   };
 }
 
 /**
- * On a client, the synced classes of `classes` run their clientTick() in place of tick(), or nothing: the host thinks for
- * them. A scene change gives the classes their ticks back, on the page and in every worker kept for the next scene.
+ * What a class ticks on a client: its clientTickAll or its clientTick, or nothing. With networkPredict the entities that this
+ * page's player drives run the host's, with its controls and at once (netPredict.js), one by one, and the others that.
+ * @returns {{ tick: Function, tickAll: Function | undefined }}
+ */
+function clientTicks(EntityClass, plain) {
+  const { tick, clientTick = plain } = EntityClass.prototype;
+  const { tickAll, clientTickAll } = EntityClass;
+  if (networkPredictField(EntityClass) === null) {
+    return { tick: clientTick, tickAll: clientTick === plain ? clientTickAll : undefined };
+  }
+  const own = tickOf(EntityClass, tick, tickAll, plain);
+  const theirs = tickOf(EntityClass, clientTick, clientTickAll, plain);
+  return {
+    tick(dtRatio, deltaTime, accumulatedTime, frameNumber) {
+      (driven.here(this.index) ? own : theirs).call(this, dtRatio, deltaTime, accumulatedTime, frameNumber);
+    },
+    tickAll: undefined,
+  };
+}
+
+/**
+ * On a client, the synced classes of `classes` run their clientTick() or clientTickAll() in place of tick() and tickAll(), or
+ * nothing: the host thinks for them. A scene change gives the classes their ticks back, on the page and in every worker kept for the next scene.
  * @param {Function[]} classes
  * @param {boolean} client
  */
@@ -232,10 +245,7 @@ export function bindNetworkTicks(classes, client) {
   const plain = GameObject.prototype.tick;
   const synced = classes.filter((C) => C && isNetworkSynced(C));
   // Every class's own first: a subclass must not read its parent's as already bound.
-  const ticks = synced.map((C) => {
-    const theirs = typeof C.prototype.clientTick === 'function' ? C.prototype.clientTick : plain;
-    return networkPredictField(C) === null ? theirs : predictedTick(C, plain, theirs);
-  });
+  const ticks = synced.map((C) => clientTicks(C, plain));
   synced.forEach((C, i) => {
     hostTicks.set(C, {
       tick: Object.getOwnPropertyDescriptor(C.prototype, 'tick'),
@@ -244,8 +254,8 @@ export function bindNetworkTicks(classes, client) {
     });
     // Those this page drives tick on logic0, which moves them where the host says besides.
     if (networkPredictField(C) !== null) Object.defineProperty(C, 'forceProcessOnLogicWorker', { value: 0, configurable: true, writable: true });
-    Object.defineProperty(C.prototype, 'tick', { value: ticks[i], configurable: true, writable: true });
-    Object.defineProperty(C, 'tickAll', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(C.prototype, 'tick', { value: ticks[i].tick, configurable: true, writable: true });
+    Object.defineProperty(C, 'tickAll', { value: ticks[i].tickAll, configurable: true, writable: true });
     GameObject.networkPuppets.add(C);
   });
 }
