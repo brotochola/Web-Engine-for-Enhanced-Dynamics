@@ -28,6 +28,8 @@ export class Grip extends Component {
 export class Hand extends GameObject {
   static components = [SpriteRenderer, Grip];
   static networkSync = true;
+  // Its own player sees it under the mouse at once; what it pulls comes from the host, a moment later.
+  static networkPredict = { Grip: 'player' };
 
   onSpawned({ player }) {
     this.grip.player = player;
