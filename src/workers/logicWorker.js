@@ -3884,6 +3884,23 @@ class LogicWorker extends AbstractWorker {
       this._ownSweepIn = FOREIGN_SWEEP_FRAMES;
     }
 
+    if (alone) this._tellStays(frame, stayFlags);
+    else this._tellStaysAmongSeveral(frame, stayFlags);
+  }
+
+  /**
+   * The pairs that go on, each told to its two entities, the lower index first; a pair whose entities ended or whose
+   * bodies are other ones by now is dropped. With one logic worker, whose every pair is.
+   * A throwing onCollisionStay is reported and the walk resumes at the next pair (s is already past it); the try sits
+   * outside the loop.
+   * E-528: a type's stay flag says the method (STAY_METHOD) or the static form (STAY_STATIC, no instance).
+   * E-131: the generations are plain reads. Physics bumps them; a bump this walk misses is caught on the next frame's, as
+   * one that lands just after an Atomics.load would be. Atomics.load here cost the contact flow kernel 22 to 24 % of its
+   * time.
+   * @param {number} frame _contactFrame: the pairs that began this frame heard onCollisionEnter
+   * @param {Uint8Array} stayFlags a flag a type
+   */
+  _tellStays(frame, stayFlags) {
     const gameObjects = this.gameObjects;
     const entityType = Transform.entityType;
     const active = Transform.active;
@@ -3893,19 +3910,8 @@ class LogicWorker extends AbstractWorker {
     const genMin = this._pairGenMin;
     const genMax = this._pairGenMax;
     const began = this._pairBegan;
-    const pairSides = this._pairSides;
     const staticStay = this.staticHooks.onCollisionStay;
     const classByType = this._entityClassByType;
-
-    // Purge pairs whose generation changed or entities went inactive. With several workers, at the second walk that
-    // finds one so: its end may be in the ring still, told before one of the two ended itself on hearing it (_tells), and
-    // by the second walk it has been read.
-    // A throwing onCollisionStay is reported and the walk resumes at the next
-    // pair (s is already past it); the try sits outside the loop.
-    // E-528: a side's stay flag says the method (STAY_METHOD) or the static form (STAY_STATIC, no instance).
-    // E-131: the generations are plain reads. Physics bumps them; a bump this walk misses is caught on the
-    // next frame's, as one that lands just after an Atomics.load would be. Atomics.load here cost the contact
-    // flow kernel 22 to 24 % of its time.
     let s = 0;
     let calling = -1;
     for (;;) {
@@ -3920,15 +3926,71 @@ class LogicWorker extends AbstractWorker {
               ? (gen[minE] >>> 0) === genMin[s] && (gen[maxE] >>> 0) === genMax[s]
               : genMin[s] === 0 && genMax[s] === 0);
           if (!valid) {
-            if (alone || (pairSides[s] & SEEN_GONE) !== 0) this._removePairSlot(s);
+            this._removePairSlot(s);
+            continue;
+          }
+          const beganNow = began[s] === frame;
+          s++;
+          if (beganNow) continue;
+          const minType = entityType[minE];
+          const maxType = entityType[maxE];
+          const minStay = stayFlags[minType];
+          const maxStay = stayFlags[maxType];
+          calling = minE;
+          if (minStay === STAY_METHOD) (gameObjects[minE] ?? this._makeInstance(minE))?.onCollisionStay(maxE);
+          else if (minStay === STAY_STATIC) staticStay[minType].call(classByType[minType], minE, maxE);
+          calling = maxE;
+          if (maxStay === STAY_METHOD) (gameObjects[maxE] ?? this._makeInstance(maxE))?.onCollisionStay(minE);
+          else if (maxStay === STAY_STATIC) staticStay[maxType].call(classByType[maxType], maxE, minE);
+        }
+        break;
+      } catch (error) {
+        this._entityThrew(error, calling, 'onCollisionStay');
+      }
+    }
+  }
+
+  /**
+   * _tellStays with several logic workers: a pair is walked by the owner of each of its two entities, which tells its own
+   * (E-726: _pairSides). A pair found dead is dropped at the second walk that finds it so: its end may be in the ring
+   * still, told before one of the two ended itself on hearing it (_tells), and by the second walk it has been read.
+   */
+  _tellStaysAmongSeveral(frame, stayFlags) {
+    const gameObjects = this.gameObjects;
+    const entityType = Transform.entityType;
+    const active = Transform.active;
+    const gen = this.bodyGeneration;
+    const pairMin = this._pairMin;
+    const pairMax = this._pairMax;
+    const genMin = this._pairGenMin;
+    const genMax = this._pairGenMax;
+    const began = this._pairBegan;
+    const pairSides = this._pairSides;
+    const staticStay = this.staticHooks.onCollisionStay;
+    const classByType = this._entityClassByType;
+    let s = 0;
+    let calling = -1;
+    for (;;) {
+      try {
+        while (s < this._pairCount) {
+          const minE = pairMin[s];
+          const maxE = pairMax[s];
+          const valid =
+            active[minE] &&
+            active[maxE] &&
+            (gen
+              ? (gen[minE] >>> 0) === genMin[s] && (gen[maxE] >>> 0) === genMax[s]
+              : genMin[s] === 0 && genMax[s] === 0);
+          if (!valid) {
+            if ((pairSides[s] & SEEN_GONE) !== 0) this._removePairSlot(s);
             else pairSides[s++] |= SEEN_GONE;
             continue;
           }
           const beganNow = began[s] === frame;
           s++;
           if (beganNow) continue;
-          // The one told first, picked with no branch: the lower index, or with several workers the only one of the two
-          // that is this worker's, which is the lower or the higher as it falls (a branch would guess wrong one in three).
+          // The one told first, picked with no branch: the lower index, or the only one of the two that is this worker's,
+          // which is the lower or the higher as it falls (a branch would guess wrong one time in three).
           const sides = pairSides[s - 1];
           const first = maxE ^ ((minE ^ maxE) & -(sides & 1));
           const other = minE ^ maxE ^ first;
