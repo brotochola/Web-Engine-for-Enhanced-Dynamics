@@ -57,8 +57,8 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   is on its way in goes for the gate first.
 - **The river** (`river.js`): between the two bases, with a bridge and two fords, where people wade more slowly. Nobody crosses
   it anywhere else; in a battle it is low, and everybody wades it.
-- **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. The scouts' cells say who
-  sees what, so it costs next to nothing. The radar sees a third of the land, and a launcher needs somebody to see its target.
+- **Fog of war** (`fog.js`): what nobody of ours sees now is dark, and what nobody ever saw is black. It is counted on cells of
+  80 px (`watch.js`), so it costs next to nothing. The radar sees a third of the land, and a launcher needs somebody to see its target.
 - **Night:** a day lasts twelve minutes. By night the bases light their lamps and the tanks their headlights.
 - **The sky:** napalm, an air strike and the Big One, once the radar or the lab stands.
 - **The rival** plays by the same rules with the same money (`rival.js`). Its waves come by the bridge and by the fords, and now
@@ -90,23 +90,38 @@ worker brings its own up to date at its next frame. A new knob is a line there: 
 how far its slider goes. In a battle of 20 000 the two logic workers take 5.56 ms a frame together, and took 5.51 with the numbers as
 constants (six pairs, 2 cores, 27 December 2026): the same.
 
-## Who is near: the neighbours do it
+## Who is near: the engine says it
 
-Thousands that each look for the nearest enemy in reach (180 px, some 600 people round each in a crowd) are the dearest thing
-here, so four ways were measured with [nearestEnemyStressScene](../../tests/bench/stressScenes/nearestEnemyStressScene.js):
-20 000 soldiers in two blocks face to face, no pixels drawn, 2 cores, 26 December 2026. Ms a frame, over the scene with nobody
-looking (spatial 2.5 to 3.3, each logic worker 0.4):
+Thousands that each look for the nearest enemy in reach are the dearest thing here, and the engine does it. A soldier says whom
+it looks for, and its `Collider.visualRange`, a little more than its weapon's reach, how far (`soldier.js`):
 
-| | Spatial worker | Each logic worker | Found, of those with one in reach |
+```js
+static get neighborAggregates() {
+  return {
+    list: false,
+    separation: { radius: 15, floor: 3, falloff: 'linear', ofType: BlueSoldier },
+    nearest: { ofType: RedSoldier, count: 8 },
+  };
+}
+```
+
+`aim.js` reads the 8 from `NeighborAggregates.nearestIndex` and takes one of the nearest, not always the first, so that a rank
+spreads its fire. The tanks and the towers, which are few, ask `Grid.overlapCircle`. Nothing here reads a soldier's list of
+neighbours, and `list: false` says so: the engine gathers no more of them than push it, and looks for the enemies apart.
+
+Before it did, the game had a way of its own: invisible scouts, one on each 80 px, with lists of 900, whose nearest the soldiers
+round them shared. On the owner's laptop (Ryzen 7 4800H), battles in which nobody dies, 27 December 2026, two rounds, ms a frame
+of each worker, 60 frames a second in all:
+
+| | Spatial (2) | Logic (3) | With an enemy in reach, told there is none |
 |---|---|---|---|
-| Each soldier's own neighbour list as long as its reach (1 024 neighbours, every 8 frames) | +30.6 | +0.1 | 96 % |
-| `Grid.overlapCircle`, three times a second each | 0 | +4.7 | 100 % |
-| The grid's cells read ring by ring, three times a second each | 0 | +2.5 | 100 % |
-| **Scouts: `neighborAggregates.nearest` of one entity every 80 px** | **+0.9** | **+0.1** | **99.5 %** |
+| 20 000 soldiers, scouts | 5.5, 5.8 | 5.2, 5.4 | 12 % |
+| **20 000, each its own nearest** | **4.4, 4.3** | **5.1, 5.0** | **0 %** |
+| 100 000, scouts | 16.5, 16.4 | 17.5, 20.7 | 0.2 % |
+| **100 000, each its own nearest** | **16.8, 17.2** | **18.2, 18.9** | **0 %** |
 
-So the engine's spatial worker and its neighbours do it, but few have a long list: a scout on each 80 px (`scouts.js`). A
-soldier takes the nearest to itself of the 16 enemies the scout of its cell names. The director sends the scouts only where
-soldiers of both sides are within reach of one another, so the ranks behind a front cost nobody anything.
+Without `list: false` the 100 000 take 28.5: the ranks behind the front, who see nobody, each gather a list as far as they see.
+[nearestEnemyStressScene](../../tests/bench/stressScenes/nearestEnemyStressScene.js) has the other ways that were tried.
 
 ## How many, and how large
 
@@ -140,7 +155,8 @@ picture (one run of each):
 | 60 000 | 58 → 60 | 13.0 → 6.7 | 21 → 39 | 47.7 → 23.4 |
 | 100 000 | 56 → 60 | 14.3 → 7.7 | 20 → 39 | 50.3 → 23.3 |
 
-With 100 000, each of the 2 spatial workers takes 14.2 ms near and 16.6 far, and each of the 3 logic workers 9.7 and 12.9.
+With 100 000, each of the 2 spatial workers took 14.2 ms near and 16.6 far, still with the scouts, and each of the 3
+logic workers 9.7 and 12.9.
 
 From near the crowd is no trouble; from far the renderer was what ended first, with each soldier in its generator's pieces
 (head, chest, legs, gun: six to a dozen quads). Then `tools/flatten_lpc.py` made each frame one picture, and only the loose
@@ -187,7 +203,8 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `map.js` | the land, both halves alike; what is harvested, and how it grows back |
 | `war.js`, `unit.js` | the war's numbers in shared memory; what a soldier, a tank and a building have in common |
 | `soldier.js`, `vehicle.js`, `base.js` | the three of them at work |
-| `scouts.js`, `aim.js` | who is near, and whom to fight |
+| `aim.js` | whom to fight |
+| `watch.js` | who is where, on a coarse map: for the fog, and for whoever has a tank or a building near |
 | `arms.js` | the weapons, the blasts and the fires |
 | `nav.js` | the way there |
 | `commander.js`, `rival.js`, `levels.js` | a side's head, the machine's, and how hard it is |
@@ -198,7 +215,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `river.js`, `fog.js` | the water and its crossings; who sees what |
 | `missions.js` | the campaign, as data, and what runs a mission |
 | `index.html`, `play.js` | the game's own page |
-| `director.js` | what grows back, the scouts' posts, and what falls from the sky |
+| `director.js` | what grows back, who is where, and what falls from the sky |
 | `bench.js` | how many this machine bears |
 
 `demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the

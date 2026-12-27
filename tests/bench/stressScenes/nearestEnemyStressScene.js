@@ -1,8 +1,8 @@
-// nearestEnemyStressScene.js: two crowds that look for the nearest enemy in reach, and four ways to find it, so a war
-// game can choose by its numbers (demos/warScene/README.md has them).
+// nearestEnemyStressScene.js: two crowds that look for the nearest enemy in reach, and five ways to find it.
 //
 //   ?aim=neighbours  each soldier's visualRange is its reach, and the spatial workers name the nearest enemy
-//                    (static neighborAggregates.nearest, ofType) from its neighbour list
+//                    (static neighborAggregates.nearest, ofType). Its list is cut at &neighbors=: some 600 are in reach
+//   ?aim=nolist      the same with `list: false`: its list is only who it touches, and the engine looks for the enemy apart
 //   ?aim=query       each soldier's list is only who it touches; its tick asks Grid.overlapCircle for the enemies in reach
 //   ?aim=rings       the same, but it reads the grid's cells itself, ring by ring, and stops at the first that has one
 //   ?aim=scouts      few scouts look (visualRange = reach, nearest of the enemy), one per SCOUT_CELL px, and the
@@ -21,6 +21,8 @@ const number = (name, fallback) => {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 const AIM = query.get('aim') ?? 'query';
+/** Each soldier's own neighborAggregates.nearest says it. */
+const BY_NEAREST = AIM === 'neighbours' || AIM === 'nolist';
 const UNITS = Math.floor(number('units', 20000) / 2) * 2;
 const REACH = number('reach', 180);
 const EVERY = Math.floor(number('every', 20));
@@ -68,7 +70,7 @@ class Soldier extends GameObject {
     SoldierState.homeY[i] = this.y;
     SpriteRenderer.setTint(i, side === 0 ? 0x3060ff : 0xff3030);
     Collider.setRadius(i, 4.8);
-    Collider.visualRange[i] = AIM === 'neighbours' ? REACH : TOUCH;
+    Collider.visualRange[i] = BY_NEAREST ? REACH : TOUCH;
     Collider.setCollisionLayer(i, LAYERS[side]);
   }
 
@@ -85,7 +87,7 @@ class Soldier extends GameObject {
       if (wait[i]-- !== 0) continue;
       wait[i] = EVERY - 1;
       let best = -1;
-      if (AIM === 'neighbours') {
+      if (BY_NEAREST) {
         if (nearestCount[i] > 0) best = NeighborAggregates.nearestIndex[NeighborAggregates.nearestOffset(i)];
       } else if (AIM === 'query') best = byQuery(i, 1 - side[i]);
       else if (AIM === 'rings') best = byRings(i, 1 - side[i]);
@@ -108,7 +110,8 @@ class Red extends Soldier {
 /** Kept apart from its own side alone: a scout that stands among them pushes nobody. */
 function aggregates(own, enemy) {
   const separation = { radius: TOUCH, floor: 3, falloff: 'linear', ofType: own };
-  return AIM === 'neighbours' ? { separation, nearest: { ofType: enemy, count: 1 } } : { separation };
+  if (BY_NEAREST) return { list: AIM === 'neighbours', separation, nearest: { ofType: enemy, count: 1 } };
+  return { separation };
 }
 
 function byQuery(i, enemy) {

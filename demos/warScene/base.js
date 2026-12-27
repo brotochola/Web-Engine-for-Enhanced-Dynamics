@@ -10,7 +10,7 @@ import { SHOT, cannonFire, explode, fireStraight, lightning, setFire, shoot, tak
 import { BUILDINGS } from './buildings.js';
 import { heedKnobs } from './knobs.js';
 import { BLUE, SIDE_NAMES, baseLayer } from './params.js';
-import { mark } from './scouts.js';
+import { mark } from './watch.js';
 import { ORDER, Unit, enlist, gapTo, isEnemy } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, GOODS, OIL } from './units.js';
 import { Turret } from './vehicle.js';
@@ -234,7 +234,7 @@ function defend(i, b, ms) {
     BaseState.lookMs[i] = LOOKS_MS;
     mark(side, x, y);
     const now = Unit.target[i];
-    if (!isEnemy(now, side) || gapTo(now, x, y) > weapon.range || rng() < 0.2) Unit.target[i] = pick(x, y, side, weapon, weapon.range);
+    if (!isEnemy(now, side) || gapTo(now, x, y) > weapon.range || rng() < 0.2) Unit.target[i] = pick(i, weapon, weapon.range);
   }
   const turret = BaseState.turret[i];
   if (BaseState.recoilMs[i] > 0 && (BaseState.recoilMs[i] -= ms) <= 0 && turret >= 0) SpriteRenderer.setAnimation(turret, 'aim');
