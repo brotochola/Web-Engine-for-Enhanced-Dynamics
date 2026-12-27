@@ -83,24 +83,25 @@ export function runScene(root, scene, o, out) {
     if (m[`${kind}_FRAMES`] > 0) frames[kind] = m[`${kind}_FRAMES`];
   }
   const got = { ms, frames, entities: m.VISIBLE_ENTITIES ?? null, queue: m.RENDER_QUEUE_SIZE ?? null, particles: m.VISIBLE_PARTICLES ?? null };
-  if (o.profile) got.profile = profileOf(path.join(path.dirname(out), 'engine_trace.json'), o.warmupMs);
+  if (o.profile) got.profile = profileOf(path.join(path.dirname(out), 'engine_trace.json'), o.warmupMs, root);
   return got;
 }
 
 /**
  * --profile: the run's CPU trace summed up per thread after the warm-up (summarizeChromeCpuTrace.mjs): each thread's busy
- * ms a second and its 20 hottest functions by self ms. The trace itself is deleted: it weighs tens of MB.
+ * ms a second and its 20 hottest functions by self ms. `root`: the tree that ran. The trace itself is deleted: it weighs tens of MB.
  */
-export function profileOf(trace, warmupMs) {
+export function profileOf(trace, warmupMs, root) {
   if (!fs.existsSync(trace)) return { error: 'no trace' };
   const dir = path.join(path.dirname(trace), 'profile');
-  const r = spawnSync(process.execPath, [path.join(repoRoot, 'tests/bench/summarizeChromeCpuTrace.mjs'), trace, '--warmup-ms', String(warmupMs), '--out', dir],
+  const r = spawnSync(process.execPath, [path.join(repoRoot, 'tests/bench/summarizeChromeCpuTrace.mjs'), trace, '--warmup-ms', String(warmupMs), '--out', dir, '--root', root],
     { cwd: repoRoot, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 << 20 });
   fs.rmSync(trace, { force: true });
   const file = path.join(dir, 'cpu-summary.json');
   if (r.status !== 0 || !fs.existsSync(file)) return { error: `summary exit ${r.status}` };
   const summary = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.rmSync(dir, { recursive: true, force: true });
+  if (summary.otherFiles.length > 0) return { error: `not the code that ran: ${summary.otherFiles.join(', ')}` };
   return summary.threads.map((t) => ({
     kind: t.kind, busyMsPerS: +t.busyMsPerS.toFixed(1), gcMs: t.gcMs, windowMs: Math.round(t.windowMs),
     self: t.self.slice(0, 20).map((f) => ({ key: f.key, ms: +f.ms.toFixed(1) })),

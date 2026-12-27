@@ -1,14 +1,14 @@
 // Who does the known work: one entity on the logic worker, and a worker of the game's own that mostly waits.
 import { troubleOnAWorker } from './knownTrouble.js';
 import {
-  boxesDoubles, callsBoth, makesObjects, readsAnyShape, spinsAtBoot, spinsOnTwoLines, spinsTwoMs, warms,
+  boxesDoubles, callsBoth, makesObjects, readsAnyShape, spinsAtBoot, spinsOnTwoLines, spinsTwoMs, wakes, warms,
 } from './knownWork.js';
 
 const { CustomWorker, GameObject, SharedResource } = WEED;
 
 /**
- * ticks[0]: the logic ticks so far. deopts[0]: the halves given to a copy of addsIntegers.js. tickMs[0]: the last tick's ms.
- * waitedMs[0]: all that TruthWaiter waited, in waits[0] waits.
+ * ticks[0]: the logic ticks so far. deopts[0]: the halves given to a copy of addsIntegers.js. tickedMs[0]: all that the ticks
+ * took once the boot's own work was over, in ticked[0] ticks. waitedMs[0]: all that TruthWaiter waited, in waits[0] waits.
  */
 export class TruthCounts extends SharedResource {}
 
@@ -22,9 +22,19 @@ async function importCopies(file, count) {
   return modules.map((m) => m.add);
 }
 
-/** ?leak=1: memory that nobody lets go, which soak.mjs must find: 1 024 bytes a tick, and 16 KB shared every 60th. */
+/**
+ * ?leak=1: memory that nobody lets go, which soak.mjs must find: 60 buffers of 1 024 bytes a second and 4 shared ones of 4 096,
+ * by the clock (a machine that draws half the frames leaks as much a minute).
+ */
 const LEAKS = WEED.params?.get('leak') === '1';
 const leaked = [];
+let leakedBuffers = 0;
+let leakedShared = 0;
+
+function leakUntil(seconds) {
+  for (; leakedBuffers < seconds * 60; leakedBuffers++) leaked.push(new Uint8Array(1024));
+  for (; leakedShared < seconds * 4; leakedShared++) leaked.push(new SharedArrayBuffer(4096));
+}
 
 let copies = null;
 let asked = false;
@@ -42,15 +52,18 @@ export class TruthEntity extends GameObject {
       firstTickAt = now;
       importCopies('addsIntegers.js', COPIES).then((adds) => { copies = adds; });
     }
-    sink += spinsTwoMs() + spinsOnTwoLines() + callsBoth() + readsAnyShape();
+    sink += wakes() + spinsTwoMs() + spinsOnTwoLines() + callsBoth() + readsAnyShape();
     makesObjects();
     boxesDoubles(ticks);
     if (now - firstTickAt < BOOT_MS) sink += spinsAtBoot();
     if (copies !== null) giveAHalf();
-    if (LEAKS) leaked.push(ticks % 60 === 59 ? new SharedArrayBuffer(16384) : null, new Uint8Array(1024));
+    if (LEAKS) leakUntil((now - firstTickAt) / 1000);
     ticks++;
     TruthCounts.ticks[0] = ticks;
-    TruthCounts.tickMs[0] = performance.now() - now;
+    if (now - firstTickAt >= BOOT_MS) {
+      TruthCounts.tickedMs[0] += performance.now() - now;
+      TruthCounts.ticked[0]++;
+    }
   }
 }
 
@@ -64,8 +77,8 @@ function giveAHalf() {
   }
 }
 
-const WAIT_MS = 5;
-/** ?workerMs=800: this worker takes so much longer to be ready (loadWaterfall.mjs must name it). */
+const WAIT_MS = 6;
+/** ?workerMs=2000: this worker takes so much longer to be ready (loadWaterfall.mjs must name it). */
 const LATE_MS = Number(WEED.params?.get('workerMs') ?? 0);
 const parked = new Int32Array(new SharedArrayBuffer(4));
 
@@ -73,7 +86,7 @@ const parked = new Int32Array(new SharedArrayBuffer(4));
 const TROUBLE_AT = WEED.params?.get('trouble') === '1' ? 10 : -1;
 let updates = 0;
 
-/** Waits 5 ms of every frame on a word nobody writes. Its deopts all come before the scene starts. */
+/** Waits 6 ms of every frame on a word nobody writes. Its deopts all come before the scene starts. */
 export class TruthWaiter extends CustomWorker {
   async create() {
     if (LATE_MS > 0) await new Promise((resolve) => setTimeout(resolve, LATE_MS));

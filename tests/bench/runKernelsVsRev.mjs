@@ -24,7 +24,7 @@ import path from 'node:path';
 import { ENGINE_FEATURES } from './engineFeatureCatalog.mjs';
 import { pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { lookupPath, repoRoot, SPEED_PCT } from './measureLib.mjs';
-import { isCli, pickNamed } from './microbenchHelpers.mjs';
+import { isCli, pickNamed, refuseOption } from './microbenchHelpers.mjs';
 import { ensureOverlayWorktree, ensureRevWorktree } from './revWorktree.mjs';
 
 const outRoot = path.join(repoRoot, 'tests/results/kernels');
@@ -43,7 +43,7 @@ function parseArgs(argv) {
       const item = String(argv[++i]);
       const eq = item.indexOf('=');
       out.overrides[item.slice(0, eq)] = path.resolve(item.slice(eq + 1));
-    }
+    } else refuseOption(a);
   }
   return out;
 }

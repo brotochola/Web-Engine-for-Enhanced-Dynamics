@@ -37,7 +37,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import { isCli } from './microbenchHelpers.mjs';
+import { isCli, watchOptions } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ENGINE_FILE = /^src\/(?!vendor\/|box2d\/box2dWasm\.js)/;
@@ -76,7 +76,7 @@ function parseArgs(argv) {
       else out[a.slice(2)] = argv[++i];
     } else if (!out.dir) out.dir = a;
   }
-  return out;
+  return watchOptions(out);
 }
 
 /** The repo file a served URL or a path names, if it is one of those asked for (--files; else the engine's own), or null. */

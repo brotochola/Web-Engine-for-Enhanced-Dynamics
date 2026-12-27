@@ -24,21 +24,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const LOCK = path.join(repoRoot, 'tests', 'results', 'SITTING.lock');
-
-function parseArgs(argv) {
-  const parsed = Object.create(null);
-  for (let i = 0; i < argv.length; i++) {
-    if (!argv[i].startsWith('--')) continue;
-    const key = argv[i].slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) parsed[key] = true;
-    else { parsed[key] = next; i++; }
-  }
-  return parsed;
-}
 
 function ffmpegPath() {
   if (process.env.FFMPEG) return process.env.FFMPEG;
@@ -84,7 +73,7 @@ function takeLock(what) {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs();
   const scene = args.scene;
   const exportName = args.export;
   if (!scene || !exportName) throw new Error('--scene /path/scene.js and --export ClassName are required');

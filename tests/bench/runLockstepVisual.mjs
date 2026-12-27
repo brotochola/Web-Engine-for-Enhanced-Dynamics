@@ -31,29 +31,13 @@ import {
 import { resolveLockstepScenes } from './lockstepVisualScenes.mjs';
 import { pageFaults } from './pageFaults.mjs';
 import { workerKind } from './workerKinds.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const resultsDir = path.join(repoRoot, 'tests', 'results');
 const scratchDir = path.join(resultsDir, 'visual-scratch');
 const runDir = path.join(resultsDir, 'visual-run');
 const VIEWPORT = { width: 1280, height: 720 };
-
-function parseArgs(argv) {
-  const parsed = Object.create(null);
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('--')) continue;
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (!next || next.startsWith('--')) {
-      parsed[key] = true;
-    } else {
-      parsed[key] = next;
-      i++;
-    }
-  }
-  return parsed;
-}
 
 async function launchBrowser(headed) {
   const args = [
@@ -148,7 +132,7 @@ async function rmDirIfExists(dir) {
   await fsPromises.rm(dir, { recursive: true, force: true });
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs();
 const headed = !args.headless;
 const save = Boolean(args.save);
 const against = Boolean(args.against);

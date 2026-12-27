@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { parseArgs } from './microbenchHelpers.mjs';
 import { workerKind } from './workerKinds.mjs';
 
 /** Durations past this are torn reads (a slot whose end is from an older run), not frames. */
@@ -172,15 +173,14 @@ export function formatCriticalPath(s) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+  const args = parseArgs();
   const argv = process.argv.slice(2);
-  const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
   const file = argv.find((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')));
   if (!file) {
     console.error('usage: node tests/bench/criticalPath.mjs <samples.json> [--budget-ms 16.7] [--json out.json]');
     process.exit(2);
   }
-  const s = criticalPathSummary(JSON.parse(fs.readFileSync(file, 'utf8')), { budgetMs: Number(opt('budget-ms', 1000 / 60)) });
+  const s = criticalPathSummary(JSON.parse(fs.readFileSync(file, 'utf8')), { budgetMs: Number(args['budget-ms'] ?? 1000 / 60) });
   console.log(formatCriticalPath(s));
-  const json = opt('json', null);
-  if (json) fs.writeFileSync(json, JSON.stringify(s, null, 2) + '\n');
+  if (args.json) fs.writeFileSync(args.json, JSON.stringify(s, null, 2) + '\n');
 }
