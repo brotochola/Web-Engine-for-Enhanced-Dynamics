@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
-import { isCli, parseArgs } from './microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
 import { watchFaults } from './pageFaults.mjs';
 import { sceneExport } from './profileSceneSweep.mjs';
@@ -67,13 +67,11 @@ async function runDemo(browser, port, { file, exportName }, seconds, devChecks =
 async function main() {
   const args = parseArgs();
   const seconds = Number(args.seconds ?? 8);
-  const only = args.only ? new Set(String(args.only).split(',')) : null;
   const allow = args.allow ? String(args.allow).split(',') : [];
   const root = args.root ? path.resolve(String(args.root)) : repoRoot;
   const files = args.scene
     ? [{ file: String(args.scene), exportName: args.export ? String(args.export) : sceneExport(String(args.scene)) }]
-    : menuScenes(root).filter((s) => !only || only.has(path.basename(s.file, '.js')));
-  if (files.length === 0) throw new Error('no demo matches --only');
+    : pickNamed(menuScenes(root), args.only, (s) => path.basename(s.file, '.js'));
   const server = await createStaticBenchmarkServer(root);
   const browser = await chromium.launch({ headless: false, args: ['--mute-audio'], ...(args.channel === 'chromium' ? {} : { channel: 'chrome' }) });
   let failing = 0;

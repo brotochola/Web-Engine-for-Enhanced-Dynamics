@@ -44,7 +44,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isCli, parseArgs } from './microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
 
 /** A scene class a module exports. */
@@ -153,16 +153,6 @@ export function sceneExport(file) {
 }
 
 const sceneName = (file) => path.basename(file, '.js');
-
-/** The scenes of a comma-separated list of names, those no sweep runs too. A name that is no scene's is an error. */
-export function scenesNamed(names) {
-  const all = [...DEMOS, ...STRESS, ...Object.values(NOT_SWEPT).flat()];
-  return names.split(',').map((s) => s.trim()).map((name) => {
-    const file = all.find((f) => sceneName(f) === name);
-    if (!file) throw new Error(`no scene is named ${name}`);
-    return file;
-  });
-}
 const bench = (script) => path.join(repoRoot, 'tests/bench', script);
 
 function spawn(args, opts) {
@@ -414,7 +404,7 @@ function main() {
   const pass = String(args.pass || 'cpu');
   if (!PASSES.includes(pass)) throw new Error(`unknown pass ${pass}`);
   let files = set === 'demos' ? DEMOS : set === 'stress' ? STRESS : [...DEMOS, ...STRESS];
-  if (args.only) files = scenesNamed(String(args.only));
+  if (args.only) files = pickNamed([...DEMOS, ...STRESS, ...Object.values(NOT_SWEPT).flat()], args.only, sceneName);
   const opts = {
     pass,
     out: path.resolve(repoRoot, String(args.out || 'tests/results/wasm-q1b')),

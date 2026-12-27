@@ -28,7 +28,7 @@ import { chromium } from '../benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { menuScenes } from '../demoWarnings.mjs';
 import { repoRoot } from '../measureLib.mjs';
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 import { watchFaults } from '../pageFaults.mjs';
 import { sceneExport } from '../profileSceneSweep.mjs';
 
@@ -365,7 +365,7 @@ async function main() {
     if (!scenes.some((s) => path.basename(s.file, '.js') === n)) console.warn(`--webgl ${n}: no such scene in --set ${set}`);
   }
   if (set === 'boot') scenes = scenes.filter((s) => BOOT_SET.includes(path.basename(s.file, '.js')));
-  if (args.only) scenes = scenes.filter((s) => String(args.only).split(',').includes(path.basename(s.file, '.js')));
+  scenes = pickNamed(scenes, args.only, (s) => path.basename(s.file, '.js'));
   if (args.skip) scenes = scenes.filter((s) => !String(args.skip).split(',').includes(path.basename(s.file, '.js')));
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);

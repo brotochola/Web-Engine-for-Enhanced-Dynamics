@@ -427,6 +427,8 @@ await plain.close();
 await isolated.close();
 await second.close();
 
+const nobody = [...only ?? []].filter((name) => !results.some((r) => r.name === name));
+if (nobody.length) throw new Error(`--only: no case is named ${nobody.join(', ')}`);
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (output) fs.writeFileSync(output, JSON.stringify({ when: new Date().toISOString(), results }, null, 2));
