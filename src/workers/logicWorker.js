@@ -938,7 +938,7 @@ class LogicWorker extends AbstractWorker {
         let directionalEntry = null;
         if (facing !== null && poolSize > 0) {
           directionalEntry = {
-            activeList: listed(),
+            activeList: listed().ids,
             entityType,
             // Its resolve draws the direction; its directionIndex and notified columns say whether the game heard of it.
             component: facing,
