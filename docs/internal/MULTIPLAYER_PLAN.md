@@ -186,6 +186,32 @@ Ship.spawn({ x, y, owner: 1 }); // the other's
   The velocity over the last 50 ms asks for 3 % fewer units than over 100 ms, over 200 ms for 10 % more: 100 ms, the time
   between two sends, needs no other copy of the poses.
 
+## How far it goes (stage 1, 27 December 2026, the same machine: two pages on 2 cores, no GPU)
+
+`tests/bench/netTwoPages.mjs --scene netStressScene`, ten sends a second, 1 px of tolerance, a battle: a third of the units
+have a new heading or a stop on each send. The error is the client's against the host at the moment it draws.
+
+| Link | Units | Took | Mean error, 95 % | Host, a send |
+|---|---|---|---|---|
+| 30 ms, 0.5 % lost, cap of 1 Mbit/s | 5 000 | 0.98 Mbit/s | 0.47, 1.9 px | 0.4 ms |
+| the same | 10 000 | 1.0 | 0.88, 3.8 | 0.7 |
+| 30 ms, 0.5 % lost, cap of 3 | 20 000 | 2.7 | 1.0, 4.0 | 1.2 |
+| the same | 40 000 | 2.5 | 5.6, 18 | 1.9 |
+| 30 ms, 0.5 % lost, cap of 10 | 70 000 | 3.2 | 12, 37 | 4.4 |
+| clean, no cap | 100 000 | 14.5 | 0.55, 1.9 | 6.0 |
+| the same | 200 000 | 34 | 0.54, 1.6 | 22; the host's logic at 54 frames a second |
+| the same | 300 000 | 49 | 0.99, 3.4 | 38; at 34 |
+
+- **The link ends first.** With half a packet in a hundred lost, SCTP does not pass 3 Mbit/s whatever the cap: about 20 000
+  units in a battle. On the march, the same link takes far more: 20 000 straight on are 0.29 Mbit/s.
+- **Then the processor**, at 200 000 to 300 000 here with both pages on two cores. **Memory never:** 49 bytes a unit on the
+  host, 71 on the client and its ring of 1 MB.
+- The near and fine records took 28 % off the traffic and added a third to the host's send (100 000: 4.4 to 6.1 ms, the two
+  versions run one after the other): each kind of record is a pass over the same memory. One pass with a packet open for each
+  kind would give it back. Not done: it is 6 ms in a hundred of a worker with nothing else to do.
+- The kernel alone in V8 16.2 (d8), 100 000 units in a battle, before and after the blocks of four: 2.88 and 0.99 ms a send on
+  the host, 0.76 and 0.42 ms a frame on the client.
+
 ## Stages
 
 Each one ends with its test.
