@@ -4,7 +4,7 @@
  * two that delays and drops (docs/internal/MULTIPLAYER_PLAN.md, stage 1).
  *
  *   node tests/bench/netTwoPages.mjs [--rtt 60] [--loss 0.02] [--seconds 15] [--query units=4000 --query mix=steer] [--scene netStressScene]
- *                                    [--trace trace.json] [--chromium path] [--headed] [--json]
+ *                                    [--trace trace.json] [--v8-log dir (for summarizeV8Deopt.mjs)] [--chromium path] [--headed] [--json]
  *
  * It fails (exit code 1) when the two do not connect, a page errors, the client runs physics, or the client's units are
  * further from the host's than --most-mean (px) on average. It prints the traffic, what the link left out, and how far the
@@ -95,6 +95,7 @@ const browser = await chromium.launch({
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
+    ...(arg('v8-log') ? ['--no-sandbox', `--js-flags=--log-deopt --logfile=${path.resolve(arg('v8-log'))}/v8-%p.log`] : []),
   ],
 });
 let result = null;
@@ -154,10 +155,11 @@ try {
     samples.push(await heard);
   }
   const seconds = (performance.now() - start) / 1000;
-  if (arg('trace')) await browser.stopTracing();
   const after = await host.evaluate(() => net.game.network.stats());
   const theirs = await client.evaluate(() => net.game.network.stats());
   const ends = [await host.evaluate(() => net.totals()), await client.evaluate(() => net.totals())];
+  // After the counts: it takes seconds, and the pages go on.
+  if (arg('trace')) await browser.stopTracing();
   /** A worker's frames a second and ms a frame while the test ran. */
   const work = (page, role) => {
     const [a, b] = [totals[page], ends[page]];

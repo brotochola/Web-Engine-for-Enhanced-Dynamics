@@ -60,6 +60,8 @@ export class NetStressScene extends Scene {
     physics: { enabled: false },
     spatial: { numberOfSpatialWorkers: 0 },
     lighting: { enabled: false },
+    // The page runs from source, where a debug build's checks are on; a game's build has none.
+    debug: { checks: number('checks', 0) === 1 },
     logic: { numberOfLogicWorkers: 1 },
     network: { maxKbps: number('kbps', 3000), tolerance: number('tolerance', 1), sendsPerSecond: number('sends', 10) },
   };
