@@ -4,14 +4,14 @@
  * bridge and Box2D's WASM, in Node; one thread), and a tick that asks one thing of each of `--bodies` bodies by index
  * before each physics step. A row's `ask` is the setter (its columns and its command), `take` physics' part, from its own
  * times: the median over `--frames` frames, in nanoseconds a body.
- *   - velocity, vx, addVelocity, position, rotation, impulse: a new value every frame; `take` is the drain of the ring
- *     (COMMAND_MS);
+ *   - velocity, vx, addVelocity, position, rotation, rotationCS, impulse: a new value every frame; `take` is the drain of
+ *     the ring (COMMAND_MS);
  *   - over: a velocity asked of entities whose life ended before the step, others born in their slots: physics leaves the
  *     commands out;
  *   - born: every entity's life ends and another begins in its slot; `take` is physics' sync (BODY_SYNC_MS), a body
  *     destroyed and one made for each;
  *   - step: nothing asked, every body moving; `take` is Box2D's step with the poses and velocities it writes (BOX2D_MS).
- * The bodies are circles that never touch. A run fails when physics did not take every command.
+ * The bodies are circles that never touch. A run fails when physics did not take every command, or does not have every body.
  *
  *   node tests/bench/bodyCommandsMicrobench.mjs [--bodies 1024] [--frames 600] [--cases velocity,born] [--output path]
  */
@@ -23,6 +23,7 @@ import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
+import { ShapeType } from '../../src/util/configDefaults.js';
 import { physicsInitInBox2d } from '../helpers/physicsHostPayload.mjs';
 import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
 import { upperMedian } from './benchMath.js';
@@ -66,6 +67,7 @@ function bootWorld(n) {
     Transform.rotC[i] = 1;
     RigidBody.active[i] = 1;
     Collider.active[i] = 1;
+    Collider.shapeType[i] = ShapeType.Circle;
     Collider.radius[i] = RADIUS;
     bornIn(i);
   }
@@ -88,13 +90,14 @@ function bornIn(i) {
 /** The value of frame f for body i: another one than the frame before's, and the bodies stay about their places. */
 const swing = (f, i) => (f & 1 ? 1 : -1) * (20 + ((i + f) & 7));
 
-const { COMMAND_MS, BODY_SYNC_MS, BOX2D_MS, COMMAND_COUNT } = PHYSICS_STATS;
+const { COMMAND_MS, BODY_SYNC_MS, BOX2D_MS, COMMAND_COUNT, BODY_COUNT } = PHYSICS_STATS;
 const CASES = [
   { name: 'velocity', take: COMMAND_MS, commands: 1, ask: (i, f) => RigidBody.setVelocity(i, swing(f, i), swing(f, i + 3)) },
   { name: 'vx', take: COMMAND_MS, commands: 1, ask: (i, f) => RigidBody.setVx(i, swing(f, i)) },
   { name: 'addVelocity', take: COMMAND_MS, commands: 1, ask: (i, f) => RigidBody.addVelocity(i, f & 1 ? 5 : -5, f & 1 ? 3 : -3) },
   { name: 'position', take: COMMAND_MS, commands: 1, ask: (i, f) => Transform.setPosition(i, Transform.x[i] + (f & 1 ? 1 : -1), Transform.y[i]) },
   { name: 'rotation', take: COMMAND_MS, commands: 1, ask: (i, f) => Transform.setRotation(i, 0.01 * swing(f, i)) },
+  { name: 'rotationCS', take: COMMAND_MS, commands: 1, ask: (i, f) => Transform.setRotationCS(i, 0.8, f & 1 ? 0.6 : -0.6) },
   { name: 'impulse', take: COMMAND_MS, commands: 1, ask: (i, f) => RigidBody.applyImpulse(i, f & 1 ? 5 : -5, f & 1 ? 3 : -3) },
   {
     name: 'over',
@@ -131,6 +134,7 @@ function runCase({ name, take, commands, before = null, ask, then = null }, n, f
     if (then) for (let i = 0; i < n; i++) then(i);
     step();
     if (stats[COMMAND_COUNT] !== commands * n) throw new Error(`${name}: physics took ${stats[COMMAND_COUNT]} commands of ${commands * n}`);
+    if (stats[BODY_COUNT] !== n) throw new Error(`${name}: physics has ${stats[BODY_COUNT]} bodies of ${n}`);
     if (f < WARM_FRAMES) continue;
     asks.push(askMs);
     takes.push(stats[take]);
