@@ -25,15 +25,15 @@ export class Runner extends GameObject {
   static networkSync = { Legs: { aim: { smooth: 'angle' } } };
   static networkPredict = PREDICT ? { Legs: 'player' } : undefined;
 
-  onSpawned({ player }) {
-    this.legs.player = player;
+  onSpawned({ playerId }) {
+    this.legs.player = playerId;
     this.legs.aim = 0;
     this.legs.shove = 0;
     this.setSprite('_whiteCircle');
   }
 
   tick(dtRatio) {
-    const { keyboard } = Network.getPlayer(this.legs.player);
+    const { keyboard } = Network.getPlayerInput(this.legs.player);
     const ms = dtRatio * 16.67;
     const x = this.x + ((keyboard.d ? 1 : 0) - (keyboard.a ? 1 : 0)) * SPEED * ms;
     if (!isPillar(x, this.y)) this.x = x;
@@ -58,7 +58,7 @@ export class Recorder extends GameObject {
     let i = Runner.startIndex;
     while (i < Runner.endIndex && !(Transform.active[i] === 1 && Legs.player[i] === 1)) i++;
     if (i === Runner.endIndex) return;
-    const { keyboard } = Network.getPlayer(1);
+    const { keyboard } = Network.getPlayerInput(1);
     const at = (Trail.count[0] % KEPT) * ROW;
     const { rows } = Trail;
     rows[at] = performance.timeOrigin + performance.now();
@@ -88,7 +88,7 @@ export class OwnNetScene extends Scene {
 
   create() {
     Recorder.spawn({ x: 0, y: 0 });
-    Network.on('join', (player) => Runner.spawn({ player: player.id, x: 20000, y: 20000 + player.id * 160 }));
+    Network.onPlayerJoined((playerId) => Runner.spawn({ playerId, x: 20000, y: 20000 + playerId * 160 }));
   }
 
   /** The page's: what was recorded since `from`. */

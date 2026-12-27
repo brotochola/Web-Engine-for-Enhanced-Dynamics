@@ -3,7 +3,7 @@
 // host sends.
 //
 // What the network asks of a scene is in four places here: `static networkSync` (which classes the other player sees),
-// Network.send (what this page's player wants), Network.on (the page that runs the game obeys) and config.network (its
+// Network.sendToHost (what this page's player wants), Network.onMessage (the page that runs the game obeys) and config.network (its
 // limits).
 
 const { Scene, GameObject, SpriteRenderer, Component, Transform, Camera, Mouse, Network, enums, params, rng } = WEED;
@@ -149,7 +149,7 @@ export class TwoArmiesScene extends Scene {
     }
     Reach.spawn({ x: 0, y: 0 });
     this.pressed = null;
-    Network.on('go', (order, player) => this.obey(order, player.id));
+    Network.onMessage('go', (order, playerId) => this.obey(order, playerId));
     Camera.setFree(true);
     Camera.centerOn(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
     Camera.setZoom(Camera.minZoom);
@@ -167,7 +167,7 @@ export class TwoArmiesScene extends Scene {
       Mark.y[reach] = dragged ? fromY : 0;
       Mark.size[reach] = dragged ? GRAB : 0;
       if (!Mouse.isButton0Down) {
-        Network.send('go', dragged ? { fromX, fromY, x, y } : { x, y });
+        Network.sendToHost('go', dragged ? { fromX, fromY, x, y } : { x, y });
         this.pressed = null;
         Mark.size[reach] = 0;
       }
@@ -175,8 +175,8 @@ export class TwoArmiesScene extends Scene {
   }
 
   /** On the page that runs the game. An order says what a player wants, never which soldiers are whose. */
-  obey(order, player) {
-    if (player > 1) return;
+  obey(order, playerId) {
+    if (playerId > 1) return;
     const x = Math.min(WORLD_WIDTH, Math.max(0, Number(order?.x)));
     const y = Math.min(WORLD_HEIGHT, Math.max(0, Number(order?.y)));
     if (!Number.isFinite(x + y)) return;
@@ -184,7 +184,7 @@ export class TwoArmiesScene extends Scene {
     const [first, end] = [Soldier.startIndex, Soldier.startIndex + EACH * 2];
     if (order.fromX === undefined) {
       for (let i = first; i < end; i++) {
-        if (March.player[i] !== player) continue;
+        if (March.player[i] !== playerId) continue;
         toX[i] = x + slotX(place[i]);
         toY[i] = y + slotY(place[i]);
       }
@@ -192,15 +192,15 @@ export class TwoArmiesScene extends Scene {
       const [fromX, fromY] = [Number(order.fromX), Number(order.fromY)];
       if (!Number.isFinite(fromX + fromY)) return;
       for (let i = first; i < end; i++) {
-        if (March.player[i] !== player) continue;
+        if (March.player[i] !== playerId) continue;
         const [dx, dy] = [Transform.x[i] - fromX, Transform.y[i] - fromY];
         if (dx * dx + dy * dy > GRAB * GRAB) continue;
         toX[i] = x + dx;
         toY[i] = y + dy;
       }
     }
-    Mark.x[this.flags[player]] = x;
-    Mark.y[this.flags[player]] = y;
+    Mark.x[this.flags[playerId]] = x;
+    Mark.y[this.flags[playerId]] = y;
   }
 }
 

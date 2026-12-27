@@ -2,7 +2,7 @@
 // aims, its button digs. ?mine= the cells of its width, ?kbps= the most the host sends each one.
 //
 // What the network asks of it: `networkSync` on the Digger (which fields go besides where it is) and on the Earth (which of its
-// arrays go), and a digger for each player who comes. What each one presses is on the host: Network.getPlayer(id).keyboard.
+// arrays go), and a digger for each player who comes. What each one presses is on the host: Network.getPlayerInput(playerId).keyboard.
 // And `networkPredict`, so that one's own digger does not wait for the host: its tick runs on its player's page too.
 
 const { Scene, GameObject, SpriteRenderer, Component, SharedResource, Layer, Camera, Network, Transform, enums, params } = WEED;
@@ -62,23 +62,23 @@ export class Digger extends GameObject {
   // The field that says whose each digger is: that page moves it at once, and the host puts it right where it was wrong.
   static networkPredict = { Miner: 'player' };
 
-  onSpawned({ player }) {
-    this.miner.player = player;
+  onSpawned({ playerId }) {
+    this.miner.player = playerId;
     this.miner.aim = 0;
     this.miner.digs = 0;
     this.miner.dug = 0;
     this.setSprite('_whiteCircle_64x64');
     this.setAnchor(0.5, 0.5);
     this.setScale((SIZE * 2) / 64);
-    this.setTint(COLORS[player % COLORS.length]);
+    this.setTint(COLORS[playerId % COLORS.length]);
     // Its pick is no class of the network's: each page makes its own, which follows its digger there.
     Pick.spawn({ parent: this, localX: 0, localY: 0, digger: this.index });
-    if (player === Network.me.id) Camera.followEntity(this.index);
+    if (playerId === Network.myPlayerId) Camera.followEntity(this.index);
   }
 
   /** On the host, for every one, each with its own player's keys and mouse; and on each player's page, for their own. */
   tick(dtRatio) {
-    const { keyboard, mouse } = Network.getPlayer(this.miner.player);
+    const { keyboard, mouse } = Network.getPlayerInput(this.miner.player);
     const ms = dtRatio * 16.67;
     let dx = (keyboard.d || keyboard.arrowright ? 1 : 0) - (keyboard.a || keyboard.arrowleft ? 1 : 0);
     let dy = (keyboard.s || keyboard.arrowdown ? 1 : 0) - (keyboard.w || keyboard.arrowup ? 1 : 0);
@@ -166,13 +166,13 @@ export class DigTogetherScene extends Scene {
     // A cave to begin in.
     Earth.dig(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, 150, 100000);
     this.diggers = new Map();
-    Network.on('join', (player) => {
-      const angle = player.id * 2.4;
-      this.diggers.set(player.id, Digger.spawn({ player: player.id, x: WORLD_WIDTH / 2 + Math.cos(angle) * 60, y: WORLD_HEIGHT / 2 + Math.sin(angle) * 60 }));
+    Network.onPlayerJoined((playerId) => {
+      const angle = playerId * 2.4;
+      this.diggers.set(playerId, Digger.spawn({ playerId, x: WORLD_WIDTH / 2 + Math.cos(angle) * 60, y: WORLD_HEIGHT / 2 + Math.sin(angle) * 60 }));
     });
-    Network.on('leave', (player) => {
-      this.diggers.get(player.id).despawn();
-      this.diggers.delete(player.id);
+    Network.onPlayerLeft((playerId) => {
+      this.diggers.get(playerId).despawn();
+      this.diggers.delete(playerId);
     });
     Camera.setZoom(1.6);
   }

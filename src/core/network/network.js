@@ -7,26 +7,25 @@ import { onSceneReset } from '../../util/sceneReset.js';
 import { warnOnce } from '../../util/dxWarn.js';
 import { poseTimeOf } from '../../util/poseSlots.js';
 import { MessageReader, MessageWriter } from './messageCodec.js';
-import { NetworkPlayer, SEATS, Seats } from './networkPlayers.js';
+import { NetworkPlayer, SEATS, Seats, nobody } from './networkPlayers.js';
 
-/** Names Network.on hears of the engine: nobody sends them. */
-const ENGINE_EVENTS = ['join', 'leave', 'state', 'error'];
+/** What the engine tells, by the call that asks for it: no message has a space in front. */
+export const TOLD = Object.freeze({ JOINED: ' onPlayerJoined', LEFT: ' onPlayerLeft', STATE: ' onConnectionStateChanged', ERROR: ' onError' });
 /** Past this many messages of a name in a second, it is something that changes every frame. */
 const TOO_MANY = 150;
 
 function assertName(name, call) {
-  if (typeof name !== 'string' || name === '') throw new TypeError(`${call}: a message has a name, as in ${call}('build', { x, y })`);
-  if (ENGINE_EVENTS.includes(name)) throw new Error(`${call}('${name}'): that name is the engine's (${ENGINE_EVENTS.join(', ')}). Use another`);
+  if (typeof name !== 'string' || name === '' || name[0] === ' ') throw new TypeError(`${call}: a message has a name, as in ${call}('build', { x, y })`);
 }
 
-/** Every handler of 'join' told of each of `players` it has not met. */
-function greet(handlers, players) {
+/** Every handler of onPlayerJoined told of each of `playerIds` it has not met. */
+function greet(handlers, playerIds) {
   if (!handlers) return;
   for (const handler of handlers) {
-    for (const player of players) {
-      if (handler.met.has(player.id)) continue;
-      handler.met.add(player.id);
-      Network._inbox._call('join', handler.fn, [player]);
+    for (const playerId of playerIds) {
+      if (handler.met.has(playerId)) continue;
+      handler.met.add(playerId);
+      Network._inbox._call(TOLD.JOINED, handler.fn, [playerId]);
     }
   }
 }
@@ -36,7 +35,7 @@ class Inbox {
   constructor() {
     /** @type {Map<string, { fn: Function, ofScene: boolean, met: Set<number> }[]>} */
     this.handlers = new Map();
-    /** @type {{ name: string, data: unknown, player: NetworkPlayer }[]} */
+    /** @type {{ name: string, data: unknown, playerId: number }[]} */
     this.waiting = [];
     /** Whether what is asked for now goes with the scene. */
     this.inScene = false;
@@ -65,11 +64,11 @@ class Inbox {
     this.inScene = false;
   }
 
-  /** A message's bytes (its name, its data), from `player`. */
-  take(bytes, player) {
+  /** A message's bytes (its name, its data), from player `playerId`. */
+  take(bytes, playerId) {
     const { reader } = this;
     reader.open(bytes);
-    this.waiting.push({ name: reader.string(), data: reader.value(), player });
+    this.waiting.push({ name: reader.string(), data: reader.value(), playerId });
   }
 
   tell(name, ...args) {
@@ -81,13 +80,13 @@ class Inbox {
     if (this.waiting.length === 0) return;
     const { waiting } = this;
     this.waiting = [];
-    for (const { name, data, player } of waiting) {
+    for (const { name, data, playerId } of waiting) {
       const all = this.handlers.get(name);
       if (!all || all.length === 0) {
-        warnOnce('Network', `unheard-${name}`, `a '${name}' came and nothing hears it: Network.on('${name}', (data, player) => {})`);
+        warnOnce('Network', `unheard-${name}`, `a '${name}' came and nothing hears it: Network.onMessage('${name}', (data, playerId) => {})`);
         continue;
       }
-      for (const { fn } of all) this._call(name, fn, [data, player]);
+      for (const { fn } of all) this._call(name, fn, [data, playerId]);
     }
   }
 
@@ -95,15 +94,18 @@ class Inbox {
     try {
       fn(...args);
     } catch (error) {
-      console.error(`WeedJS: what Network.on('${name}') runs threw:`, error);
+      const call = name[0] === ' ' ? name.slice(1) : `onMessage('${name}')`;
+      console.error(`WeedJS: what Network.${call} runs threw:`, error);
     }
   }
 }
 
 export class Network {
-  /** This thread's players by their id, and those who play now. */
+  /** This thread's players by their id, those who play now, their ids, and the input of an entity that nobody drives. */
   static _byId = [];
   static _list = [];
+  static _ids = [];
+  static _nobody = null;
   static _me = null;
   static _seats = null;
   static _version = 0;
@@ -117,48 +119,48 @@ export class Network {
   static _counts = new Map();
   static _countedAt = 0;
 
-  // --- Connecting: the page's ---
+  // --- The room: the page's ---
 
   /**
-   * Make a room and run the game for everyone in it. Resolves with its code, for the others to join().
-   * @param {{ code?: string }} [options] a code of one's own
+   * Make a room and run the game for everyone in it. Resolves with its code, for the others to joinRoom().
+   * @param {{ roomCode?: string }} [options] a code of one's own
    * @returns {Promise<string>} as K7F2-Q9MX
    */
-  static host(options) {
-    return this._room('host').host(options);
+  static createRoom(options) {
+    return this._room('createRoom').host({ code: options?.roomCode });
   }
 
   /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load here by themselves. */
-  static join(code) {
-    return this._room('join').join(code);
+  static joinRoom(roomCode) {
+    return this._room('joinRoom').join(roomCode);
   }
 
   /** Leave the room. The scene stays as it is. */
-  static leave() {
-    return this._room('leave').leave();
+  static leaveRoom() {
+    return this._room('leaveRoom').leave();
+  }
+
+  /** The room's code, as K7F2-Q9MX; '' outside one. */
+  static get roomCode() {
+    return this._page !== null ? this._page.code : '';
+  }
+
+  /** How many are in the room, this page's player among them: some may have no scene yet, so they are not in playerIds. */
+  static get playerCountInRoom() {
+    return this._page !== null ? this._page.inRoom : 1;
   }
 
   /**
    * 'alone', 'connecting', 'hosting', 'connected' (a client's), 'waiting' (a client's to which nothing comes: its host is paused,
    * asleep or out of reach for the moment) or 'disconnected' (its host is gone).
    */
-  static get state() {
+  static get connectionState() {
     return this._page !== null ? this._page.state : 'alone';
   }
 
-  /** The room's code, as K7F2-Q9MX; '' outside one. */
-  static get code() {
-    return this._page !== null ? this._page.code : '';
-  }
-
-  /** How many pages are in the room, this one among them: some may have no scene yet, so they are not in players. */
-  static get inRoom() {
-    return this._page !== null ? this._page.inRoom : 1;
-  }
-
   /** What went and came since the scene started, by player (netWorker.js); null in a scene of one page. */
-  static stats() {
-    return this._room('stats').stats();
+  static getStats() {
+    return this._room('getStats').stats();
   }
 
   // --- Who plays ---
@@ -170,67 +172,129 @@ export class Network {
 
   /**
    * On a client, from its scene's start until it has all that there was on the host when it came. What spawns and despawns
-   * meanwhile did not happen now: `if (!Network.isJoining)` before the noise and the smoke of an onSpawned or an onDespawned.
+   * meanwhile did not happen now: `if (!Network.isCatchingUp)` before the noise and the smoke of an onSpawned or an onDespawned.
    */
-  static get isJoining() {
-    return this._client && this._seats !== null && Atomics.load(this._seats.ints, SEATS.JOINING) === 1;
+  static get isCatchingUp() {
+    return this._client && this._seats !== null && Atomics.load(this._seats.ints, SEATS.CATCHING_UP) === 1;
   }
 
-  /** This page's player. */
-  static get me() {
-    return this._me;
-  }
-
-  /** Everyone who plays, this page's player too, by their ids. The same list every frame, until one comes or goes. */
-  static get players() {
-    return this._list;
+  /** The id of this page's player: 0 on the host. */
+  static get myPlayerId() {
+    return this._me.playerId;
   }
 
   /**
-   * The player of an id. One that left is there still, with nothing pressed, until another takes its place.
-   * @returns {NetworkPlayer | undefined} undefined past the most there can be
+   * The ids of everyone who plays, this page's player's too, from the lowest: 0 is the host's, and one who comes takes the lowest
+   * that is free and keeps it until it leaves. The same list every frame, until one comes or goes.
    */
-  static getPlayer(id) {
-    return this._byId[id];
+  static get playerIds() {
+    return this._ids;
+  }
+
+  /**
+   * What a player presses: its keyboard, mouse and gamepad, used as Keyboard, Mouse and Gamepad. On the host, any player's; on the
+   * others this page's own, and nothing pressed of the rest. The same object for as long as the scene lasts. For one who is not there
+   * (it left, or -1: nobody), one with nothing pressed.
+   * @param {number} playerId
+   * @returns {{ playerId: number, keyboard: typeof import('../keyboard.js').Keyboard, mouse: typeof import('../mouse.js').Mouse,
+   *   gamepad: typeof import('../gamepad.js').Gamepad }}
+   */
+  static getPlayerInput(playerId) {
+    // Inside the list only: a[-1] is a property's name to V8, and slow.
+    const player = playerId >= 0 && playerId < this._byId.length ? this._byId[playerId] : undefined;
+    return player ?? this._nobody ?? (this._nobody = nobody(this._seats));
+  }
+
+  /** The round trip between a player's page and the host's, ms: 0 for the host, NaN when it is not known. */
+  static getPlayerPing(playerId) {
+    return this.getPlayerInput(playerId).ping;
+  }
+
+  /** Whether a player plays now. */
+  static isPlayerConnected(playerId) {
+    return this.getPlayerInput(playerId).connected;
+  }
+
+  /**
+   * Whether a player's page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in the
+   * game still, with nothing pressed until it is back.
+   */
+  static isPlayerAway(playerId) {
+    return this.getPlayerInput(playerId).isAway;
   }
 
   // --- Messages ---
 
   /**
-   * From this page's player to the host, whose Network.on(name) runs once, on its next frame. On the host, and on a page
-   * alone, it is the same: to itself.
+   * From this page's player to the host, whose onMessage(name) hears it once, on its next frame. On the host, and on a page alone,
+   * it is the same: to itself. From any thread.
    * @param {string} name
    * @param {unknown} [data] numbers, strings, booleans, lists, typed arrays, entities, and plain objects of them
    */
-  static send(name, data) {
-    assertName(name, 'Network.send');
-    this._go(name, data, 'send', 0);
+  static sendToHost(name, data) {
+    assertName(name, 'Network.sendToHost');
+    this._go(name, data, 'host', 0);
   }
 
-  /** From the host to everyone, itself too. */
-  static broadcast(name, data) {
-    assertName(name, 'Network.broadcast');
-    if (this._client) throw new Error(`Network.broadcast('${name}'): only the host's page speaks to everyone. From a client, Network.send, and the host broadcasts`);
-    this._go(name, data, 'broadcast', 0);
+  /** From the host to every page, its own too. */
+  static sendToAllPlayers(name, data) {
+    assertName(name, 'Network.sendToAllPlayers');
+    if (this._client) throw new Error(`Network.sendToAllPlayers('${name}'): only the host's page speaks to everyone. From a client, Network.sendToHost, and the host tells the rest`);
+    this._go(name, data, 'all', 0);
+  }
+
+  /** From the host to one player's page. */
+  static sendToPlayer(playerId, name, data) {
+    if (!Number.isInteger(playerId)) throw new TypeError(`Network.sendToPlayer(playerId, name, data): a player's id, one of Network.playerIds; not ${String(playerId)}`);
+    assertName(name, 'Network.sendToPlayer');
+    if (this._client) throw new Error(`Network.sendToPlayer(${playerId}, '${name}'): only the host's page speaks to a player. From a client, Network.sendToHost`);
+    this._go(name, data, 'player', playerId);
   }
 
   /**
-   * What to do when a message comes: fn(data, player), `player` who sent it. The engine's own: 'join' and 'leave', fn(player),
-   * on the host (its own player's too, and those already there); 'state', fn(state, inRoom), also when somebody comes into
-   * the room or leaves it; 'error', fn(error). Asked for while there is a scene, it goes with the scene.
+   * What to do when a message of that name comes: fn(data, playerId), the id of who sent it. In the scene, not in a worker. Asked
+   * for while there is a scene, it goes with the scene.
    * @param {string} name
-   * @param {Function} fn
+   * @param {(data: any, playerId: number) => void} fn
    * @returns {() => void} stops hearing it
    */
-  static on(name, fn) {
-    if (this._post !== null) {
-      throw new Error(`Network.on('${name}'): in the scene (create), not in a worker: a message is obeyed once, and there may be many workers. An entity reads what the scene writes in a component`);
-    }
-    if (typeof fn !== 'function') throw new TypeError(`Network.on('${name}'): (data, player) => {}`);
-    return this._inbox.on(name, fn);
+  static onMessage(name, fn) {
+    assertName(name, 'Network.onMessage');
+    return this._hearFrom(name, fn, `onMessage('${name}', `, '(data, playerId) => {}');
+  }
+
+  /**
+   * What to do when somebody comes to play: fn(playerId), on the host's page and on a page alone. It is told of those already there
+   * too, its own player among them, so what each one needs is made here: Sheep.spawn({ playerId, x, y }).
+   */
+  static onPlayerJoined(fn) {
+    return this._hearFrom(TOLD.JOINED, fn, 'onPlayerJoined(', '(playerId) => {}');
+  }
+
+  /** What to do when a player leaves: fn(playerId), on the host's page. */
+  static onPlayerLeft(fn) {
+    return this._hearFrom(TOLD.LEFT, fn, 'onPlayerLeft(', '(playerId) => {}');
+  }
+
+  /** fn(connectionState, playerCountInRoom), when either is another: for the page's menu. */
+  static onConnectionStateChanged(fn) {
+    return this._hearFrom(TOLD.STATE, fn, 'onConnectionStateChanged(', '(connectionState, playerCountInRoom) => {}');
+  }
+
+  /** fn(error): the pages found something in each other, as another version of the scene. */
+  static onError(fn) {
+    return this._hearFrom(TOLD.ERROR, fn, 'onError(', '(error) => {}');
   }
 
   // --- The engine's ---
+
+  static _hearFrom(name, fn, call, shape) {
+    if (this._post !== null) {
+      throw new Error(`Network.${call}…): in the scene (create), not in a worker: it is heard once, and there may be many workers. An entity reads what the scene writes in a component`);
+    }
+    if (typeof fn !== 'function') throw new TypeError(`Network.${call}${shape})`);
+    return this._inbox.on(name, fn);
+  }
 
   static _room(call) {
     if (this._page !== null) return this._page;
@@ -256,25 +320,19 @@ export class Network {
   /** The page's: a message's bytes on their way. `bytes` are the caller's again when it returns. */
   static _route(how, to, bytes) {
     const outside = this._page !== null && this._page.connected;
-    if (how === 'send') {
+    if (how === 'host') {
       if (this._client) {
         if (outside) this._page.sendToHost(bytes);
-      } else this._inbox.take(bytes.slice(), this._me);
+      } else this._inbox.take(bytes.slice(), 0);
       return;
     }
     if (how === 'player') {
-      if (to === this._me.id) this._inbox.take(bytes.slice(), this._byId[0]);
+      if (to === 0) this._inbox.take(bytes.slice(), 0);
       else if (outside) this._page.sendToPlayer(to, bytes);
       return;
     }
     if (outside) this._page.sendToAll(bytes);
-    this._inbox.take(bytes.slice(), this._byId[0]);
-  }
-
-  static _sendTo(player, name, data) {
-    assertName(name, 'player.send');
-    if (Network._client) throw new Error(`player.send('${name}'): the host's page speaks to one player. From a client, Network.send, to the host`);
-    Network._go(name, data, 'player', player.id);
+    this._inbox.take(bytes.slice(), 0);
   }
 
   /** A name said more often than there are frames is a control, or a field that networkSync takes: said once. */
@@ -287,7 +345,7 @@ export class Network {
     const n = (this._counts.get(name) ?? 0) + 1;
     this._counts.set(name, n);
     if (n === TOO_MANY) {
-      warnOnce('Network', `often-${name}`, `${TOO_MANY} '${name}' in a second. What changes all the time goes by itself: a player's controls (player.keyboard, player.mouse), or a component's field in networkSync`);
+      warnOnce('Network', `often-${name}`, `${TOO_MANY} '${name}' in a second. What changes all the time goes by itself: a player's controls (Network.getPlayerInput(playerId).keyboard, mouse), or a component's field in networkSync`);
     }
   }
 
@@ -299,13 +357,14 @@ export class Network {
       // On a client whose scene is being made it is a client already.
       const me = this._page !== null ? this._page.mySeat | 0 : 0;
       this._client = me !== 0;
-      this._me = this._byId[me] = new NetworkPlayer(me, true, null, this._sendTo);
+      this._me = this._byId[me] = new NetworkPlayer(me, true, null);
     } else {
       const me = Atomics.load(this._seats.ints, SEATS.ME);
       this._client = me !== 0;
-      for (let id = 0; id < this._seats.players; id++) this._byId.push(new NetworkPlayer(id, id === me, this._seats, this._sendTo));
+      for (let id = 0; id < this._seats.players; id++) this._byId.push(new NetworkPlayer(id, id === me, this._seats));
       this._me = this._byId[me];
     }
+    this._nobody = null; // made when it is asked for
     this._relist();
   }
 
@@ -314,6 +373,7 @@ export class Network {
     this._byId.forEach((player) => player._seated());
     // A list of its own each time: whoever goes through the last one goes through it to its end.
     this._list = this._byId.filter((player) => player.connected);
+    this._ids = this._list.map((player) => player.playerId);
   }
 
   /** The page's: a scene is about to be made, and what it asks for goes with it. */
@@ -347,12 +407,12 @@ export class Network {
     if (!this._client) {
       const gone = this._page !== null ? this._page.takeGone() : null;
       if (gone !== null) {
-        for (const id of gone) {
-          for (const handler of inbox.handlers.get('join') ?? []) handler.met.delete(id);
-          inbox.tell('leave', this._byId[id]);
+        for (const playerId of gone) {
+          for (const handler of inbox.handlers.get(TOLD.JOINED) ?? []) handler.met.delete(playerId);
+          inbox.tell(TOLD.LEFT, playerId);
         }
       }
-      greet(inbox.handlers.get('join'), this._list);
+      greet(inbox.handlers.get(TOLD.JOINED), this._ids);
     }
     inbox.deliver();
   }

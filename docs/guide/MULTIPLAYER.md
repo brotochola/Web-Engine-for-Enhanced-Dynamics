@@ -19,10 +19,10 @@ const game = new GameEngine({
 });
 
 hostButton.onclick = async () => {
-  codeLabel.textContent = await Network.host(); // 'K7F2-Q9MX', to give to the others
+  codeLabel.textContent = await Network.createRoom(); // 'K7F2-Q9MX', to give to the others
   await game.loadScene(new URL('./meadowScene.js', import.meta.url).href);
 };
-joinButton.onclick = () => Network.join(codeInput.value); // the host's scene loads here by itself
+joinButton.onclick = () => Network.joinRoom(codeInput.value); // the host's scene loads here by itself
 ```
 
 The scene, `meadowScene.js`:
@@ -40,14 +40,14 @@ export class Sheep extends GameObject {
   static networkSync = true; // the others see it: that it is there, where, and which way it turns
   static networkPredict = { Control: 'player' }; // and its own player, with no delay
 
-  onSpawned({ player }) { // on every page, with what the host's spawn was given
-    this.control.player = player;
+  onSpawned({ playerId }) { // on every page, with what the host's spawn was given
+    this.control.player = playerId;
     this.setSprite('_whiteCircle_64x64');
-    if (player === Network.me.id) Camera.followEntity(this.index);
+    if (playerId === Network.myPlayerId) Camera.followEntity(this.index);
   }
 
   tick(dtRatio) { // on the host, for every sheep
-    const { keyboard } = Network.getPlayer(this.control.player);
+    const { keyboard } = Network.getPlayerInput(this.control.player);
     if (keyboard.d) this.x += 3 * dtRatio;
     if (keyboard.a) this.x -= 3 * dtRatio;
   }
@@ -60,13 +60,13 @@ export class MeadowScene extends Scene {
   create() {
     this.sheep = new Map();
     // For everyone who plays, the host too, and on the host alone: the engine makes the sheep on the other pages.
-    Network.on('join', (player) => this.sheep.set(player.id, Sheep.spawn({ x: 1000, y: 600, player: player.id })));
-    Network.on('leave', (player) => this.sheep.get(player.id).despawn());
+    Network.onPlayerJoined((playerId) => this.sheep.set(playerId, Sheep.spawn({ x: 1000, y: 600, playerId })));
+    Network.onPlayerLeft((playerId) => this.sheep.get(playerId).despawn());
   }
 }
 ```
 
-A page that is in no room plays the same scene alone: `Network.players` has one player, `Network.isHost` is true, and `'join'` comes for that one. There is no second version of the game to write.
+A page that is in no room plays the same scene alone: `Network.playerIds` is `[0]`, `Network.isHost` is true, and `onPlayerJoined` is told of that one. There is no second version of the game to write.
 
 ## `Network`
 
@@ -74,35 +74,35 @@ One static class, read from any thread, as `Camera` and `Mouse` are.
 
 | | |
 |---|---|
-| `await Network.host()` | makes a room; gives its code. `Network.host({ code: 'ABCD-2345' })` for one of your own |
-| `await Network.join(code)`, `await Network.leave()` | |
+| `await Network.createRoom()` | makes a room; gives its code. `Network.createRoom({ roomCode: 'ABCD-2345' })` for one of your own |
+| `await Network.joinRoom(roomCode)`, `await Network.leaveRoom()` | |
 | `Network.isHost` | whether this page runs the game |
-| `Network.me`, `Network.players`, `Network.getPlayer(id)` | this page's player, everyone who plays, one of them |
-| `Network.send(name, data)` | from a player to the host |
-| `Network.broadcast(name, data)` | from the host to everyone, itself too |
-| `Network.on(name, (data, player) => {})` | what to do when one comes. In the scene: in a worker it is an error that says so |
-| `Network.state`, `Network.code`, `Network.inRoom` | for the page's menu |
-| `Network.isJoining` | on a client, until it has all that there was on the host when it came |
-| `Network.stats()` | what goes and comes (a promise); the debug bar's **Network** tab reads it |
-
-A player has `id` (0 the host's; the lowest free one when it came), `connected`, `isMe`, `isAway`, `ping`, its controls (`keyboard`, `mouse`, `gamepad`) and, on the host, `send(name, data)` for that one alone.
-
-`Network.on` hears four names of the engine's: `'join'` and `'leave'` (with the player, on the host), `'state'` and `'error'`.
+| `Network.myPlayerId`, `Network.playerIds` | this page's player, and everyone who plays: numbers. 0 is the host's; one who comes takes the lowest that is free and keeps it |
+| `Network.getPlayerInput(playerId)` | what a player presses: its `keyboard`, `mouse` and `gamepad` |
+| `Network.getPlayerPing(playerId)`, `isPlayerConnected`, `isPlayerAway` | how it is: ms there and back; whether it plays; whether its page is hidden or out of reach |
+| `Network.sendToHost(name, data)` | from a player to the host |
+| `Network.sendToAllPlayers(name, data)`, `Network.sendToPlayer(playerId, name, data)` | from the host to everyone, itself too; to one alone |
+| `Network.onMessage(name, (data, playerId) => {})` | what to do when one comes, and from whom. In the scene: in a worker it is an error that says so |
+| `Network.onPlayerJoined((playerId) => {})`, `Network.onPlayerLeft((playerId) => {})` | on the host: somebody comes to play, or goes |
+| `Network.connectionState`, `Network.roomCode`, `Network.playerCountInRoom` | for the page's menu |
+| `Network.onConnectionStateChanged((connectionState, playerCountInRoom) => {})`, `Network.onError((error) => {})` | for it too |
+| `Network.isCatchingUp` | on a client, until it has all that there was on the host when it came |
+| `Network.getStats()` | what goes and comes (a promise); the debug bar's **Network** tab reads it |
 
 ## What each player presses
 
-`Keyboard`, `Mouse` and `Gamepad` are always this computer's. On the host, `Network.getPlayer(id).keyboard` is that player's, used in the same way: `keyboard.w`, `keyboard.isPressed(' ')`, `mouse.x` (in the world, wherever that player's camera looks), `mouse.isButton0Down`, `gamepad.leftX`. On a client only its own has anything. Only the kinds that your game reads travel, and nothing while nothing changes.
+`Keyboard`, `Mouse` and `Gamepad` are always this computer's. On the host, `Network.getPlayerInput(playerId).keyboard` is that player's, used in the same way: `keyboard.w`, `keyboard.isPressed(' ')`, `mouse.x` (in the world, wherever that player's camera looks), `mouse.isButton0Down`, `gamepad.leftX`. On a client only its own has anything. Only the kinds that your game reads travel, and nothing while nothing changes.
 
 **A held thing is a control; a thing done once is a message.** Where a character walks and aims: the controls, read in `tick`. "Build a barn here": a message.
 
 ```javascript
 // Anywhere, on any page and any thread:
-Network.send('build', { what: 'barn', x: Mouse.x, y: Mouse.y });
+Network.sendToHost('build', { what: 'barn', x: Mouse.x, y: Mouse.y });
 
 // In the scene's create():
-Network.on('build', ({ what, x, y }, player) => {
-  if (this.gold[player.id] < 50) return player.send('no', 'not enough gold');
-  Barn.spawn({ x, y, player: player.id });
+Network.onMessage('build', ({ what, x, y }, playerId) => {
+  if (this.gold[playerId] < 50) return Network.sendToPlayer(playerId, 'no', 'not enough gold');
+  Barn.spawn({ x, y, playerId });
 });
 ```
 
@@ -125,7 +125,7 @@ export class Tank extends GameObject {
 
 - A field goes when it changes: a health is 3 bytes. `tolerance` (in its own units) leaves small changes out; `smooth: true`, or `'angle'` for radians, takes it to each new value over the time between sends: for what is seen, so of an entity off the screen it waits until it is on it.
 - What only the host thinks with (a path, a timer) and what only one page knows (whether its player has chosen it) stay out.
-- A client's `spawn` and `despawn` of such a class do nothing and say so. Ask the host with `Network.send`.
+- A client's `spawn` and `despawn` of such a class do nothing and say so. Ask the host with `Network.sendToHost`.
 
 A `SharedResource` says which of its fields go, and `changed` says where one did, whoever wrote it:
 
@@ -154,7 +154,7 @@ export class Soldier extends GameObject {
   static clientTickAll(list, count) { for (let k = 0; k < count; k++) Soldier.show(list[k]); }
 
   static onDespawned(i) {
-    if (Network.isJoining) return; // who fell before this page came
+    if (Network.isCatchingUp) return; // who fell before this page came
     Fallen.spawn({ x: Transform.x[i], y: Transform.y[i] });
   }
 }
@@ -190,13 +190,13 @@ On that player's page its `tick()` runs too, at once, with that page's controls.
 ## Hidden pages and cuts
 
 - **The host may go to another tab:** its game goes on for the others, at 60 frames a second. A phone puts a hidden page to sleep; then the others wait for it.
-- **A player whose page is hidden** lets go of its keys (`player.isAway`) and finds everything in its place when it is back.
-- **A cut** is mended by itself: the pages look for another way for half a minute, from one network to another too, and what was said meanwhile comes then. Until then the client's `Network.state` is `'waiting'`, as it is when the host pauses the game. After that the player has left: `'leave'` on the host, `'disconnected'` on its page, which may `join` again with the same code.
+- **A player whose page is hidden** lets go of its keys (`Network.isPlayerAway(playerId)`) and finds everything in its place when it is back.
+- **A cut** is mended by itself: the pages look for another way for half a minute, from one network to another too, and what was said meanwhile comes then. Until then the client's `Network.connectionState` is `'waiting'`, as it is when the host pauses the game. After that the player has left: `onPlayerLeft` on the host, `'disconnected'` on its page, which may `joinRoom` again with the same code.
 
 ```javascript
-Network.on('state', (state) => {
-  banner.hidden = state !== 'waiting' && state !== 'disconnected';
-  banner.textContent = state === 'waiting' ? 'Waiting for the host…' : 'The host left';
+Network.onConnectionStateChanged((connectionState) => {
+  banner.hidden = connectionState !== 'waiting' && connectionState !== 'disconnected';
+  banner.textContent = connectionState === 'waiting' ? 'Waiting for the host…' : 'The host left';
 });
 ```
 

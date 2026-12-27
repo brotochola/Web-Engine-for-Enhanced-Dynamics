@@ -1,15 +1,15 @@
 // networkPage.js: the page's side of Network, in a game made with a `network`: the room, who sits where, and the scenes the
 // room plays (docs/internal/MULTIPLAYER_PLAN.md). One page hosts: it runs the game, and its loadScene loads the scene on the
-// others too. The connection itself (roomConnection.js) loads with the first host() or join().
+// others too. The connection itself (roomConnection.js) loads with the first createRoom() or joinRoom().
 //
 // A scene's start for a client, whether it was in the room when the host loaded it or came later:
 //   host    'scene': which one of `scenes` it is, with its data and params
 //   client  loads the same one, with no physics, and answers what it is made of (sceneFingerprint)
 //   host    with its own up and the same one there, opens the scene's state channel; each page hands its end to its misc
-//           worker in the task that brought it. The units come, and the player plays: 'join'
+//           worker in the task that brought it. The units come, and the player plays: onPlayerJoined
 
 import { NET_ROLE } from './netStateLayout.js';
-import { Network } from './network.js';
+import { Network, TOLD } from './network.js';
 import { AWAY, SEATS, SEAT, Seats, createSeats } from './networkPlayers.js';
 import { warnOnce } from '../../util/dxWarn.js';
 import { toAbsoluteScriptUrl } from '../../util/sceneScript.js';
@@ -49,7 +49,7 @@ export class NetworkPage {
     this._config = config;
     this._scenes = scenes;
     this.maxPlayers = maxPlayers;
-    /** @type {import('./roomConnection.js').RoomConnection | null} the connection, from the first host() or join() */
+    /** @type {import('./roomConnection.js').RoomConnection | null} the connection, from the first createRoom() or joinRoom() */
     this._net = null;
     this._connecting = null;
     /** @type {typeof import('./netSync.js') | null} */
@@ -63,7 +63,7 @@ export class NetworkPage {
     this._sitters = new Array(maxPlayers).fill(null);
     /** The host's: seats whose player left, and the game has not heard it yet: nobody sits there before it does. */
     this._leaving = new Set();
-    /** How many pages are in the room, the host's among them; and a client's join() until the host has said yes or no. */
+    /** How many pages are in the room, the host's among them; and a client's joinRoom() until the host has said yes or no. */
     this._inRoom = 1;
     /** @type {{ resolve: () => void, reject: (error: Error) => void } | null} */
     this._welcome = null;
@@ -237,7 +237,7 @@ export class NetworkPage {
 
   _tellState() {
     this._toldState = this.state;
-    Network._inbox.tell('state', this.state, this._inRoom);
+    Network._inbox.tell(TOLD.STATE, this.state, this._inRoom);
   }
 
   /** The host's: who is in the room changed. */
@@ -247,7 +247,7 @@ export class NetworkPage {
     this._tellState();
   }
 
-  // --- Messages (Network.send, broadcast, player.send) ---
+  // --- Messages (Network.sendToHost, sendToAllPlayers, sendToPlayer) ---
 
   sendToHost(bytes) {
     this._net.sendGame(this._net.hostId, this._load, bytes);
@@ -271,7 +271,7 @@ export class NetworkPage {
 
   _take(bytes, seat) {
     try {
-      Network._inbox.take(bytes, Network.getPlayer(seat));
+      Network._inbox.take(bytes, seat);
     } catch (error) {
       console.error(`WeedJS: a message of player ${seat}'s that cannot be read (${error.message}): is its page another version?`);
     }
@@ -361,7 +361,7 @@ export class NetworkPage {
     this._seats = new Seats(payload);
     const me = this.mySeat;
     Atomics.store(this._seats.ints, SEATS.ME, me);
-    Atomics.store(this._seats.ints, SEATS.JOINING, me > 0 ? 1 : 0);
+    Atomics.store(this._seats.ints, SEATS.CATCHING_UP, me > 0 ? 1 : 0);
     this._seats.seat(0, true);
     if (me !== 0) this._seats.seat(me, true);
     return payload;
@@ -399,9 +399,9 @@ export class NetworkPage {
   }
 
   _peerLeft(id) {
-    this._welcome?.reject(new Error('Network.join: the host left'));
+    this._welcome?.reject(new Error('Network.joinRoom: the host left'));
     if (this.isHost) this._standUp(this._seatOf(id));
-    // A client's host is gone: 'state' says so, and nobody else plays.
+    // A client's host is gone: onConnectionStateChanged says so, and nobody else plays.
     else if (this._seats !== null) for (let seat = 0; seat < this.maxPlayers; seat++) if (seat !== this._seat && this._seats.present(seat)) this._seats.seat(seat, false);
   }
 
@@ -544,7 +544,7 @@ export class NetworkPage {
 
   _fail(error) {
     console.error('WeedJS', error);
-    Network._inbox.tell('error', error);
+    Network._inbox.tell(TOLD.ERROR, error);
   }
 
   async _destroy() {

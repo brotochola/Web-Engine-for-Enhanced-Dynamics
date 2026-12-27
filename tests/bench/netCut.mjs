@@ -30,16 +30,16 @@ try {
   const url = `/tests/bench/netScenes/index.html?scene=roomNetScene&players=3${argv.includes('--log') ? '&log' : ''}`;
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.host());
+  const code = await host.evaluate(() => net.Network.createRoom());
   await host.evaluate(() => net.load());
   const { page: client, link } = await pages.client(url);
   await client.waitForFunction(() => window.ready === true);
-  await client.evaluate((c) => net.Network.join(c), code);
+  await client.evaluate((c) => net.Network.joinRoom(c), code);
   await client.waitForFunction(() => net.up(), null, { timeout: 60000 });
   await host.waitForFunction(() => net.scene().sheep.size === 2, null, { timeout: 20000 });
   await client.evaluate(() => {
     window.states = [];
-    net.Network.on('state', (state) => states.push(state));
+    net.Network.onConnectionStateChanged((state) => states.push(state));
   });
   link.delay = 25;
   await sleep(1500);
@@ -55,19 +55,19 @@ try {
     await client.keyboard.down('d');
     await sleep(300);
     link.loss = 1;
-    await until(host, () => net.Network.getPlayer(1).isAway, 'the host sees that its player is out of reach', 4000);
+    await until(host, () => net.Network.isPlayerAway(1), 'the host sees that its player is out of reach', 4000);
     const x = (await places(host))[1];
     await sleep(500);
     check(Math.abs((await places(host))[1] - x) < 0.01, 'and lets go of its keys');
-    await until(client, () => net.Network.state === 'waiting', 'the client waits', 4000);
+    await until(client, () => net.Network.connectionState === 'waiting', 'the client waits', 4000);
     await host.evaluate(() => { net.scene().sheep.get(0).x = 100 + Math.random() * 600; });
     await host.evaluate(() => net.scene().sheep.get(1).send?.('nothing'));
-    await client.evaluate(() => net.Network.send('build', { what: 'during the cut', at: new Float32Array(3) }));
+    await client.evaluate(() => net.Network.sendToHost('build', { what: 'during the cut', at: new Float32Array(3) }));
     await sleep(seconds * 1000);
     if (moves) await link.move();
     link.loss = 0;
-    await until(client, () => net.Network.state === 'connected', 'it is back', 28000);
-    await until(host, () => !net.Network.getPlayer(1).isAway, 'and the host has it again', 5000);
+    await until(client, () => net.Network.connectionState === 'connected', 'it is back', 28000);
+    await until(host, () => !net.Network.isPlayerAway(1), 'and the host has it again', 5000);
     await client.keyboard.up('d');
     await same('both have the same');
     check(await host.evaluate(() => net.scene().heard.filter(([w, data]) => w === 'build' && data === 'during the cut').length) === 1, 'what it said meanwhile was heard, once');
@@ -78,14 +78,14 @@ try {
   console.log('     it never comes back');
   link.loss = 1;
   await until(host, () => net.scene().heard.some(([w, id]) => w === 'leave' && id === 1), 'the host gives it up, and its player leaves', 60000);
-  await until(client, () => net.Network.state === 'disconnected', 'the client is told that the host is gone', 20000);
+  await until(client, () => net.Network.connectionState === 'disconnected', 'the client is told that the host is gone', 20000);
   link.loss = 0;
   await client.evaluate(async (c) => {
-    await net.Network.leave();
-    await net.Network.join(c);
+    await net.Network.leaveRoom();
+    await net.Network.joinRoom(c);
   }, code);
   await until(host, () => net.scene().sheep.size === 2, 'it joins again', 20000);
-  await until(client, () => net.up() && net.Network.players.length === 2 && !net.Network.isJoining, 'and plays', 20000);
+  await until(client, () => net.up() && net.Network.playerIds.length === 2 && !net.Network.isCatchingUp, 'and plays', 20000);
   await same('with everything as it is');
 } catch (error) {
   failures.push(String(error?.stack || error).slice(0, 600));

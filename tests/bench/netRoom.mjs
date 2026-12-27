@@ -32,7 +32,7 @@ const until = (page, fn, value, what, timeout = 15000) => page.waitForFunction(f
 try {
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.host());
+  const code = await host.evaluate(() => net.Network.createRoom());
   await host.evaluate(() => net.load());
   await until(host, () => net.scene().heard.some(([what, id]) => what === 'join' && id === 0), null, "the host's own player joins");
 
@@ -40,10 +40,10 @@ try {
   const join = async (seat) => {
     const { page, link } = await pages.client(url);
     await page.waitForFunction(() => window.ready === true);
-    await page.evaluate((c) => net.Network.join(c), code);
+    await page.evaluate((c) => net.Network.joinRoom(c), code);
     Object.assign(link, { delay: Number(arg('rtt', 0)) / 2, loss: Number(arg('loss', 0)) });
     await page.waitForFunction(() => net.up(), null, { timeout: 60000 });
-    await until(host, (id) => net.scene().heard.some(([what, who]) => what === 'join' && who === id) && net.Network.getPlayer(id).connected, seat, `player ${seat} joins`);
+    await until(host, (id) => net.scene().heard.some(([what, who]) => what === 'join' && who === id) && net.Network.isPlayerConnected(id), seat, `player ${seat} joins`);
     clients[seat] = page;
     return page;
   };
@@ -51,8 +51,8 @@ try {
 
   const all = [host, ...clients.slice(1)];
   for (const [seat, page] of all.entries()) {
-    await until(page, (n) => net.Network.players.length === n, CLIENTS + 1, `player ${seat} sees ${CLIENTS + 1} players`);
-    const me = await page.evaluate(() => ({ me: net.Network.me.id, isHost: net.Network.isHost, ids: net.Network.players.map((p) => p.id), mine: net.Network.players.filter((p) => p.isMe).length, inRoom: net.Network.inRoom }));
+    await until(page, (n) => net.Network.playerIds.length === n, CLIENTS + 1, `player ${seat} sees ${CLIENTS + 1} players`);
+    const me = await page.evaluate(() => ({ me: net.Network.myPlayerId, isHost: net.Network.isHost, ids: net.Network.playerIds, mine: net.Network.playerIds.filter((id) => id === net.Network.myPlayerId).length, inRoom: net.Network.playerCountInRoom }));
     check(me.me === seat && me.isHost === (seat === 0) && me.mine === 1 && me.ids.join() === [...all.keys()].join() && me.inRoom === CLIENTS + 1, `player ${seat} knows who it is`);
   }
 
@@ -72,7 +72,7 @@ try {
   // A full room says so.
   const { page: late } = await pages.client(url, 'one too many');
   await late.waitForFunction(() => window.ready === true);
-  const no = await late.evaluate((c) => net.Network.join(c).then(() => 'in', (e) => e.message), code);
+  const no = await late.evaluate((c) => net.Network.joinRoom(c).then(() => 'in', (e) => e.message), code);
   check(/full/.test(no), `one too many is told: ${no}`);
   await late.close();
 
@@ -107,7 +107,7 @@ try {
   check(JSON.stringify(settled) === JSON.stringify(await state()), 'let go is let go');
 
   // Messages: a client's to the host, the host's to that one alone, and a worker's to everyone.
-  await clients[1].evaluate(() => net.Network.send('build', { what: 'barn', at: new Float32Array([1, 2, 3]) }));
+  await clients[1].evaluate(() => net.Network.sendToHost('build', { what: 'barn', at: new Float32Array([1, 2, 3]) }));
   await until(host, () => net.scene().heard.some((h) => h.join() === 'build,barn,3,1'), null, "the host hears player 1's message as player 1's");
   await until(clients[1], () => net.scene().heard.some((h) => h.join() === 'built,barn,0'), null, 'player 1 hears the answer, from player 0');
   for (const [seat, page] of all.entries()) {
@@ -117,7 +117,7 @@ try {
   if (CLIENTS > 1) check(await clients[2].evaluate(() => !net.scene().heard.some(([what]) => what === 'built')), 'and player 2 does not hear what was for player 1');
   const said = await clients[1].evaluate(() => {
     try {
-      net.Network.broadcast('all', 1);
+      net.Network.sendToAllPlayers('all', 1);
       return '';
     } catch (e) {
       return e.message;
@@ -131,7 +131,7 @@ try {
   await clients[1].close();
   await until(host, () => net.scene().heard.some((h) => h.join() === 'leave,1,false'), null, 'player 1 leaves');
   if (CLIENTS > 1) {
-    await until(clients[2], (n) => net.Network.players.length === n && !net.Network.getPlayer(1).connected, CLIENTS, 'and the others see it');
+    await until(clients[2], (n) => net.Network.playerIds.length === n && !net.Network.isPlayerConnected(1), CLIENTS, 'and the others see it');
     await flock(clients[2], CLIENTS, 'and its sheep gone');
   }
   await host.evaluate(() => { net.scene().heard.length = 0; });
@@ -142,13 +142,13 @@ try {
   check(again.x === x0 && again.jumps === 0, "who takes its place starts with nothing pressed");
   await flock(clients[1], CLIENTS + 1, 'it sees the sheep of those who were there, and its own');
   if (CLIENTS > 1) {
-    await until(clients[2], (n) => net.Network.players.length === n, CLIENTS + 1, 'and is one more for the others');
+    await until(clients[2], (n) => net.Network.playerIds.length === n, CLIENTS + 1, 'and is one more for the others');
     await flock(clients[2], CLIENTS + 1, 'with a sheep');
   }
 
   // The host's page goes.
   await host.close();
-  await until(clients[1], () => net.Network.state === 'disconnected' && net.Network.players.length === 1, null, 'the host leaves, and its clients are told');
+  await until(clients[1], () => net.Network.connectionState === 'disconnected' && net.Network.playerIds.length === 1, null, 'the host leaves, and its clients are told');
 } catch (error) {
   failures.push(String(error?.stack || error).slice(0, 600));
 } finally {

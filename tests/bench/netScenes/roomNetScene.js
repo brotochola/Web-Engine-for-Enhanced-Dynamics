@@ -11,20 +11,19 @@ export class Sheep extends GameObject {
   static components = [SpriteRenderer, Wool];
   static networkSync = true;
 
-  onSpawned({ player }) {
-    this.wool.player = player;
+  onSpawned({ playerId }) {
+    this.wool.player = playerId;
     this.wool.jumps = this.wool.clicks = 0;
     this.setSprite('_whiteCircle');
   }
 
   tick(dtRatio) {
-    const player = Network.getPlayer(this.wool.player);
-    const { keyboard, mouse } = player;
+    const { playerId, keyboard, mouse } = Network.getPlayerInput(this.wool.player);
     if (keyboard.d) this.x += 2 * dtRatio;
     if (keyboard.a) this.x -= 2 * dtRatio;
     if (keyboard.isPressed(' ')) {
       this.wool.jumps++;
-      Network.broadcast('jumped', { id: player.id, sheep: this });
+      Network.sendToAllPlayers('jumped', { id: playerId, sheep: this });
     }
     if (mouse.isButton0Pressed) this.wool.clicks++;
     this.wool.atX = mouse.x;
@@ -49,20 +48,20 @@ export class RoomNetScene extends Scene {
     this.heard = [];
     this.sheep = new Map();
     const say = (...what) => this.heard.push(what);
-    Network.on('join', (player) => {
-      say('join', player.id);
-      this.sheep.set(player.id, Sheep.spawn({ player: player.id, x: 100 + player.id * 100, y: 300 }));
+    Network.onPlayerJoined((playerId) => {
+      say('join', playerId);
+      this.sheep.set(playerId, Sheep.spawn({ playerId, x: 100 + playerId * 100, y: 300 }));
     });
-    Network.on('leave', (player) => {
-      say('leave', player.id, player.connected);
-      this.sheep.get(player.id).despawn();
-      this.sheep.delete(player.id);
+    Network.onPlayerLeft((playerId) => {
+      say('leave', playerId, Network.isPlayerConnected(playerId));
+      this.sheep.get(playerId).despawn();
+      this.sheep.delete(playerId);
     });
-    Network.on('build', (data, player) => {
-      say('build', data.what, data.at.length, player.id);
-      player.send('built', { what: data.what, ok: true });
+    Network.onMessage('build', (data, playerId) => {
+      say('build', data.what, data.at.length, playerId);
+      Network.sendToPlayer(playerId, 'built', { what: data.what, ok: true });
     });
-    Network.on('built', (data, player) => say('built', data.what, player.id));
-    Network.on('jumped', (data) => say('jumped', data.id, data.sheep?.index ?? null));
+    Network.onMessage('built', (data, playerId) => say('built', data.what, playerId));
+    Network.onMessage('jumped', (data) => say('jumped', data.id, data.sheep?.index ?? null));
   }
 }

@@ -8,7 +8,7 @@
 // - clientTickAll: what is seen of a soldier is made on each page from those three: its walk, its shots, their smoke and noise.
 //   Nothing of that travels.
 // - Fallen, Ring, Bar, Box: classes with no networkSync, each page's own.
-// - Network.send('order'): what a player wants. The host checks it and obeys.
+// - Network.sendToHost('order'): what a player wants. The host checks it and obeys.
 
 const {
   Scene, GameObject, Component, SpriteRenderer, LpcAnimComponent, Collider, NeighborAggregates, ParticleEmitter, SoundManager, Camera,
@@ -145,7 +145,7 @@ class Soldier extends GameObject {
 
   /** On every page too: it falls here. One who comes late does not see those who fell before. */
   static onDespawned(i) {
-    if (Network.isJoining || Fallen.getAllActive().length + fellNow >= MOST_FALLEN) return;
+    if (Network.isCatchingUp || Fallen.getAllActive().length + fellNow >= MOST_FALLEN) return;
     fellNow++;
     Fallen.spawn({ x: Transform.x[i], y: Transform.y[i], side: this.side, facing: LpcAnimComponent.facing[i] });
   }
@@ -307,7 +307,7 @@ export class Hq extends GameObject {
 
   /** On every page: it falls. */
   onDespawned() {
-    if (Network.isJoining) return;
+    if (Network.isCatchingUp) return;
     const { x, y } = this;
     ParticleEmitter.emitPreset(DUST, x, y - 40, 0, 90);
     ParticleEmitter.emitPreset(FIRE, x, y - 50, 0, 120);
@@ -431,14 +431,14 @@ export class BattleScene extends Scene {
   static entities = [[Hq, 2], [BlueSoldier, MOST], [RedSoldier, MOST], [Ring, MOST * 2], [Bar, 2], [Fallen, MOST_FALLEN + 8], [Box, 1]];
 
   create() {
-    this.side = sideOf(Network.me.id);
+    this.side = sideOf(Network.myPlayerId);
     this.pressed = null;
     this.machineAt = 0;
     this.saidAt = 0;
     this.muster();
     this.box = Box.spawn({ x: 0, y: 0 });
-    Network.on('order', (order, player) => this.obey(order, player.id));
-    Network.on('again', () => {
+    Network.onMessage('order', (order, playerId) => this.obey(order, playerId));
+    Network.onMessage('again', () => {
       if (this.winner() >= 0) this.again();
     });
     Camera.setFree(true);
@@ -537,16 +537,16 @@ export class BattleScene extends Scene {
     if (units.length === 0) return;
     const hq = hqOf(1 - this.side);
     const atHq = hq >= 0 && Math.abs(Transform.x[hq] - x) < 95 && Transform.y[hq] - y > -60 && Transform.y[hq] - y < 160;
-    Network.send('order', { units, x, y, aim: atHq ? hq : this.nearest(ARMY[1 - this.side], x, y, 26) });
+    Network.sendToHost('order', { units, x, y, aim: atHq ? hq : this.nearest(ARMY[1 - this.side], x, y, 26) });
   }
 
   // --- The host's ---
 
   /** An order as it came from a page, which may say anything: only its own soldiers, only an enemy, only inside the field. */
-  obey(order, player) {
+  obey(order, playerId) {
     const { units, x, y, aim } = order ?? {};
     if (!(units instanceof Int32Array) || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    const side = sideOf(player);
+    const side = sideOf(playerId);
     const Own = ARMY[side];
     const mine = units.filter((i) => i >= Own.startIndex && i < Own.endIndex && isAlive(i));
     if (mine.length === 0) return;
@@ -576,7 +576,7 @@ export class BattleScene extends Scene {
     this.machineAt = now + 9000;
     for (const side of [0, 1]) {
       let played = false;
-      for (const player of Network.players) if (player.connected && sideOf(player.id) === side) played = true;
+      for (const playerId of Network.playerIds) if (sideOf(playerId) === side) played = true;
       const hq = hqOf(1 - side);
       const army = ARMY[side].getAllActive();
       if (played || hq < 0 || army.length < EACH * 0.4) continue;
@@ -591,7 +591,7 @@ export class BattleScene extends Scene {
     const hud = (this.hud = document.createElement('div'));
     hud.style.cssText = 'position:fixed;left:50%;top:calc(var(--bar,0px) + 10px);transform:translateX(-50%);font:600 14px system-ui,sans-serif;color:#fff;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000';
     hud.innerHTML = '<div class="score" style="display:flex;gap:18px;justify-content:center"><span style="color:#8cc6ff"></span><span style="color:#ff9b90"></span></div><div class="over" hidden style="margin-top:22vh"><div style="font-size:44px;font-weight:800"></div><button style="pointer-events:auto;margin-top:12px;padding:10px 22px;font:inherit;border:0;background:#161b23;color:#e9ecf1;border-radius:8px;cursor:pointer">Again</button></div>';
-    hud.querySelector('button').onclick = () => Network.send('again');
+    hud.querySelector('button').onclick = () => Network.sendToHost('again');
     document.body.append(hud);
   }
 

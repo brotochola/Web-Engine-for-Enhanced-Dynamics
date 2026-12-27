@@ -220,32 +220,19 @@ export interface GameNetworkConfig {
   log?: boolean;
 }
 
-/** One who plays: one of {@link Network.players}. The same object for as long as the scene lasts, whoever sits there. */
-export interface NetworkPlayer {
-  /** 0, the host's. The lowest free one when it came, and its own until it leaves. */
-  readonly id: number;
-  /** Whether it is this page's. */
-  readonly isMe: boolean;
-  /** Whether it plays now. One that left has nothing pressed. */
-  readonly connected: boolean;
+/** What a player presses ({@link Network.getPlayerInput}). The same object for as long as the scene lasts, whoever sits there. */
+export interface NetworkPlayerInput {
+  /** 0, the host's. The lowest free one when it came, and its own until it leaves. -1: nobody's. */
+  readonly playerId: number;
   /**
-   * Whether its page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in the game
-   * still, with nothing pressed until it is back.
-   */
-  readonly isAway: boolean;
-  /** The round trip between its page and the host's, ms: 0 for the host, NaN when it is not known. */
-  readonly ping: number;
-  /**
-   * Its keyboard, used as {@link Keyboard}, on any thread: `player.keyboard.w`, `player.keyboard.isPressed('e')`. On the
-   * host, every player's; on the rest, this page's own (another's has nothing pressed).
+   * Its keyboard, used as {@link Keyboard}, on any thread: `keyboard.w`, `keyboard.isPressed('e')`. On the host, every
+   * player's; on the rest, this page's own (another's has nothing pressed).
    */
   readonly keyboard: typeof Keyboard;
   /** Its mouse, used as {@link Mouse}: x and y in the world, wherever its own camera looks. */
   readonly mouse: typeof Mouse;
   /** Its gamepads, used as {@link Gamepad}. */
   readonly gamepad: typeof Gamepad;
-  /** The host's: a message to this player alone, whose page hears it with {@link Network.on}. */
-  send(name: string, data?: unknown): void;
 }
 
 /** How a component's field travels, in a class's `networkSync`: `{ Turret: { aim: { smooth: 'angle' } } }`. */
@@ -260,12 +247,11 @@ export interface NetworkFieldOptions {
   smooth?: boolean | 'angle';
 }
 
-/** What {@link Network.state} says: 'connected' is a client's, 'disconnected' a client's whose host is gone. */
 /**
- * 'waiting', a client's: nothing comes from its host for a moment, which paused the game, sleeps (a phone's hidden page) or is out
+ * What {@link Network.connectionState} says. 'connected', a client's. 'waiting', a client's: nothing comes from its host for a moment, which paused the game, sleeps (a phone's hidden page) or is out
  * of reach; it goes on by itself when something does. 'disconnected': the host is gone.
  */
-export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'waiting' | 'disconnected';
+export type NetworkConnectionState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'waiting' | 'disconnected';
 
 /**
  * All a game says to the network, on any thread. The host's page runs the game; the entities of a class with
@@ -274,52 +260,74 @@ export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'w
  */
 export declare class Network {
   /** Make a room and host it; resolves with its code. From then on loadScene loads the scene on every page. The page's. */
-  static host(options?: { code?: string }): Promise<string>;
+  static createRoom(options?: { roomCode?: string }): Promise<string>;
   /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. The page's. */
-  static join(code: string): Promise<void>;
+  static joinRoom(roomCode: string): Promise<void>;
   /** Leave the room. The scene stays as it is. The page's. */
-  static leave(): Promise<void>;
-  static readonly state: NetworkState;
+  static leaveRoom(): Promise<void>;
   /** The room's code, as K7F2-Q9MX; '' outside one. */
-  static readonly code: string;
-  /** How many pages are in the room, this one among them: some may have no scene yet, so they are not in players. */
-  static readonly inRoom: number;
+  static readonly roomCode: string;
+  /** How many are in the room, this page's player among them: some may have no scene yet, so they are not in playerIds. */
+  static readonly playerCountInRoom: number;
+  static readonly connectionState: NetworkConnectionState;
   /** What went and came since the scene started; null in a scene of one page. The page's. */
-  static stats(): Promise<{ channel: Record<string, any> | null; puppets: Record<string, number> | null } | null>;
+  static getStats(): Promise<{ channel: Record<string, any> | null; puppets: Record<string, number> | null } | null>;
 
   /** Whether this page runs the game: the room's host, or a page alone. */
   static readonly isHost: boolean;
   /**
    * On a client, from its scene's start until it has all that there was on the host when it came. What spawns and despawns
-   * meanwhile did not happen now: `if (!Network.isJoining)` before the noise and the smoke of an onSpawned or an onDespawned.
+   * meanwhile did not happen now: `if (!Network.isCatchingUp)` before the noise and the smoke of an onSpawned or an onDespawned.
    */
-  static readonly isJoining: boolean;
-  /** This page's player. */
-  static readonly me: NetworkPlayer;
-  /** Everyone who plays, this page's player too, by their ids. The same list every frame, until one comes or goes. */
-  static readonly players: readonly NetworkPlayer[];
-  /** The player of an id. One that left is there still, with nothing pressed, until another takes its place. */
-  static getPlayer(id: number): NetworkPlayer | undefined;
+  static readonly isCatchingUp: boolean;
+  /** The id of this page's player: 0 on the host. */
+  static readonly myPlayerId: number;
+  /**
+   * The ids of everyone who plays, this page's player's too, from the lowest. The same list every frame, until one comes or goes.
+   * In a loop over many entities go through it by its places: a `for...of` makes an object each time it begins.
+   */
+  static readonly playerIds: readonly number[];
+  /**
+   * What a player presses. On the host, any player's; on the others this page's own, and nothing pressed of the rest. For one who
+   * is not there (it left; -1, nobody), one with nothing pressed.
+   */
+  static getPlayerInput(playerId: number): NetworkPlayerInput;
+  /** The round trip between a player's page and the host's, ms: 0 for the host, NaN when it is not known. */
+  static getPlayerPing(playerId: number): number;
+  /** Whether a player plays now. */
+  static isPlayerConnected(playerId: number): boolean;
+  /**
+   * Whether a player's page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in
+   * the game still, with nothing pressed until it is back.
+   */
+  static isPlayerAway(playerId: number): boolean;
 
   /**
-   * From this page's player to the host, whose Network.on(name) runs once, on its next frame. On the host, and on a page
+   * From this page's player to the host, whose Network.onMessage(name) runs once, on its next frame. On the host, and on a page
    * alone, it is to itself. From any thread.
    * @param data numbers, strings, booleans, lists, typed arrays, entities, and plain objects of them
    */
-  static send(name: string, data?: unknown): void;
-  /** From the host to everyone, itself too. From any thread. */
-  static broadcast(name: string, data?: unknown): void;
+  static sendToHost(name: string, data?: unknown): void;
+  /** From the host to every page, its own too. From any thread. */
+  static sendToAllPlayers(name: string, data?: unknown): void;
+  /** From the host to one player's page. From any thread. */
+  static sendToPlayer(playerId: number, name: string, data?: unknown): void;
   /**
-   * What to do when a message comes, `player` who sent it. In the scene, not in a worker. Returns what stops hearing it;
-   * asked for while there is a scene, it goes with the scene.
-   *
-   * 'join' and 'leave' are the host's: its own player's too, and those already there. 'state' says also that somebody
-   * came into the room or left it. 'error': the pages found something in each other, as another version of the scene.
+   * What to do when a message of that name comes, `playerId` the one who sent it. In the scene, not in a worker. Returns what
+   * stops hearing it; asked for while there is a scene, it goes with the scene. So do the four below.
    */
-  static on(name: 'join' | 'leave', listener: (player: NetworkPlayer) => void): () => void;
-  static on(name: 'state', listener: (state: NetworkState, inRoom: number) => void): () => void;
-  static on(name: 'error', listener: (error: Error) => void): () => void;
-  static on(name: string, listener: (data: any, player: NetworkPlayer) => void): () => void;
+  static onMessage(name: string, listener: (data: any, playerId: number) => void): () => void;
+  /**
+   * Somebody comes to play: on the host's page, and on a page alone. It is told of those already there too, its own player among
+   * them, so what each one needs is made here: `Sheep.spawn({ playerId, x, y })`.
+   */
+  static onPlayerJoined(listener: (playerId: number) => void): () => void;
+  /** A player left: on the host's page. */
+  static onPlayerLeft(listener: (playerId: number) => void): () => void;
+  /** Another connectionState, or somebody came into the room or left it: for the page's menu. */
+  static onConnectionStateChanged(listener: (connectionState: NetworkConnectionState, playerCountInRoom: number) => void): () => void;
+  /** The pages found something in each other, as another version of the scene. */
+  static onError(listener: (error: Error) => void): () => void;
 }
 
 /** Main-thread camera snapshot synced from {@link Camera} static state. */

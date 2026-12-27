@@ -144,7 +144,7 @@ class ClientLogic {
     this.watcher = new ControlsWatcher(net.seats, net.buffers);
     this.puppets = net.views !== null ? new NetPuppets(net, Transform, worker) : null;
     // With nothing of the host's to come it has it all.
-    if (this.puppets === null) Atomics.store(net.seats.ints, SEATS.JOINING, 0);
+    if (this.puppets === null) Atomics.store(net.seats.ints, SEATS.CATCHING_UP, 0);
     this.worker = worker;
     this.stats = this.puppets !== null ? this.puppets.stats : {};
   }
@@ -799,7 +799,7 @@ export class NetSender {
     return lives;
   }
 
-  /** What went, of all, and to each: Network.stats(). */
+  /** What went, of all, and to each: Network.getStats(). */
   report() {
     const clients = this.links.filter((link) => link.stats.sends > 0).map((link) => ({ player: link.seat, ...link.stats }));
     const all = { ...NOTHING_SENT };
@@ -985,7 +985,7 @@ export class NetPuppets {
       world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
     });
     this.clock = new HostClock(settings.delayMs);
-    this.met = () => Atomics.store(seats.ints, SEATS.JOINING, 0);
+    this.met = () => Atomics.store(seats.ints, SEATS.CATCHING_UP, 0);
     const me = Atomics.load(seats.ints, SEATS.ME);
     this.ping = () => seats.floats[seats.at(me) + SEAT.PING];
     /** The units this page's player drives, which go by themselves here; null where no class has networkPredict. */

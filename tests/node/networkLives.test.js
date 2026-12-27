@@ -88,7 +88,7 @@ test('one who comes in the middle is told who came and who went since create(), 
   host.transform.x[60] += 50;
   pair.step(3000);
   const client = await pair.client(create);
-  const joining = () => Atomics.load(client.seats.ints, SEATS.JOINING);
+  const joining = () => Atomics.load(client.seats.ints, SEATS.CATCHING_UP);
   const during = [];
   const { spawn, despawn } = client;
   client.spawn = (...args) => during.push(joining()) && spawn.apply(client, args);

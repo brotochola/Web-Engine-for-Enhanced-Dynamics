@@ -15,11 +15,11 @@ const count = (value) => Math.round(value).toLocaleString('en');
 const share = (part, all) => (all > 0 ? `${Math.round((part / all) * 100)} %` : '0 %');
 
 /**
- * What the panel says of the time between two answers of Network.stats(), `seconds` apart.
+ * What the panel says of the time between two answers of Network.getStats(), `seconds` apart.
  * @param {any} now
  * @param {any} last
  * @param {number} seconds
- * @param {{ isHost: boolean, players: { id: number, ping: number, isMe: boolean }[] }} who
+ * @param {{ isHost: boolean, players: { playerId: number, ping: number, isMe: boolean }[] }} who
  * @returns {{ bytes: number, lines: string[], players: string[], fields: string[] }}
  */
 export function networkText(now, last, seconds, { isHost, players }) {
@@ -42,14 +42,14 @@ export function networkText(now, last, seconds, { isHost, players }) {
     }
     const refused = to.refused + (mine?.refused ?? 0);
     if (refused > 0) lines.push(`Packets refused: ${refused}`);
-    return { bytes, lines, players: players.map(({ id, ping, isMe }) => `Player ${id}${isMe ? ' (this page)' : id === 0 ? ' (host)' : ''}: ${ping === ping ? `${Math.round(ping)} ms` : 'ping not known'}`), fields: [] };
+    return { bytes, lines, players: players.map(({ playerId, ping, isMe }) => `Player ${playerId}${isMe ? ' (this page)' : playerId === 0 ? ' (host)' : ''}: ${ping === ping ? `${Math.round(ping)} ms` : 'ping not known'}`), fields: [] };
   }
   const sends = since('sends');
   const lines = [
     `To all: ${mbit(bytes, seconds)}: poses ${share(since('poseBytes'), bytes)}, births and deaths ${share(since('lifeBytes'), bytes)}, fields ${share(since('fieldBytes'), bytes)}`,
     `Work: ${(since('ms') / Math.max(1, sends + since('skipped'))).toFixed(2)} ms a send of the misc worker`,
   ];
-  const rows = players.map(({ id, ping, isMe }) => {
+  const rows = players.map(({ playerId: id, ping, isMe }) => {
     if (isMe) return `Player ${id} (host, this page)`;
     const link = to.clients.find((c) => c.player === id);
     if (!link) return `Player ${id}: nothing sent yet`;
@@ -103,14 +103,14 @@ export class NetworkPanel extends DebugPanel {
   update() {
     const { elements } = this;
     const { scene } = this.debugUI;
-    elements.room.textContent = Network.state === 'alone' ? 'Not in a room' : `Room ${Network.code || '-'}: ${Network.state}, ${Network.inRoom} in it, ${Network.players.length} playing${Network.isJoining ? '; joining' : ''}`;
-    if (this._asks || !scene || Network.state === 'alone' || (this._last && performance.now() - this._last.at < EVERY)) return;
+    elements.room.textContent = Network.connectionState === 'alone' ? 'Not in a room' : `Room ${Network.roomCode || '-'}: ${Network.connectionState}, ${Network.playerCountInRoom} in it, ${Network.playerIds.length} playing${Network.isCatchingUp ? '; catching up' : ''}`;
+    if (this._asks || !scene || Network.connectionState === 'alone' || (this._last && performance.now() - this._last.at < EVERY)) return;
     this._asks = true;
-    Network.stats().then((stats) => {
+    Network.getStats().then((stats) => {
       this._asks = false;
       if (stats === null || !stats.channel || this.debugUI.scene !== scene) return;
       const now = { at: performance.now(), ...stats };
-      if (this._last !== null && this._scene === scene) this._show(networkText(now, this._last, (now.at - this._last.at) / 1000, Network), (now.at - this._last.at) / 1000);
+      if (this._last !== null && this._scene === scene) this._show(networkText(now, this._last, (now.at - this._last.at) / 1000, { isHost: Network.isHost, players: Network._list }), (now.at - this._last.at) / 1000);
       this._last = now;
       this._scene = scene;
     }, () => {

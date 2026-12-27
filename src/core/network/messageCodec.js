@@ -1,4 +1,4 @@
-// messageCodec.js: what Network.send, broadcast and a spawn's config say, in bytes. The values JSON has, and typed arrays, which
+// messageCodec.js: what Network.sendToHost, sendToAllPlayers and a spawn's config say, in bytes. The values JSON has, and typed arrays, which
 // come out as views of the packet; whole numbers in as few bytes as they need, a list of them by their differences (a
 // selection's indices are one or two bytes each); an entity as its index. The names a message is made of come out as the same
 // string every time, so reading one makes its object and nothing else. Free of engine imports: GameObject gives itself

@@ -1,4 +1,4 @@
-// networkPlayers.js: who plays, on every thread of a page: Network.players' objects, and the shared memory they read (the seats),
+// networkPlayers.js: who plays, on every thread of a page: what Network.getPlayerInput gives, and the shared memory it reads (the seats),
 // which a scene played over the network has. A seat is a player's id: what it is, and on the host its keyboard, mouse and
 // gamepads as its page last said (netControls.js writes them on the misc worker). They are read through Keyboard, Mouse and
 // Gamepad themselves, over a table of that player's: the same names and the same rules, and nothing made in a frame.
@@ -17,9 +17,9 @@ export const SEATS = Object.freeze({
   WANTED: 2,
   /** On a client, the number of the last change of its controls (netControls.js ControlsWatcher). */
   NUMBER: 3,
-  /** On a client, 1 until it has all that there was on the host when it came (Network.isJoining). */
-  JOINING: 4,
-  /** On a client, 1 while nothing comes from its host (Network.state 'waiting'). */
+  /** On a client, 1 until it has all that there was on the host when it came (Network.isCatchingUp). */
+  CATCHING_UP: 4,
+  /** On a client, 1 while nothing comes from its host (Network.connectionState 'waiting'). */
   SILENT: 5,
 });
 const HEADER = 16;
@@ -216,6 +216,20 @@ function keyboardOver(table, keys) {
   return view;
 }
 
+/**
+ * This page's own, as another's: Keyboard's table, and its counts, which it keeps. What reads any player's keys finds objects of one
+ * shape: with Keyboard itself among them it took twice as long (four keys, 11.5 ns against 7).
+ */
+function ownKeyboard() {
+  const view = Object.create(Keyboard);
+  view._inputData = Keyboard._inputData;
+  view._keyCount = Keyboard._keyCount;
+  view._pressCounterOffset = Keyboard._pressCounterOffset;
+  view._lastPressCounts = Keyboard._lastPressCounts;
+  view._pressedThisFrame = Keyboard._pressedThisFrame;
+  return view;
+}
+
 function mouseOver(table) {
   const view = Object.create(Mouse);
   for (const name of ['_lastDownPress', '_lastDownRelease', '_prevXs', '_prevYs', '_prevCXs', '_prevCYs']) view[name] = new Float32Array(Mouse.MAX);
@@ -239,21 +253,19 @@ function gamepadOver(table) {
   return view;
 }
 
-/** One of Network.players. The same object for as long as the scene lasts, whoever sits there. */
+/** A player: what it presses, which is what a game gets of it, and how it is. The same object for as long as the scene lasts, whoever sits there. */
 export class NetworkPlayer {
   /**
-   * @param {number} id
+   * @param {number} playerId
    * @param {boolean} isMe
    * @param {Seats | null} seats null on a page of its own
-   * @param {(player: NetworkPlayer, name: string, data: unknown) => void} send
    */
-  constructor(id, isMe, seats, send) {
+  constructor(playerId, isMe, seats) {
     /** 0, the host's. The lowest free one when it came, and its own until it leaves. */
-    this.id = id;
+    this.playerId = playerId;
     /** Whether it is this page's. */
     this.isMe = isMe;
     this._seats = seats;
-    this._send = send;
     this._keyboard = null;
     this._mouse = null;
     this._gamepad = null;
@@ -262,14 +274,14 @@ export class NetworkPlayer {
     this._floats = null;
     this._number = 0;
     /** Which of those who sat there this thread knows (SEAT.TIMES). */
-    this._times = seats === null ? 0 : seats.ints[seats.at(id) + SEAT.TIMES];
+    this._times = seats === null ? 0 : seats.ints[seats.at(playerId) + SEAT.TIMES];
     /** When this thread's frame began, a TIME word. */
     this._time = 0;
   }
 
   /** Whether it plays now. One that left has nothing pressed. */
   get connected() {
-    return this._seats === null || this._seats.present(this.id);
+    return this._seats === null ? this.isMe : this._seats.present(this.playerId);
   }
 
   /**
@@ -277,48 +289,37 @@ export class NetworkPlayer {
    * still, with nothing pressed until it is back.
    */
   get isAway() {
-    return this._seats !== null && this._seats.isAway(this.id);
+    return this._seats !== null && this._seats.isAway(this.playerId);
   }
 
   /** The round trip between its page and the host's, ms: 0 for the host, NaN when it is not known. */
   get ping() {
-    if (this._seats === null || this.id === 0) return 0;
-    return this._seats.floats[this._seats.at(this.id) + SEAT.PING];
+    if (this.playerId === 0) return 0;
+    return this._seats === null ? NaN : this._seats.floats[this._seats.at(this.playerId) + SEAT.PING];
   }
 
   /**
-   * Its keyboard, used as Keyboard. This page's player's is Keyboard. Another's is what it pressed on the host, and nothing
+   * Its keyboard, used as Keyboard. This page's player's is this computer's. Another's is what it pressed on the host, and nothing
    * pressed on the rest: only the host hears the controls.
    */
   get keyboard() {
-    return this._keyboard ?? (this._keyboard = this._over(Keyboard, CONTROLS.KEYBOARD, () => keyboardOver(this._table('keyboard'), this._seats.keys)));
+    return this._keyboard ?? (this._keyboard = this.isMe ? ownKeyboard() : keyboardOver(this._table('keyboard', CONTROLS.KEYBOARD), this._seats.keys));
   }
 
   /** Its mouse, used as Mouse; x and y in the world, wherever its own camera looks. */
   get mouse() {
-    return this._mouse ?? (this._mouse = this._over(Mouse, CONTROLS.MOUSE, () => mouseOver(this._table('mouse'))));
+    return this._mouse ?? (this._mouse = this.isMe ? Mouse : mouseOver(this._table('mouse', CONTROLS.MOUSE)));
   }
 
   /** Its gamepads, used as Gamepad. */
   get gamepad() {
-    return this._gamepad ?? (this._gamepad = this._over(Gamepad, CONTROLS.GAMEPAD, () => gamepadOver(this._table('gamepad'))));
+    return this._gamepad ?? (this._gamepad = this.isMe ? Gamepad : gamepadOver(this._table('gamepad', CONTROLS.GAMEPAD)));
   }
 
-  /** The host's: a message to this player alone, whose page hears it with Network.on. */
-  send(name, data) {
-    this._send(this, name, data);
-  }
-
-  /** The first read of another's asks them all to send that kind from now on: a game that reads none has none sent. */
-  _over(own, control, make) {
-    if (this.isMe || this._seats === null) return own;
-    const { ints } = this._seats;
+  /** Another's of a kind. The first read asks them all to send that kind from now on: a game that reads none has none sent. */
+  _table(kind, control) {
+    const { controls, ints } = this._seats;
     if (Atomics.load(ints, SEATS.ME) === 0) Atomics.or(ints, SEATS.WANTED, control);
-    return make();
-  }
-
-  _table(kind) {
-    const { controls } = this._seats;
     if (this._ints === null) {
       this._ints = new Int32Array(controls.words);
       this._floats = new Float32Array(this._ints.buffer);
@@ -331,15 +332,15 @@ export class NetworkPlayer {
   _latch(time = this._time) {
     this._time = time;
     // Never back to an older one: a change that is late is read when it comes.
-    const number = Math.max(this._number, this._seats.pick(this.id, time));
-    if (this._seats.read(this.id, number, this._ints)) this._number = number;
+    const number = Math.max(this._number, this._seats.pick(this.playerId, time));
+    if (this._seats.read(this.playerId, number, this._ints)) this._number = number;
     if (this.isAway) letGo(this._ints, this._seats.controls, this._seats.keys);
   }
 
   /** Somebody sat down there or got up: what was pressed before is of nobody. */
   _seated() {
     if (this._seats === null) return;
-    const times = Atomics.load(this._seats.ints, this._seats.at(this.id) + SEAT.TIMES);
+    const times = Atomics.load(this._seats.ints, this._seats.at(this.playerId) + SEAT.TIMES);
     if (times === this._times) return;
     this._times = times;
     this._number = 0;
@@ -372,4 +373,14 @@ export class NetworkPlayer {
   _endFrame() {
     if (!this.isMe && this._mouse !== null) this._mouse.snapshotPreviousFrame();
   }
+}
+
+/** Of an entity that nobody drives, and of a player who is not there: nothing is pressed, ever. */
+export function nobody(seats) {
+  const none = new NetworkPlayer(-1, false, null);
+  const keys = seats !== null ? seats.keys : Keyboard._keyCount;
+  none._keyboard = keyboardOver(new Int32Array(keys * 2), keys);
+  none._mouse = mouseOver(new Float32Array(MOUSE_WORDS));
+  none._gamepad = gamepadOver(new Float32Array(PAD_WORDS));
+  return none;
 }

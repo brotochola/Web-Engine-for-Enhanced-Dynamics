@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { MessageReader, MessageWriter, setEntityCodec } from '../../src/core/network/messageCodec.js';
 
-// What Network.send says in bytes (src/core/network/messageCodec.js): every value that goes comes back the same, what does not
+// What Network.sendToHost says in bytes (src/core/network/messageCodec.js): every value that goes comes back the same, what does not
 // go is said by its name, and bytes that are no message are refused whatever they are.
 
 const round = (v) => {

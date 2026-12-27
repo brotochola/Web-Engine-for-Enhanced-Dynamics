@@ -21,7 +21,7 @@
         network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log'), maxPlayers: Number(page.get('players')) || 2 },
       });
       const errors = [];
-      WEED.Network.on('error', (e) => errors.push(e.message));
+      WEED.Network.onError((e) => errors.push(e.message));
       const air = new BroadcastChannel('net-two-pages');
 
       function captureOf(scene) {

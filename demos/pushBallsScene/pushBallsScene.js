@@ -31,19 +31,19 @@ export class Hand extends GameObject {
   // Its own player sees it under the mouse at once; what it pulls comes from the host, a moment later.
   static networkPredict = { Grip: 'player' };
 
-  onSpawned({ player }) {
-    this.grip.player = player;
+  onSpawned({ playerId }) {
+    this.grip.player = playerId;
     this.grip.does = 0;
     this.setSprite('_whiteCircle_64x64');
     this.setAnchor(0.5, 0.5);
-    this.setTint(COLORS[player]);
+    this.setTint(COLORS[playerId]);
     this.setAlpha(0.22);
     this.setScale((REACH * 2) / 64);
   }
 
   tick() {
     // Its player's mouse: this page's for the host's hand, and the other page's for the other.
-    const { mouse } = Network.getPlayer(this.grip.player);
+    const { mouse } = Network.getPlayerInput(this.grip.player);
     if (!mouse.isPresent) {
       this.grip.does = 0;
       return;
@@ -126,10 +126,10 @@ export class PushBallsScene extends Scene {
   create() {
     // A hand for each player who comes, this page's too; the others see it by themselves.
     this.hands = new Map();
-    Network.on('join', (player) => this.hands.set(player.id, Hand.spawn({ player: player.id, x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 })));
-    Network.on('leave', (player) => {
-      this.hands.get(player.id).despawn();
-      this.hands.delete(player.id);
+    Network.onPlayerJoined((playerId) => this.hands.set(playerId, Hand.spawn({ playerId, x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 })));
+    Network.onPlayerLeft((playerId) => {
+      this.hands.get(playerId).despawn();
+      this.hands.delete(playerId);
     });
     for (let k = 0; k < BALLS; k++) {
       Ball.spawn({

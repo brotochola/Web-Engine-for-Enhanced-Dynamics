@@ -90,11 +90,11 @@ try {
   const address = `http://localhost:${port}/tests/bench/netScenes/index.html?scene=roomNetScene&players=3`;
   const host = await protocol.tab(address);
   await host.until('window.ready === true', "the host's page");
-  const code = await host.evaluate('net.Network.host()');
+  const code = await host.evaluate('net.Network.createRoom()');
   await host.evaluate('net.load()');
   const client = await protocol.tab(address);
   await client.until('window.ready === true', "the client's page");
-  await client.evaluate(`net.Network.join('${code}').then(() => 1)`);
+  await client.evaluate(`net.Network.joinRoom('${code}').then(() => 1)`);
   await client.until('net.up()', "the host's scene is up on the client, while the host's page is hidden");
   await host.until('net.scene().sheep.size === 2', 'and the host, unseen, made its sheep');
   await sleep(1000);
@@ -102,7 +102,7 @@ try {
 
   /** Frames a second of the page's loop and of logic0, and packets that come, for two seconds. */
   const rates = async (page) => {
-    const look = () => page.evaluate('net.Network.stats().then((s) => ({ at: performance.now(), main: net.scene().mainFrameNumber, logic: net.totals().logic.frames, packets: s.channel.packets }))');
+    const look = () => page.evaluate('net.Network.getStats().then((s) => ({ at: performance.now(), main: net.scene().mainFrameNumber, logic: net.totals().logic.frames, packets: s.channel.packets }))');
     const a = await look();
     await sleep(2000);
     const b = await look();
@@ -113,7 +113,7 @@ try {
   check(unseen.main > 45 && unseen.main < 75 && unseen.logic > 45 && unseen.logic < 75, `the hidden host plays on: its page ${unseen.main} frames a second, its logic ${unseen.logic}`);
   const heard = await rates(client);
   check(heard.packets >= 9, `and the client hears it, ${heard.packets} packets a second`);
-  check(await client.evaluate("net.Network.state === 'connected' && net.Network.getPlayer(0).isAway && !net.Network.me.isAway"), 'the client knows that the host is on another page');
+  check(await client.evaluate("net.Network.connectionState === 'connected' && net.Network.isPlayerAway(0) && !net.Network.isPlayerAway(net.Network.myPlayerId)"), 'the client knows that the host is on another page');
 
   // The client's keys, on a host that nobody sees.
   const key = (type, k) => client.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { key: '${k}' })), 1`);
@@ -126,7 +126,7 @@ try {
 
   // It goes to another page with the key held.
   await host.front();
-  await host.until('net.Network.getPlayer(1).isAway', "the client's page is hidden, and the host knows", 3000);
+  await host.until('net.Network.isPlayerAway(1)', "the client's page is hidden, and the host knows", 3000);
   await sleep(200);
   const x2 = await sheepX();
   await sleep(1000);
@@ -134,21 +134,21 @@ try {
   const seen = await rates(host);
   check(seen.main > 45 && seen.main < 75 && seen.logic > 45 && seen.logic < 75, `the host is seen, and goes as before: ${seen.main} and ${seen.logic} frames a second`);
   const index = await host.evaluate('net.scene().sheep.get(0).x = 777, net.scene().sheep.get(0).index');
-  const states = await client.evaluate('window.states = [], net.Network.on("state", (s) => states.push(s)), 1');
+  const states = await client.evaluate('window.states = [], net.Network.onConnectionStateChanged((s) => states.push(s)), 1');
   check(states === 1, 'listening');
   await client.front();
-  await host.until('!net.Network.getPlayer(1).isAway', 'it is back');
+  await host.until('!net.Network.isPlayerAway(1)', 'it is back');
   await client.until(`Math.abs(WEEDOf().Transform.x[${index}] - 777) < 1`, 'and sees what moved meanwhile', 3000);
   await sleep(1700);
   check(await client.evaluate('states.length') === 0, 'without a word of waiting');
 
   // The host stops the game, and goes on.
   await host.evaluate('net.scene().pause()');
-  await client.until("net.Network.state === 'waiting' && states.at(-1) === 'waiting'", 'the host pauses: its client waits', 5000);
+  await client.until("net.Network.connectionState === 'waiting' && states.at(-1) === 'waiting'", 'the host pauses: its client waits', 5000);
   await host.evaluate('net.scene().resume()');
-  await client.until("net.Network.state === 'connected' && states.at(-1) === 'connected'", 'and goes on with it', 5000);
-  await client.evaluate('net.Network.leave().then(() => 1)');
-  await host.until('net.scene().sheep.size === 1 || net.Network.players.length === 1', 'the last one leaves', 5000);
+  await client.until("net.Network.connectionState === 'connected' && states.at(-1) === 'connected'", 'and goes on with it', 5000);
+  await client.evaluate('net.Network.leaveRoom().then(() => 1)');
+  await host.until('net.scene().sheep.size === 1 || net.Network.playerIds.length === 1', 'the last one leaves', 5000);
   await sleep(1500);
   const alone = await rates(host);
   check(alone.main <= 2, `and a hidden page with nobody else to play for rests (${alone.main} frames a second)`);

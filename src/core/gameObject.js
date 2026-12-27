@@ -890,7 +890,7 @@ export class GameObject {
   static _isHostsToDo(EntityClass, what) {
     if (GameObject._puppetHand || !GameObject.networkPuppets.has(EntityClass)) return false;
     const { name } = EntityClass;
-    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what}ed on the host, and appears and goes here by itself. Ask for it with Network.send, or do it only where Network.isHost`);
+    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what}ed on the host, and appears and goes here by itself. Ask for it with Network.sendToHost, or do it only where Network.isHost`);
     return true;
   }
 

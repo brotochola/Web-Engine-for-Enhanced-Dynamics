@@ -166,14 +166,14 @@ export class RoomConnection {
   async host(options = {}) {
     this._assertIdle();
     const code = normalizeRoomCode(options.code || generateRoomCode());
-    if (!code) throw new Error(`Network.host: "${options.code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
+    if (!code) throw new Error(`Network.createRoom: "${options.code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
     this.role = 'host';
     this.roomCode = code;
     this.hostId = this.myId;
     this._setState(NET_STATE.CONNECTING);
     try {
       await this._signaling.enter(code, this.myId);
-      if (!(await this._signaling.claimHost(this.myId))) throw new Error(`Network.host: room ${formatRoomCode(code)} has a host already`);
+      if (!(await this._signaling.claimHost(this.myId))) throw new Error(`Network.createRoom: room ${formatRoomCode(code)} has a host already`);
     } catch (e) {
       await this._reset();
       throw e;
@@ -197,14 +197,14 @@ export class RoomConnection {
   async join(code) {
     this._assertIdle();
     const room = normalizeRoomCode(code);
-    if (!room) throw new Error(`Network.join: "${code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
+    if (!room) throw new Error(`Network.joinRoom: "${code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
     this.role = 'client';
     this.roomCode = room;
     this._setState(NET_STATE.CONNECTING);
     try {
       await this._signaling.enter(room, this.myId);
       const host = await this._signaling.liveHost();
-      if (!host) throw new Error(`Network.join: there is no room ${formatRoomCode(room)}, or its host left`);
+      if (!host) throw new Error(`Network.joinRoom: there is no room ${formatRoomCode(room)}, or its host left`);
       this.hostId = host;
       await this._clientConnect();
     } catch (e) {
@@ -378,7 +378,7 @@ export class RoomConnection {
         else resolve();
       };
       const timer = setTimeout(
-        () => settle(new Error('Network.join: no answer from the host (the room is full, or a network between the two blocks direct connections: see network.iceServers)')),
+        () => settle(new Error('Network.joinRoom: no answer from the host (the room is full, or a network between the two blocks direct connections: see network.iceServers)')),
         this._joinTimeoutMs,
       );
       link.onOpen = () => settle(null);
@@ -390,7 +390,7 @@ export class RoomConnection {
         this._debug(`host: ${pc.connectionState}`);
         const s = pc.connectionState;
         if (settled) this._mend(link);
-        else if (s === 'failed' || s === 'closed') settle(new Error(`Network.join: the connection to the host ${s}`));
+        else if (s === 'failed' || s === 'closed') settle(new Error(`Network.joinRoom: the connection to the host ${s}`));
       };
       pc.ondatachannel = (e) => {
         if (e.channel.label === CONTROL) this._wireControl(link, e.channel);
@@ -409,7 +409,7 @@ export class RoomConnection {
           if (offerId && offerId === lastOfferId) return;
           lastOfferId = offerId || null;
           if (protocol !== NET_PROTOCOL_VERSION) {
-            settle(new Error(`Network.join: the host's page has network protocol ${protocol} and this one ${NET_PROTOCOL_VERSION}: reload both`));
+            settle(new Error(`Network.joinRoom: the host's page has network protocol ${protocol} and this one ${NET_PROTOCOL_VERSION}: reload both`));
             return;
           }
           if (fromId && fromId !== this.hostId) return; // a host that is gone

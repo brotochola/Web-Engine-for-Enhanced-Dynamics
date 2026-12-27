@@ -5,7 +5,7 @@ import { Gamepad } from '../../src/core/gamepad.js';
 import { Keyboard } from '../../src/core/keyboard.js';
 import { Mouse } from '../../src/core/mouse.js';
 import { ControlsSender, ControlsTaker, ControlsUsed, ControlsWatcher, controlsUsedAt, heardPacket } from '../../src/core/network/netControls.js';
-import { AWAY, CONTROLS, NetworkPlayer, SEAT, SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
+import { AWAY, CONTROLS, NetworkPlayer, nobody, SEAT, SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
 import { STATE_PACKET } from '../../src/core/network/statePacket.js';
 
 // The players: what the host reads of a client's keyboard, mouse and gamepads, through the tables, the packets and a wire that
@@ -63,7 +63,7 @@ function hostSide() {
   const seats = new Seats(createSeats(N, 3));
   seats.seat(0, true);
   seats.seat(1, true);
-  const player = new NetworkPlayer(1, false, seats, () => {});
+  const player = new NetworkPlayer(1, false, seats);
   const taker = new ControlsTaker(seats, 1, false);
   return { seats, player, take: (packet) => taker.take(packet, 0) };
 }
@@ -90,9 +90,11 @@ function clientSide(input) {
   };
 }
 
-test('a page alone: its player is Keyboard, Mouse and Gamepad themselves', () => {
-  const me = new NetworkPlayer(0, true, null, () => {});
-  assert.equal(me.keyboard, Keyboard);
+test("a page alone: its player's are this computer's, and its keyboard of the shape of everybody's", () => {
+  const me = new NetworkPlayer(0, true, null);
+  assert.equal(Object.getPrototypeOf(me.keyboard), Keyboard);
+  assert.deepEqual(Object.keys(me.keyboard), Object.keys(nobody(null).keyboard));
+  assert.equal(me.keyboard._inputData, Keyboard._inputData);
   assert.equal(me.mouse, Mouse);
   assert.equal(me.gamepad, Gamepad);
   assert.equal(me.connected, true);
@@ -191,7 +193,7 @@ test('who sits down after another finds nothing of theirs pressed, on every thre
   const input = pageInput();
   const host = hostSide();
   const { seats, player } = host;
-  const other = new NetworkPlayer(1, false, seats, () => {}); // another thread's
+  const other = new NetworkPlayer(1, false, seats); // another thread's
   const client = clientSide(input);
   assert.equal(player.keyboard.w || other.keyboard.w || player.mouse.isButton0Down, false);
   client.hear(host);

@@ -64,12 +64,12 @@ async function same(host, page, who) {
 try {
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.host());
+  const code = await host.evaluate(() => net.Network.createRoom());
   const clients = [];
   const join = async (who, more = '') => {
     const { page, link } = await pages.client(url + more, who);
     await page.waitForFunction(() => window.ready === true);
-    await page.evaluate((c) => net.Network.join(c), code);
+    await page.evaluate((c) => net.Network.joinRoom(c), code);
     clients.push(page);
     return { page, link };
   };
@@ -80,7 +80,7 @@ try {
   await quiet(host, true);
   await sleep(1500);
   await same(host, first.page, 'the first, before anything happens,');
-  let stats = (await host.evaluate(() => net.Network.stats())).channel;
+  let stats = (await host.evaluate(() => net.Network.getStats())).channel;
   console.log(`     told of ${stats.born} new units and ${stats.units} moves, ${(stats.bytes / 1024).toFixed(1)} KB`);
   Object.assign(first.link, poor);
   await quiet(host, false);
@@ -94,10 +94,10 @@ try {
   await sleep(Number(arg('settle', 3)) * 1000);
   for (const [page, who] of [[first.page, 'the first'], [late.page, 'the late one']]) {
     await same(host, page, who);
-    const { channel, puppets } = await page.evaluate(() => net.Network.stats());
+    const { channel, puppets } = await page.evaluate(() => net.Network.getStats());
     check(channel.refused === 0 && puppets.refused === 0, `${who} refused no packet; ${puppets.born} born there and ${puppets.gone} gone`);
   }
-  stats = (await host.evaluate(() => net.Network.stats())).channel;
+  stats = (await host.evaluate(() => net.Network.getStats())).channel;
   for (const c of stats.clients) console.log(`     player ${c.player}: ${c.born} new, ${c.gone} gone, ${c.units} moves, ${(c.cells / 1024).toFixed(0)} KB of fields in ${c.sends} sends, ${(c.bytes / 1024).toFixed(0)} KB`);
   const refused = await first.page.evaluate(() => {
     const { Gnat } = net.module;

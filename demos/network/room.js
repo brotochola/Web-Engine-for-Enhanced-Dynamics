@@ -112,8 +112,8 @@ function makeGame() {
     },
   });
   window.game = game;
-  Network.on('error', (error) => problem(error.message));
-  Network.on('state', showWho);
+  Network.onError((error) => problem(error.message));
+  Network.onConnectionStateChanged(showWho);
   setInterval(showNumbers, 1000);
   return game;
 }
@@ -145,7 +145,7 @@ $('create').addEventListener('submit', (event) => {
   during(event.target, async () => {
     const played = chosen();
     makeGame();
-    await Network.host();
+    await Network.createRoom();
     enter(played);
     await game.loadScene(played.url, { params: { [played.param]: $('size').value, kbps: $('kbps').value } });
   });
@@ -155,7 +155,7 @@ $('join').addEventListener('submit', (event) => {
   event.preventDefault();
   during(event.target, async () => {
     makeGame();
-    await Network.join($('code').value);
+    await Network.joinRoom($('code').value);
     enter(null);
   });
 });
@@ -164,9 +164,9 @@ $('join').addEventListener('submit', (event) => {
 function enter(played) {
   $('room').hidden = true;
   $('panel').hidden = false;
-  $('panel_code').textContent = Network.code;
+  $('panel_code').textContent = Network.roomCode;
   const link = new URL(location.pathname, location.origin);
-  link.searchParams.set('join', Network.code);
+  link.searchParams.set('join', Network.roomCode);
   if ($('db').value) link.searchParams.set('db', $('db').value.trim());
   $('open_other').href = link.href;
   $('copy').onclick = async () => {
@@ -181,10 +181,10 @@ function enter(played) {
 }
 
 function showWho() {
-  const hosting = Network.state === 'hosting';
-  const together = Network.inRoom > 1;
+  const hosting = Network.connectionState === 'hosting';
+  const together = Network.playerCountInRoom > 1;
   $('invite').hidden = !hosting || together;
-  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : Network.state === 'waiting' ? 'waiting for the host' : !hosting ? `player ${Network.me.id + 1} of ${Network.players.length}` : together ? `hosting, ${Network.inRoom} here` : 'waiting for another';
+  $('panel_who').textContent = Network.connectionState === 'disconnected' ? 'the host left' : Network.connectionState === 'waiting' ? 'waiting for the host' : !hosting ? `player ${Network.myPlayerId + 1} of ${Network.playerIds.length}` : together ? `hosting, ${Network.playerCountInRoom} here` : 'waiting for another';
 }
 
 /** What the last second took, from the counts since the scene began. */
@@ -198,11 +198,11 @@ async function showNumbers() {
   if (!$('controls').textContent) $('controls').textContent = GAMES.find((g) => g.url === scene.constructor.scriptUrl)?.controls ?? '';
   showWho();
   const now = performance.now();
-  const stats = await Network.stats();
+  const stats = await Network.getStats();
   const rows = [];
   const add = (name, value) => rows.push([name, value]);
-  const ping = Math.max(...Network.players.map((player) => player.ping || 0));
-  if (Network.players.length > 1) add('Round trip', `${Math.round(ping)} ms`);
+  const ping = Math.max(...Network.playerIds.map((playerId) => Network.getPlayerPing(playerId) || 0));
+  if (Network.playerIds.length > 1) add('Round trip', `${Math.round(ping)} ms`);
   const channel = stats?.channel;
   if (channel && last?.scene === scene) {
     const seconds = (now - last.now) / 1000;

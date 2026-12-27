@@ -33,8 +33,8 @@ try {
   const host = await pages.host(url);
   const { page: client, link } = await pages.client(url, 'client');
   for (const page of [host, client]) await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
-  const code = await host.evaluate(() => net.Network.host());
-  await client.evaluate((c) => net.Network.join(c), code);
+  const code = await host.evaluate(() => net.Network.createRoom());
+  await client.evaluate((c) => net.Network.joinRoom(c), code);
   await host.evaluate(() => net.load());
   await client.waitForFunction(() => net.up(), null, { timeout: 90000 });
   await sleep(1500);
@@ -64,7 +64,7 @@ try {
   }), SECONDS * 1000);
   await sleep(1500);
   const rows = [await host.evaluate((f) => net.scene().trail(f), from[0]), await client.evaluate((f) => net.scene().trail(f), from[1])];
-  const stats = await client.evaluate(() => net.Network.stats());
+  const stats = await client.evaluate(() => net.Network.getStats());
 
   /** After each change of the keys that makes it go another way, how long until it does. */
   const answers = (trail) => {

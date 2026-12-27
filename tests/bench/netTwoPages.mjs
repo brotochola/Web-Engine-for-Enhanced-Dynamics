@@ -42,9 +42,9 @@ try {
   const host = await pages.host(url);
   const { page: client, link } = await pages.client(url, 'client');
   for (const page of [host, client]) await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
-  const code = await host.evaluate(() => net.Network.host());
-  await client.evaluate((c) => net.Network.join(c), code);
-  check(await client.evaluate(() => net.Network.state === 'connected'), `the client joined ${code}`);
+  const code = await host.evaluate(() => net.Network.createRoom());
+  await client.evaluate((c) => net.Network.joinRoom(c), code);
+  check(await client.evaluate(() => net.Network.connectionState === 'connected'), `the client joined ${code}`);
   await host.evaluate(() => net.load());
   await client.waitForFunction(() => net.up(), null, { timeout: 90000 });
   const [h, c] = [await host.evaluate(() => net.about()), await client.evaluate(() => net.about())];
@@ -54,7 +54,7 @@ try {
   await sleep(3000);
   Object.assign(link, { delay: RTT / 2, loss: LOSS });
   await sleep(1500);
-  const before = await host.evaluate(() => net.Network.stats());
+  const before = await host.evaluate(() => net.Network.getStats());
   const totals = [await host.evaluate(() => net.totals()), await client.evaluate(() => net.totals())];
   const wire = link.bytes.host;
   // Both pages' threads are in it: NetSender is the host's misc worker, NetPuppets the client's logic0.
@@ -73,8 +73,8 @@ try {
     samples.push(await heard);
   }
   const seconds = (performance.now() - start) / 1000;
-  const after = await host.evaluate(() => net.Network.stats());
-  const theirs = await client.evaluate(() => net.Network.stats());
+  const after = await host.evaluate(() => net.Network.getStats());
+  const theirs = await client.evaluate(() => net.Network.getStats());
   const ends = [await host.evaluate(() => net.totals()), await client.evaluate(() => net.totals())];
   // After the counts: it takes seconds, and the pages go on.
   if (arg('trace')) await browser.stopTracing();
