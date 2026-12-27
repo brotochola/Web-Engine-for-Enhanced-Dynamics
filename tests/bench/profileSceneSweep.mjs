@@ -69,7 +69,8 @@ export const DEMOS = [
 /** Stress scenes: Q1's own and W8b's 70 000 entities, then the engine processes Q1 did not profile (its gap list). */
 export const STRESS = [
   'visPolyStressScene', 'compoundVisPolyStressScene', 'stationarySpatialWideScene',
-  'spawnStormScene', 'contactDrainStressScene', 'bulletStressScene', 'bulletStormScene', 'painterSortStressScene',
+  'spawnStormScene', 'contactDrainStressScene', 'bulletStressScene', 'bulletStormScene', 'bulletVolleyStressScene',
+  'painterSortStressScene',
   'painterMoveStressScene', 'painterAdobeStressScene', 'decalStampStressScene', 'decalBlitStressScene',
   'meshApiStressScene', 'decorationSwayStressScene', 'decoChurnStressScene', 'liquidFunStressScene',
   'liquidFunManyShapesStressScene', 'liquidFunBodyCoupleStressScene', 'liquidFunQueryStressScene', 'tilemapStressScene', 'tilemapCullStressScene', 'navStressScene', 'rayStressScene', 'neighborAggregatesStressScene',
