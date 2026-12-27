@@ -10,8 +10,8 @@ In the next release (since v0.24.0):
   friends filled it, and the answer was "nobody" with an enemy in sight. 20 000 soldiers in two crowds with 180 px of
   `visualRange`: 71 % of those with an enemy in range were told there was none. Now a list that was cut has its nearest searched
   apart, over the whole `visualRange` and never past it. A scene whose lists were cut pays for the search (Red Harvest, 20 000
-  soldiers: spatial 5.6 → 6.2 ms a worker) and may lower a `maxNeighbors` it had raised for this (900 → 128 there: 5.4 ms);
-  the others cost as before. No API change.
+  soldiers: 0.3 to 0.6 ms more a frame of each spatial worker) and may lower a `maxNeighbors` it had raised for this (900 → 128
+  there costs no more than before); the others cost as before. No API change.
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
   again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start
