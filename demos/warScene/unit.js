@@ -2,6 +2,7 @@
 // aim at.
 
 import { BASE_MASK, MEN_MASK, STEEL_MASK } from './params.js';
+import { onKnobs } from './knobs.js';
 import { War } from './war.js';
 import { ARMOR, ARMORS, RANKS, VERSUS } from './units.js';
 
@@ -79,6 +80,7 @@ export class Unit extends Component {
 }
 
 const VS = Float32Array.from(VERSUS.flat());
+onKnobs(() => VS.set(VERSUS.flat()));
 
 /**
  * Hurts `i` with `arm` (units.js's ARM), from any logic worker. (kickX, kickY), px/s, pushes a soldier, and throws it if it
@@ -138,7 +140,7 @@ export function listen(i) {
 }
 
 /** A pool slot's columns as new, for onSpawned. */
-export function enlist(i, side, kind, armor, health, radius) {
+export function enlist(i, side, kind, armor, health, radius, rank = 0) {
   Unit.side[i] = side;
   Unit.kind[i] = kind;
   Unit.armor[i] = armor;
@@ -151,7 +153,9 @@ export function enlist(i, side, kind, armor, health, radius) {
   Unit.goalY[i] = Unit.viaY[i] = Transform.y[i];
   Unit.kickX[i] = Unit.kickY[i] = Unit.flashMs[i] = 0;
   Unit.cause[i] = CAUSE.SHOT;
-  Unit.rank[i] = Unit.fought[i] = Unit.onField[i] = Unit.round[i] = Unit.lost[i] = 0;
+  Unit.rank[i] = rank;
+  Unit.fought[i] = RANKS[rank].after;
+  Unit.onField[i] = Unit.round[i] = Unit.lost[i] = 0;
   Unit.done[i] = Unit.ask[i];
   Unit.alive[i] = 1;
 }

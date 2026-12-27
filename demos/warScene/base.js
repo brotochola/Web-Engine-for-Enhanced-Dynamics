@@ -8,6 +8,7 @@ import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lightning, setFire, shoot, takeBullet } from './arms.js';
 import { BUILDINGS } from './buildings.js';
+import { heedKnobs } from './knobs.js';
 import { BLUE, SIDE_NAMES, baseLayer } from './params.js';
 import { mark } from './watch.js';
 import { ORDER, Unit, enlist, gapTo, isEnemy } from './unit.js';
@@ -55,6 +56,7 @@ export class Building extends GameObject {
   static components = [SpriteRenderer, ShadowCaster, Collider, LightEmitter, Unit, BaseState];
 
   static onSpawned(i, { side = BLUE, building = 0, node = -1, ready = 0 } = {}) {
+    heedKnobs();
     const b = BUILDINGS[building];
     enlist(i, side, FIRST_BUILDING + building, ARMOR.BASE, b.health, (b.wide + b.deep) * 0.27);
     Unit.order[i] = ORDER.HOLD;
@@ -107,6 +109,7 @@ export class Building extends GameObject {
   static tickAll(list, count, dtRatio) {
     const ms = dtRatio * 16.667;
     const go = playing();
+    heedKnobs();
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;

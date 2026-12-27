@@ -56,7 +56,7 @@ export class Field {
     const kind = SOLDIERS.findIndex((s) => s.key === key);
     const all = [];
     for (const [px, py] of slots(this.many(side, n), x, y, side === BLUE ? 1 : -1, side === BLUE ? -0.4 : 0.4, MAN_ROOM + 2, to)) {
-      const one = Soldier.spawn({ x: px, y: py, side, kind, facing: side === BLUE ? 0 : Math.PI });
+      const one = Soldier.spawn({ x: px, y: py, kind, facing: side === BLUE ? 0 : Math.PI });
       if (one) all.push(one.index);
     }
     return all;
