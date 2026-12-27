@@ -34078,7 +34078,7 @@
       "id": "E-729",
       "kind": "hypothesis",
       "area": "preRender",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-27",
       "title": "A draw queue whose rows name the entity: poses at the entity's place, pre-render writes only the ids in painter order (prototype)",
       "aliases": [
@@ -34088,8 +34088,10 @@
         "moving camera full emit"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3110"
+      ],
+      "result": "Worth a plan: pre-render -73 to -76 % and Pixi -86 to -87 % at 480 000 bunnies with a moving camera; plain sprites only, Predator not measured",
       "statusText": "Filed 2026-12-27: the owner asked for the prototype and its numbers (left out of the plan of the architecture review of 2026-12-26). A queue row is a place in the painter's order, so one sprite that enters or leaves the view renumbers the rows after it and the persist path (E-115 to E-117) finds nothing in its place: a moving camera takes the full emit each frame. bunnyMarkRoam with 480 000 bunnies: pre-render 12.65 ms, about 80 % of it the emit and the collect (R-2947). A loose scalar loop that culls 600 000 and writes the visible ids took 2.5 ms in Node (no order, alone: a lower bound, not a result).",
       "next": "Branch proto/queue-by-entity, plain sprites only, WebGL first: a row is an entity id, its pose and statics are read at the entity's place, pre-render writes the ids in painter order and marks what moved. bunnyMarkRoam at 100 000, 300 000 and 480 000, ySort 0 and 1, still camera, still=0.9, most movers off screen: pre-render, renderer, bytes uploaded, GPU time on both GPUs, the same picture. It answers one question: is the real change worth a plan."
     },
@@ -34210,6 +34212,44 @@
       ],
       "statusText": "Found 2026-12-27 by the prototype of E-729, whose pictures differed from today's: 58 491 of 921 600 pixels at 100 000 bunnies with a moving camera, and equal to the pixel once today's painter sorted that frame whole. painterSameSet (painterRadixClient.js) takes an equal count of rows for the same rows, so the order is last frame's with the changed rows put back in it (reinsert, wasm/painterRadix.c); among rows of one key an unchanged one goes before every changed one, and the changed ones keep last frame's order, not the queue's. In Node, synthetic movers under a moving camera: exactly the frames that repeat a count, 110 of 600 at about 510 rows, 18 of 600 at 16 000.",
       "next": "Not tried: gather the changed rows in slot order (a pass over keys and prevKey side by side, four at a time, instead of through the order) and break the merge's ties by slot: then the result is the whole sort's, bit for bit. Test: the kept state against one sorted whole, over a moving camera."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-741",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "On WebGL a first visit waits 2 to 3 s for the GPU particles' programs to compile before the scene starts",
+      "aliases": [
+        "gpu particles link time",
+        "gpuParticle.vert compile",
+        "cold shader cache start",
+        "first visit load"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs (a cold shader cache, installed Chrome, GTX 1650). The worker says it is ready when the last program linked ahead is done, and the particles' are the last. Hold the Barn: 38 links start at 3.84 s and the last ends at 6.62 s; six of the particles' programs and the stamps' take 2 645 to 2 782 ms each, none of them drawn in the first 10 s (next: lamp-map-keyed 2 664, never drawn, sun-map-keyed 2 110, lighting-basic 2 082, the entities' 558). Predator by night: 2.05 to 3.89 s, the particles' 1 475 to 1 763 and the stamps' 1 836. On WebGPU the same programs take 325 to 510 ms, and Hold the Barn is ready at 4.34 s instead of 6.6. A second visit finds them in Chrome's cache.",
+      "next": "A bench that compiles gpuParticle.vert.glsl with one construct taken out at a time, to find what D3D's compiler is slow with: the loops one inside the other (bounces by FLIGHT_DRAG_STEPS, for the head and again for a streak's tail) and easeOf's fourteen branches, inlined seven times. And the worker ready when what the first frame draws is linked, the rest going on beside the game."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-742",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "What a first visit still compiles in its first lit frames: fifteen pipelines on WebGPU, Pixi's batch program on WebGL",
+      "aliases": [
+        "pipelines made by a draw",
+        "weedPipelineAhead missing passes",
+        "batch program late",
+        "ANGLE second compile"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs, as N-739 was cured on WebGL. WebGPU, Hold the Barn: _buildPipelinesAhead knows the entities' batch, the halos', the particles', the decals' and the light pass; a draw makes Pixi's batch, the five of weed-light-edges, the sun map's three (keyed, columns, lathes), gbufWhole-rows, unshaded, unshadedMask, unshadedEdge, rows-edge and rows-mark: ready at 4.34 s, the first drawn frame at 4.62, and the GPU 1 041 ms late with its submit. WebGL: Pixi's batch (every sprite of its own: the light on the canvas, a layer's picture) links at its first draw, 106 to 112 ms, and then again (it is no GLSL ES 3.00, so Pixi links it a second time to fix its attributes); and ANGLE compiles a program of two targets a second time at its first draw (N-563), most of a first drawn frame of 305 ms.",
+      "next": "WebGPU: weedPipelineAhead for those passes (their geometry, state, target, stencil and colour mask are part of the key). WebGL: make Pixi's batch at boot (renderPipes.batch.buildStart), linked with the rest and finished before the first frame; one draw of the G-buffer while the scene loads. Then programLinkProbe.mjs --demos on both, so the next late one is seen."
     }
   ],
   "records": [
@@ -63277,6 +63317,18 @@
         "c57abb03",
         "90bc8cc5",
         "16488603"
+      ]
+    },
+    {
+      "id": "R-3110",
+      "date": "2026-12-27",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Prototype measured: 16-byte rows (x, y, entity, turn) take pre-render from 14-16 ms to 3.8-3.9 and Pixi from 8.1-8.6 to 1.1-1.2 at 480 000 bunnies",
+      "verdict": "answered",
+      "text": "E-729 answered: the real change is worth a plan, with a go or no-go in Predator after its animated rows (branch proto/queue-by-entity, af81c639, kept and not merged).\n\nbunnyMarkRoam, GTX 1650, installed Chrome, WebGL, camera moving, ySort 1, 480 000 bunnies, 4 rounds: pre-render 14-16 -> 3.8-3.9 ms (-73 to -76 %), Pixi 8.1-8.6 -> 1.1-1.2 (-86 to -87 %). Over all the cases (100 000 to 480 000, ySort 0 and 1, camera still or moving, most movers off screen or all in view) the thin row gives pre-render -51 to -89 % and Pixi from a tie (480 000, all in view) to -88 %; logic +0.05 ms when nothing moves. One frozen GPU frame: GTX 1650 3.8 -> 2.3 ms, Radeon 11.9 -> 6.7-6.9. Bytes uploaded a frame 4.49 -> 2.60 MB.\n\nWhy: today every visible sprite is gathered into 32 columns by row, then sorted, packed and compared again in Pixi. The thin row (16 bytes: x, y, entity, turn) is written once by a SIMD cull and drawn as it is.\n\n- The same picture to the pixel, except where today's painter keeps last frame's order among equals (N-740). No GPU refusal (WebGL; the new rows have no WebGPU draw).\n- A SIMD cull alone in today's queue: pre-render -25 to -28 %, Pixi +13 to +33 %.\n- The pose in one texel instead of five: -28 % GPU on both.\n- Plain sprites only: animated sprites, shadows, layers, decorations and WebGPU are not covered, and Predator is not measured.\n\nThe real change in order: statics by entity; the 16-byte row for plain sprites; animated sprites, then Predator without shadows as the go or no-go; the queue's readers (casters, lights, G-buffer); the other rows; the old path deleted (2 000 to 2 500 lines).",
+      "commits": [
+        "af81c639"
       ]
     }
   ],
