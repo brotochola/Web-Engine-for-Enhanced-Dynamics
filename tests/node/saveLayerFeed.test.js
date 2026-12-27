@@ -32,19 +32,17 @@ const burning = () => {
 for (const startsBurning of [false, true]) {
   test(`a crate spawned ${startsBurning ? 'on fire and put out' : 'cold and set on fire'}: the fire has it after a load as before`, async () => {
     Crate.startsBurning = startsBurning;
-    const { scene, logic } = await buildSaveWorld([{ class: Crate, pool: 4, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+    const { scene } = await buildSaveWorld([{ class: Crate, pool: 4, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
     Layer.reset();
     Layer.initializeFromConfig(FIRE, BUILT_IN, true);
     try {
       const i = GameObject._spawnAt(Crate, { x: 1, y: 2 }, -1, false);
-      logic.processListUpdates();
       GameObject._instanceOf(Crate, i).setLayer(startsBurning ? 'entities' : 'fire');
       const before = burning().length;
       assert.equal(before, startsBurning ? 0 : 1);
       const payload = await captureSavePayload(scene, { staysPaused: true });
 
       await applySavePayloadToScene(scene, payload, {});
-      logic.processListUpdates();
       const loaded = liveIndicesOf(Crate);
       assert.equal(loaded.length, 1);
       assert.deepEqual(burning(), startsBurning ? [] : loaded);

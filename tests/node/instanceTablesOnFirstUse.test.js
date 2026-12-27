@@ -40,10 +40,7 @@ async function bootLogic(classes) {
     endIndex: k * HALF + HALF - 1,
     entityType: k,
   }));
-  for (const C of classes) {
-    globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + HALF);
-  }
+  for (const C of classes) globalThis.self[C.name] = C;
   await quietly(() => lw.createGameObjectInstances());
   return lw;
 }

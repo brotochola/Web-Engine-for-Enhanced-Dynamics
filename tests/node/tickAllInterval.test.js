@@ -79,26 +79,16 @@ async function setup(classes, { staggered = true, workers = 1, worker = 0 } = {}
   lw.tickAllBucketTypes = [];
   lw.directionalTypes = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   // Each slot's worker, and that they all live.
   GameObject._logicOwner = new Uint8Array(N);
   classes.forEach((C, t) => fillLogicOwners(GameObject._logicOwner, t, t * PER_TYPE, PER_TYPE, workers, C.tickInterval));
   GameObject._liveOwner = workers > 1 ? GameObject._logicOwner.map((w) => w + 1) : null;
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
-  for (let t = 0; t < classes.length; t++) {
-    const list = classes[t]._activeList;
-    list[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) {
-      list[1 + k] = t * PER_TYPE + k;
-      Transform.active[t * PER_TYPE + k] = 1;
-    }
-  }
+  Transform.active.fill(1, 0, classes.length * PER_TYPE);
   log = [];
   return lw;
 }

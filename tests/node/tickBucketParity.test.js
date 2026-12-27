@@ -65,8 +65,6 @@ async function setup({ kind, body, interval, pool, offset, workers, worker }) {
   lw.workerIndex = worker;
   for (const lists of ['nonDecimatedTypes', 'decimatedTypes', 'tickAllTypes', 'tickAllBucketTypes', 'directionalTypes', 'animEndTypes', 'screenTypes']) lw[lists] = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   const Type = typeOf({ kind, body, interval });
   globalThis.self[Type.name] = Type;
   GameObject._logicOwner = new Uint8Array(total);

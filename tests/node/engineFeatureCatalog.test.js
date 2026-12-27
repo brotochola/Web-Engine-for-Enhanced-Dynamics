@@ -125,7 +125,6 @@ const REQUIRED = [
   'depthSort',
   'unshaded',
   'tweenPool',
-  'despawnLists',
   'atlasPack',
   'atlasFrameScan',
   'messageRing1',

@@ -194,7 +194,6 @@ function buildSharedResourcesInit(scene) {
 export function buildSceneSharedBuffers(scene) {
   return {
     neighborData: scene.buffers.neighborData,
-    activeEntitiesData: scene.buffers.activeEntitiesData,
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js: lighting.updateInterval).
     lightingControl: scene.buffers.lightingControl || null,
     // E-595: the renderer's live controls (rendererControl.js: renderer.atlasMipmapFilter).
@@ -244,7 +243,6 @@ export function buildSceneSharedBuffers(scene) {
     mouseData: scene.buffers.mouseData,
     gamepadData: scene.buffers.gamepadData,
 
-    queryVersion: scene.buffers.queryVersion,
     bodyDirtyFlags: scene.buffers.bodyDirtyFlags,
     bodyDirtyWords: scene.buffers.bodyDirtyWords,
     bodyGeneration: scene.buffers.bodyGeneration,
@@ -257,7 +255,6 @@ export function buildSceneSharedBuffers(scene) {
     liquidFunGroups: scene.buffers.liquidFunGroups || null,
     decalStampRing: scene.buffers.decalStampRing || null,
     spawnCommandRing: scene.buffers.spawnCommandRing || null,
-    listUpdateRings: scene.buffers.listUpdateRings || null,
     meshPoseLists: scene.buffers.meshPoseLists || null,
     navRequestRings: scene.buffers.navRequestRings || null,
     meshPoseCapacity: scene.buffers.meshPoseCapacity | 0,
@@ -267,7 +264,6 @@ export function buildSceneSharedBuffers(scene) {
     // DX-GPUDECO: the parents' poses pre-render writes with each queue frame and Pixi puts into the decorations' copy.
     parentPoseLists: scene.buffers.parentPoseLists || null,
     parentPoseCapacity: scene.buffers.parentPoseCapacity | 0,
-    perTypeActiveLists: scene.buffers.perTypeActiveLists,
     entityFreeLists: scene.buffers.entityFreeLists,
     entityFreeListTops: scene.buffers.entityFreeListTops,
     sharedResources: scene.buffers.sharedResources || null,

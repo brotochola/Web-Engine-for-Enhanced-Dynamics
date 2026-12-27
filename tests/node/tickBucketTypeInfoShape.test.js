@@ -33,7 +33,6 @@ test('an interval type\'s entry keeps its fields through its first frames, and e
     lw.globalEntityCount = N;
     lw.gameObjects = new Array(N).fill(null);
     globalThis.self.Sleeper = Sleeper;
-    Sleeper._activeList = new Uint32Array(1 + N); // the active lists' buffer is bound elsewhere
     lw.registeredClasses = [{ name: 'Sleeper', poolSize: N, startIndex: 0, endIndex: N - 1, entityType: 0 }];
     await quietly(() => lw.createGameObjectInstances());
     assert.equal(lw.decimatedTypes.length, 1, 'the type is an interval type');
@@ -43,7 +42,7 @@ test('an interval type\'s entry keeps its fields through its first frames, and e
       assert.ok(keys.includes(field), `${field} declared in the literal`);
     }
 
-    // Every slot live, in the type's active list (count first, then the ids).
+    // Every slot live, in the worker's list of the type (count first, then the ids).
     const active = new Uint8Array(N).fill(1);
     const list = info.activeList;
     list[0] = N;

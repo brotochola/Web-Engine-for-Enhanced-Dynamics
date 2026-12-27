@@ -35,7 +35,6 @@ const ENGINE_STATICS = new Set([
   'instances',
   'freeList',
   'freeListTop',
-  '_activeList',
   '_living',
   '_componentClassMap',
   '_componentList',

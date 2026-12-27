@@ -82,14 +82,11 @@ test('a load counts each link once, whatever the onSpawned of a restored child l
     }
   }
   const { scene } = await buildSaveWorld([Hub, Lamp, Spark].map((C) => ({ class: C, pool: 4, live: 0 })), opts);
-  const { logicWorker } = globalThis.self;
   const spawn = (C, config) => GameObject._spawnAt(C, config, -1, false);
   const links = () => Atomics.load(Transform.links, LINK_COUNT);
   const hub = spawn(Hub, { x: 50, y: 50 });
-  logicWorker.processListUpdates();
   for (let k = 0; k < 2; k++) spawn(Lamp, {});
   for (let k = 0; k < 3; k++) spawn(Spark, { parent: hub });
-  logicWorker.processListUpdates();
   assert.equal(links(), 5);
 
   const payload = await saved(scene);

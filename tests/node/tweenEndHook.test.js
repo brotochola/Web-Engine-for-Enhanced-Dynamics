@@ -79,11 +79,8 @@ async function setup(classes, inboxes = 2) {
   lw.directionalTypes = [];
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
@@ -199,9 +196,6 @@ test('one onTweenEnd for an xy + paint pair, with the slot Tween.to returned; no
 test('on a frame: the tween ends in its worker\'s Tween.tick and the hook runs after it, before the ticks', { concurrency: false }, async () => {
   const lw = await setup([Blinker], 1);
   try {
-    const list = Blinker._activeList;
-    list[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) list[1 + k] = k;
     const slot = Tween.to(2, { alpha: 0 }, 10);
     lw.frameNumber = 1;
     lw.update(16.67, 1, false);

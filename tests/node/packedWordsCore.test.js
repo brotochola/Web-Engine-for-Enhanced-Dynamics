@@ -24,7 +24,6 @@ import {
   GPU_CALL, GPU_CALL_PARTICLES, GPU_CALL_WORDS, GPU_DRAW, GPU_FLAG, GPU_FLOOR, GPU_MAX_FRAMES, GPU_REC, GPU_RECIPE, GPU_RECIPE_HAS,
   GPU_RECIPE_HAS_MORE, GPU_RECIPE_WORDS, GPU_RECORD_FLOATS, GPU_RING, GPU_WORD_INDEX_BITS, gpuCallRows,
 } from '../../src/util/gpuParticleLayout.js';
-import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, pushListUpdates } from '../../src/util/listUpdateRing.js';
 import * as messageRing from '../../src/util/messageRing.js';
 import { PARTICLE_EASE_SHIFT } from '../../src/util/particleTween.js';
 import { MAX_POOL_SLOTS, MAX_POOL_SLOTS_U16 } from '../../src/util/poolSlotWidth.js';
@@ -100,13 +99,7 @@ test('entity and pool ids: the free lists\' heads, the spatial stamp, the pair k
   bindEntityIdWidth(ENTITY_ID_WIDTH_16);
 });
 
-test('the rings between workers: a despawn\'s bit, a message\'s stamp and its hold', () => {
-  const ring = bindListUpdateRing(createListUpdateRings(2, 16), 1, 16);
-  const last = MAX_ENTITIES_U32 - 1;
-  assert.ok(pushListUpdates(ring, [last, 0], [255, 0], 2, [last], [255], 1));
-  const read = (k) => ring.i32[listUpdateRecordOffset(ring, k)];
-  assert.deepEqual([read(0), read(1), read(2)].map((w) => [w < 0, w & 0x7fffffff]), [[true, last], [true, 0], [false, last]]);
-
+test('a message\'s stamp and its hold', () => {
   checkLayout('message stamp', 32, { generation: [0, 16, 0xffff], pending: [Math.log2(MESSAGE_STAMP_PENDING), 1, 1] });
   // logicWorker.js _holdFast: the kind in the low byte, the frames it waited above.
   const kinds = Object.fromEntries(Object.entries(messageRing).filter(([name]) => name.startsWith('MESSAGE_KIND_')));

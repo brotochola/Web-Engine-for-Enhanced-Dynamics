@@ -76,8 +76,6 @@ test('logicWorker replaces the accelerations on tick and does not scale them by 
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   const savedNextTick = GameObject.nextTick;
   try {
     // The tick buckets (the default) and the countdown.

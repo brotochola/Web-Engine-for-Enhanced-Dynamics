@@ -34,9 +34,6 @@ async function worker() {
   w.workerIndex = 0;
   w.config = { logic: {} };
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
-  w.queryVersionData = new Int32Array(new SharedArrayBuffer(4));
   return w;
 }
 
@@ -73,9 +70,8 @@ test('interval buckets rebuild when their own type list changes, not when anothe
     assert.deepEqual(rebuilt, [0, 1], 'each type builds its buckets once');
     assert.deepEqual(log.slice().sort((p, q) => p - q), [0, 1, 2, 3, 4, 5, 6]);
 
-    // A third type spawns and despawns every frame: the global version moves, its own version moves.
+    // A third type spawns and despawns every frame: its own version moves.
     for (let f = 4; f < 8; f++) {
-      Atomics.add(w.queryVersionData, 0, 1);
       Atomics.add(GameObject.typeListVersions, 2, 1);
       frames(f, 1);
     }
@@ -136,21 +132,6 @@ test("E-726: a frame's births and deaths of a type move its version once, as the
     assert.deepEqual(Array.from(versions), [1, 1, 3], 'and not again as the frame ends');
   } finally {
     delete w._listOwnEntities;
-    GameObject.typeListVersions = saved;
-  }
-});
-
-test('the list helpers move their type list version', () => {
-  const saved = GameObject.typeListVersions;
-  GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * 4));
-  try {
-    const Cls = { entityType: 3, _activeList: new Uint16Array(8) };
-    GameObject._addToTypeActiveList(Cls, 5);
-    GameObject._addToTypeActiveList(Cls, 2);
-    GameObject._removeFromTypeActiveList(Cls, 5);
-    GameObject._batchRemoveFromTypeActiveList(Cls, new Set([2]));
-    assert.deepEqual(Array.from(GameObject.typeListVersions), [0, 0, 0, 4]);
-  } finally {
     GameObject.typeListVersions = saved;
   }
 });

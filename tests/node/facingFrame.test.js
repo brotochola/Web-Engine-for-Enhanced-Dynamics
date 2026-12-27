@@ -97,7 +97,7 @@ async function workerOf(scene, workers, index) {
   lw.totalLogicWorkers = workers;
   lw.workerIndex = index;
   for (const lists of ['nonDecimatedTypes', 'decimatedTypes', 'tickAllTypes', 'tickAllBucketTypes', 'directionalTypes', 'animEndTypes', 'screenTypes']) lw[lists] = [];
-  for (const other of ['_drainSpawnCommandRing', 'processListUpdates', 'sendListUpdatesToLogic0']) lw[other] = () => {};
+  lw._drainSpawnCommandRing = () => {};
   lw.registeredClasses = CLASSES.map((C, type) => {
     globalThis.self[C.name] = C;
     return { name: C.name, poolSize: POOL, startIndex: type * POOL, endIndex: (type + 1) * POOL, entityType: type };

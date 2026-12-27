@@ -187,11 +187,9 @@ test('an asteroid that splits when it dies: the pellets left hit neither piece, 
   const { logic } = await buildSaveWorld([{ class: Asteroid, pool: 8, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
   bindRing(logic);
   const big = GameObject._spawnAt(Asteroid, { x: 0, y: 0 }, -1, false);
-  logic.processListUpdates();
 
   particleFrame([big, big, big, big, big], 13); // 13 + 14 kill it
   logic._pollImpacts();
-  logic.processListUpdates();
 
   assert.deepEqual(shots, [[25, 3], [12, 3]]);
   assert.equal(liveIndicesOf(Asteroid).length, 2, 'both pieces live');

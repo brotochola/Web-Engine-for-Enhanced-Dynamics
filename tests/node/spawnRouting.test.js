@@ -96,7 +96,6 @@ test('logic0 keeps a pin that came through the ring', { concurrency: false }, as
   worker.workerIndex = 0;
   worker.totalLogicWorkers = 2;
   worker._entityClassByType[1] = Walker;
-  const queued = worker._spawnN;
   // The page put a spawn pinned to logic0 on the ring (x/y only, so no extras).
   const { scene } = pageScene();
   const index = Scene.prototype._spawnFromPage.call(scene, Walker, { x: 7, y: 8, forceProcessOnLogicWorker: 0 });
@@ -106,12 +105,10 @@ test('logic0 keeps a pin that came through the ring', { concurrency: false }, as
 
   assert.equal(Transform.active[index], 1, 'set up on logic0');
   assert.equal(GameObject.forceProcessOnLogicWorker[index], 0, 'still pinned to logic0');
-  assert.equal(worker._spawnN, queued + 1, 'listed');
-  worker._spawnN = queued;
   bindSpawnCommandRing(null);
 });
 
-test('create() waits for the workers that got pinned spawns, then logic0 lists them', { concurrency: false }, async () => {
+test('create() waits for the workers that got pinned spawns, then for logic0', { concurrency: false }, async () => {
   bindWalkers();
   const { scene, sent } = pageScene({ batchOpen: true });
   scene._awaitSpawnAck = Scene.prototype._awaitSpawnAck;
@@ -120,11 +117,7 @@ test('create() waits for the workers that got pinned spawns, then logic0 lists t
     scene.workers.logicWorkers[w].postMessage = (m) => {
       sent.push([w, m]);
       queueMicrotask(() => {
-        const reply =
-          m.msg === 'spawnBarrier'
-            ? { spawns: [{ entityIndex: 3, entityType: 1, className: 'Walker' }], despawns: [] }
-            : m.msg === 'drainSpawnCommands' ? {} : null;
-        if (reply) scene._pendingSpawnBatch.get(w)?.resolve(reply);
+        if (m.msg === 'spawnBarrier' || m.msg === 'drainSpawnCommands') scene._pendingSpawnBatch.get(w)?.resolve({});
       });
     };
   }
@@ -134,44 +127,20 @@ test('create() waits for the workers that got pinned spawns, then logic0 lists t
   await Scene.prototype._flushCreateSpawns.call(scene);
 
   assert.deepEqual(sent.map(([w, m]) => [w, m.msg]), [[1, 'spawn'], [1, 'spawnBarrier'], [0, 'drainSpawnCommands']]);
-  const drain = sent[2][1];
-  assert.deepEqual(drain.listUpdates, [{ spawns: [{ entityIndex: 3, entityType: 1, className: 'Walker' }], despawns: [] }]);
   assert.equal(scene._createOwnerSpawns.size, 0);
   assert.equal(scene._createLogic0Spawns, 0);
   bindSpawnCommandRing(null);
 });
 
-test('a worker answers the barrier with its list updates; logic0 queues them from the drain message', { concurrency: false }, async () => {
+test('a worker answers the barrier and logic0 the drain, once they have set up what came before', { concurrency: false }, async () => {
   const worker = await loadWorker('logicWorker.js', 'logicWorker');
   const posted = postedMessages();
   posted.length = 0;
   worker.workerIndex = 1;
-  worker._spawnN = 0;
-  worker._despawnN = 0;
-  worker.queueSpawnListUpdate(3, 1, Walker);
-
   worker.handleCustomMessage({ msg: 'spawnBarrier' });
-
-  const reply = posted.find((m) => m.msg === 'spawnBatchComplete');
-  assert.equal(reply.workerIndex, 1);
-  assert.deepEqual(reply.spawns, [{ entityIndex: 3, entityType: 1, className: 'Walker' }]);
-  assert.equal(worker._spawnN, 0, 'handed over, not sent again at the end of a frame');
-
   worker.workerIndex = 0;
-  self.Walker = Walker;
-  const flush = worker.processListUpdates;
-  worker.processListUpdates = () => {};
-  worker.receivedListUpdates.length = 0;
-  try {
-    worker.handleCustomMessage({ msg: 'drainSpawnCommands', listUpdates: [{ spawns: reply.spawns, despawns: [] }] });
-    assert.equal(worker.receivedListUpdates.length, 1);
-    assert.equal(worker.receivedListUpdates[0].spawns[0].EntityClass, Walker);
-    assert.ok(posted.some((m) => m.msg === 'drainSpawnCommandsComplete'));
-  } finally {
-    worker.processListUpdates = flush;
-    worker.receivedListUpdates.length = 0;
-    delete self.Walker;
-  }
+  worker.handleCustomMessage({ msg: 'drainSpawnCommands' });
+  assert.deepEqual(posted.map((m) => [m.msg, m.workerIndex]), [['spawnBatchComplete', 1], ['drainSpawnCommandsComplete', 0]]);
 });
 
 test('logic0 sets up each create() spawn with its own extra keys, its class by the ring\'s type (SST-20)', { concurrency: false }, async () => {
@@ -184,7 +153,6 @@ test('logic0 sets up each create() spawn with its own extra keys, its class by t
   worker.workerIndex = 0;
   worker.totalLogicWorkers = 1;
   worker._entityClassByType[1] = Walker;
-  const queued = worker._spawnN;
   const { scene } = pageScene({ batchOpen: true });
   const spawn = (config) => Scene.prototype._spawnFromPage.call(scene, Walker, config);
   const a = spawn({ x: 1, y: 2, hp: 7 });
@@ -192,19 +160,15 @@ test('logic0 sets up each create() spawn with its own extra keys, its class by t
   const c = spawn({ x: 5, y: 6, hp: 9 });
   assert.equal(scene._createSpawnExtras.length, 2, 'the x/y-only spawn has no extra');
 
-  const flush = worker.processListUpdates;
-  worker.processListUpdates = () => {};
   try {
     // No self.Walker: the class comes from the ring's type, as logic0's table holds it.
     worker.handleCustomMessage({ msg: 'drainSpawnCommands', extras: scene._createSpawnExtras });
   } finally {
-    worker.processListUpdates = flush;
     delete Walker.onSpawned;
   }
   assert.deepEqual([a, b, c].map((i) => Transform.active[i]), [1, 1, 1], 'all three set up');
   assert.deepEqual([a, b, c].map((i) => configs[i]), [7, 0, 9], 'each extra on its own index');
   assert.equal(worker._pendingDrainExtras, null);
   assert.ok(worker._drainExtraAt.every((v) => v === 0), 'no position left for a later drain');
-  worker._spawnN = queued;
   bindSpawnCommandRing(null);
 });

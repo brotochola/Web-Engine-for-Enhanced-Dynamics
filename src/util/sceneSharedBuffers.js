@@ -108,7 +108,6 @@ import {
 } from '../box2d/box2dBodySync.js';
 import { bindStaticSceneryGen, bindStaticTypes, staticBlocks, staticSceneryBytes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
-import { createListUpdateRings } from './listUpdateRing.js';
 import { fillLogicOwners } from './logicOwner.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
@@ -291,7 +290,7 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   buffers.entityTypeForcedLogicWorkerCount = new SharedArrayBuffer(
     GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT * 2,
   );
-  // E-180: each entity type's active list version (GameObject.typeListVersions).
+  // E-180: by entity type, a number that its births and deaths move (GameObject.typeListVersions).
   buffers.typeListVersions = new SharedArrayBuffer(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT * 4);
   // The logic worker that owns each entity (GameObject._logicOwner); with one worker, zeros.
   buffers.logicOwnerData = new SharedArrayBuffer(totalEntityCount);
@@ -1208,8 +1207,6 @@ function initializeNavigationAndQueryBuffers(scene) {
     CollisionListener,
     Grab,
   }, scene.constructor.queries || []);
-
-  buffers.queryVersion = new SharedArrayBuffer(4);
 }
 
 function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
@@ -1334,24 +1331,9 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
 
   const idBytes = entityIdBytes();
   const IdArray = EntityIdArray();
-  const activeEntitiesBufferSize = (1 + totalEntityCount) * idBytes;
-  buffers.activeEntitiesData = new SharedArrayBuffer(activeEntitiesBufferSize);
-  GameObject.activeEntitiesData = new IdArray(buffers.activeEntitiesData);
-
   // Who is alive, as the page lists it (livingList.js).
   bindLivingLists(registeredClasses.map(({ entityType, startIndex, count }) => ({ entityType, startIndex, poolSize: count })));
   for (const { class: EntityClass, entityType } of registeredClasses) EntityClass._living = livingOf(entityType);
-
-  buffers.perTypeActiveLists = {};
-  for (const registration of registeredClasses) {
-    const typeName = registration.class.name;
-    const bufferSize = (1 + registration.count) * idBytes;
-    buffers.perTypeActiveLists[typeName] = new SharedArrayBuffer(bufferSize);
-
-    const EntityClass = registration.class;
-    EntityClass._activeList = new IdArray(buffers.perTypeActiveLists[typeName]);
-    EntityClass._activeList[0] = 0;
-  }
 
   buffers.entityFreeLists = {};
   buffers.entityFreeListTops = {};
@@ -1597,8 +1579,6 @@ export function createSceneSharedBuffers(scene) {
   initializeSharedResourceBuffers(scene);
   scene.buffers.spawnCommandRing = createSpawnCommandRingSab(scene.totalEntityCount);
   bindSpawnCommandRing(scene.buffers.spawnCommandRing);
-  // E-208: the list update rings of logic workers 1..N (null with one).
-  scene.buffers.listUpdateRings = createListUpdateRings(scene.config?.logic?.numberOfLogicWorkers | 0, scene.totalEntityCount);
   // N-138: per render-queue buffer, the poses of the sprites whose entity has a mesh (null when no class has both). A
   // ShadowCaster's volume is its entity's mesh too: a place for each volume the scene keeps room for.
   scene.buffers.meshPoseCapacity = meshPoseCapacity(scene.registeredClasses, SpriteRenderer, MeshRenderer) + volumePoseCapacity(scene);
@@ -1665,22 +1645,6 @@ export function teardownSceneSharedState(scene) {
   clearActiveFlags(Collider.active, scene.totalEntityCount);
   clearActiveFlags(SpriteRenderer.active, scene.totalEntityCount);
   clearActiveFlags(MeshRenderer.active, scene.totalEntityCount);
-
-  if (GameObject.activeEntitiesData) {
-    GameObject.activeEntitiesData[0] = 0;
-  }
-
-
-  if (scene.buffers.perTypeActiveLists) {
-    // Use the entity id width this scene was bound with. A hardcoded Uint16Array
-    // clears only the low half of the count on a 32-bit-id scene.
-    const IdArray = EntityIdArray();
-    for (const typeName in scene.buffers.perTypeActiveLists) {
-      const sab = scene.buffers.perTypeActiveLists[typeName];
-      const view = new IdArray(sab);
-      view[0] = 0;
-    }
-  }
 
   clearActiveFlags(DecorationComponent.active, scene.config.decoration.maxDecorations);
   if (scene.config.bullet?.maxBullets > 0) {

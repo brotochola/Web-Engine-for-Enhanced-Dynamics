@@ -38,8 +38,6 @@ async function worker() {
   w.workerIndex = 0;
   w.config = { logic: {} };
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   return w;
 }
 

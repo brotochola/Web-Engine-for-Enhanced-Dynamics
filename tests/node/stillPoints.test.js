@@ -236,7 +236,6 @@ test('what changes a still point marks its block: spawns, despawns, moves, shows
   const alive = [...new Set(liveIndicesOf(Bush).map((i) => i >> 6))];
   assert.ok(alive.length > 2);
   assert.deepEqual(marks(() => Bush.despawnAll()), alive);
-  logic.processListUpdates();
 });
 
 test('the end of a scene lets the still points go: the blocks with the module state, the lists with the worker', async () => {

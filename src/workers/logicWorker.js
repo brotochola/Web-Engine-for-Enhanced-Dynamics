@@ -94,10 +94,6 @@ import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
 } from '../box2d/box2dQueryRing.js';
 import { IMPACT_FLOATS, drainImpacts, newestImpact } from '../util/impactRing.js';
-import {
-  LIST_UPDATE_DESPAWN, bindListUpdateRing, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
-  markListUpdatesRead, pushListUpdates,
-} from '../util/listUpdateRing.js';
 import { bindNavRequestRing } from '../util/navRequestRing.js';
 import { NavGrid } from '../core/navGrid.js';
 import { EntityIdArray, entityIdNone, unpackPair } from '../util/entityIdWidth.js';
@@ -115,7 +111,6 @@ import {
   initialJointBreakCursor,
 } from '../box2d/box2dJointBreakRing.js';
 import { bindBodySyncBuffers, openBodyDirtyBatch, flushBodyDirtyBatch } from '../box2d/box2dBodySync.js';
-import { mergeSortedIntoActiveList, removeSortedFromActiveList } from '../util/gameObjectActiveState.js';
 import {
   SPAWN_CMD_KIND,
   drainSpawnCommands,
@@ -148,57 +143,6 @@ import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 const firstActiveInstance = (EntityClass) => EntityClass.getFirstActiveInstance();
 
 /** This worker's instance of the entity at `index`, made if it has none (hot reload: the fields put back). */
-/** E-125: a spawn batch's sort keys, entityIndex * span + its position (_processSpawnSoA). */
-function fillSpawnKeys(keys, idx, n, span) {
-  for (let i = 0; i < n; i++) keys[i] = idx[i] * span + i;
-}
-
-/**
- * E-125: the sorted keys' spawns into sorted / sortedClass, alive ones only and each index once (_processSpawnSoA);
- * returns how many.
- */
-function gatherSortedSpawns(keys, idx, classes, n, span, sorted, sortedClass, transformActive) {
-  let m = 0;
-  for (let i = 0; i < n; i++) {
-    const key = keys[i];
-    const src = (key - Math.floor(key / span) * span) | 0;
-    const entityIndex = idx[src];
-    if (transformActive[entityIndex] !== 1) continue;
-    if (m > 0 && sorted[m - 1] === entityIndex) continue;
-    sorted[m] = entityIndex;
-    sortedClass[m] = classes[src];
-    m++;
-  }
-  return m;
-}
-
-/** The end of the run of one class from runStart in sortedClass (mergeSpawnRuns). */
-function classRunEnd(sortedClass, runStart, m) {
-  const EntityClass = sortedClass[runStart];
-  let runEnd = runStart + 1;
-  while (runEnd < m && sortedClass[runEnd] === EntityClass) runEnd++;
-  return runEnd;
-}
-
-/** Each class's run of the sorted spawns into its type's active list (_processSpawnSoA). */
-function mergeSpawnRuns(sorted, sortedClass, m, scratch) {
-  let runStart = 0;
-  while (runStart < m) {
-    const EntityClass = sortedClass[runStart];
-    const runEnd = classRunEnd(sortedClass, runStart, m);
-    if (EntityClass?._activeList) {
-      mergeSortedIntoActiveList(
-        EntityClass._activeList,
-        sorted.subarray(runStart, runEnd),
-        runEnd - runStart,
-        scratch,
-      );
-      GameObject._typeListChanged(EntityClass);
-    }
-    runStart = runEnd;
-  }
-}
-
 function instanceAtIndex(index) {
   const EntityClass = GameObject.classByType[Transform.entityType[index]];
   return EntityClass && EntityClass.instances ? GameObject._instanceOf(EntityClass, index) : undefined;
@@ -264,7 +208,7 @@ const BOTH_SIDES = 3;
 const SEEN_GONE = 4;
 
 /**
- * Finding one id of a bucket in the type's sorted active list costs about as much as this many rows of the walk that
+ * Finding one id of a bucket in this worker's list of the type costs about as much as this many rows of the walk that
  * builds every bucket (tickBucketChurnMicrobench): _freshTickBucket takes the cheaper of the two.
  */
 const TICK_BUCKET_SEARCH = 6;
@@ -272,25 +216,6 @@ const TICK_BUCKET_SEARCH = 6;
 /** Stale pairs owned by another logic worker are dropped at least this often. */
 const FOREIGN_SWEEP_FRAMES = 30;
 
-/**
- * B-09 / H-17 caps for the pending cross-worker list-update queue.
- *
- * Sized against what a healthy frame actually produces: every non-logic0 worker
- * sends one batch per frame, and a batch is bounded by that worker's own spawn
- * buffer (256 by default). So a normal backlog is one or two small batches.
- *
- * - MAX_BATCHES bounds how many batch wrappers exist, which is what the object
- *   allocation rate is made of.
- * - MAX_BATCH_PENDING bounds how many records one wrapper can hold, which is
- *   what bounds the arrays when coalescing.
- *
- * 64 x 2048 records is far past anything a drain-once-per-frame loop should see,
- * so a healthy engine never reaches either cap and never pays for them. The cap
- * exists for the case where logic0 stops draining, and there the choice is
- * bounded growth with a visible counter versus an OOM with neither.
- */
-const LIST_UPDATE_MAX_BATCHES = 64;
-const LIST_UPDATE_MAX_BATCH_PENDING = 2048;
 /** N-327: how long a load waits for a worker that took pinned spawns to answer its barrier. */
 const RESTORE_BARRIER_MS = 10000;
 /** The rounds of despawnAll a load clears the world with: an entity whose onDespawned spawns another of itself ends there. */
@@ -598,80 +523,14 @@ class LogicWorker extends AbstractWorker {
     this._alive = new Uint8Array(0);
     this._mine = 1;
 
-    // ========================================
-    // SPAWN/DESPAWN LIST UPDATE QUEUES
-    // ========================================
-    // List operations (activeEntities, perTypeActive, queries) are NOT thread-safe.
-    // Any worker can spawn/despawn (atomic freeList ops), but list updates are queued
-    // and processed by logic0 at the START of each frame (before any ticks).
-    // This eliminates race conditions in sorted list insertions/removals.
-    this.receivedListUpdates = [];       // Batch updates received from other workers
-    /**
-     * B-09 / H-17. `receivedListUpdates` used to grow without bound.
-     *
-     * Every non-logic0 worker pushes one batch per frame, and the queue is only
-     * drained inside `processListUpdates`, which runs from logic0's own frame
-     * loop. Anything that stops that loop from running - logic0 paused, a
-     * manual-step worker waiting on the main thread, the tab throttled - turns
-     * the queue into an unbounded producer/consumer mismatch, and each entry is
-     * an object holding two arrays of objects. So it is not a slow leak, it is
-     * fast allocation growth landing exactly when the frame budget is already
-     * gone, and it ends in an OOM rather than a visible stall.
-     *
-     * Two mechanisms, because they fail differently:
-     *
-     *  - Coalesce first. While the backlog fits in one batch, append into the
-     *    existing arrays instead of pushing a new batch wrapper. This is the
-     *    normal transient case and it costs no allocation at all, so a brief
-     *    hiccup leaves no trace.
-     *  - Drop and count past the cap. When even the tail batch is full, further
-     *    updates are dropped and counted. Dropping is not free and not hidden:
-     *    `listUpdatesDropped` is non-zero, which is the signal that logic0 is
-     *    not draining and the frame budget is the real problem.
-     *
-     * Dropping spawn/despawn updates is genuinely destructive - a despawn that
-     * is lost leaves a body in the active list forever. That is why it is capped
-     * at a level a healthy frame never approaches and why the counter is exposed
-     * rather than merely incremented.
-     */
-    this.listUpdatesDropped = 0;
-    this.listUpdatesCoalesced = 0;
     /** N-327: the load's barriers this worker waits on, by "id:worker" (logic0), and the last id it gave. */
     this._restoreBarrierWaits = new Map();
     this._restoreBarrierSeq = 0;
-    /** @internal Reused by sendListUpdatesToLogic0 to avoid .map() allocation */
-    this._spawnSerializedBuffer = [];
-    this._despawnSerializedBuffer = [];
-    // E-208: a worker other than logic0 writes its list updates into a ring of its own (null: none, or logic0);
-    // logic0 reads every other worker's.
-    this._listUpdateRing = null;
-    this._listUpdateRings = [];
-    this._spawnCap = 256;
-    this._spawnIdx = new Int32Array(256);
-    this._spawnType = new Int32Array(256);
-    this._spawnClass = new Array(256);
-    // E-125: the spawn batch's packed sort keys; its length, the batch capacity, is a power of two (256, doubling).
-    this._spawnSortKeys = new Float64Array(256);
-    this._spawnSorted = new Int32Array(256);
-    this._spawnSortedClass = new Array(256);
-
-    this._spawnN = 0;
     this._spawnXyScratch = { x: 0, y: 0, forceProcessOnLogicWorker: -1 };
-    this._listMergeScratch = null;
     this._entityClassByType = [];
     this._pendingDrainExtras = null;
     // SST-20: the extras' positions + 1 by entity index during a drain (0: none), in place of a Map.
     this._drainExtraAt = new Int32Array(0);
-    this._despawnCap = 256;
-    this._despawnIdx = new Int32Array(256);
-    this._despawnType = new Int32Array(256);
-    this._despawnClass = new Array(256);
-    // E-344: the despawn batch sorted by entity index (packed keys as the spawn pass's, E-125), and one type's share.
-    this._despawnSortKeys = new Float64Array(256);
-    this._despawnSorted = new Int32Array(256);
-    this._despawnSortedClass = new Array(256);
-    this._despawnTypeScratch = new Int32Array(256);
-    this._despawnN = 0;
     // E-165: GameObject's spawn and despawn read this worker through a module reference, not self.logicWorker.
     bindLogicWorkerRef(this);
   }
@@ -719,17 +578,6 @@ class LogicWorker extends AbstractWorker {
     const navRings = data.buffers?.navRequestRings || null;
     if (navRings !== null) NavGrid.setNavRequestRing(bindNavRequestRing(navRings, this.workerIndex | 0));
 
-    // E-208: the list update rings (listUpdateRing.js), with more than one logic worker.
-    const listRings = data.buffers?.listUpdateRings || null;
-    if (listRings !== null && this.totalLogicWorkers > 1) {
-      const entities = data.globalEntityCount | 0;
-      if (this.workerIndex === 0) {
-        for (let k = 1; k < this.totalLogicWorkers; k++) this._listUpdateRings.push(bindListUpdateRing(listRings, k, entities));
-      } else {
-        this._listUpdateRing = bindListUpdateRing(listRings, this.workerIndex, entities);
-      }
-    }
-
     if (data.impactBuffer) {
       // N-129: the impacts the misc worker publishes (impactRing.js), read from where this worker stopped.
       this._impactRing = new Int32Array(data.impactBuffer);
@@ -738,7 +586,6 @@ class LogicWorker extends AbstractWorker {
 
     // console.log("LOGIC WORKER: Initializing with component system");
 
-    this._listMergeScratch = new (EntityIdArray())(1 + (this.globalEntityCount || 1));
     // 0 (off screen) for every slot, as a spawn leaves it: the first frame tells the visible ones onScreenEnter. Shared
     // by the logic workers; no type lists CameraInOutListener: empty. WS-5: in the engine block where it has the region.
     this.previousScreenVisibility = screenSeenView(data.renderQueueMemory || null, data.renderQueueLayout?.collect || null,
@@ -1064,7 +911,7 @@ class LogicWorker extends AbstractWorker {
               });
             }
           } else if (!needsTick) {
-            // Tickless: stay on active lists for queries/spatial/physics/render.
+            // Tickless: nothing of it runs here.
           } else {
             const rawInterval = EntityClass.tickInterval;
             const tickInterval = rawInterval == null ? 1 : (rawInterval | 0);
@@ -1127,377 +974,9 @@ class LogicWorker extends AbstractWorker {
     return own;
   }
 
-  // ========================================
-  // SPAWN/DESPAWN LIST UPDATE QUEUE METHODS
-  // ========================================
-
-  _growPending(kind) {
-    const capKey = kind === 'spawn' ? '_spawnCap' : '_despawnCap';
-    const next = this[capKey] * 2;
-    const idx = new Int32Array(next);
-    const type = new Int32Array(next);
-    const classes = new Array(next);
-    const oldIdx = kind === 'spawn' ? this._spawnIdx : this._despawnIdx;
-    const oldType = kind === 'spawn' ? this._spawnType : this._despawnType;
-    const oldClass = kind === 'spawn' ? this._spawnClass : this._despawnClass;
-    idx.set(oldIdx);
-    type.set(oldType);
-    for (let i = 0; i < this[capKey]; i++) classes[i] = oldClass[i];
-    if (kind === 'spawn') {
-      this._spawnIdx = idx;
-      this._spawnType = type;
-      this._spawnClass = classes;
-      this._spawnSortKeys = new Float64Array(next);
-      this._spawnSorted = new Int32Array(next);
-      this._spawnSortedClass = new Array(next);
-      this._spawnCap = next;
-    } else {
-      this._despawnIdx = idx;
-      this._despawnType = type;
-      this._despawnClass = classes;
-      this._despawnSortKeys = new Float64Array(next);
-      this._despawnSorted = new Int32Array(next);
-      this._despawnSortedClass = new Array(next);
-      this._despawnTypeScratch = new Int32Array(next);
-      this._despawnCap = next;
-    }
-  }
-
-  /**
-   * Queue a spawn list update (called by GameObject.spawn)
-   * The actual list insertion will be done by logic0 at start of frame
-   */
-  queueSpawnListUpdate(entityIndex, entityType, EntityClass) {
-    let n = this._spawnN;
-    if (n === this._spawnCap) this._growPending('spawn');
-    this._spawnIdx[n] = entityIndex;
-    this._spawnType[n] = entityType;
-    this._spawnClass[n] = EntityClass;
-    this._spawnN = n + 1;
-  }
-
-  /**
-   * Queue a despawn list update (called by GameObject.despawn)
-   * The actual list removal will be done by logic0 at start of frame
-   */
-  queueDespawnListUpdate(entityIndex, entityType, EntityClass) {
-    let n = this._despawnN;
-    if (n === this._despawnCap) this._growPending('despawn');
-    this._despawnIdx[n] = entityIndex;
-    this._despawnType[n] = entityType;
-    this._despawnClass[n] = EntityClass;
-    this._despawnN = n + 1;
-  }
-
-  /**
-   * B-09 / H-17. Add one batch of received spawn/despawn updates to the pending
-   * queue, keeping the queue bounded.
-   *
-   * Order of preference:
-   *   1. coalesce into the tail batch if it has room - allocates nothing, and is
-   *      what a brief frame hiccup should cost;
-   *   2. push a new batch if the queue is under LIST_UPDATE_MAX_BATCHES;
-   *   3. otherwise drop and count.
-   *
-   * Step 2 has to come before step 3. A single batch that fills the tail must not
-   * be able to wedge the queue shut: if it could, every later update would be
-   * dropped until logic0 next drained, which is the exact unbounded growth the
-   * cap is meant to prevent, wearing a different hat.
-   *
-   * @param {Array} spawns deserialized spawn records
-   * @param {Array} despawns deserialized despawn records
-   */
-  enqueueListUpdateBatch(spawns, despawns) {
-    const incoming = spawns.length + despawns.length;
-    const queue = this.receivedListUpdates;
-
-    const tail = queue.length > 0 ? queue[queue.length - 1] : null;
-    if (tail) {
-      const room = LIST_UPDATE_MAX_BATCH_PENDING - (tail.spawns.length + tail.despawns.length);
-      if (room > 0 && incoming <= room) {
-        for (let i = 0; i < spawns.length; i++) tail.spawns.push(spawns[i]);
-        for (let i = 0; i < despawns.length; i++) tail.despawns.push(despawns[i]);
-        this.listUpdatesCoalesced++;
-        return 'coalesced';
-      }
-    }
-
-    if (queue.length < LIST_UPDATE_MAX_BATCHES) {
-      queue.push({ spawns, despawns });
-      return 'queued';
-    }
-
-    // At the cap. Drop and count - see the constructor note for why this is
-    // visible rather than silent.
-    this.listUpdatesDropped += incoming;
-    return 'dropped';
-  }
-
-  /**
-   * E-208 (logic0): every other worker's list updates from its ring into this frame's queues, each class from its
-   * type, in the order the worker wrote them.
-   */
-  _drainListUpdateRings() {
-    const rings = this._listUpdateRings;
-    for (let k = 0; k < rings.length; k++) {
-      const ring = rings[k];
-      const to = listUpdatesPending(ring);
-      let at = listUpdatesRead(ring);
-      if (at === to) continue;
-      const h = ring.i32;
-      const classByType = GameObject.classByType;
-      for (; at !== to; at = (at + 1) | 0) {
-        const o = listUpdateRecordOffset(ring, at);
-        const raw = h[o];
-        const type = h[o + 1];
-        const EntityClass = classByType[type];
-        if ((raw & LIST_UPDATE_DESPAWN) !== 0) this.queueDespawnListUpdate(raw & 0x7fffffff, type, EntityClass);
-        else this.queueSpawnListUpdate(raw, type, EntityClass);
-      }
-      markListUpdatesRead(ring, to);
-    }
-  }
-
-  /**
-   * Process all pending list updates (logic0 only, called at start of frame)
-   * This ensures all list operations happen single-threaded, avoiding race conditions.
-   */
-  processListUpdates() {
-    let activeQueryPopulationChanged = false;
-
-    // Fold port batches into the SoA queues so one despawn-then-spawn pass
-    // can merge O(n) instead of insert-per-entity.
-    const received = this.receivedListUpdates;
-    for (let b = 0; b < received.length; b++) {
-      const batch = received[b];
-      const despawns = batch.despawns;
-      if (despawns) {
-        for (let i = 0; i < despawns.length; i++) {
-          const u = despawns[i];
-          this.queueDespawnListUpdate(u.entityIndex, u.entityType, u.EntityClass);
-        }
-      }
-      const spawns = batch.spawns;
-      if (spawns) {
-        for (let i = 0; i < spawns.length; i++) {
-          const u = spawns[i];
-          this.queueSpawnListUpdate(u.entityIndex, u.entityType, u.EntityClass);
-        }
-      }
-    }
-    received.length = 0;
-
-    // ORDERING: Despawns first, then spawns.
-    // This ensures rapid despawn→re-spawn cycles at the same index resolve correctly:
-    // the old entry is removed before the new one is added (with dedup preventing duplicates).
-
-    activeQueryPopulationChanged =
-      this._processDespawnSoA(this._despawnIdx, this._despawnClass, this._despawnN) ||
-      activeQueryPopulationChanged;
-    activeQueryPopulationChanged =
-      this._processSpawnSoA(this._spawnIdx, this._spawnClass, this._spawnN) ||
-      activeQueryPopulationChanged;
-    this._despawnN = 0;
-    this._spawnN = 0;
-
-    // Invalidate cached non-precomputed active queries once after the full batch.
-    if (activeQueryPopulationChanged && this.queryVersionData) {
-      Atomics.add(this.queryVersionData, 0, 1);
-    }
-  }
-
-  /**
-   * Process spawn list updates - add entities to active lists
-   */
-  _processSpawnSoA(idx, classes, n) {
-    if (n <= 0) return false;
-
-    const active = GameObject.activeEntitiesData;
-    const destEmpty = !active || active[0] === 0;
-    if (n === 1 && !destEmpty) {
-      const entityIndex = idx[0];
-      const EntityClass = classes[0];
-      if (Transform.active[entityIndex] !== 1) return false;
-      GameObject._addToActiveEntities(entityIndex);
-      GameObject._addToTypeActiveList(EntityClass, entityIndex);
-      return true;
-    }
-
-    const keys = this._spawnSortKeys;
-    const span = keys.length;
-    const sorted = this._spawnSorted;
-    const sortedClass = this._spawnSortedClass;
-
-    // Sort the batch by entity index, then gather (E-125, H-14 re-sat). Each spawn is a key, entityIndex * span +
-    // its position, sorted by the typed array's own numeric sort with no comparator: span, the keys' length, is the
-    // batch capacity and a power of two, so a key is an exact integer under 2^53 and the order is by index, then by position, the order
-    // the stable comparator sort over a permutation gave. Two spawns of one index carry the same class, so their
-    // order does not change the lists. They are kept once: a short life whose index was reused at once (LIFO)
-    // spawns twice in one batch, and the merge below only skips an index the list already holds, so both copies
-    // were listed and the entity ticked twice.
-    // N-214: no loop here; each is a function of its own (the code after them ran in OSR code with no feedback and
-    // deopted every frame that spawned a batch).
-    fillSpawnKeys(keys, idx, n, span);
-    keys.subarray(0, n).sort();
-    const m = gatherSortedSpawns(keys, idx, classes, n, span, sorted, sortedClass, Transform.active);
-    if (m === 0) return false;
-
-    const scratch = this._listMergeScratch;
-    if (active) mergeSortedIntoActiveList(active, sorted, m, scratch);
-    mergeSpawnRuns(sorted, sortedClass, m, scratch);
-    return true;
-  }
-
-  /**
-   * Process despawn list updates - remove entities from active lists.
-   * A despawn queued by another worker can arrive a batch after the index was
-   * freed, reused and its new life's spawn already processed (the free list is
-   * LIFO: a short-lived Flash gets the index back at once). That spawn found
-   * the index still listed and kept it; removing it now would leave the new
-   * life active, unlisted and never ticked. So an index alive again is skipped,
-   * as the spawn pass skips one that is no longer alive.
-   *
-   * E-344: a batch is sorted by entity index and each list is compacted once
-   * (removeSortedFromActiveList), not shifted once per despawn; each type's list
-   * version moves once, after its list is final. The lists stay sorted, so their
-   * content and order are what the per-entity removals left.
-   */
-  _processDespawnSoA(idx, classes, n) {
-    if (n === 0) return false;
-    const transformActive = Transform.active;
-    if (n === 1) {
-      const entityIndex = idx[0];
-      if (transformActive[entityIndex] !== 1) {
-        GameObject._removeFromActiveEntities(entityIndex);
-        GameObject._removeFromTypeActiveList(classes[0], entityIndex);
-      }
-      return true;
-    }
-
-    const keys = this._despawnSortKeys;
-    const span = keys.length;
-    const sorted = this._despawnSorted;
-    const sortedClass = this._despawnSortedClass;
-    // Key = entityIndex * span + position: span is the batch capacity, a power of two, so the typed array's own
-    // numeric sort orders by index, then by queue position (E-125's spawn keys).
-    for (let i = 0; i < n; i++) keys[i] = idx[i] * span + i;
-    keys.subarray(0, n).sort();
-    let m = 0;
-    for (let i = 0; i < n; i++) {
-      const key = keys[i];
-      const src = (key - Math.floor(key / span) * span) | 0;
-      const entityIndex = idx[src];
-      if (transformActive[entityIndex] === 1) continue;
-      const EntityClass = classes[src];
-      if (m > 0 && sorted[m - 1] === entityIndex && sortedClass[m - 1] === EntityClass) continue;
-      sorted[m] = entityIndex;
-      sortedClass[m] = EntityClass;
-      m++;
-    }
-    if (m === 0) return true;
-
-    removeSortedFromActiveList(GameObject.activeEntitiesData, sorted, m);
-    // Each class once: its despawns, still in index order, then one compaction of its list.
-    const typeIdx = this._despawnTypeScratch;
-    for (let k = 0; k < m; k++) {
-      const EntityClass = sortedClass[k];
-      let seen = false;
-      for (let q = 0; q < k; q++) {
-        if (sortedClass[q] === EntityClass) {
-          seen = true;
-          break;
-        }
-      }
-      if (seen) continue;
-      let t = 0;
-      for (let q = k; q < m; q++) {
-        if (sortedClass[q] === EntityClass) typeIdx[t++] = sorted[q];
-      }
-      removeSortedFromActiveList(EntityClass._activeList, typeIdx, t);
-      GameObject._typeListChanged(EntityClass);
-    }
-    return true;
-  }
-
-  /**
-   * Send pending list updates to logic0 (called at end of frame by non-logic0 workers)
-   */
-  sendListUpdatesToLogic0() {
-    if (this._spawnN === 0 && this._despawnN === 0) {
-      return true;
-    }
-
-    // E-208: through this worker's ring when it has room for the frame's updates, else by message as before.
-    const ring = this._listUpdateRing;
-    if (ring !== null && pushListUpdates(
-      ring, this._despawnIdx, this._despawnType, this._despawnN, this._spawnIdx, this._spawnType, this._spawnN,
-    )) {
-      this._spawnN = 0;
-      this._despawnN = 0;
-      return true;
-    }
-
-    this._serializeListUpdates();
-    const sent = this.sendDataToWorker('logic0', {
-      msg: 'listUpdates',
-      spawns: this._spawnSerializedBuffer,
-      despawns: this._despawnSerializedBuffer,
-    });
-
-    if (sent) {
-      this._spawnN = 0;
-      this._despawnN = 0;
-    }
-
-    return sent;
-  }
-
-  /**
-   * create()'s barrier on a worker that got pinned spawns by message: they are
-   * set up (messages run in order), so hand their list updates to the page,
-   * which passes them to logic0 before the first frame.
-   */
+  /** create()'s barrier on a worker that got pinned spawns by message: messages run in order, so they are set up by now. */
   _answerSpawnBarrier() {
-    this._serializeListUpdates();
-    self.postMessage({
-      msg: 'spawnBatchComplete',
-      workerIndex: this.workerIndex,
-      spawns: this._spawnSerializedBuffer,
-      despawns: this._despawnSerializedBuffer,
-    });
-    this._spawnN = 0;
-    this._despawnN = 0;
-  }
-
-  /** Pending list updates as { entityIndex, entityType, className } (reused buffers). */
-  _serializeListUpdates() {
-    // Class names for message passing (reuse buffers to avoid .map() allocation)
-    const spawns = this._spawnSerializedBuffer;
-    const despawns = this._despawnSerializedBuffer;
-    const sn = this._spawnN;
-    const dn = this._despawnN;
-    for (let i = 0; i < sn; i++) {
-      let o = spawns[i];
-      if (!o) {
-        o = { entityIndex: 0, entityType: 0, className: '' };
-        spawns[i] = o;
-      }
-      o.entityIndex = this._spawnIdx[i];
-      o.entityType = this._spawnType[i];
-      o.className = this._spawnClass[i].name;
-    }
-    spawns.length = sn;
-    for (let i = 0; i < dn; i++) {
-      let o = despawns[i];
-      if (!o) {
-        o = { entityIndex: 0, entityType: 0, className: '' };
-        despawns[i] = o;
-      }
-      o.entityIndex = this._despawnIdx[i];
-      o.entityType = this._despawnType[i];
-      o.className = this._despawnClass[i].name;
-    }
-    despawns.length = dn;
+    self.postMessage({ msg: 'spawnBatchComplete', workerIndex: this.workerIndex });
   }
 
   /**
@@ -1614,17 +1093,11 @@ class LogicWorker extends AbstractWorker {
     // E-197 (logic0): the input this frame reads; it is published once the frame's work is out (afterUpdate).
     if (this.workerIndex === 0 && this._latency !== null) this._latencyActing = Atomics.load(this._latency.i32, STAMP_INPUT);
 
-    // ========================================
-    // PHASE 0: PROCESS LIST UPDATES (logic0 only)
-    // ========================================
-    // All spawn/despawn list updates are queued and processed here BEFORE any ticks.
-    // This ensures single-threaded list operations, avoiding race conditions.
+    // What waits for logic0, before this frame's lists are made: the children physics found orphaned last step
+    // (DX-PARENT), and the spawns and despawns of the threads that run none.
     if (this.workerIndex === 0) {
-      // DX-PARENT: the children physics found orphaned last step, despawned before their list updates are taken.
       this._drainOrphanedChildren();
       this._drainSpawnCommandRing();
-      this._drainListUpdateRings();
-      this.processListUpdates();
     }
     GameObject._tellTypesMoved();
     this._listOwnEntities();
@@ -1826,13 +1299,6 @@ class LogicWorker extends AbstractWorker {
     // afterUpdate publishes the frame's clock, at which pre-render's frame that draws these poses draws them.
     GpuParticleFollow.tick();
 
-    // ========================================
-    // PHASE 3: SEND LIST UPDATES TO LOGIC0 (non-logic0 workers)
-    // ========================================
-    // At end of frame, send any queued spawn/despawn list updates to logic0
-    if (this.workerIndex !== 0) {
-      this.sendListUpdatesToLogic0();
-    }
     GameObject._tellTypesMoved();
     GameObject._typesMoved = null;
 
@@ -2009,7 +1475,7 @@ class LogicWorker extends AbstractWorker {
     return counted;
   }
 
-  /** The screen pass's loop over ids from..to of a type's active list (no kernel): the entities visited. */
+  /** The screen pass's loop over ids from..to of its list of a type (no kernel): the entities visited. */
   _screenListLoop(list, from, to, transformActive) {
     let visited = 0;
     let idx = from;
@@ -4276,8 +3742,6 @@ class LogicWorker extends AbstractWorker {
       idPairs[2 * k + 1] = restoredNew[k];
     }
 
-    // Flush active lists before ack so entities are fully in the scene.
-    this.processListUpdates();
     return {
       msg: 'restoreSaveComplete',
       restored,
@@ -4339,11 +3803,6 @@ class LogicWorker extends AbstractWorker {
       }
       case 'drainSpawnCommands': {
         if (this.workerIndex !== 0) break;
-        if (data.listUpdates) {
-          for (let b = 0; b < data.listUpdates.length; b++) {
-            this._receiveListUpdates(data.listUpdates[b].spawns, data.listUpdates[b].despawns);
-          }
-        }
         if (data.extras && data.extras.length) {
           // SST-20: each extra's position by its entity index (the last one an index has, as a Map's set kept).
           const extras = data.extras;
@@ -4362,7 +3821,6 @@ class LogicWorker extends AbstractWorker {
         // E-487: the start's spawns publish their body marks together, after the drain.
         openBodyDirtyBatch();
         this._drainSpawnCommandRing();
-        this.processListUpdates();
         flushBodyDirtyBatch();
         self.postMessage({ msg: 'drainSpawnCommandsComplete', workerIndex: 0 });
         break;
@@ -4513,53 +3971,9 @@ class LogicWorker extends AbstractWorker {
         break;
       }
 
-      case 'listUpdates': {
-        // Only worker 0 processes list updates from other workers
-        if (this.workerIndex !== 0) {
-          break;
-        }
-
-        this._receiveListUpdates(data.spawns, data.despawns);
-        break;
-      }
-
       default:
         super.handleCustomMessage(data);
         break;
-    }
-  }
-
-  /**
-   * logic0: queue list updates another worker sent (class names to classes;
-   * single-pass loops avoid .map/.filter intermediates).
-   * @param {Array} spawns
-   * @param {Array} despawns
-   */
-  _receiveListUpdates(spawns, despawns) {
-    const deserializedSpawns = [];
-    const deserializedDespawns = [];
-
-    if (spawns) {
-      for (let i = 0; i < spawns.length; i++) {
-        const u = spawns[i];
-        const EntityClass = self[u.className];
-        if (EntityClass) {
-          deserializedSpawns.push({ entityIndex: u.entityIndex, entityType: u.entityType, EntityClass });
-        }
-      }
-    }
-    if (despawns) {
-      for (let i = 0; i < despawns.length; i++) {
-        const u = despawns[i];
-        const EntityClass = self[u.className];
-        if (EntityClass) {
-          deserializedDespawns.push({ entityIndex: u.entityIndex, entityType: u.entityType, EntityClass });
-        }
-      }
-    }
-
-    if (deserializedSpawns.length > 0 || deserializedDespawns.length > 0) {
-      this.enqueueListUpdateBatch(deserializedSpawns, deserializedDespawns);
     }
   }
 

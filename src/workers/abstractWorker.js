@@ -195,7 +195,6 @@ export class AbstractWorker {
     this._frameChain = null;
     this.cameraData = null;
     this.neighborData = null;
-    this.activeEntitiesData = null; // Compact list of active entity indices [count, idx0, idx1, ...]
     this.frameRateData = null; // Real-time FPS tracking for all workers
     this.frameRateIndex = -1; // Index into frameRateData array (different from workerIndex used by logic workers!)
     this.frameRateStride = 1; // Float stride between worker FPS slots in frameRateData
@@ -222,8 +221,6 @@ export class AbstractWorker {
     // Registered entity classes information (set during initialization)
     this.registeredClasses = [];
     this._noParent = 0xffff;
-
-    this.queryVersionData = null; // Shared version for active query result invalidation
 
     // MessagePorts for direct worker-to-worker communication
     this.workerPorts = new Map(); // Map<workerName, MessagePort>
@@ -925,26 +922,6 @@ export class AbstractWorker {
       );
     }
 
-    // Initialize active entities list (for load-balanced processing)
-    // Layout: [count, entityIdx0, entityIdx1, ...]
-    // Maintained incrementally by spawn/despawn, consumed by all workers
-    // Uses Uint16 since max entities = 65535 (fits in 16 bits)
-    if (data.buffers?.activeEntitiesData) {
-      this.activeEntitiesData = new (EntityIdArray())(data.buffers.activeEntitiesData);
-      // Also set on GameObject for static access via GameObject.getAllActive()
-      GameObject.activeEntitiesData = this.activeEntitiesData;
-    }
-
-    if (data.buffers?.queryVersion) {
-      this.queryVersionData = new Int32Array(data.buffers.queryVersion);
-    }
-
-    // Per-type active entity lists (SABs for O(1) type-specific queries)
-    // These are attached to EntityClass in createGameObjectInstances()
-    if (data.buffers?.perTypeActiveLists) {
-      this.perTypeActiveLists = data.buffers.perTypeActiveLists;
-    }
-
     // Entity free lists (SABs for atomic spawn/despawn from any worker)
     // These are attached to EntityClass later after scripts load
     if (data.buffers?.entityFreeLists) {
@@ -1034,19 +1011,6 @@ export class AbstractWorker {
     bindLivingLists(this.registeredClasses);
     for (const { name, entityType } of this.registeredClasses) {
       if (self[name]) self[name]._living = livingOf(entityType);
-    }
-
-    // Attach per-type active list views to EntityClasses
-    // Now that scripts are loaded and components initialized, EntityClasses are on self
-    // This gives ALL workers access to EntityClass._activeList for O(1) getAllActive()
-    if (this.perTypeActiveLists && this.registeredClasses) {
-      for (const registration of this.registeredClasses) {
-        const EntityClass = self[registration.name];
-        const sab = this.perTypeActiveLists[registration.name];
-        if (EntityClass && sab) {
-          EntityClass._activeList = new (EntityIdArray())(sab);
-        }
-      }
     }
 
     // Attach entity free lists (SAB-backed) to EntityClasses

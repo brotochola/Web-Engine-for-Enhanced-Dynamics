@@ -73,7 +73,6 @@ async function logicWorkers(n, workers) {
   const scene = buildPoolScene({ entities: n });
   const LogicWorker = await logicWorkerClass();
   globalThis.self.Crowd = Crowd;
-  Crowd._activeList = new (EntityIdArray())(1 + n); // the active lists' buffer is bound elsewhere in a scene
   const all = [];
   for (let k = 0; k < workers; k++) {
     const lw = await quietly(() => new LogicWorker(globalThis.self));

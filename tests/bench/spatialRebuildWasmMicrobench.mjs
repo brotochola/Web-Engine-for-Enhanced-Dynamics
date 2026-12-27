@@ -189,7 +189,7 @@ export async function setupRebuildKernel(opts = {}) {
   const tables = [];
   for (let w = 0; w < k.workers.length; w++) {
     const worker = k.workers[w];
-    worker._living = { ids: active };
+    worker._living = { ids: active, look: () => worker._living };
     const rows = worker.gridHeight;
     worker.rowOwnership = moved(buffer, cols, 'rowOwnership', Uint8Array, worker.rowOwnership, w * rows);
     worker.ownedRows = moved(buffer, cols, 'ownedRows', Int32Array, worker.ownedRows, w * rows * 4);
@@ -278,10 +278,10 @@ function rebuildVariant(worker, skip) {
     const rowBase = ownedRows[r] * gridWidth;
     for (let col = 0; col < gridWidth; col++) localCounts[rowBase + col] = 0;
   }
-  const activeEntitiesData = worker._living.ids;
-  const totalActiveEntities = activeEntitiesData[0];
+  const living = worker._living.ids;
+  const totalActiveEntities = living[0];
   for (let activeIdx = 0; activeIdx < totalActiveEntities; activeIdx++) {
-    const i = activeEntitiesData[1 + activeIdx];
+    const i = living[1 + activeIdx];
     if (!colliderActive[i] && !spriteRendererActive[i]) continue;
     if (countNoBody && spriteRendererActive[i] && !colliderActive[i] && !(rigidActive && rigidActive[i])) noBody++;
     let posX;

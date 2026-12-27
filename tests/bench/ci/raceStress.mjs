@@ -39,8 +39,6 @@ import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSl
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
 import { bindImpactRing, createImpactRing, drainImpacts, IMPACT_FLOATS, publishImpacts } from '../../../src/util/impactRing.js';
-import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
-  markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
 import { LivingList, LivingSource, newLivingFrame } from '../../../src/core/livingList.js';
 import { listLive } from '../../../src/util/liveList.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
@@ -605,47 +603,6 @@ export const CASES = {
     ids[0] = listLive(bytes, words, value, 0, BORN, ids, 0);
     return ids;
   }),
-  listUpdateRing: {
-    kind: 'engine',
-    writers: 1,
-    setup: () => ({ sab: createListUpdateRings(2, 4096) }),
-    write({ sab }, stop) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const idx = new Int32Array(8);
-      const type = new Int32Array(8);
-      let sent = 0;
-      loop(stop, () => {
-        for (let i = 0; i < 8; i++) {
-          idx[i] = (sent + i) & 0xffffff;
-          type[i] = (sent + i) & 0xff;
-        }
-        if (pushListUpdates(ring, idx, type, 0, idx, type, 8)) sent += 8;
-      });
-      return sent;
-    },
-    read({ sab }, until) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const h = ring.i32;
-      let want = 0;
-      let accepted = 0;
-      let bad = 0;
-      while (performance.now() < until) {
-        for (let i = 0; i < 64; i++) {
-          const end = listUpdatesPending(ring);
-          let at = listUpdatesRead(ring);
-          while (at !== end) {
-            const o = listUpdateRecordOffset(ring, at);
-            accepted++;
-            if (h[o] !== (want & 0xffffff) || h[o + 1] !== (want & 0xff)) bad++;
-            want++;
-            at = (at + 1) | 0;
-          }
-          markListUpdatesRead(ring, at);
-        }
-      }
-      return { reads: accepted, accepted, bad };
-    },
-  },
   impactRing: {
     kind: 'engine',
     writers: 1,

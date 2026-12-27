@@ -22,7 +22,7 @@ for (const reload of [false, true]) {
         GameObject._spawnAt(Coin, { x: this.x, y: this.y }, -1, false);
       }
     }
-    const { scene, logic } = await buildSaveWorld(
+    const { scene } = await buildSaveWorld(
       [{ class: Coin, pool: 8, live: 1 }, { class: Enemy, pool: 4, live: 3 }],
       { config: { logic: { numberOfLogicWorkers: 1 } } }
     );
@@ -31,7 +31,6 @@ for (const reload of [false, true]) {
     const payload = await captureSavePayload(scene, { staysPaused: true, allEntities: reload });
 
     await applySavePayloadToScene(scene, payload, { allTypes: reload });
-    logic.processListUpdates();
 
     assert.equal(liveIndicesOf(Enemy).length, enemies.length);
     assert.deepEqual(liveIndicesOf(Coin).map((i) => Transform.x[i]), [777], 'the saved coin, and no other');
@@ -59,7 +58,6 @@ for (const reload of [false, true]) {
     }
     await applySavePayloadToScene(scene, payload, { allTypes: reload });
     logic._drainSpawnCommandRing(); // frame 1
-    logic.processListUpdates();
 
     assert.equal(liveIndicesOf(Enemy).length, 2, 'the saved wave alone');
     if (reload) assert.deepEqual(liveIndicesOf(Enemy), enemies, 'each on its own index');

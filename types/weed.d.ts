@@ -270,7 +270,6 @@ export interface SceneComponentDataBuffers {
 
 export interface SceneBuffers {
   neighborData: SharedArrayBuffer | null;
-  activeEntitiesData: SharedArrayBuffer | null;
   inputData: SharedArrayBuffer | null;
   cameraData: SharedArrayBuffer | null;
   debugData: SharedArrayBuffer | null;
@@ -286,7 +285,6 @@ export interface SceneBuffers {
   logicStats: SharedArrayBuffer | null;
   /** The lighting worker's stats block; null in a scene without the lighting worker. */
   lightingStats: SharedArrayBuffer | null;
-  queryVersion: SharedArrayBuffer | null;
   bodyDirtyFlags: SharedArrayBuffer | null;
   bodyDirtyWords: SharedArrayBuffer | null;
   bodyGeneration: SharedArrayBuffer | null;

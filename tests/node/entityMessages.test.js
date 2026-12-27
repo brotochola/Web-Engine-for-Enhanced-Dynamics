@@ -222,8 +222,6 @@ test('the logic worker delivers the ring, then the sends, before its ticks; drop
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   Messages.bind(Messages.createBuffers(1, 64, N), true);
   Messages.bindPorts(null, 0); // this realm is logic0: a send to its entities is queued here
   try {

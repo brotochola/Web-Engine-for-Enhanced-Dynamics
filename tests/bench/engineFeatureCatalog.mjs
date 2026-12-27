@@ -640,16 +640,6 @@ export const ENGINE_FEATURES = [
     primary: ['logic0_STEP_MS'],
     load: [],
   },
-  {
-    id: 'despawnLists',
-    name: 'Despawn pass over the shared active lists',
-    module: 'src/workers/logicWorker.js',
-    // logic0's _processDespawnSoA on a real LogicWorker: 57344 listed entities, batches of 8, 64, 512 (E-344).
-    kernel: { script: 'tests/bench/despawnBatchMicrobench.mjs', opsKey: 'cases.d64.opsPerSec' },
-    scene: null,
-    primary: ['logic0_STEP_MS'],
-    load: [],
-  },
   // The atlas's kernels run while a scene loads, in no worker's STEP_MS: their whole gate is atlasBuildProbe.mjs.
   {
     id: 'atlasPack',
