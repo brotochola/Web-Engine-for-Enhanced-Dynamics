@@ -23,6 +23,10 @@
  *   stress-move         reinsertChangedSlots on painterMoveStressScene's rows: every tenth swings 24 px on
  *                       sin(phase + 0.35 a frame), here a period of 18 frames (0.349 a frame) so the frames
  *                       repeat; about 29 000 slots change a frame (Predator's model: about 8 200 of 13 000)
+ *   roam-reinsert       reinsertChangedSlots on a queue drawn as the camera moves: as many rows as the frame before,
+ *                       each slot three sprites further along the world, on 1 080 foot lines. Nearly every key changes,
+ *                       and about 90 rows share each line
+ *   roam-rebuild        radixPainterOrder on one of those frames: what it would cost to sort them all again
  *
  * Variants, one per process (runKernelVariants.mjs rejects a variant whose checksum differs from base's):
  *   base       the shipped JS
@@ -52,9 +56,11 @@ export const PREDATOR_ROWS = 13000;
 export const STRESS_ROWS = 300000;
 const PREDATOR_FRAMES = 16;
 const MOVE_FRAMES = 18;
+const ROAM_ROWS = 100000;
+const ROAM_FRAMES = 16;
 const WARM_ROWS = 64;
 const WARM_CAP = 1024;
-export const CASES = ['predator-rebuild', 'predator-reinsert', 'stress-rebuild', 'stress-static', 'stress-move'];
+export const CASES = ['predator-rebuild', 'predator-reinsert', 'stress-rebuild', 'stress-static', 'stress-move', 'roam-reinsert', 'roam-rebuild'];
 export const SIDES = ['base', ...VARIANTS];
 /** Civilian and MySoldier in the Predator fixture (Scene registers each Person class after its parents). */
 const PREDATOR_MOVERS = new Set([5, 11]);
@@ -143,6 +149,13 @@ export function moveKeys(rows, frames) {
   return keys;
 }
 
+/** The camera moves along a world of sprites on 1 080 foot lines: each frame's queue starts three sprites further on. */
+export function roamKeys(rows, frames, seed) {
+  const rng = mulberry32(seed);
+  const world = Float32Array.from({ length: rows + 3 * frames }, () => spriteYSortKey(1080 * rng(), 128));
+  return Array.from({ length: frames }, (_, f) => world.slice(3 * f, 3 * f + rows));
+}
+
 /** A painter state (either side's) as createPainterState leaves it: every array 0, cold. */
 function resetState(st) {
   for (const value of Object.values(st)) if (ArrayBuffer.isView(value)) value.fill(0);
@@ -173,6 +186,8 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
   const stress = stressKeys(stressRows);
   const move = cases.includes('stress-move') ? moveKeys(stressRows, MOVE_FRAMES) : [];
   const stressList = Uint32Array.from({ length: stressRows }, (_, i) => i);
+  const roam = cases.some((c) => c.startsWith('roam')) ? roamKeys(ROAM_ROWS, ROAM_FRAMES, SEED) : [];
+  const roamList = stressList.length >= ROAM_ROWS ? stressList.subarray(0, ROAM_ROWS) : Uint32Array.from({ length: ROAM_ROWS }, (_, i) => i);
 
   /** Per case: rows (slots), the slot list (null: dense), each frame's keys, rebuild or reinsert. */
   const spec = {
@@ -181,6 +196,8 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
     'stress-rebuild': { rows: stressRows, list: stressList, frames: [stress], reinsert: false },
     'stress-static': { rows: stressRows, list: stressList, frames: [stress], reinsert: true },
     'stress-move': { rows: stressRows, list: stressList, frames: move, reinsert: true },
+    'roam-reinsert': { rows: ROAM_ROWS, list: roamList, frames: roam, reinsert: true },
+    'roam-rebuild': { rows: ROAM_ROWS, list: roamList, frames: roam.slice(0, 1), reinsert: false },
   };
   const regions = [{ name: 'guard', owner: 'nobody: offset 0 is null', bytes: NULL_GUARD_BYTES }];
   for (const c of cases) {
