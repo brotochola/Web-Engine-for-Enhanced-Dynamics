@@ -2888,7 +2888,10 @@ class LogicWorker extends AbstractWorker {
 
   /** WS-1: the ids the scan kept, out[0..kept), as _resolveFacings resolves them (its type has no hook). */
   _resolveKeptDirections(out, kept, C) {
-    const active = Transform.active;
+    // E-726: whose it is now, not only whether it lives: one that died this frame may have left its slot to another worker's.
+    const liveOwner = GameObject._liveOwner;
+    const alive = liveOwner !== null ? liveOwner : Transform.active;
+    const mine = liveOwner !== null ? this.workerIndex + 1 : 1;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
     const facingFrom = C.facingFrom;
@@ -2897,7 +2900,7 @@ class LogicWorker extends AbstractWorker {
     const vy = RigidBody.vy;
     for (let j = 0; j < kept; j++) {
       const e = out[j];
-      if (active[e] === 0) continue;
+      if (alive[e] !== mine) continue;
       // E-597: one that stands keeps its direction (STAND_VELOCITY).
       if (facingFrom[e] === STAND_VELOCITY && body[e] !== 0 && directionIndex[e] !== STAND_NONE
         && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
@@ -2911,7 +2914,10 @@ class LogicWorker extends AbstractWorker {
 
   /** Entries from..to of `ids`, a type's list or its bucket this frame (_resolveDirections); C its facing component. */
   _resolveFacings(ids, from, to, hook, C) {
-    const active = Transform.active;
+    // E-726: whose it is now, not only whether it lives: one that died this frame may have left its slot to another worker's.
+    const liveOwner = GameObject._liveOwner;
+    const alive = liveOwner !== null ? liveOwner : Transform.active;
+    const mine = liveOwner !== null ? this.workerIndex + 1 : 1;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
     const facingFrom = C.facingFrom;
@@ -2920,7 +2926,7 @@ class LogicWorker extends AbstractWorker {
     const vy = RigidBody.vy;
     for (let k = from; k < to; k++) {
       const e = ids[k];
-      if (active[e] === 0) continue;
+      if (alive[e] !== mine) continue;
       // E-597: one that stands keeps its direction (STAND_VELOCITY).
       if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
         && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
@@ -2936,7 +2942,7 @@ class LogicWorker extends AbstractWorker {
   _directionChanged(e, hook, C) {
     const k = C.directionIndex[e];
     C.notified[e] = k;
-    if (!hook || k === NO_DIRECTION || this._elsewhere(e)) return;
+    if (!hook || k === NO_DIRECTION) return;
     // E-528: the type's static form, with no instance, else the instance's method.
     const type = Transform.entityType[e];
     const onDirectionChanged = this.staticHooks.onDirectionChanged[type];
