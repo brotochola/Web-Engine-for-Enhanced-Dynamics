@@ -456,7 +456,7 @@ export const NET_HOST_SLOTS = [
   'active', // u8: the capture's
   'keep', 'kept', // f32: x and y in blocks of four, this send's and the last one's
   'sent', // NET_SENT_FIELDS in blocks of four: what the client was last sent, as it reads it
-  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 128 when it turned
+  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 64 when it goes in a near record, + 128 when it turned
   'histogram', // u32: how many of each mark (net_rank)
   'results', // i32: NET_RESULTS
 ];
@@ -470,6 +470,8 @@ export const NET_HOST_ARGS = [
   'invDt', // 1 over the ms between the two poses
   'invTol2', // 1 over the tolerance squared
   'cosTol', // the cosine of the angle's tolerance
+  // A near record's position: its step, the inverse, and the last one there is (netStateLayout.js positionScale).
+  'nearStepX', 'nearStepY', 'invNearX', 'invNearY', 'nearMostX', 'nearMostY',
 ];
 /** What net_pack leaves: the units it wrote, the first one's index, the bytes, the units of the least mark it may still take. */
 export const NET_RESULTS = ['count', 'first', 'bytes', 'quota'];
@@ -495,4 +497,5 @@ export const NET_CLIENT_ARGS = [
   'originX', 'originY', 'stepX', 'stepY',
   'maxSpeed',
   'snap2', // px squared: a correction past it is a jump, not a path
+  'nearStepX', 'nearStepY', 'invNearX', 'invNearY',
 ];

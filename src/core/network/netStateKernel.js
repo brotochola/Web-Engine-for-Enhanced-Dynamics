@@ -15,6 +15,8 @@ const SLOT = Object.fromEntries(NET_HOST_SLOTS.map((name, i) => [name, i]));
 const RESULT = Object.fromEntries(NET_RESULTS.map((name, i) => [name, i]));
 /** A direction further than this from the one sent is sent: about 3 degrees, two of the 256 directions. */
 const TURN_TOLERANCE = Math.fround(Math.cos((3 * Math.PI) / 180));
+/** HostKernel.measure's acked before the client says it has anything. */
+export const NOTHING_ACKED = -0x80000000;
 /** The key of a place nobody was seen in: no life's (NET_SENT_FIELDS). */
 const NOBODY = -2;
 
@@ -30,10 +32,14 @@ function write(slots, values, into) {
   });
 }
 
-function positionArgs(world) {
-  const x = positionScale(world.width);
-  const y = positionScale(world.height);
-  return { originX: x.origin, originY: y.origin, stepX: x.step, stepY: y.step, invStepX: x.inverse, invStepY: y.inverse };
+function positionArgs(world, tolerance) {
+  const x = positionScale(world.width, tolerance);
+  const y = positionScale(world.height, tolerance);
+  return {
+    originX: x.origin, originY: y.origin, stepX: x.step, stepY: y.step, invStepX: x.inverse, invStepY: y.inverse,
+    nearStepX: x.nearStep, nearStepY: y.nearStep, invNearX: x.nearInverse, invNearY: y.nearInverse,
+    nearMostX: x.nearMost, nearMostY: y.nearMost,
+  };
 }
 
 /** The host's half: what to send, and its packets. */
@@ -51,7 +57,7 @@ export class HostKernel {
     this._payload = views.packet.byteOffset + STATE_HEADER_BYTES;
     this._keeps = [views.keep0.byteOffset, views.keep1.byteOffset];
     write(NET_HOST_ARGS, {
-      ...positionArgs(world),
+      ...positionArgs(world, tolerance),
       maxSpeed: maxSpeed / 1000,
       invDt: 0,
       invTol2: 1 / (tolerance * tolerance),
@@ -92,9 +98,13 @@ export class HostKernel {
     args[INV_DT] = ms > 0 ? 1 / ms : 0;
   }
 
-  /** The marks of units [from, to) at the host's clock `time` (eighths of a ms). How many have one. */
-  measure(from, to, time) {
-    return this._k.net_measure(this._table, from, to, time);
+  /**
+   * The marks of units [from, to) at the host's clock `time` (eighths of a ms). How many have one.
+   * @param {number} acked the time of the newest send the client has, and every one before it: a unit last sent by then may
+   *   go in a near record. NOTHING_ACKED: none
+   */
+  measure(from, to, time, acked) {
+    return this._k.net_measure(this._table, from, to, time, acked);
   }
 
   /** The marks of units [from, to) counted into views.histogram. */
@@ -105,10 +115,11 @@ export class HostKernel {
   /**
    * One packet's units from [from, to) after the header in views.packet, of `size` bytes at most with it; the results in
    * this.count, first and bytes.
+   * @param {number} kind RECORD_TURNS and RECORD_NEAR (statePacket.js): the units whose record is that one
    * @returns {number} where the next one goes on from; `to` when there is no more
    */
-  pack(from, to, time, least, turned, size) {
-    return this._k.net_pack(this._table, from, to, time, this._payload, this._payload + size - STATE_HEADER_BYTES, least, turned);
+  pack(from, to, time, least, kind, size) {
+    return this._k.net_pack(this._table, from, to, time, this._payload, this._payload + size - STATE_HEADER_BYTES, least, kind);
   }
 
   get count() {
@@ -136,15 +147,15 @@ export class ClientKernel {
    * @param {Record<string, any>} views
    * @param {{ x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array,
    *   active: Uint8Array, _poseMoved: Uint8Array, _poseTurned: Uint8Array }} transform Transform, its columns in this memory
-   * @param {{ world: { width: number, height: number }, maxSpeed: number, snap: number, bodies?: boolean }} options snap in
-   *   px; bodies: whether a synced class has a RigidBody, whose velocity is then the host's
+   * @param {{ world: { width: number, height: number }, tolerance: number, maxSpeed: number, snap: number,
+   *   bodies?: boolean }} options tolerance and maxSpeed the host's; snap in px; bodies: whether a synced class has a RigidBody, whose velocity is then the host's
    */
-  constructor(exports, views, transform, { world, maxSpeed, snap, bodies = false }) {
+  constructor(exports, views, transform, { world, tolerance, maxSpeed, snap, bodies = false }) {
     this._k = exports;
     this.views = views;
     this._entities = transform.x.length;
     this._table = views.table.byteOffset;
-    write(NET_CLIENT_ARGS, { ...positionArgs(world), maxSpeed: maxSpeed / 1000, snap2: snap * snap }, views.args);
+    write(NET_CLIENT_ARGS, { ...positionArgs(world, tolerance), maxSpeed: maxSpeed / 1000, snap2: snap * snap }, views.args);
     const columns = {
       ...views,
       x: transform.x, y: transform.y, rotation: transform.rotation, rotC: transform.rotC, rotS: transform.rotS,
@@ -160,8 +171,8 @@ export class ClientKernel {
   }
 
   /** @returns {number} the units taken, or -1 for bytes that are not a packet of this scene's */
-  unpack(byte, end, first, count, turned, send, time, now) {
-    return this._k.net_unpack(this._table, byte, end, first, count, turned, send, time, now, this._entities);
+  unpack(byte, end, first, count, kind, number, time, now) {
+    return this._k.net_unpack(this._table, byte, end, first, count, kind, number, time, now, this._entities);
   }
 
   /** Units [from, to) drawn at the host's time `now`; how many moved. */

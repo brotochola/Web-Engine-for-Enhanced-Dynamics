@@ -1,35 +1,46 @@
-// statePacket.js: the header of what goes on the state channel. Every packet stands alone: which send it is of, when that
-// was on the host, and (movement) the units netState.c packs after it.
+// statePacket.js: the header of what goes on the state channel. Every packet stands alone: its number, when its send was on
+// the host, and the units netState.c packs after it.
 
 /** A state packet's first byte. */
 export const STATE_PACKET = Object.freeze({
   /** Client to host: its misc worker hears the channel. No header but this byte. */
   READY: 1,
-  /** Units that moved. With none, the host's clock alone: a send always has a packet. */
-  MOVE: 2,
-  /** Units that moved or turned: with their direction. */
-  TURN: 3,
+  /** Client to host: it has every packet up to a number (ACK_BYTES). */
+  ACK: 2,
+  /** Units, and + RECORD_TURNS + RECORD_NEAR, which record each has. With none, the host's clock: a send always has a packet. */
+  UNITS: 4,
 });
 
-/** type u8, scene u8, units u16, send u32, host's clock i32 (TIMES_A_MS), first unit u32. */
+/** A unit's record has its direction. */
+export const RECORD_TURNS = 1;
+/** Its position is 8 bits an axis, near where the client has it, for a unit whose last news the client said it has. */
+export const RECORD_NEAR = 2;
+
+/** type u8, scene u8, 0 u16, the number u32. */
+export const ACK_BYTES = 8;
+
+/**
+ * type u8, scene u8, units u16, the packet's number u32 (from 1, each packet of a scene one more: of two that speak of a
+ * unit the higher is the newer), host's clock i32 (TIMES_A_MS), first unit u32.
+ */
 export const STATE_HEADER_BYTES = 16;
 
-export function writeStateHeader(view, type, scene, count, send, time, first) {
+export function writeStateHeader(view, type, scene, count, number, time, first) {
   view.setUint8(0, type);
   view.setUint8(1, scene);
   view.setUint16(2, count, true);
-  view.setUint32(4, send, true);
+  view.setUint32(4, number, true);
   view.setInt32(8, time, true);
   view.setUint32(12, first, true);
 }
 
-/** @returns {{ type: number, scene: number, count: number, send: number, time: number, first: number }} */
+/** @returns {{ type: number, scene: number, count: number, number: number, time: number, first: number }} */
 export function readStateHeader(view) {
   return {
     type: view.getUint8(0),
     scene: view.getUint8(1),
     count: view.getUint16(2, true),
-    send: view.getUint32(4, true),
+    number: view.getUint32(4, true),
     time: view.getInt32(8, true),
     first: view.getUint32(12, true),
   };
@@ -40,3 +51,24 @@ export function readStateHeader(view) {
  * vsync that the frame which moved its units began on.
  */
 export const TIMES_A_MS = 8;
+
+/** What has come of the packets numbered from 1, in any order: up to where there is none missing. */
+export class PacketsHeard {
+  constructor() {
+    /** Every packet up to this one came. */
+    this.all = 0;
+    /** The ones past it that did. */
+    this._later = new Set();
+  }
+
+  /** @returns {boolean} whether `all` moved on */
+  hear(number) {
+    if (number !== this.all + 1) {
+      if (number > this.all) this._later.add(number);
+      return false;
+    }
+    this.all = number;
+    while (this._later.size > 0 && this._later.delete(this.all + 1)) this.all++;
+    return true;
+  }
+}

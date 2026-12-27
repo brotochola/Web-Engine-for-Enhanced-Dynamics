@@ -11,6 +11,11 @@
    net_unpack    client: a packet's units into the path each one is on
    net_pose      client: the pose at a time of each unit that moves, into Transform, marked
 
+   A record is the unit's place (its distance from the one before), x and y, and its velocity in 8 bits an axis; 7 bytes, and
+   a direction where it turned. A near one has the last 8 bits of x and y and not 16: the client is off by less than half of
+   what they go round, so the rest is what its own path says. That is only so when it has what the unit was last told,
+   which it says (its acks): the packets come in any order.
+
    What each side keeps of its units is in blocks of four (NET_SENT_FIELDS, NET_PATH_FIELDS in src/wasm/kernelTables.js):
    one pointer, each field's four values in one load, a block's cache lines in their order. Times are the host's clock in
    eighths of a millisecond (i32). Every pointer is a byte offset into the engine block, from the side's table
@@ -36,7 +41,14 @@
 /* The marks: two a doubling of the squared distance, 1 at the tolerance; the last one, NEW, a unit the client knows
    nothing of (src/core/network/netStateLayout.js NET_BUCKETS). */
 #define BUCKETS 32
+#define RANK 63
+#define NEAR 64
 #define TURNED 128
+/* A record's kind (statePacket.js), in the order of the mark's bits. */
+#define KIND_TURNS 1
+#define KIND_NEAR 2
+/* A near record is for a unit within this many near steps, of the 127 there are: what is left is for the rounding. */
+#define NEAR_MOST 120
 /* A turn counts as this mark's distance (4 px at a tolerance of 1). When not every marked unit fits, the furthest off go
    first, so one a little off, or that only turned, could wait for good: its mark grows with the time since it was last
    sent, one each quarter of a second (eighths of a ms, as a shift): in 8 s it goes before anyone. */
@@ -91,7 +103,7 @@ typedef struct {
   float *keep;
   float *sent;
   uint8_t *mark;
-  v128_t loX, hiX, loY, hiY, invTol2, cosTol, now;
+  v128_t loX, hiX, loY, hiY, invTol2, cosTol, now, acked, nearX, nearY;
 } Measure;
 
 /* Four units: their marks, and how many have one. `lanes`: the ones that are the caller's (`all`: every one). */
@@ -142,6 +154,9 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   rank = wasm_i32x4_max(rank, wasm_v128_and(turned, wasm_i32x4_splat(TURN_MARK)));
   const v128_t age = wasm_i32x4_max(zero, wasm_i32x4_min(wasm_i32x4_shr(since, AGE_SHIFT), wasm_i32x4_splat(AGE_MOST)));
   rank = wasm_i32x4_min(wasm_i32x4_add(rank, age), wasm_i32x4_splat(BUCKETS - 1));
+  const v128_t near = wasm_v128_and(wasm_i32x4_le(at, m->acked), wasm_v128_and(wasm_f32x4_le(wasm_f32x4_abs(ex), m->nearX),
+                                                                             wasm_f32x4_le(wasm_f32x4_abs(ey), m->nearY)));
+  rank = wasm_v128_or(rank, wasm_v128_and(near, wasm_i32x4_splat(NEAR)));
   rank = wasm_v128_bitselect(rank, wasm_i32x4_splat(BUCKETS), known);
   rank = wasm_v128_and(off, wasm_v128_or(rank, wasm_v128_and(turned, wasm_i32x4_splat(TURNED))));
   const v128_t two = wasm_u16x8_narrow_i32x4(rank, rank);
@@ -162,8 +177,8 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   return (uint32_t)__builtin_popcount((uint32_t)wasm_i32x4_bitmask(off));
 }
 
-/* Units [from, to): their marks. How many have one. */
-EXPORT("net_measure") uint32_t net_measure(const uint32_t *t, uint32_t from, uint32_t to, int32_t now) {
+/* Units [from, to): their marks. How many have one. `acked`: the client has what was sent until then. */
+EXPORT("net_measure") uint32_t net_measure(const uint32_t *t, uint32_t from, uint32_t to, int32_t now, int32_t acked) {
   const float *args = PTR(float, H_ARGS);
   const float loX = args[HA_ORIGIN_X];
   const float loY = args[HA_ORIGIN_Y];
@@ -172,7 +187,8 @@ EXPORT("net_measure") uint32_t net_measure(const uint32_t *t, uint32_t from, uin
       PTR(float, H_KEEP), PTR(float, H_SENT), PTR(uint8_t, H_MARK),
       wasm_f32x4_splat(loX), wasm_f32x4_splat(loX + args[HA_STEP_X] * 65535.0f),
       wasm_f32x4_splat(loY), wasm_f32x4_splat(loY + args[HA_STEP_Y] * 65535.0f),
-      wasm_f32x4_splat(args[HA_INV_TOL2]), wasm_f32x4_splat(args[HA_COS_TOL]), wasm_i32x4_splat(now)};
+      wasm_f32x4_splat(args[HA_INV_TOL2]), wasm_f32x4_splat(args[HA_COS_TOL]), wasm_i32x4_splat(now),
+      wasm_i32x4_splat(acked), wasm_f32x4_splat(args[HA_NEAR_STEP_X] * NEAR_MOST), wasm_f32x4_splat(args[HA_NEAR_STEP_Y] * NEAR_MOST)};
   uint32_t count = 0;
   uint32_t e = from & ~3u;
   const uint32_t last = to & ~3u;
@@ -199,7 +215,7 @@ EXPORT("net_rank") void net_rank(const uint32_t *t, uint32_t from, uint32_t to) 
   for (uint32_t e = from; e < to; e++) {
     while (e + 16 <= to && !wasm_v128_any_true(wasm_v128_load(mark + e))) e += 16;
     if (e >= to) break;
-    if (mark[e] != 0) histogram[(mark[e] & 127) - 1]++;
+    if (mark[e] != 0) histogram[(mark[e] & RANK) - 1]++;
   }
 }
 
@@ -214,7 +230,9 @@ INLINE float direction_of(uint32_t q) {
 }
 
 INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now, uint8_t *out, const uint8_t *end,
-                     uint32_t least, const uint32_t turned) {
+                     uint32_t least, const uint32_t kind) {
+  const uint32_t turned = kind & KIND_TURNS;
+  const uint32_t near = kind & KIND_NEAR;
   const float *args = PTR(float, H_ARGS);
   const float *keep = PTR(float, H_KEEP);
   const float *kept = PTR(float, H_KEPT);
@@ -225,16 +243,16 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
   const float invMax = 1.0f / maxSpeed;
   const float unit = maxSpeed / 16129.0f;
   const v128_t origin = wasm_f32x4_make(args[HA_ORIGIN_X], args[HA_ORIGIN_Y], 0.0f, 0.0f);
-  const v128_t scale = wasm_f32x4_make(args[HA_INV_STEP_X], args[HA_INV_STEP_Y], invMax, invMax);
-  const v128_t step = wasm_f32x4_make(args[HA_STEP_X], args[HA_STEP_Y], unit, unit);
-  const v128_t most = held(wasm_f32x4_const(65535.0f, 65535.0f, 1.0f, 1.0f));
+  const v128_t scale = wasm_f32x4_make(args[near ? HA_INV_NEAR_X : HA_INV_STEP_X], args[near ? HA_INV_NEAR_Y : HA_INV_STEP_Y], invMax, invMax);
+  const v128_t step = wasm_f32x4_make(args[near ? HA_NEAR_STEP_X : HA_STEP_X], args[near ? HA_NEAR_STEP_Y : HA_STEP_Y], unit, unit);
+  const v128_t most = near ? wasm_f32x4_make(args[HA_NEAR_MOST_X], args[HA_NEAR_MOST_Y], 1.0f, 1.0f)
+                           : held(wasm_f32x4_const(65535.0f, 65535.0f, 1.0f, 1.0f));
   const v128_t speeds = held(wasm_i32x4_const(0, 0, -1, -1));
   const v128_t sign = held(wasm_i32x4_const(0, 0, (int32_t)0x80000000, (int32_t)0x80000000));
   const v128_t v127 = held(wasm_f32x4_splat(127.0f));
-  const v128_t v65535 = held(wasm_f32x4_splat(65535.0f));
   const v128_t invDt = wasm_f32x4_splat(args[HA_INV_DT]);
   const float most2 = maxSpeed * 2.0f * (maxSpeed * 2.0f);
-  const v128_t vTurned = wasm_i8x16_splat(turned ? -1 : 0);
+  const v128_t vKind = wasm_i8x16_splat((int8_t)((turned ? TURNED : 0) | (near ? NEAR : 0)));
   const v128_t vLeast = wasm_i8x16_splat((int8_t)least);
   const uint8_t *begin = out;
   int32_t quota = results[R_QUOTA];
@@ -244,17 +262,17 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
   for (uint32_t base = from & ~15u; base < to; base += 16) {
     /* Of sixteen, the ones this call takes: a bit each, so what goes and what does not costs no guess an entity. */
     const v128_t m = wasm_v128_load(mark + base);
-    const v128_t mine = wasm_i8x16_eq(wasm_i8x16_shr(m, 7), vTurned);
+    const v128_t mine = wasm_i8x16_eq(wasm_v128_and(m, wasm_i8x16_splat((int8_t)(TURNED | NEAR))), vKind);
     uint32_t bits = (uint32_t)wasm_i8x16_bitmask(
-        wasm_v128_and(mine, wasm_i8x16_ge(wasm_v128_and(m, wasm_i8x16_splat(127)), vLeast)));
+        wasm_v128_and(mine, wasm_i8x16_ge(wasm_v128_and(m, wasm_i8x16_splat(RANK)), vLeast)));
     if (base < from) bits &= 0xffffffffu << (from - base);
     if (to - base < 16) bits &= (1u << (to - base)) - 1;
     while (bits != 0) {
       const uint32_t e = base + (uint32_t)__builtin_ctz(bits);
       bits &= bits - 1;
-      if ((mark[e] & 127) == least && quota-- <= 0) continue;
+      if ((mark[e] & RANK) == least && quota-- <= 0) continue;
       if (out + UNIT_MOST > end) {
-        if ((mark[e] & 127) == least) quota++;
+        if ((mark[e] & RANK) == least) quota++;
         stop = e;
         goto full;
       }
@@ -292,10 +310,19 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
          in 127ths, so the slow ones are the finest. */
       const v128_t part = wasm_f32x4_mul(wasm_v128_andnot(wasm_f32x4_sub(raw, origin), sign), scale);
       const v128_t share = wasm_f32x4_pmin(most, wasm_f32x4_pmax(wasm_f32x4_splat(0.0f), part));
+      v128_t base = wasm_i32x4_splat(0);
+      if (near) {
+        /* The steps the client has it at: its path, as net_unpack has it. */
+        const v128_t was = wasm_v128_load32_lane(block + S_Y * 4, wasm_v128_load32_zero(block + S_X * 4), 1);
+        const v128_t went = wasm_v128_load32_lane(block + S_VY * 4, wasm_v128_load32_zero(block + S_VX * 4), 1);
+        const v128_t dt = wasm_f32x4_splat((float)(now - *at) * MS);
+        base = wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_nearest(
+            wasm_f32x4_mul(wasm_f32x4_sub(wasm_f32x4_add(was, wasm_f32x4_mul(went, dt)), origin), scale)));
+      }
       const v128_t root = wasm_f32x4_mul(wasm_f32x4_sqrt(share), v127);
       v128_t steps = wasm_f32x4_nearest(wasm_v128_bitselect(root, share, speeds));
       /* Told at the edge: standing on that axis. */
-      const v128_t edge = wasm_v128_or(wasm_f32x4_eq(steps, wasm_f32x4_splat(0.0f)), wasm_f32x4_eq(steps, v65535));
+      const v128_t edge = wasm_v128_or(wasm_f32x4_eq(steps, wasm_f32x4_splat(0.0f)), wasm_f32x4_eq(steps, most));
       steps = wasm_v128_andnot(steps, wasm_v128_and(wasm_i32x4_shuffle(edge, edge, 0, 1, 0, 1), speeds));
       /* As the client reads it. */
       const v128_t size = wasm_v128_bitselect(wasm_f32x4_mul(steps, steps), steps, speeds);
@@ -306,8 +333,15 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
       wasm_v128_store32_lane(block + S_VX * 4, told, 2);
       wasm_v128_store32_lane(block + S_VY * 4, told, 3);
       const v128_t whole = wasm_i32x4_trunc_sat_f32x4(wasm_v128_or(steps, signs));
-      wasm_v128_store64_lane(out, wasm_i8x16_shuffle(whole, whole, 0, 1, 4, 5, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
-      out += 6;
+      if (near) {
+        /* `base` has nothing in the speeds' lanes that a byte of theirs keeps: they are not subtracted from. */
+        const v128_t off = wasm_i32x4_sub(whole, wasm_v128_andnot(base, speeds));
+        wasm_v128_store32_lane(out, wasm_i8x16_shuffle(off, off, 0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
+        out += 4;
+      } else {
+        wasm_v128_store64_lane(out, wasm_i8x16_shuffle(whole, whole, 0, 1, 4, 5, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
+        out += 6;
+      }
       if (turned) {
         const uint32_t d = direction_byte(PTR(float, H_C)[e], PTR(float, H_S)[e]);
         *out++ = (uint8_t)d;
@@ -332,17 +366,28 @@ full:
   return stop;
 }
 
-/* The marked units of [from, to), those that turned (`turned` 1) or those that did not, into `out` until `end`: those of
+/* The marked units of [from, to) whose record is of `kind` into `out` until `end`: those of
    a mark over `least`, and of `least` itself as many as results[quota]. The index it stopped at, `to` when it took them
    all; results: the units, the first one's index, the bytes. What it wrote is what the client has from now on. */
 EXPORT("net_pack") uint32_t net_pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now, uint8_t *out,
-                                     const uint8_t *end, uint32_t least, uint32_t turned) {
-  return turned ? pack(t, from, to, now, out, end, least, 1) : pack(t, from, to, now, out, end, least, 0);
+                                     const uint8_t *end, uint32_t least, uint32_t kind) {
+  switch (kind) {
+    case 0: return pack(t, from, to, now, out, end, least, 0);
+    case KIND_TURNS: return pack(t, from, to, now, out, end, least, KIND_TURNS);
+    case KIND_NEAR: return pack(t, from, to, now, out, end, least, KIND_NEAR);
+    default: return pack(t, from, to, now, out, end, least, KIND_NEAR | KIND_TURNS);
+  }
 }
 
 INLINE float speed_of(int32_t q, float unit) {
   const float v = (float)(q * q) * unit;
   return q < 0 ? -v : v;
+}
+
+/* A near record's position: `off` its steps past the ones the client has it at, `has`. */
+INLINE float near_place(uint8_t off, float has, float origin, float inverse, float step) {
+  const int32_t base = __builtin_wasm_trunc_saturate_s_i32_f32(__builtin_nearbyintf((has - origin) * inverse));
+  return origin + (float)(base + (int8_t)off) * step;
 }
 
 /* How much of the way from a to b a unit has gone at `now`. */
@@ -360,12 +405,12 @@ INLINE float half_turn(float a) {
   return a;
 }
 
-/* A packet's `count` units from `src` (its bytes until `end`), the first at `first`: send `seq`, of the host's time
+/* A packet's `count` units from `src` (its bytes until `end`), the first at `first`: number `seq`, of the host's time
    `then`, while the client draws `now`. Each goes from the path it is drawn on to the one told, which it reaches when the
    client draws `then`. A unit's older news is passed over. The units taken, or -1 for a packet that is not one: past its
-   bytes or `entities`, or of a class that is not synced (what came before stays taken). */
+   bytes or `entities`, of a class that is not synced, or near a place that was never told (what came before stays taken). */
 EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, const uint8_t *end, uint32_t first,
-                                        uint32_t count, uint32_t turned, uint32_t seq, int32_t then, int32_t now,
+                                        uint32_t count, uint32_t kind, uint32_t seq, int32_t then, int32_t now,
                                         uint32_t entities) {
   const float *args = PTR(float, C_ARGS);
   const uint8_t *synced = PTR(uint8_t, C_SYNCED);
@@ -377,7 +422,9 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
   const float stepY = args[CA_STEP_Y];
   const float unit = args[CA_MAX_SPEED] / 16129.0f;
   const float snap2 = args[CA_SNAP2];
-  const uint32_t size = 6 + turned;
+  const uint32_t turned = kind & KIND_TURNS;
+  const uint32_t near = kind & KIND_NEAR;
+  const uint32_t size = (near ? 4 : 6) + turned;
   uint32_t e = first;
   int32_t taken = 0;
   for (uint32_t k = 0; k < count; k++) {
@@ -396,10 +443,21 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
     int32_t *pi = (int32_t *)p;
     const uint32_t seen = (uint32_t)pi[P_SEQ * 4];
     if (seen != 0 && (int32_t)(seq - seen) <= 0) continue;
-    const float x = ox + (float)((uint32_t)u[0] | (uint32_t)u[1] << 8) * stepX;
-    const float y = oy + (float)((uint32_t)u[2] | (uint32_t)u[3] << 8) * stepY;
-    const float vx = speed_of((int8_t)u[4], unit);
-    const float vy = speed_of((int8_t)u[5], unit);
+    float x;
+    float y;
+    if (near) {
+      if (seen == 0) return -1;
+      const float dt = (float)(then - pi[P_TB * 4]) * MS;
+      x = near_place(u[0], p[P_BX * 4] + p[P_BVX * 4] * dt, ox, args[CA_INV_NEAR_X], args[CA_NEAR_STEP_X]);
+      y = near_place(u[1], p[P_BY * 4] + p[P_BVY * 4] * dt, oy, args[CA_INV_NEAR_Y], args[CA_NEAR_STEP_Y]);
+      u += 2;
+    } else {
+      x = ox + (float)((uint32_t)u[0] | (uint32_t)u[1] << 8) * stepX;
+      y = oy + (float)((uint32_t)u[2] | (uint32_t)u[3] << 8) * stepY;
+      u += 4;
+    }
+    const float vx = speed_of((int8_t)u[0], unit);
+    const float vy = speed_of((int8_t)u[1], unit);
     float *aRot = PTR(float, C_A_ROT) + e;
     float *dRot = PTR(float, C_D_ROT) + e;
     uint32_t does = state[e] | MOVES;
@@ -409,7 +467,7 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
       p[P_AVX * 4] = vx;
       p[P_AVY * 4] = vy;
       pi[P_T0 * 4] = pi[P_TE * 4] = then;
-      *aRot = turned ? direction_of(u[6]) : PTR(float, C_ROTATION)[e];
+      *aRot = turned ? direction_of(u[2]) : PTR(float, C_ROTATION)[e];
       *dRot = 0.0f;
       if (turned) does |= TURNS;
     } else {
@@ -448,7 +506,7 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
       pi[P_TE * 4] = jumps ? now : then - now > SHORTEST ? then : now + SHORTEST;
       if (turned || (does & TURNS)) {
         const float angle = half_turn(*aRot + *dRot * w);
-        const float to = turned ? direction_of(u[6]) : half_turn(*aRot + *dRot);
+        const float to = turned ? direction_of(u[2]) : half_turn(*aRot + *dRot);
         *aRot = angle;
         *dRot = half_turn(to - angle);
         does |= TURNS;

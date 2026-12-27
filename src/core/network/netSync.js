@@ -59,15 +59,22 @@ export function syncedSpans(registered, classOf, of = () => true) {
   return Int32Array.from(spans);
 }
 
+/** The rows of sceneFingerprint before the classes'. */
+const BEFORE_CLASSES = 2;
+
 /**
- * What must be the same on both pages for an index to name the same unit: the world, and each class's name, place, pool,
- * components and networkSync, in their order.
+ * What must be the same on both pages for an index to name the same unit and a packet's bytes the same place: the world,
+ * the scale of what goes, and each class's name, place, pool, components and networkSync, in their order.
  * @param {import('../scene.js').Scene} scene
  * @returns {[string, string][]} [what, its value]
  */
 export function sceneFingerprint(scene) {
   const { worldWidth, worldHeight, entityIdWidth } = scene._rawConfig || scene.config;
-  const out = [['the world', `${worldWidth} x ${worldHeight}, ${entityIdWidth}-bit ids`]];
+  const { tolerance, maxSpeed } = scene.config.network ?? {};
+  const out = [
+    ['the world', `${worldWidth} x ${worldHeight}, ${entityIdWidth}-bit ids`],
+    ['config.network', `a tolerance of ${tolerance} px, a maxSpeed of ${maxSpeed} px a second`],
+  ];
   for (const { class: EntityClass, count, startIndex, components } of scene.registeredClasses) {
     const parts = components.map((c) => `${c.name}:${componentSchemaFingerprint(c).toString(36)}`);
     const sync = networkSyncFields(EntityClass).map(([c, fields]) => `${c.name}(${fields.join(',')})`);
@@ -82,7 +89,7 @@ export function fingerprintDifference(host, client) {
   for (let i = 0; i < Math.max(host.length, client.length); i++) {
     const a = host[i] || [];
     const b = client[i] || [];
-    if (a[0] !== b[0]) return `the host's class ${i} is ${said(a[0])} and the client's ${said(b[0])}`;
+    if (a[0] !== b[0]) return `the host's class ${i - BEFORE_CLASSES + 1} is ${said(a[0])} and the client's ${said(b[0])}`;
     if (a[1] !== b[1]) return `${a[0]}: the host has ${said(a[1])}; the client, ${said(b[1])}`;
   }
   return '';

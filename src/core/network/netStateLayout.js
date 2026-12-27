@@ -86,13 +86,23 @@ export function blockIndex(e, fields, field) {
 }
 
 /**
- * How a position goes in 16 bits: over the world and an eighth of it on each side.
+ * How a position goes in 16 bits: over the world and an eighth of it on each side. And in a near record, in 8: the last 8
+ * bits of its steps from the origin, for a unit the client has within 120 of them; steps of a quarter of the tolerance at
+ * most, twice or more the others' in a small world, so that 120 of them are 15 to 30 tolerances.
  * @param {number} size the world's width or height
- * @returns {{ origin: number, step: number, inverse: number }} floats, the same on both pages
+ * @param {number} tolerance px
+ * @returns {{ origin: number, step: number, inverse: number, nearStep: number, nearInverse: number, nearMost: number }}
+ *   floats, the same on both pages
  */
-export function positionScale(size) {
+export function positionScale(size, tolerance) {
   const step = Math.fround((size * 1.25) / 65535);
-  return { origin: Math.fround(size * -0.125), step, inverse: Math.fround(1 / step) };
+  let shift = 0;
+  while (shift < 8 && step * 2 ** (shift + 1) <= tolerance / 4) shift++;
+  const nearStep = Math.fround(step * 2 ** shift);
+  return {
+    origin: Math.fround(size * -0.125), step, inverse: Math.fround(1 / step),
+    nearStep, nearInverse: Math.fround(1 / nearStep), nearMost: 65535 >> shift,
+  };
 }
 
 // --- The client's ring: the misc worker puts packets in, logic0 takes them out ---

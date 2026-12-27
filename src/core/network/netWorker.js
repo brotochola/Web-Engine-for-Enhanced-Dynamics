@@ -5,11 +5,13 @@
 import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
 import { POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
 import { HostClock } from './hostClock.js';
-import { ClientKernel, HostKernel, loadNetStateKernel } from './netStateKernel.js';
+import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from './netStateKernel.js';
 import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
 import { netNow } from './netProtocol.js';
 import { syncedSpans } from './netSync.js';
-import { STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader } from './statePacket.js';
+import {
+  ACK_BYTES, PacketsHeard, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader,
+} from './statePacket.js';
 
 /** The least a send may take, however poor the link: 150 units. */
 const LEAST_SEND_BYTES = 1100;
@@ -22,8 +24,10 @@ const DROP = 0.6;
  * the browser takes as long as packing four hundred units, and a link that takes so much loses little.
  */
 const PACKETS_A_SEND = 32;
-/** The bytes a unit takes at most, but for one far from the one before it. */
+/** The bytes a unit takes at most, but for one far from the one before it; and what the first send counts on. */
 const UNIT_BYTES = 8;
+/** The kinds of record, a packet each. */
+const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS];
 /** A quota that is none: every unit of the least mark goes. */
 const ALL = 0x7fffffff;
 
@@ -81,10 +85,13 @@ class PoseSource {
     this.interval = 0;
     /** Whether this send has a newer one than the last. */
     this.fresh = false;
+    /** The time of its poses in the newest send the client has, with every one before it. */
+    this.acked = NOTHING_ACKED;
   }
 
   forget() {
     this.time = NaN;
+    this.acked = NOTHING_ACKED;
   }
 
   /**
@@ -143,7 +150,12 @@ export class NetSender {
     /** The client's misc worker hears the channel. */
     this.heard = false;
     this.nextAt = 0;
-    this.send = 0;
+    /** The last packet's number, and of each send the client has not said it has: its last packet's, and each source's time. */
+    this.number = 0;
+    /** @type {{ last: number, times: number[] }[]} */
+    this.unheard = [];
+    /** The bytes a unit took in the last send, its packets' headers with them. */
+    this.unitBytes = UNIT_BYTES;
     /** The host's clock of this send's newest pose, as its packets have it, and the TIME word it counts from. */
     this.time = 0;
     this._zero = 0;
@@ -160,18 +172,37 @@ export class NetSender {
     this.channel = channel;
     this.scene = scene;
     this.heard = false;
-    this.send = 0;
+    this.number = 0;
+    this.unheard.length = 0;
+    this.unitBytes = UNIT_BYTES;
     this.time = 0;
     this._zero = poseTimeOf(netNow());
     for (const source of this.sources) source.forget();
     this.room = this.mostBytes;
     this.kernel.forget();
     channel.onmessage = (e) => {
-      if (e.data instanceof ArrayBuffer && new Uint8Array(e.data)[0] === STATE_PACKET.READY) this.heard = true;
+      if (this.channel === channel && e.data instanceof ArrayBuffer) this._hear(e.data);
     };
     channel.onclose = () => {
       if (this.channel === channel) this.channel = null;
     };
+  }
+
+  /** The client's word. */
+  _hear(data) {
+    const type = new Uint8Array(data)[0];
+    if (type === STATE_PACKET.READY) this.heard = true;
+    if (type !== STATE_PACKET.ACK || data.byteLength !== ACK_BYTES) return;
+    const number = new DataView(data).getUint32(4, true);
+    const { unheard, sources } = this;
+    let k = 0;
+    while (k < unheard.length && unheard[k].last <= number) k++;
+    if (k === 0) return;
+    const { times } = unheard[k - 1];
+    sources.forEach((source, i) => {
+      source.acked = times[i];
+    });
+    unheard.splice(0, k);
   }
 
   /** Each frame of the misc worker. */
@@ -194,10 +225,10 @@ export class NetSender {
       stats.skipped++;
       return;
     }
-    this.send = (this.send + 1) >>> 0 || 1;
     stats.sends++;
     // The host's clock goes on every send, with units or without.
-    if (!this._sendUnits()) this._post(STATE_PACKET.MOVE, this.time, 0, 0, 0);
+    if (!this._sendUnits()) this._post(0, this.time, 0, 0, 0);
+    this.unheard.push({ last: this.number, times: this.sources.map((source) => (Number.isNaN(source.time) ? NOTHING_ACKED : source.time)) });
   }
 
   /** A send's room, by what the link still has queued. */
@@ -219,36 +250,38 @@ export class NetSender {
       const { spans, pose, which, interval, time } = source;
       if (time > this.time) this.time = time;
       kernel.use(pose, lives, which, interval);
-      for (let k = 0; k < spans.length; k += 2) marked += kernel.measure(spans[k], spans[k + 1], time);
+      for (let k = 0; k < spans.length; k += 2) marked += kernel.measure(spans[k], spans[k + 1], time, source.acked);
     }
     if (marked === 0) return false;
     stats.left += marked;
     const least = this._leastMark(marked);
     const size = this._packetBytes(marked);
+    const [unitsBefore, bytesBefore] = [stats.units, stats.bytes];
     for (const { fresh, spans, pose, which, interval, time } of sources) {
       if (!fresh) continue;
       kernel.use(pose, lives, which, interval);
-      for (let turned = 0; turned < 2; turned++) {
+      for (const kind of KINDS) {
         for (let k = 0; k < spans.length; k += 2) {
           const to = spans[k + 1];
           for (let at = spans[k]; at < to;) {
-            at = kernel.pack(at, to, time, least, turned, size);
+            at = kernel.pack(at, to, time, least, kind, size);
             const count = kernel.count;
             if (count === 0) break;
-            this._post(turned === 1 ? STATE_PACKET.TURN : STATE_PACKET.MOVE, time, count, kernel.first, kernel.bytes);
+            this._post(kind, time, count, kernel.first, kernel.bytes);
             stats.units += count;
             stats.left -= count;
           }
         }
       }
     }
+    if (stats.units > unitsBefore) this.unitBytes = (stats.bytes - bytesBefore) / (stats.units - unitsBefore);
     return true;
   }
 
   /** The least mark that goes in this send's room, and in kernel.quota how many of it. */
   _leastMark(marked) {
     const { kernel } = this;
-    let units = Math.floor(this.room / UNIT_BYTES);
+    let units = Math.floor(this.room / Math.min(this.unitBytes, UNIT_BYTES));
     kernel.quota = ALL;
     if (marked <= units) return 1;
     const { histogram } = this.views;
@@ -267,10 +300,11 @@ export class NetSender {
     return Math.min(PACKET_MOST_BYTES, Math.max(PACKET_BYTES, Math.ceil(bytes / PACKETS_A_SEND)));
   }
 
-  _post(type, time, count, first, bytes) {
+  _post(kind, time, count, first, bytes) {
     // A channel takes no shared memory: through a buffer of its own, which send() copies from before it returns.
     const length = STATE_HEADER_BYTES + bytes;
-    writeStateHeader(this._header, type, this.scene, count, this.send, time, first);
+    this.number++;
+    writeStateHeader(this._header, STATE_PACKET.UNITS + kind, this.scene, count, this.number, time, first);
     this._staging.set(this.views.packet.subarray(STATE_HEADER_BYTES, length), STATE_HEADER_BYTES);
     const packet = this._staging.subarray(0, length);
     try {
@@ -291,6 +325,9 @@ export class NetReceiver {
     this.scene = 0;
     /** What found the ring full (logic0 stopped for a while), in its order. */
     this.waiting = [];
+    this.heard = new PacketsHeard();
+    /** What the host was told of them. */
+    this.told = 0;
     this.stats = { packets: 0, bytes: 0, units: 0, refused: 0 };
   }
 
@@ -299,6 +336,8 @@ export class NetReceiver {
     channel.binaryType = 'arraybuffer';
     this.channel = channel;
     this.scene = scene;
+    this.heard = new PacketsHeard();
+    this.told = 0;
     channel.onmessage = (e) => this._receive(e.data);
     channel.onclose = () => {
       if (this.channel === channel) this.channel = null;
@@ -315,7 +354,7 @@ export class NetReceiver {
       return;
     }
     const header = readStateHeader(new DataView(data));
-    if (header.scene !== this.scene || (header.type !== STATE_PACKET.MOVE && header.type !== STATE_PACKET.TURN)) {
+    if (header.scene !== this.scene || header.type < STATE_PACKET.UNITS || header.type >= STATE_PACKET.UNITS + KINDS.length) {
       this.stats.refused++;
       return;
     }
@@ -325,6 +364,7 @@ export class NetReceiver {
     this.stats.units += header.count;
     const arrival = netNow();
     if (this.waiting.length > 0 || !ringPut(this.views, packet, arrival)) this.waiting.push({ packet, arrival });
+    this.heard.hear(header.number);
   }
 
   frame() {
@@ -332,6 +372,18 @@ export class NetReceiver {
     let k = 0;
     while (k < waiting.length && ringPut(this.views, waiting[k].packet, waiting[k].arrival)) k++;
     if (k > 0) waiting.splice(0, k);
+    if (this.heard.all > this.told) this._tell();
+  }
+
+  /** What came goes to logic0 in this order, before anything that comes after: the host may count on it. */
+  _tell() {
+    if (this.channel === null || this.channel.readyState !== 'open') return;
+    this.told = this.heard.all;
+    const ack = new DataView(new ArrayBuffer(ACK_BYTES));
+    ack.setUint8(0, STATE_PACKET.ACK);
+    ack.setUint8(1, this.scene);
+    ack.setUint32(4, this.told, true);
+    this.channel.send(ack.buffer);
   }
 }
 
@@ -341,7 +393,7 @@ export class NetPuppets {
     this.views = views;
     this.spans = spans;
     this.kernel = new ClientKernel(exports, views, Transform, {
-      world, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
+      world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
     });
     this.clock = new HostClock(settings.delayMs);
     this.memory = new DataView(memory.buffer);
@@ -372,8 +424,8 @@ export class NetPuppets {
     if (header.count === 0) return;
     // What the last frame drew, or on the first send what this one will.
     if (this._now === null) this._now = Math.round(this.clock.draw(this._local) * TIMES_A_MS);
-    const turned = header.type === STATE_PACKET.TURN ? 1 : 0;
-    const taken = this.kernel.unpack(byte + STATE_HEADER_BYTES, byte + length, header.first, header.count, turned, header.send, header.time, this._now);
+    const kind = header.type - STATE_PACKET.UNITS;
+    const taken = this.kernel.unpack(byte + STATE_HEADER_BYTES, byte + length, header.first, header.count, kind, header.number, header.time, this._now);
     if (taken < 0) this.stats.refused++;
     else this.stats.units += taken;
   }

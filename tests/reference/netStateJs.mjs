@@ -3,7 +3,10 @@
 
 const f = Math.fround;
 const BUCKETS = 32;
+const RANK = 63;
+const NEAR = 64;
 const TURNED = 128;
+const NEAR_MOST = 120;
 const PI = f(Math.PI);
 const TURN = f(2 * Math.PI);
 const SHORTEST = 480;
@@ -43,7 +46,9 @@ export function columnsOf(blocks, fields, n, whole, prefix = '') {
 const within = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /** `h`: the pose (x, y, c, s, life, active), keep (its x and y), sent (NET_SENT_FIELDS), mark. How many units have one. */
-export function measure(h, args, from, to, now) {
+export function measure(h, args, from, to, now, acked) {
+  const nearX = f(args.nearStepX * NEAR_MOST);
+  const nearY = f(args.nearStepY * NEAR_MOST);
   const hiX = f(args.originX + f(args.stepX * 65535));
   const hiY = f(args.originY + f(args.stepY * 65535));
   let count = 0;
@@ -73,6 +78,7 @@ export function measure(h, args, from, to, now) {
       if (m !== 0) {
         m = Math.min(m + Math.max(0, Math.min(AGE_MOST, since >> 11)), BUCKETS - 1);
         if (turns) m |= TURNED;
+        if (h.sentat[i] <= acked && Math.abs(ex) <= nearX && Math.abs(ey) <= nearY) m |= NEAR;
       }
     }
     h.mark[i] = m;
@@ -83,7 +89,7 @@ export function measure(h, args, from, to, now) {
 
 export function rank(h, from, to) {
   const histogram = new Uint32Array(BUCKETS);
-  for (let i = from; i < to; i++) if (h.mark[i] !== 0) histogram[(h.mark[i] & 127) - 1]++;
+  for (let i = from; i < to; i++) if (h.mark[i] !== 0) histogram[(h.mark[i] & RANK) - 1]++;
   return histogram;
 }
 
@@ -93,15 +99,22 @@ function speedByte(v, invMax) {
   return v < 0 ? -q : q;
 }
 const speedOf = (q, unit) => (q < 0 ? -f(f(q * q) * unit) : f(f(q * q) * unit));
-function placeOf(v, origin, inverse) {
+function placeOf(v, origin, inverse, most) {
   const q = nearest(f(f(v - origin) * inverse));
-  return q >= 0 ? Math.min(q, 65535) : 0;
+  return q >= 0 ? Math.min(q, most) : 0;
 }
+/** The near steps of a unit on a path told: at x, v px a ms, `ms` ago. What both pages say it is at. */
+const stepsOf = (x, v, ms, origin, inverse) => nearest(f(f(f(x + f(v * ms)) - origin) * inverse));
 const directionByte = (c, s) => nearest(Math.atan2(s, c) * (256 / 6.283185307179586476925)) & 255;
 const directionOf = (q) => f(f((q << 24) >> 24) * f(TURN / 256));
 
 /** @returns {{ next: number, count: number, first: number, bytes: number[], quota: number }} */
-export function pack(h, args, from, to, now, room, least, turned, quota) {
+export function pack(h, args, from, to, now, room, least, kind, quota) {
+  const turned = kind & 1;
+  const near = kind >> 1;
+  const [invX, invY] = near ? [args.invNearX, args.invNearY] : [args.invStepX, args.invStepY];
+  const [stepX, stepY] = near ? [args.nearStepX, args.nearStepY] : [args.stepX, args.stepY];
+  const [mostX, mostY] = near ? [args.nearMostX, args.nearMostY] : [65535, 65535];
   const out = [];
   const invMax = f(1 / args.maxSpeed);
   const unit = f(args.maxSpeed / 16129);
@@ -111,8 +124,8 @@ export function pack(h, args, from, to, now, room, least, turned, quota) {
   let e = from;
   for (; e < to; e++) {
     const m = h.mark[e];
-    if (m === 0 || m >> 7 !== turned) continue;
-    const rank = m & 127;
+    if (m === 0 || m >> 7 !== turned || ((m >> 6) & 1) !== near) continue;
+    const rank = m & RANK;
     if (rank < least || (rank === least && quota <= 0)) continue;
     if (out.length + 14 > room) break;
     if (rank === least) quota--;
@@ -130,15 +143,23 @@ export function pack(h, args, from, to, now, room, least, turned, quota) {
       const most = f(args.maxSpeed * 2);
       if (!(f(f(vx * vx) + f(vy * vy)) <= f(most * most))) vx = vy = 0;
     }
-    const qx = placeOf(h.keepX[e], args.originX, args.invStepX);
-    const qy = placeOf(h.keepY[e], args.originY, args.invStepY);
-    if (qx === 0 || qx === 65535) vx = 0;
-    if (qy === 0 || qy === 65535) vy = 0;
+    const qx = placeOf(h.keepX[e], args.originX, invX, mostX);
+    const qy = placeOf(h.keepY[e], args.originY, invY, mostY);
+    if (qx === 0 || qx === mostX) vx = 0;
+    if (qy === 0 || qy === mostY) vy = 0;
     const qvx = speedByte(vx, invMax);
     const qvy = speedByte(vy, invMax);
-    out.push(qx & 255, qx >> 8, qy & 255, qy >> 8, qvx & 255, qvy & 255);
-    h.sentx[e] = f(args.originX + f(qx * args.stepX));
-    h.senty[e] = f(args.originY + f(qy * args.stepY));
+    if (near) {
+      const ms = f(f((now - h.sentat[e]) | 0) * 0.125);
+      const hasX = stepsOf(h.sentx[e], h.sentvx[e], ms, args.originX, invX);
+      const hasY = stepsOf(h.senty[e], h.sentvy[e], ms, args.originY, invY);
+      out.push((qx - hasX) & 255, (qy - hasY) & 255);
+    } else {
+      out.push(qx & 255, qx >> 8, qy & 255, qy >> 8);
+    }
+    out.push(qvx & 255, qvy & 255);
+    h.sentx[e] = f(args.originX + f(qx * stepX));
+    h.senty[e] = f(args.originY + f(qy * stepY));
     h.sentvx[e] = speedOf(qvx, unit);
     h.sentvy[e] = speedOf(qvy, unit);
     h.sentat[e] = now;
@@ -166,9 +187,11 @@ function way(now, t0, te) {
 const halfTurn = (a) => (a > PI ? f(a - TURN) : a < -PI ? f(a + TURN) : a);
 
 /** @returns {number} the units taken, or -1 */
-export function unpack(c, args, bytes, first, count, turned, seq, then, now, entities) {
+export function unpack(c, args, bytes, first, count, kind, seq, then, now, entities) {
+  const turned = kind & 1;
+  const near = kind >> 1;
   const unit = f(args.maxSpeed / 16129);
-  const size = 6 + turned;
+  const size = (near ? 4 : 6) + turned;
   let at = 0;
   let e = first;
   let taken = 0;
@@ -182,13 +205,26 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
     }
     e += jump;
     if (at + size > bytes.length || e >= entities || c.synced[e] === 0) return -1;
-    const u = at;
+    let u = at;
     at += size;
     if (c.seq[e] !== 0 && ((seq - c.seq[e]) | 0) <= 0) continue;
-    const x = f(args.originX + f((bytes[u] | (bytes[u + 1] << 8)) * args.stepX));
-    const y = f(args.originY + f((bytes[u + 2] | (bytes[u + 3] << 8)) * args.stepY));
-    const vx = speedOf((bytes[u + 4] << 24) >> 24, unit);
-    const vy = speedOf((bytes[u + 5] << 24) >> 24, unit);
+    let x;
+    let y;
+    if (near) {
+      if (c.seq[e] === 0) return -1;
+      const ms = f(f((then - c.tb[e]) | 0) * 0.125);
+      const qx = stepsOf(c.bx[e], c.bvx[e], ms, args.originX, args.invNearX) + ((bytes[u] << 24) >> 24);
+      const qy = stepsOf(c.by[e], c.bvy[e], ms, args.originY, args.invNearY) + ((bytes[u + 1] << 24) >> 24);
+      x = f(args.originX + f(f(qx) * args.nearStepX));
+      y = f(args.originY + f(f(qy) * args.nearStepY));
+      u += 2;
+    } else {
+      x = f(args.originX + f((bytes[u] | (bytes[u + 1] << 8)) * args.stepX));
+      y = f(args.originY + f((bytes[u + 2] | (bytes[u + 3] << 8)) * args.stepY));
+      u += 4;
+    }
+    const vx = speedOf((bytes[u] << 24) >> 24, unit);
+    const vy = speedOf((bytes[u + 1] << 24) >> 24, unit);
     const w = way(now, c.t0[e], c.te[e]);
     if (c.seq[e] === 0) {
       c.ax[e] = x;
@@ -196,7 +232,7 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
       c.avx[e] = vx;
       c.avy[e] = vy;
       c.t0[e] = c.te[e] = then;
-      c.aRot[e] = turned ? directionOf(bytes[u + 6]) : c.rotation[e];
+      c.aRot[e] = turned ? directionOf(bytes[u + 2]) : c.rotation[e];
       c.dRot[e] = 0;
       if (turned) c.state[e] |= TURNS;
     } else {
@@ -231,7 +267,7 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
       c.te[e] = jumps ? now : then - now > SHORTEST ? then : now + SHORTEST;
       if (turned || (c.state[e] & TURNS) !== 0) {
         const angle = halfTurn(f(c.aRot[e] + f(c.dRot[e] * w)));
-        const to = turned ? directionOf(bytes[u + 6]) : halfTurn(f(c.aRot[e] + c.dRot[e]));
+        const to = turned ? directionOf(bytes[u + 2]) : halfTurn(f(c.aRot[e] + c.dRot[e]));
         c.aRot[e] = angle;
         c.dRot[e] = halfTurn(f(to - angle));
         c.state[e] |= TURNS;

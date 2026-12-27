@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ClientKernel, HostKernel } from '../../src/core/network/netStateKernel.js';
 import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, netStateBytes, netStateViews } from '../../src/core/network/netStateLayout.js';
-import { STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
+import { RECORD_NEAR, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
 
 const SENDS = 24;
@@ -100,7 +100,7 @@ export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
   }
   cv.synced.fill(1);
   transform.active.fill(1);
-  const client = new ClientKernel(kernelsOn(clientMemory), cv, transform, { world, maxSpeed: 1000, snap: 200 });
+  const client = new ClientKernel(kernelsOn(clientMemory), cv, transform, { world, tolerance: 1, maxSpeed: 1000, snap: 200 });
   const heap = new Uint8Array(clientMemory.buffer);
   const times = { measure: [], pack: [], unpack: [], pose: [] };
   let sent = 0;
@@ -122,28 +122,31 @@ export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
       pose.x.set(p.x);
       pose.y.set(p.y);
       host.use(pose, pose, s & 1, 100);
-      part('measure', () => host.measure(0, units, time));
+      // The client has the send before, as over a link of less than 100 ms there and back.
+      part('measure', () => host.measure(0, units, time, time - 800));
       host.quota = 0x7fffffff;
       const packets = [];
       part('pack', () => {
-        for (let e = 0; e < units;) {
-          e = host.pack(e, units, time, 1, 0, size);
-          if (host.count === 0) break;
-          packets.push(host.first, host.count, hv.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + host.bytes));
+        for (const kind of [RECORD_NEAR, 0]) {
+          for (let e = 0; e < units;) {
+            e = host.pack(e, units, time, 1, kind, size);
+            if (host.count === 0) break;
+            packets.push(host.first, host.count, hv.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + host.bytes), kind);
+          }
         }
       });
       if (round > 1) {
         sends++;
-        for (let k = 0; k < packets.length; k += 3) {
+        for (let k = 0; k < packets.length; k += 4) {
           sent += packets[k + 1];
           bytes += packets[k + 2].length;
         }
       }
       part('unpack', () => {
         const byte = cv.ring.byteOffset;
-        for (let k = 0; k < packets.length; k += 3) {
+        for (let k = 0; k < packets.length; k += 4) {
           heap.set(packets[k + 2], byte);
-          client.unpack(byte, byte + packets[k + 2].length, packets[k], packets[k + 1], 0, round * SENDS + s + 1, time, time - 800);
+          client.unpack(byte, byte + packets[k + 2].length, packets[k], packets[k + 1], packets[k + 3], round * SENDS + s + 1, time, time - 800);
         }
       });
       for (let frame = 0; frame < 6; frame++) part('pose', () => client.pose(0, units, time - 800 + frame * 133));
