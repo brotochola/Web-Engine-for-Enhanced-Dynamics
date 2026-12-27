@@ -1514,7 +1514,7 @@ class PreRenderWorker extends AbstractWorker {
             land[0] = x * k;
             land[1] = y * k;
         }
-        if (!LightEmitter.active || !this._queryLightEmitter || Query.queryPublishedFrame(this._queryLightEmitter) === -1) return;
+        if (!LightEmitter.active || !this._queryLightEmitter) return;
         const lights = Query.queryActiveEntities(this._queryLightEmitter);
         // N-701: the drawn frame's (a light spawned since logic captured it has no height in it yet).
         const entityActive = Transform.active;
@@ -2240,7 +2240,6 @@ class PreRenderWorker extends AbstractWorker {
     _latchCapture() {
         const capture = this._capture;
         if (capture === null) return;
-        if (this._captureBound) this._releaseCapture(); // a frame that threw before its release
         // Half a frame as _pickPose noted it this frame: update() latches physics' pose (_latchPose, which picks) first.
         const limit = poseTimeOf(TIME_ORIGIN + this.frameVsyncStart() - this._pickGap[FRAME_GAP.HALF]);
         const f = holdCapture(capture, limit, this._heldFrame);
@@ -2270,6 +2269,15 @@ class PreRenderWorker extends AbstractWorker {
         this._captureSim = slot.sim[0];
         this._captureStaticGen = slot.staticGen[0];
         this._captureStaticBlocks = slot.staticBlocks;
+    }
+
+    /**
+     * The frame's lists of the living take Transform.active as it is here (livingList.js): this comes before _latchCapture
+     * points it at logic's captured slot, and after a frame that threw gave the live column back. Keep that order.
+     */
+    _beginLivingFrame() {
+        this._releaseCapture();
+        super._beginLivingFrame();
     }
 
     /** N-714: the local poses of the children under a body in `slot` (logicCapture.js) that _composeChildren reads. */

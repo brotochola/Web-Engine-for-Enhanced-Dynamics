@@ -51,9 +51,7 @@ test('a light with castShadows 0 is not one of the shadow stamp\'s lights', asyn
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
-  Query.queryPublishedFrame = () => 1;
   try {
     pre._queryLightEmitter = 1;
     pre._stampLights = Array.from({ length: N }, () => ({
@@ -74,7 +72,6 @@ test('a light with castShadows 0 is not one of the shadow stamp\'s lights', asyn
     assert.deepEqual(pre._stampLights.slice(0, pre._stampLightCount).map((L) => L.id), [2]);
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 });
 
@@ -89,9 +86,7 @@ test('the stamp range is shadowRange, or the radius when it is 0, whatever the C
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
-  Query.queryPublishedFrame = () => 1;
   try {
     pre._queryLightEmitter = 1;
     pre._stampLights = Array.from({ length: N }, () => ({
@@ -106,7 +101,6 @@ test('the stamp range is shadowRange, or the radius when it is 0, whatever the C
     assert.deepEqual(range, { 0: 300, 1: 120, 2: 300, 3: 900 });
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 });
 
@@ -125,9 +119,7 @@ test('E-518: a light off the view casts for the stamp only when its shadows reac
   const pre = worker._shadowPack;
   pre._floorScaleY = cameraFloorScaleY(worker.config);
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2, 3]);
-  Query.queryPublishedFrame = () => 1;
   try {
     pre._queryLightEmitter = 1;
     pre._stampLights = Array.from({ length: N }, () => ({
@@ -141,7 +133,6 @@ test('E-518: a light off the view casts for the stamp only when its shadows reac
     assert.deepEqual(ids, [1, 2, 3]);
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 });
 

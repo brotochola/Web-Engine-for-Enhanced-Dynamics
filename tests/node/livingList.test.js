@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
-import { LivingList, LivingSource, bindLivingLists, livingOf, livingOfTypes, newLivingFrame } from '../../src/core/livingList.js';
+import { LivingList, LivingSource, bindLivingLists, livingEntities, livingOf, livingOfTypes, newLivingFrame } from '../../src/core/livingList.js';
 
 // E-726: a thread's own lists of who is alive (src/core/livingList.js). One holds for the thread's frame, whoever is born
 // or dies in it, and is made again in the next only if one of its types had a birth or a death since.
@@ -33,7 +33,7 @@ const dead = (i) => {
 };
 const idsOf = (list) => [...list.look().view];
 
-// First: nobody has said in this process that a frame began (newLivingFrame), as nobody does on the page.
+// First, these two: nobody has said in this process that a frame began (newLivingFrame), as nobody does on the page.
 test('where nobody says when a frame begins, a list holds until the running code gives way', async () => {
   scene({ living: [2, 5] });
   const list = livingOf(0);
@@ -46,6 +46,19 @@ test('where nobody says when a frame begins, a list holds until the running code
   assert.equal(list.made, 2, 'nothing was born since: not made again');
   dead(2);
   assert.deepEqual(idsOf(list), [5, 7]);
+});
+
+test('who is born after a despawnAll() there is in the next list', async () => {
+  scene({ living: [1, 2, 3] });
+  const list = livingOf(0);
+  assert.deepEqual(idsOf(list), [1, 2, 3]);
+  await null;
+  for (const i of [1, 2, 3]) dead(i);
+  list.takeOut(new Set([1, 2, 3]));
+  assert.deepEqual(idsOf(list), []);
+  for (const i of [2, 3]) born(i);
+  await null;
+  assert.deepEqual(idsOf(list), [2, 3]);
 });
 
 test('a list is of its frame, and made again only when one of its own types changed', () => {
@@ -71,7 +84,7 @@ test('a list is of its frame, and made again only when one of its own types chan
 
 test('a list of several types goes up, whether they follow one another or not', () => {
   scene({ living: [0, 9, 10, 16, 17, 29] });
-  const all = livingOfTypes();
+  const all = livingEntities();
   assert.deepEqual([...all.ranges], [0, 30], 'one stretch of slots');
   assert.deepEqual(idsOf(all), [0, 9, 10, 16, 17, 29]);
   const ends = livingOfTypes((type) => type.entityType !== 1);
@@ -91,7 +104,7 @@ test('put together from its types\' lists, a list is of the frame\'s start howev
   for (const { entityType } of TYPES) livingOf(entityType).look();
   born(5);
   dead(12);
-  const all = livingOfTypes();
+  const all = livingEntities();
   assert.deepEqual(idsOf(all), [4, 12, 20]);
   newLivingFrame();
   for (const { entityType } of TYPES) livingOf(entityType).look();
@@ -104,24 +117,26 @@ test('put together from its types\' lists, a list is of the frame\'s start howev
 });
 
 for (const together of [true, false]) {
-  test(`what despawnAll ended is out at once, of its type's list and of those with that type (${together ? 'put together' : 'scanned'})`, () => {
+  test(`what despawnAll ended is out of its class's list at once, of the others in the next frame (${together ? 'put together' : 'scanned'})`, () => {
     scene({ together, living: [1, 2, 3, 11, 25] });
     newLivingFrame();
-    const all = livingOfTypes();
+    const all = livingEntities();
     assert.deepEqual(idsOf(all), [1, 2, 3, 11, 25]);
     assert.deepEqual(idsOf(livingOf(0)), [1, 2, 3]);
     dead(2); // earlier in this frame: it stays listed in it
     for (const i of [1, 3]) dead(i);
+    const walk = all.look().view;
     livingOf(0).takeOut(new Set([1, 3]));
     assert.deepEqual(idsOf(livingOf(0)), [2]);
-    assert.deepEqual(idsOf(all), together ? [2, 11, 25] : [11, 25]);
+    born(12); // another class's birth in the same frame
+    assert.deepEqual([all.look().view, [...walk]], [walk, [1, 2, 3, 11, 25]], 'a loop over everyone goes on as it began');
     dead(25);
     livingOf(2).takeOut(new Set([25])); // scanned, it was never asked for: there is nothing to take it out of
     assert.deepEqual(idsOf(livingOf(2)), []);
-    assert.deepEqual(idsOf(livingOf(1)), [11]);
+    if (together) assert.deepEqual(idsOf(livingOf(1)), [11]);
     newLivingFrame();
     assert.deepEqual(idsOf(livingOf(0)), []);
-    assert.deepEqual(idsOf(all), [11]);
+    assert.deepEqual(idsOf(all), [11, 12]);
   });
 }
 

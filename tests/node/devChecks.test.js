@@ -167,6 +167,7 @@ test('E1: off, nothing is said', () => {
 
 import { Transform } from '../../src/components/transform.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
+import { bindLiving } from '../helpers/living.mjs';
 
 /** A one-slot pool for `C` at index 0, its instance made by the class itself, as a logic worker makes it. */
 function onePool(C) {
@@ -189,8 +190,8 @@ function onePool(C) {
   instance._hasComponents = {};
   instance._spawnAborted = false;
   C.instances = [instance];
-  C._activeList = new Int32Array([1, 0]);
   Transform.active[0] = 0;
+  bindLiving([C]);
   return instance;
 }
 

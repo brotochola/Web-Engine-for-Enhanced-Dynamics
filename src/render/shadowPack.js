@@ -39,7 +39,6 @@ const ShadowCaster = ShadowCasterImport;
 const Transform = TransformImport;
 const Query = QueryImport;
 
-const EMPTY_OWNED_IDS = new Uint32Array(0);
 // Placeholders for the columns and views until bind and the frames give the real ones.
 const EMPTY_F32 = new Float32Array(0);
 const EMPTY_U8 = new Uint8Array(0);
@@ -817,9 +816,7 @@ export class ShadowPack {
         // The view turns about its focus, so the sort center ignores rotation.
         const cx = camX + canvas[0] / (zoom > 0 ? zoom : 1) * 0.5;
         const cy = camY + canvas[1] / (zoom > 0 ? zoom : 1) * 0.5;
-        const raw = Query.queryPublishedFrame(this._queryLightEmitter) === -1
-            ? EMPTY_OWNED_IDS
-            : Query.queryActiveEntities(this._queryLightEmitter);
+        const raw = Query.queryActiveEntities(this._queryLightEmitter);
         for (let i = 0; i < raw.length; i++) {
             const id = raw[i];
             if (!lightEnabled[id] || !lightCasts[id]) continue;

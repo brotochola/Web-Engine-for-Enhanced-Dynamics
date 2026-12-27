@@ -71,6 +71,7 @@ import { syncColliderFeed } from '../util/layerFeed.js';
 import { Grid } from './grid.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER, HAS_SPRITE } from './entityTypes.js';
+import { NOBODY, livingEntities } from './livingList.js';
 import { Joint } from './joint.js';
 import { checkMessageTarget, noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
 import { ColliderFixture } from './colliderFixture.js';
@@ -1195,6 +1196,11 @@ export class GameObject {
     GameObject._typeListChanged(EntityClass);
   }
 
+  /** Entity i is active, for every other thread that lists the living (livingList.js): a release store too. */
+  static _putActive(i) {
+    Atomics.store(Transform.active, i, 1);
+  }
+
   /** The logic worker of entity `entityIndex` while nobody pins it. */
   static _unpinnedLogicWorker(entityIndex, entityType) {
     const { startIndex, poolSize, tickInterval } = GameObject.classByType[entityType];
@@ -1289,12 +1295,6 @@ export class GameObject {
     bumpActiveQueryVersion(this._getWorkerContext());
   }
 
-  static _publishPrecomputedActiveQueries() {
-    const worker = this._getWorkerContext();
-    if (typeof worker?._publishPrecomputedActiveQueries === 'function') {
-      worker._publishPrecomputedActiveQueries(worker.frameNumber || 0);
-    }
-  }
 
   static _forwardDespawnAllToLogic0(EntityClass) {
     if (typeof self === 'undefined') return null;
@@ -1750,12 +1750,18 @@ export class GameObject {
   set active(value) {
     // E-692: marked moved first, as a spawn is: an entity shown again is copied into every capture slot (no slot copied
     // it while it was hidden), both of its groups (E-699).
-    Transform._poseMoved[this.index] = 1;
-    Transform._poseTurned[this.index] = 1;
-    Transform.active[this.index] = value;
-    if (Transform.active[this.index] === 1) GameObject._entityBorn(this.constructor, this.index);
-    else if (GameObject._liveOwner !== null) GameObject._liveOwner[this.index] = 0;
-    staticSceneryChangedAt(this.index);
+    const i = this.index;
+    Transform._poseMoved[i] = 1;
+    Transform._poseTurned[i] = 1;
+    if (value) {
+      GameObject._putActive(i);
+      GameObject._entityBorn(this.constructor, i);
+    } else {
+      Transform.active[i] = 0;
+      if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
+      GameObject._typeListChanged(this.constructor);
+    }
+    staticSceneryChangedAt(i);
   }
 
   /** Entity type ID (read-only, set during registration) */
@@ -3854,7 +3860,7 @@ export class GameObject {
     // both of its groups (E-699).
     Transform._poseMoved[i] = 1;
     Transform._poseTurned[i] = 1;
-    Transform.active[i] = 1;
+    GameObject._putActive(i);
     // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
     // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).
     const stillWanted = Messages.activateGeneration(i);
@@ -4059,7 +4065,8 @@ export class GameObject {
     // This path mutates active/query lists immediately instead of routing through
     // logic0's queued list-update pipeline, so it must invalidate fallback caches directly.
     GameObject._bumpActiveQueryVersion();
-    GameObject._publishPrecomputedActiveQueries();
+    // Whoever asks from here on in this frame finds them gone.
+    EntityClass._living?.takeOut(indicesToDespawn);
 
     // Phase 4: these slots back to the pool in one exchange. The list is not made again whole: slots the page or
     // another worker took and has not set up yet are not in it, nor are the entities onDespawned spawned.
@@ -4071,14 +4078,13 @@ export class GameObject {
   }
 
   /**
-   * Get the first active entity index for this class
-   * Performance: O(1) - reads from pre-maintained SAB
+   * Get the first active entity index for this class, in getAllActive()'s list
    *
    * @returns {number|null} First active entity index, or null if none active
    */
   static getFirstActiveIndex() {
-    const activeList = this._activeList;
-    return (activeList && activeList[0] > 0) ? activeList[1] : null;
+    const { ids } = this._livingList().look();
+    return ids[0] > 0 ? ids[1] : null;
   }
 
   static getFirstActiveInstance() {
@@ -4088,28 +4094,20 @@ export class GameObject {
   }
 
   /**
-   * Get active entity indices for this entity type.
+   * The living entities of this class, or on GameObject itself of all of them, by index, going up.
    *
-   * When called on GameObject: returns ALL active entities from global list.
-   * When called on a subclass (e.g., Ball.getAllActive()): returns per-type active list.
+   * The list is this thread's, as of its frame (livingList.js): the same for the whole of it, so a loop over it may spawn
+   * and despawn, and asking again costs nothing. An entity spawned in the frame is in the next one's.
    *
-   * @returns {Uint16Array} Active entity indices (view into SAB, do not modify)
-   *
-   * Performance: O(1) - returns subarray view into pre-maintained SAB
+   * @returns {Uint16Array|Uint32Array} do not modify, nor keep for another frame
    */
   static getAllActive() {
-    // If called on GameObject itself, return all active entities from global list
-    if (this === GameObject) {
-      const data = GameObject.activeEntitiesData;
-      if (!data) return null;
-      const totalCount = data[0];
-      return data.subarray(1, 1 + totalCount);
-    }
+    return this._livingList().look().view;
+  }
 
-    // Called on a subclass - return per-type active list
-    const typeList = this._activeList;
-    const count = typeList[0];
-    return typeList.subarray(1, 1 + count);
+  /** This thread's list of the living entities of this class; on GameObject itself, of all. */
+  static _livingList() {
+    return this === GameObject ? livingEntities() : (this._living ?? NOBODY);
   }
 
   /**
@@ -4131,14 +4129,10 @@ export class GameObject {
   }
 
   /**
-   * Get count of active entities of this class
-   * Performance: O(1) - reads from pre-maintained SAB
-   *
-   * @returns {number} Number of currently active entities
+   * How many entities of this class getAllActive() lists.
    */
   static get activeCount() {
-    const activeList = this._activeList;
-    return activeList ? activeList[0] : 0;
+    return this._livingList().look().ids[0];
   }
 }
 

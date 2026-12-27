@@ -991,26 +991,10 @@ export class AbstractWorker {
     // Store registered classes (used by logic worker and potentially others)
     this.registeredClasses = data.registeredClasses || [];
 
-    // Initialize query system for component-based entity filtering (SAB-based only)
-    if (data.queries && data.buffers?.queryResults) {
-      // N-303 CR-26: the page's QuerySystem class, made from its serialized data over the shared snapshots.
-      const querySystem = QuerySystem.fromSerialized(
-        data.queries,
-        { queryResultsSAB: data.buffers.queryResults },
-        this.activeEntitiesData,
-        this.queryVersionData
-      );
-
-      this._publishPrecomputedActiveQueries = (frameNumber) => querySystem.publishPrecomputedActiveQueries(frameNumber);
-      this._precomputedQueries = querySystem.precomputedQueries;
-
-      Query.bindSystem(querySystem);
-
-      this.reportLog(
-        `initialized query system with ${this._precomputedQueries?.length || 0} pre-computed queries`
-      );
-    } else if (data.queries) {
-      throw new Error('Query system requires its SAB (queryResults)');
+    // N-303 CR-26: the queries by component, in the page's QuerySystem class, made from its serialized data.
+    if (data.queries) {
+      Query.bindSystem(QuerySystem.fromSerialized(data.queries));
+      this.reportLog(`initialized query system with ${Query.getPrecomputedQueryCount()} pre-computed queries`);
     }
 
     if (data.adobeAnimateMetadata) {

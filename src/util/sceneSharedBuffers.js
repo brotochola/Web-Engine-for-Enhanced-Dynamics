@@ -93,6 +93,7 @@ import { Query } from '../core/query.js';
 import { SharedResource } from '../core/sharedResource.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
+import { bindLivingLists, livingOf } from '../core/livingList.js';
 import {
   bindEntityIdWidth,
   entityIdBytes,
@@ -1208,9 +1209,7 @@ function initializeNavigationAndQueryBuffers(scene) {
     Grab,
   }, scene.constructor.queries || []);
 
-  const querySABs = Query.createSharedBuffers();
-  buffers.queryResults = querySABs.queryResultsSAB;
-  buffers.queryVersion = querySABs.queryVersionSAB;
+  buffers.queryVersion = new SharedArrayBuffer(4);
 }
 
 function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
@@ -1338,6 +1337,10 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
   const activeEntitiesBufferSize = (1 + totalEntityCount) * idBytes;
   buffers.activeEntitiesData = new SharedArrayBuffer(activeEntitiesBufferSize);
   GameObject.activeEntitiesData = new IdArray(buffers.activeEntitiesData);
+
+  // Who is alive, as the page lists it (livingList.js).
+  bindLivingLists(registeredClasses.map(({ entityType, startIndex, count }) => ({ entityType, startIndex, poolSize: count })));
+  for (const { class: EntityClass, entityType } of registeredClasses) EntityClass._living = livingOf(entityType);
 
   buffers.perTypeActiveLists = {};
   for (const registration of registeredClasses) {
@@ -1667,13 +1670,6 @@ export function teardownSceneSharedState(scene) {
     GameObject.activeEntitiesData[0] = 0;
   }
 
-  if (Query.queryResultViews) {
-    for (const view of Query.queryResultViews) {
-      // Snapshot views are { header, snapshots, ... }; published count lives at header[1].
-      Atomics.store(view.header, 1, 0);
-      for (const snapshot of view.snapshots) snapshot[0] = 0;
-    }
-  }
 
   if (scene.buffers.perTypeActiveLists) {
     // Use the entity id width this scene was bound with. A hardcoded Uint16Array

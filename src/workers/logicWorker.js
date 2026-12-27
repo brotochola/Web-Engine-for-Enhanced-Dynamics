@@ -438,7 +438,7 @@ class LogicWorker extends AbstractWorker {
     // E-250: the frame's detailed-stats times, here from the start. update() first wrote them as the Smi 0 on the first
     // frame, which added them then, and a measured double later moved the worker to a new map again (N-32). -0 is a
     // double zero, so each is a double field from the start; update() still resets them every frame.
-    this.queryPublishMsThisFrame = -0;
+    this.listsMsThisFrame = -0;
     this.entityTimeThisFrame = -0;
     this.raycastMsThisFrame = -0;
     this.box2dRaycastMsThisFrame = -0;
@@ -1304,16 +1304,6 @@ class LogicWorker extends AbstractWorker {
     if (activeQueryPopulationChanged && this.queryVersionData) {
       Atomics.add(this.queryVersionData, 0, 1);
     }
-
-    if (activeQueryPopulationChanged && this._publishPrecomputedActiveQueries) {
-      if (this.collectDetailedStats) {
-        const t0 = performance.now();
-        this._publishPrecomputedActiveQueries(this.frameNumber);
-        this.queryPublishMsThisFrame += performance.now() - t0;
-      } else {
-        this._publishPrecomputedActiveQueries(this.frameNumber);
-      }
-    }
   }
 
   /**
@@ -1611,7 +1601,7 @@ class LogicWorker extends AbstractWorker {
     this.box2dRaycastCountThisFrame = 0;
     this.decimateMsThisFrame = 0;
     this.tickMsThisFrame = 0;
-    this.queryPublishMsThisFrame = 0;
+    this.listsMsThisFrame = 0;
     if (this.collectDetailedStats) {
       Ray.beginFrame();
       Box2d.beginFrame();
@@ -1857,12 +1847,14 @@ class LogicWorker extends AbstractWorker {
    * own, going up. No loop of the frame sees one change: who is born from here on ticks from the next frame.
    */
   _listOwnEntities() {
+    const started = this.collectDetailedStats ? performance.now() : 0;
     newLivingFrame();
     const liveOwner = GameObject._liveOwner;
     this._alive = liveOwner !== null ? liveOwner : Transform.active;
     this._mine = liveOwner !== null ? this.workerIndex + 1 : 1;
     const lists = this._ownLists;
     for (let t = 0; t < lists.length; t++) lists[t].look();
+    if (started > 0) this.listsMsThisFrame = performance.now() - started;
   }
 
   /**
@@ -4905,7 +4897,7 @@ class LogicWorker extends AbstractWorker {
     this.stats[LOGIC_STATS.ENTITY_MS] = this.entityTimeThisFrame || 0;
     this.stats[LOGIC_STATS.DECIMATE_MS] = this.decimateMsThisFrame || 0;
     this.stats[LOGIC_STATS.TICK_MS] = this.tickMsThisFrame || 0;
-    this.stats[LOGIC_STATS.QUERY_PUBLISH_MS] = this.queryPublishMsThisFrame || 0;
+    this.stats[LOGIC_STATS.LISTS_MS] = this.listsMsThisFrame || 0;
   }
 }
 

@@ -6,7 +6,8 @@
 // moved. A thread that never asks pays nothing, and nobody waits for another one's lists.
 //
 // A list does not change in the thread's frame, whoever is born or dies meanwhile, so a loop over it may spawn and
-// despawn; Transform.active says of each whether it lives still. A thread with frames says when one begins
+// despawn; Transform.active says of each whether it lives still. (despawnAll() alone takes those it ended out of their
+// class's own list there and then: a class asked how many it has right after it says none.) A thread with frames says when one begins
 // (newLivingFrame); on the page and in a custom worker without update() the turn of the event loop does.
 import { Transform } from '../components/transform.js';
 import { EntityIdArray } from '../util/entityIdWidth.js';
@@ -85,8 +86,9 @@ export class LivingList {
     this.seen = new Int32Array(types.length);
     /** [count, id, id, ...], going up; empty until it is first made (or reserve()). */
     this.ids = new (EntityIdArray())(0);
-    /** How many times it was made. */
+    /** How many times it was made, and the thread's frame it was made in last. */
     this.made = 0;
+    this.madeIn = 0;
     this._frame = -1;
     this._view = this.ids;
     this._viewOf = 0;
@@ -152,9 +154,10 @@ export class LivingList {
     }
     ids[0] = n;
     this.made++;
+    this.madeIn = frame;
   }
 
-  /** despawnAll() ended these: they are out at once, for whoever asks for the list, or one it is part of, in this frame. */
+  /** despawnAll() ended these, of this list's one class. A list of several classes shows it in the next frame. */
   takeOut(ended) {
     if (this.made === 0) return;
     const { ids } = this;
@@ -166,13 +169,17 @@ export class LivingList {
     }
     ids[0] = n;
     this.made++;
-    this._frame = ++frame;
+    this.madeIn = frame;
   }
 }
 
-/** This thread's list of each type of its scene, by entityType, and the types it is made of. */
-let byType = [];
+/** The list of a class the scene does not have. */
+export const NOBODY = { ids: Uint16Array.of(0), view: new Uint16Array(0), look: () => NOBODY };
+
+/** The types of the scene, this thread's list of each, by entityType, and its list of everyone, once it is asked. */
 let sceneTypes = [];
+let byType = [];
+let everyone = null;
 
 /**
  * The scene's types, for this thread to list.
@@ -183,6 +190,7 @@ export function bindLivingLists(types, together = false) {
   LivingList.together = together;
   sceneTypes = types.filter((type) => type.poolSize > 0).sort((a, b) => a.startIndex - b.startIndex);
   byType = [];
+  everyone = null;
   for (const type of types) byType[type.entityType] = new LivingList([type]);
   advance();
 }
@@ -192,16 +200,19 @@ export function livingOf(entityType) {
   return byType[entityType];
 }
 
-/** A list of several types: of one, that type's own. @param {(type: object) => boolean} [wanted] none: all of the scene's */
-export function livingOfTypes(wanted = () => true) {
+/** A list of the scene's types that `wanted` takes: of one, that type's own. @param {(type: object) => boolean} wanted */
+export function livingOfTypes(wanted) {
   const types = sceneTypes.filter(wanted);
   return types.length === 1 ? livingOf(types[0].entityType) : new LivingList(types);
 }
 
+/** This thread's list of every living entity. */
+export function livingEntities() {
+  return (everyone ??= livingOfTypes(() => true));
+}
+
 onSceneReset(() => {
-  byType = [];
-  sceneTypes = [];
-  LivingList.together = false;
+  bindLivingLists([]);
   EVERYONE.use(NO_BYTES);
   frame = 0;
   framed = false;

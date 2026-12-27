@@ -542,8 +542,6 @@ class Scene extends SceneCore {
       customWorkerCounters: null,
       // LW-5: the lighting worker's (LIGHTING_STATS), only in a scene that has it.
       lightingStats: null,
-      // Query system SABs (for component-based entity queries)
-      queryResults: null,
       queryVersion: null,
       bodyDirtyFlags: null,
       bodyDirtyWords: null,

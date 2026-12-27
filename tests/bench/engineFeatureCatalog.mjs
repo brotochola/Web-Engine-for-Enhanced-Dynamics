@@ -328,7 +328,7 @@ export const ENGINE_FEATURES = [
     id: 'queryPublish',
     name: 'QuerySystem publish',
     module: 'src/core/querySystem.js',
-    kernel: { script: 'tests/bench/querySystemMicrobench.mjs', opsKey: 'cases.publish.opsPerSec' },
+    kernel: { script: 'tests/bench/querySystemMicrobench.mjs', opsKey: 'cases.smallTypeChanged.opsPerSec' },
     scene: {
       key: 'queryChurn',
       path: '/tests/bench/stressScenes/queryChurnScene.js',

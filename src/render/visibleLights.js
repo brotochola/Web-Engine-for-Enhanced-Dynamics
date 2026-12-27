@@ -22,8 +22,6 @@ const LightEmitter = LightEmitterImport;
 const FlashComponent = FlashComponentImport;
 const Query = QueryImport;
 
-const EMPTY_OWNED_IDS = new Uint32Array(0);
-
 // The lights' orders (E-66). A comparator's double result is boxed on its way back to the sort, and Chrome made a heap
 // number per comparison. ±1 has the same sign; ±0 and NaN come back as they are, so every `> 0` / `<= 0` test in
 // PrefixSort.sort reads the order `a - b` gave.
@@ -142,9 +140,7 @@ export class VisibleLights {
             const viewMinY = worldBounds.minY;
             const viewMaxY = worldBounds.maxY;
 
-            const lightEntitiesRaw = Query.queryPublishedFrame(this._query) === -1
-                ? EMPTY_OWNED_IDS
-                : Query.queryActiveEntities(this._query);
+            const lightEntitiesRaw = Query.queryActiveEntities(this._query);
             // Every visible light fits, past the light cap too: the full list's cut below picks the nearest of them.
             if (this._persist.length < lightEntitiesRaw.length) {
                 this._grow(lightEntitiesRaw.length);

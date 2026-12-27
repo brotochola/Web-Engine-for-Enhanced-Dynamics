@@ -83,17 +83,14 @@ function light(e, x, y, r, { ox = 0, oy = 0, angle = 0, brightness = 1, flash = 
   FlashComponent.active[e] = flash ? 1 : 0;
 }
 
-/** Query.queryActiveEntities and queryPublishedFrame answer `state.ids` and `state.published` while fn runs. */
+/** Query.queryActiveEntities answers `state.ids` while fn runs. */
 async function withQuery(state, fn) {
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => state.ids;
-  Query.queryPublishedFrame = () => state.published;
   try {
     return await fn();
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 }
 
@@ -136,7 +133,7 @@ function runBoth(pre, lights, own, label, margin = 0) {
 // Random frames: lights in and out of view, turned with offsets, flashes, off, dark, of no reach; cameras zoomed, turned,
 // absent; lists under the cap and over it.
 
-/** Frame k's lights and camera, from rng. Returns the query's ids, whether it published, and the camera. */
+/** Frame k's lights and camera, from rng. Returns the query's ids (none now and then) and the camera. */
 function randomFrame(rng) {
   clearLights();
   const hasCamera = rng() < 0.8;
@@ -181,7 +178,7 @@ function randomFrame(rng) {
     }
     if (rng() < 0.01) Transform.y[e] = NaN;
   }
-  return { ids, published: rng() < 0.03 ? -1 : 1, cam, hasCamera, boundsValid: rng() > 0.15 };
+  return { ids: rng() < 0.03 ? new Uint32Array(0) : ids, cam, hasCamera, boundsValid: rng() > 0.15 };
 }
 
 test('LW-6: VisibleLights makes pre-render\'s list of lights in view, element for element, on 400 random frames', async () => {
@@ -195,13 +192,12 @@ test('LW-6: VisibleLights makes pre-render\'s list of lights in view, element fo
   const seen = { over: 0, under: 0, turned: 0, noCamera: 0, madeHere: 0, flashes: 0, empty: 0, grown: 0 };
   const warns = [];
   const warn = console.warn;
-  const state = { ids: new Uint32Array(0), published: 1 };
+  const state = { ids: new Uint32Array(0) };
   try {
     await withQuery(state, async () => {
       for (let k = 0; k < 400; k++) {
         const f = randomFrame(rng);
         state.ids = f.ids;
-        state.published = f.published;
         setCamera(pre, f.cam, f.hasCamera, f.boundsValid);
         const inView = all.collect(allOut, Float64Array.from(f.cam), CANVAS_W, CANVAS_H, f.hasCamera, null, 0);
         console.warn = (m) => warns.push([k, m]);
@@ -236,7 +232,7 @@ test('LW-6: VisibleLights culls, cuts and orders as pre-render on hand-made fram
   const pre = await bootPreRender();
   const lights = boundLike(pre);
   const own = boundLike(pre);
-  const state = { ids: new Uint32Array(0), published: 1 };
+  const state = { ids: new Uint32Array(0) };
   const warn = console.warn;
   console.warn = () => {};
   try {
@@ -291,10 +287,11 @@ test('LW-6: VisibleLights culls, cuts and orders as pre-render on hand-made fram
       assert.deepEqual([...full].sort((a, b) => a - b), kept.sort((a, b) => a - b));
       assert.deepEqual(full, [...full].sort((a, b) => Transform.y[a] - Transform.y[b] || full.indexOf(a) - full.indexOf(b)));
 
-      // The query not published yet: no lights.
-      state.published = -1;
-      assert.deepEqual(runBoth(pre, lights, own, 'not published'), []);
-      state.published = 1;
+      // No light lives.
+      const living = state.ids;
+      state.ids = new Uint32Array(0);
+      assert.deepEqual(runBoth(pre, lights, own, 'none'), []);
+      state.ids = living;
       // No FlashComponent in the scene: every light is persistent.
       const flashActive = FlashComponent.active;
       FlashComponent.active = null;
@@ -363,7 +360,7 @@ test('LW-6: a margin takes the lights just outside the view, and keeps the cut a
   const lights = boundLike(pre);
   const own = boundLike(pre);
   const out = new Uint32Array(CAP + 1);
-  const state = { ids: new Uint32Array(0), published: 1 };
+  const state = { ids: new Uint32Array(0) };
   const warn = console.warn;
   console.warn = () => {};
   try {
@@ -391,7 +388,6 @@ test('LW-6: a margin takes the lights just outside the view, and keeps the cut a
         const f = randomFrame(rng);
         for (const e of f.ids) if (Number.isNaN(Transform.y[e])) Transform.y[e] = 0;
         state.ids = f.ids;
-        state.published = 1;
         setCamera(pre, f.cam, f.hasCamera, f.boundsValid);
         const at0 = runBoth(pre, lights, own, `frame ${k}`);
         assert.deepEqual(at0, referenceList(f.ids, CAP, f.cam, f.hasCamera, 0), `frame ${k}: the reference at margin 0`);
@@ -461,7 +457,7 @@ test('LW-6: VisibleLights keeps its constructor\'s shape through bind, growth, a
   const lights = boundLike(pre);
   const out = new Uint32Array(CAP + 1);
   const rng = mulberry32(0x5ba9e);
-  const state = { ids: new Uint32Array(0), published: 1 };
+  const state = { ids: new Uint32Array(0) };
   const warn = console.warn;
   console.warn = () => {};
   let full = 0;
@@ -470,7 +466,6 @@ test('LW-6: VisibleLights keeps its constructor\'s shape through bind, growth, a
       for (let k = 0; k < 60; k++) {
         const f = randomFrame(rng);
         state.ids = f.ids;
-        state.published = f.published;
         const n = lights.collect(out, Float64Array.from(f.cam), CANVAS_W, CANVAS_H, f.hasCamera, null, k % 2 ? 32.5 : 0);
         if (n === CAP) full++;
       }

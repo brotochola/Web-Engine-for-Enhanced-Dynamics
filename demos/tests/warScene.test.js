@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import '../../tests/helpers/registerWebRoot.mjs';
+import { bindLiving } from '../../tests/helpers/living.mjs';
 import { decodeLpc } from '../../src/core/lpcFile.js';
 import { SharedResource } from '../../src/core/sharedResource.js';
 
@@ -411,11 +412,22 @@ test('every knob of the debug panel is a number of the game, within its slider',
   });
 });
 
+/** So many soldiers of blue and of red on the field, blue's at the first indices. Returns what takes them off. */
+function onTheField([blue, red]) {
+  const { Transform } = WEED;
+  const kept = Transform.active;
+  Transform.active = new Uint8Array(blue + red).fill(1);
+  const unbind = bindLiving(ARMY, [{ entityType: 0, startIndex: 0, poolSize: blue }, { entityType: 1, startIndex: blue, poolSize: red }]);
+  return () => {
+    unbind();
+    Transform.active = kept;
+  };
+}
+
 test('what is turned is told to whoever looks, with what is worked out from it, and goes into a link and back', () => {
   Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
   // Nobody is on the field.
-  const kept = ARMY.map((type) => type._activeList);
-  for (const type of ARMY) type._activeList = new Int32Array(1);
+  const unbind = onTheField([0, 0]);
   try {
     const rifle = SOLDIERS[RIFLES];
     const { damage } = rifle.weapon;
@@ -439,14 +451,15 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     publish();
     assert.deepEqual([asText(), rifle.weapon.damage, rifle.weapon.ranks[2].damage], ['', damage, damage * veteran]);
   } finally {
-    ARMY.forEach((type, side) => { type._activeList = kept[side]; });
+    unbind();
     Knobs.reset();
   }
 });
 
 test('a soldier on the field sees as far as its reach that was turned; one that dies or rides goes on seeing nothing', () => {
   const { Collider } = WEED;
-  const kept = [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList];
+  const kept = [Collider.visualRange, Unit.kind];
+  const unbind = onTheField([3, 1]);
   Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
   const reach = knobOf('rifle.weapon.range');
   const past = 50;
@@ -455,8 +468,6 @@ test('a soldier on the field sees as far as its reach that was turned; one that 
     const medic = SOLDIERS.findIndex(({ weapon }) => !weapon);
     Unit.kind = Uint8Array.of(RIFLES, RIFLES, medic, RIFLES);
     Collider.visualRange = Float32Array.of(reach.first + past, 0, 215, reach.first + past);
-    BlueSoldier._activeList = Int32Array.of(3, 0, 1, 2);
-    RedSoldier._activeList = Int32Array.of(1, 3);
     turn(reach, 230);
     publish();
     assert.deepEqual([...Collider.visualRange], [230 + past, 0, 215, 230 + past]);
@@ -465,7 +476,8 @@ test('a soldier on the field sees as far as its reach that was turned; one that 
     assert.deepEqual([...Collider.visualRange], [reach.first + past, 0, 215, reach.first + past]);
   } finally {
     turn(reach, reach.first);
-    [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList] = kept;
+    unbind();
+    [Collider.visualRange, Unit.kind] = kept;
     Knobs.reset();
   }
 });
