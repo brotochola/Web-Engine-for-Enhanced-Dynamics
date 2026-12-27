@@ -6,6 +6,64 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 27 December 2026 (noon) — One Big Cloud, and the Grass Nobody Sees
+
+**The want.** A meadow with 300 000 tufts of grass, and somewhere in it one enormous thing: a cloud's shadow, a felled tree, a mural on the floor. The big
+one should cost what it costs, and the grass should not even know.
+
+**What was wrong.** Of a decoration the engine knows one point, where it stands, and it draws from there: a tree goes up from its foot, a shadow all round. So
+to know what shows it is not enough to ask who stands in the picture; one has to look a bit further out. How much further? As far as the biggest of all of
+them reaches. The *biggest of all*, wherever it is: with one of 2 000 px in the corner of the world, every frame picked up 40 000 tufts to show 6 000. And it
+was not only the test. In Cops & Crops the branches of the trees had been doing it all along, 5 200 picked up for 1 400 that show, and for nothing: a branch
+hangs from its tree, and whether a tree shows is asked somewhere else.
+
+**Now** each decoration has its reach written beside it, and the world is already cut in squares of 512 px: each square knows how far its own go. The camera
+asks square by square. The big one is found by who comes near it and by nobody else. 40 000 became 6 500, and Cops & Crops went from 5 200 to 1 700.
+
+**What it taught me.** Twice the first version was right and slow. The renderer worked out each reach by itself when a tuft moved in the wind, and that alone
+cost more than what it saved: whoever changes the size knows it, so he writes it down. And with the count correct, panning over plain grass took *longer*,
+with the same work to the last tuft. It was one word: a number that came in as an argument was unpacked again on each of 14 000 turns. One line, "this is
+mine and it is a whole number", and the grass costs what it did.
+
+**The processor guesses.** To put two sorted rows into one you ask at every step: yours or mine? When there is no pattern the processor guesses the answer
+before it has it, is wrong half of the time, and pays for each mistake more than the work itself. So I took the question away: yes is 1, no is 0, and the
+answer is added to the place I read from. Nothing to guess: 25 ns a decoration became 14.
+
+**On the way, a bug.** A tree that leans was cut at the edge of the screen while its top was still in the picture, because the engine measured it standing
+straight. Nobody had seen it. Now a test asks where the GPU's own arithmetic puts the four corners, and holds the reach against that.
+
+## Sunday 27 December 2026 (noon) — A Thousand Flags Waving, and Nothing Else Moves
+
+**The want.** A field of torches, flags and flowers, each playing its own little loop, and nobody walking. The GPU has known for weeks how to play those by
+itself: it holds the clip and the moment it started, and picks the picture. So a frame like that should cost the workers almost nothing.
+
+**What was wrong.** It cost 3 ms for 100 000. The worker that prepares the frame still winds every clock, and when one of them passed to the next picture
+it said "something changed" and went over the whole list, sprite by sprite, to see what to send to the GPU. The answer was always the same: nothing, the GPU
+had already done it. Twelve pictures a second and a hundred thousand clocks: there is always one that has just passed.
+
+**Now** the worker asks a better question: did something change *that the GPU does not know*? A sprite that repeats its picture like a floor tile, or one
+whose picture I changed by hand, yes. A flag that waves, no. 2.9 ms became 1.8, and with one flag for every hundred still sprites, 1.0 became 0.2.
+
+**What it taught me.** Splitting the count was the plan, and alone it gave nothing: there are two lists that take turns, and what moved in one has to be
+brought up to date in the other a frame later, which raised the same flag. One has to follow the thing until nobody else says it. **And the honest part:**
+none of my games gains from it today. In all of them somebody walks in or out of the picture on every frame, and then the whole list is made again anyway.
+
+## Sunday 27 December 2026 (noon) — The List Somebody Has to Remember
+
+**The want.** Somebody opens the farm for the first time in his life. The bar fills up, the game says it is ready, and the farm is there.
+
+**What was wrong.** It said it was ready and stood still for a second and a half. Only the first time, and never for me: the browser keeps what it
+compiled, so whoever makes the game never sees it. A graphics card runs little programs, the driver compiles each the first time it is
+used, and one takes from a few hundredths of a second to almost a whole one. The engine has known that since November: it makes them all while the scene
+loads. All that are on a list, and the list is written by hand. The shadows of round things, the shadows of rendered characters and a
+faster light for crowds were never put on it.
+
+**Now** they are on it: 1.5 seconds became half a one. The better half is the tool: it opens each demo as somebody who was never there and
+says which programs came late, by name. A list that a person has to remember needs somebody who asks.
+
+**Still there.** The load itself. Of the seven seconds a first visit to the farm takes, three go by compiling. Thirty-eight programs, nine of them the
+particles', and not one of those nine is drawn in the first ten seconds. I know who they are now.
+
 ## Sunday 27 December 2026 (noon) — Every Shot Counts
 
 **The want.** Thousands of bullets that land in the same frame, and each of them hurts somebody. And two things every shooter has and this
