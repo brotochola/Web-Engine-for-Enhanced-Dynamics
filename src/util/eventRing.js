@@ -89,21 +89,44 @@ export class EventRingWriter {
   }
 }
 
-/** A logic worker's side: take() a block at a time into this thread's own `i32` / `f32`, then finish(). */
+/** A logic worker's side: drain() copies the records into this thread's own `i32` / `f32`, a block at a time, and tells them. */
 export class EventRingReader {
-  /** @param {number} stride words a record */
-  constructor(stride) {
+  /**
+   * @param {number} stride words a record
+   * @param {(words: number, onEvent: Function) => void} tell the block's records, its first `words` words, each to onEvent.
+   *   The loop over them and nothing else: V8 would keep leaving that loop's code at whatever followed it (E-668).
+   */
+  constructor(stride, tell) {
     this.stride = stride;
+    this.tell = tell;
     this.i32 = new Int32Array(BLOCK * stride);
     this.f32 = new Float32Array(this.i32.buffer);
     this.result = { nextCursor: 0, count: 0, overrun: false };
   }
 
   /**
+   * Every record since `cursor`, in order, to onEvent. Returns { nextCursor, count, overrun }, the same object every time;
+   * an overrun is events lost: counted in the ring, and the cursor is at the newest.
+   */
+  drain(ring, cursor, onEvent) {
+    const end = newestEvent(ring);
+    let at = cursor | 0;
+    let delivered = 0;
+    while (at !== end) {
+      const count = this._take(ring, at, end);
+      if (count < 0) return this._lapped(ring, delivered);
+      this.tell(count * this.stride, onEvent);
+      at = (at + count) | 0;
+      delivered += count;
+    }
+    return this._ended(at, delivered, false);
+  }
+
+  /**
    * Copies the whole records from `cursor` up to `end` (newestEvent's), a block of them at most. Returns how many, or -1
    * when the writer is a lap ahead of the first: they may be another batch's by now.
    */
-  take(ring, cursor, end) {
+  _take(ring, cursor, end) {
     const stride = this.stride;
     const own = this.i32;
     const capacity = ring[CAPACITY];
@@ -123,20 +146,15 @@ export class EventRingReader {
     return ((Atomics.load(ring, RESERVED) - cursor) | 0) > capacity ? -1 : count;
   }
 
-  /** What a drain returns after `count` events: every record up to `cursor` delivered. */
-  finish(cursor, count) {
-    this.result.nextCursor = cursor;
-    this.result.count = count;
-    this.result.overrun = false;
-    return this.result;
+  _lapped(ring, count) {
+    Atomics.add(ring, OVERRUNS, 1);
+    return this._ended(newestEvent(ring), count, true);
   }
 
-  /** What a drain returns when it was lapped after `count` events: the loss is counted, and the cursor jumps to the newest. */
-  lapped(ring, count) {
-    Atomics.add(ring, OVERRUNS, 1);
-    this.result.nextCursor = Atomics.load(ring, COMMITTED);
+  _ended(cursor, count, overrun) {
+    this.result.nextCursor = cursor;
     this.result.count = count;
-    this.result.overrun = true;
+    this.result.overrun = overrun;
     return this.result;
   }
 }

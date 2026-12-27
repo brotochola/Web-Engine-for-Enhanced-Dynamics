@@ -10,7 +10,7 @@ const LEAST_CAPACITY = 256;
 const BOX2D_HIT_DEFAULT_CAPACITY = 8192;
 
 const writer = new EventRingWriter(STRIDE);
-const reader = new EventRingReader(STRIDE);
+const reader = new EventRingReader(STRIDE, tellHits);
 
 function createContactHitRingSab(events = BOX2D_HIT_DEFAULT_CAPACITY) {
   return createEventRing(events, LEAST_CAPACITY, STRIDE);
@@ -44,23 +44,17 @@ function closeContactHitBatch() {
   writer.close();
 }
 
-/** Every hit since `cursor`, in order: onHit(a, b, genA, genB, px, py, nx, ny, speed). Returns as drainContactRing. */
-function drainContactHitRing(ring, cursor, onHit) {
-  const end = newestEvent(ring);
+function tellHits(words, onHit) {
   const ids = reader.i32;
   const floats = reader.f32;
-  let at = cursor | 0;
-  let delivered = 0;
-  while (at !== end) {
-    const count = reader.take(ring, at, end);
-    if (count < 0) return reader.lapped(ring, delivered);
-    for (let w = 0; w < count * STRIDE; w += STRIDE) {
-      onHit(ids[w], ids[w + 1], ids[w + 2], ids[w + 3], floats[w + 4], floats[w + 5], floats[w + 6], floats[w + 7], floats[w + 8]);
-    }
-    at = (at + count) | 0;
-    delivered += count;
+  for (let w = 0; w < words; w += STRIDE) {
+    onHit(ids[w], ids[w + 1], ids[w + 2], ids[w + 3], floats[w + 4], floats[w + 5], floats[w + 6], floats[w + 7], floats[w + 8]);
   }
-  return reader.finish(at, delivered);
+}
+
+/** onHit(a, b, genA, genB, px, py, nx, ny, speed) for every hit since `cursor`. */
+function drainContactHitRing(ring, cursor, onHit) {
+  return reader.drain(ring, cursor, onHit);
 }
 
 export {

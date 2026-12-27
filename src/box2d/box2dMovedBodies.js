@@ -131,6 +131,43 @@ function getMovedBodiesViews() {
   };
 }
 
+// The loops of a publish, each alone in its function: when a scene's first step moves thousands of bodies V8 compiles the
+// loop before what follows it has ever run, and then leaves that code again at every step (E-668).
+
+/** The slots Box2D moved, each once, from the list's start; returns how many. */
+function listMoved(slots, slotsFellAsleep, n) {
+  var cap = entityCapacity;
+  var count = 0;
+  for (var i = 0; i < n; i++) {
+    var slot = slots[i] | 0;
+    if (slot < 0 || slot >= cap) continue;
+    if (movedBits[slot]) continue;
+    movedBits[slot] = 1;
+    movedList[count] = slot | 0;
+    if (fellAsleep && slotsFellAsleep) {
+      fellAsleep[count] = slotsFellAsleep[i] | 0;
+    }
+    count++;
+  }
+  return count;
+}
+
+/** The slots a teleport moved that are not in the list's `count` yet; returns how many it holds now. */
+function listTeleported(slots, n, count) {
+  var cap = entityCapacity;
+  for (var t = 0; t < n; t++) {
+    var e = slots[t] | 0;
+    if (e < 0 || e >= cap) continue;
+    if (movedBits[e]) continue;
+    movedBits[e] = 1;
+    movedList[count] = e | 0;
+    if (fellAsleep) fellAsleep[count] = 0;
+    count++;
+    if (count >= cap) break;
+  }
+  return count;
+}
+
 /**
  * Clear and rewrite mover set for this step. Single writer (physics).
  * @param {Int32Array|null} wasmSlots dense entity slots from WASM
@@ -151,40 +188,12 @@ function publishMovedBodies(
   if (!hdrI32 || !movedList || !movedBits) return 0;
   Atomics.add(hdrI32, HDR_SEQ, 1);
   memoryFence();
-  var cap = entityCapacity;
   movedBits.fill(0);
   if (fellAsleep) fellAsleep.fill(0);
 
   var count = 0;
-  var n = wasmCount | 0;
-  if (wasmSlots && n > 0) {
-    if (n > cap) n = cap;
-    for (var i = 0; i < n; i++) {
-      var slot = wasmSlots[i] | 0;
-      if (slot < 0 || slot >= cap) continue;
-      if (movedBits[slot]) continue;
-      movedBits[slot] = 1;
-      movedList[count] = slot | 0;
-      if (fellAsleep && wasmFellAsleep) {
-        fellAsleep[count] = wasmFellAsleep[i] | 0;
-      }
-      count++;
-    }
-  }
-
-  var tn = teleportCount | 0;
-  if (teleportList && tn > 0) {
-    for (var t = 0; t < tn; t++) {
-      var e = teleportList[t] | 0;
-      if (e < 0 || e >= cap) continue;
-      if (movedBits[e]) continue;
-      movedBits[e] = 1;
-      movedList[count] = e | 0;
-      if (fellAsleep) fellAsleep[count] = 0;
-      count++;
-      if (count >= cap) break;
-    }
-  }
+  if (wasmSlots) count = listMoved(wasmSlots, wasmFellAsleep, wasmCount < entityCapacity ? wasmCount | 0 : entityCapacity);
+  if (teleportList) count = listTeleported(teleportList, teleportCount | 0, count);
 
   Atomics.store(hdrI32, HDR_COUNT, count);
   Atomics.add(hdrI32, HDR_GEN, 1);

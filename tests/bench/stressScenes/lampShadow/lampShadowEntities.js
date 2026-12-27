@@ -3,7 +3,8 @@ const { GameObject, SpriteRenderer, ShadowCaster, LightEmitter } = WEED;
 
 /**
  * A lamp on a post (DX-SHADOW3D F7): a raised warm light that casts shadows, `spec.elevation` px above the floor.
- * It sways a little (`spec.sway` px), so its shadows move as a lamp in the wind's would.
+ * It sways a little (`spec.sway` px), so its shadows move as a lamp in the wind's would. With `spec.run` (px/s) it runs
+ * along x instead, to the end of `spec.track` px and back, as a car's lights or a fireball would.
  */
 export class StressLamp extends GameObject {
   static components = [LightEmitter];
@@ -18,12 +19,20 @@ export class StressLamp extends GameObject {
     this._cx = spec.x ?? 0;
     this._cy = spec.y ?? 0;
     this._sway = spec.sway ?? 0;
+    this._run = spec.run ?? 0;
+    this._track = spec.track ?? 0;
     this._t = spec.phase ?? 0;
     this.x = this._cx;
     this.y = this._cy;
   }
 
   tick(dt, deltaTime) {
+    if (this._run > 0) {
+      this._t += deltaTime / 1000;
+      const lap = (this._cx + this._run * this._t) % (2 * this._track);
+      this.x = lap < this._track ? lap : 2 * this._track - lap;
+      return;
+    }
     if (this._sway <= 0) return;
     this._t += deltaTime / 1000;
     this.x = this._cx + Math.cos(this._t * 0.7) * this._sway;

@@ -2513,16 +2513,7 @@ export function createWeedjsPost(Module) {
     closeContactBatch();
   }
 
-  function publishHitsFromWasm() {
-    if (!publishContactRing) return;
-    if (!world || !hitRingBound) return;
-    const hdr = world._eventHeader;
-    const hits = world._contactHit;
-    if (!hdr || !hits) return;
-    const stride = world._contactHitStride || 8;
-    const count = hdr[EVENT_HEADER.CONTACT_HIT_COUNT] | 0;
-    if (count === 0) return;
-    openContactHitBatch(count);
+  function publishHits(hits, count, stride) {
     for (let i = 0; i < count; i++) {
       const base = i * stride;
       const a = hits[base] | 0;
@@ -2542,6 +2533,18 @@ export function createWeedjsPost(Module) {
         hits[base + 6],
       );
     }
+  }
+
+  function publishHitsFromWasm() {
+    if (!publishContactRing) return;
+    if (!world || !hitRingBound) return;
+    const hdr = world._eventHeader;
+    const hits = world._contactHit;
+    if (!hdr || !hits) return;
+    const count = hdr[EVENT_HEADER.CONTACT_HIT_COUNT] | 0;
+    if (count === 0) return;
+    openContactHitBatch(count);
+    publishHits(hits, count, world._contactHitStride || 8);
     closeContactHitBatch();
   }
 
@@ -2551,7 +2554,6 @@ export function createWeedjsPost(Module) {
    */
   function publishJointBreakEvents(events, count) {
     const jv = jointViews;
-    openJointBreakBatch(count);
     for (let i = 0; i < count; i++) {
       const idx = events[i] | 0;
       if (idx < 0 || idx >= maxJoints) continue;
@@ -2564,7 +2566,6 @@ export function createWeedjsPost(Module) {
       if (jointMadeSince(idx, jointRevision(idx))) continue;
       publishJointBreak(idx, entityA, entityB, entityGen(entityA), entityGen(entityB), rev);
     }
-    closeJointBreakBatch();
   }
 
   function publishJointBreaksFromWasm() {
@@ -2573,7 +2574,11 @@ export function createWeedjsPost(Module) {
     const events = world._jointEvents;
     if (!hdr || !events) return;
     const count = hdr[EVENT_HEADER.JOINT_EVENT_COUNT] | 0;
-    if (count > 0) publishJointBreakEvents(events, count);
+    if (count > 0) {
+      openJointBreakBatch(count);
+      publishJointBreakEvents(events, count);
+      closeJointBreakBatch();
+    }
     // N-476: the glue's joint event buffer grows to a step's events while Box2D's memory keeps as much again free (it
     // held 256 and dropped the rest, uncounted); what it still had no room for is counted, and said once.
     if (!jointEventCapWarned && (hdr[EVENT_HEADER.JOINT_DROPPED_COUNT] | 0) > 0) {

@@ -9,7 +9,7 @@ const LEAST_CAPACITY = 64;
 const BOX2D_JOINT_BREAK_DEFAULT_CAPACITY = 1024;
 
 const writer = new EventRingWriter(STRIDE);
-const reader = new EventRingReader(STRIDE);
+const reader = new EventRingReader(STRIDE, tellBreaks);
 
 function createJointBreakRingSab(events = BOX2D_JOINT_BREAK_DEFAULT_CAPACITY) {
   return createEventRing(events, LEAST_CAPACITY, STRIDE);
@@ -39,22 +39,14 @@ function closeJointBreakBatch() {
   writer.close();
 }
 
-/** Every break since `cursor`, in order: onBreak(joint, a, b, genA, genB, revision). Returns as drainContactRing. */
-function drainJointBreakRing(ring, cursor, onBreak) {
-  const end = newestEvent(ring);
+function tellBreaks(words, onBreak) {
   const own = reader.i32;
-  let at = cursor | 0;
-  let delivered = 0;
-  while (at !== end) {
-    const count = reader.take(ring, at, end);
-    if (count < 0) return reader.lapped(ring, delivered);
-    for (let w = 0; w < count * STRIDE; w += STRIDE) {
-      onBreak(own[w], own[w + 1], own[w + 2], own[w + 3], own[w + 4], own[w + 5]);
-    }
-    at = (at + count) | 0;
-    delivered += count;
-  }
-  return reader.finish(at, delivered);
+  for (let w = 0; w < words; w += STRIDE) onBreak(own[w], own[w + 1], own[w + 2], own[w + 3], own[w + 4], own[w + 5]);
+}
+
+/** onBreak(joint, a, b, genA, genB, revision) for every break since `cursor`. */
+function drainJointBreakRing(ring, cursor, onBreak) {
+  return reader.drain(ring, cursor, onBreak);
 }
 
 export {
