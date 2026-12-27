@@ -17,7 +17,7 @@ const LEAST_CAPACITY = 256;
 const BOX2D_CONTACT_DEFAULT_CAPACITY = 65536;
 
 const writer = new EventRingWriter(STRIDE);
-const reader = new EventRingReader(STRIDE);
+const reader = new EventRingReader(STRIDE, tellContacts);
 
 function createContactRingSab(events = BOX2D_CONTACT_DEFAULT_CAPACITY) {
   return createEventRing(events, LEAST_CAPACITY, STRIDE);
@@ -46,23 +46,14 @@ function closeContactBatch() {
   writer.close();
 }
 
-/**
- * Every event since `cursor`, in order: onEvent(kind, a, b, genA, genB). Returns { nextCursor, count, overrun }, the same
- * object every time; after an overrun the caller clears its pairs, since it missed events.
- */
-function drainContactRing(ring, cursor, onEvent) {
-  const end = newestEvent(ring);
+function tellContacts(words, onEvent) {
   const own = reader.i32;
-  let at = cursor | 0;
-  let delivered = 0;
-  while (at !== end) {
-    const count = reader.take(ring, at, end);
-    if (count < 0) return reader.lapped(ring, delivered);
-    for (let w = 0; w < count * STRIDE; w += STRIDE) onEvent(own[w], own[w + 1], own[w + 2], own[w + 3], own[w + 4]);
-    at = (at + count) | 0;
-    delivered += count;
-  }
-  return reader.finish(at, delivered);
+  for (let w = 0; w < words; w += STRIDE) onEvent(own[w], own[w + 1], own[w + 2], own[w + 3], own[w + 4]);
+}
+
+/** onEvent(kind, a, b, genA, genB) for every event since `cursor`. After an overrun the caller clears its pairs: it missed some. */
+function drainContactRing(ring, cursor, onEvent) {
+  return reader.drain(ring, cursor, onEvent);
 }
 
 export {
