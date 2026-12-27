@@ -29,8 +29,8 @@ for (const logicWorkers of [1, 3]) {
       const pins = GameObject.forceProcessOnLogicWorker;
       const unpinned = (i) => {
         const type = Transform.entityType[i];
-        const { startIndex, poolSize } = GameObject.classByType[type];
-        return unpinnedLogicWorker(i, type, startIndex + poolSize - 1, logicWorkers);
+        const { startIndex, poolSize, tickInterval } = GameObject.classByType[type];
+        return unpinnedLogicWorker(i, type, startIndex + poolSize - 1, logicWorkers, tickInterval);
       };
       /**
        * The slots now: how many have another owner than theirs, how many are pinned, how many of those are not alive (on

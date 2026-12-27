@@ -83,11 +83,11 @@ test('E-540: the tick loop of an instance type finds its instances whatever tabl
   const lw = await bootLogic([Herd, Hero]);
   const handed = lw.gameObjects; // the loop reads the table once a frame: empty on the first one
   const list = new Uint32Array([HALF, HALF + 1]);
-  const before = lw._tickBucketNoBody(list, 0, 2, 1, 16.6, 0, 1, new Uint8Array(N).fill(1), handed);
+  const before = lw._tickBucketNoBody(list, 2, 1, 16.6, 0, 1, new Uint8Array(N).fill(1), 1, handed);
   assert.equal(before, 2);
   assert.equal(handed.length, 0, 'the table it was handed stays empty');
   assert.ok(lw.gameObjects[HALF] instanceof Hero && lw.gameObjects[HALF + 1] instanceof Hero);
-  const again = lw._tickBucketNoBody(list, 0, 2, 1, 16.6, 0, 2, new Uint8Array(N).fill(1), handed);
+  const again = lw._tickBucketNoBody(list, 2, 1, 16.6, 0, 2, new Uint8Array(N).fill(1), 1, handed);
   assert.equal(again, 2);
   assert.equal(lw.gameObjects.filter((o) => o !== null).length, 2, 'no second instance for a slot');
 });

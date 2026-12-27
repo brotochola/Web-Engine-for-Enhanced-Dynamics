@@ -50,6 +50,11 @@ test('interval buckets rebuild when their own type list changes, not when anothe
     const a = { activeList: Uint16Array.of(4, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: false };
     const b = { activeList: Uint16Array.of(3, 4, 5, 6, 0), tickInterval: 4, needsScreenCallbacks: false, entityType: 1, hasRigidBody: false };
     w.decimatedTypes = [a, b];
+    // Its lists of them, made again when their type's version moves.
+    w._ownLists = [{ ids: a.activeList, entityType: 0, from: 0, to: 4 }, { ids: b.activeList, entityType: 1, from: 4, to: 8 }];
+    w._listVersions.fill(-1);
+    Transform.active.fill(0);
+    Transform.active.fill(1, 0, 7);
     const rebuilt = [];
     const rebuild = w._rebuildTickBuckets;
     w._rebuildTickBuckets = function (typeInfo, ...rest) {
@@ -76,7 +81,8 @@ test('interval buckets rebuild when their own type list changes, not when anothe
     assert.deepEqual(rebuilt, [0, 1], 'neither interval type rebuilt for another type');
 
     // Type 1 swaps an entity, same count: its version moves, it rebuilds, and the new entity ticks.
-    b.activeList.set([3, 4, 5, 7]);
+    Transform.active[6] = 0;
+    Transform.active[7] = 1;
     GameObject._typeListChanged({ entityType: 1 });
     log.length = 0;
     frames(8, 4);

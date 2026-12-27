@@ -1,6 +1,6 @@
 /**
  * WS-6 (E-711) premise: the logic worker's pass that tells a .lpc action's step events (logicWorker.js
- * _scanListLpcEvents → _lpcEventsAt: a compare-exchange and a walk of the clip's steps for every playing character,
+ * _scanLpcEvents → _lpcEventsAt: a compare-exchange and a walk of the clip's steps for every playing character,
  * every frame) on N walking characters of a type that defines onAnimationEvent. The worker's own methods run on a fake
  * `this` (tests/bench/workerHarness.mjs), the hook counted instead of called.
  *
@@ -14,7 +14,7 @@
  * A frame is 1000/60 ms of the sim clock.
  *
  * Cases:
- *   today      the worker's _scanListLpcEvents on the `walk` crowd: what a game with onAnimationEvent pays today
+ *   today      the worker's _scanLpcEvents on the `walk` crowd: what a game with onAnimationEvent pays today
  *   quiet      the same on the `stroll` crowd: no event to tell, the same work
  *   reject3    the scan's own tests alone (Transform.active, LpcAnimComponent.active, animationRate), no call: what a
  *              loop that reads those columns pays in JavaScript
@@ -230,8 +230,8 @@ async function runCase(kase, n, modes, frames, reps) {
   let kept = 0;
   let playing = 0;
   const pass = {
-    today: (from, to, now) => w._scanListLpcEvents(list, from, to, now),
-    quiet: (from, to, now) => w._scanListLpcEvents(list, from, to, now),
+    today: (from, to, now) => w._scanLpcEvents(list, 1 + from, 1 + to, now),
+    quiet: (from, to, now) => w._scanLpcEvents(list, 1 + from, 1 + to, now),
     reject3: (from, to) => {
       playing += rejectPass(list, from, to);
     },

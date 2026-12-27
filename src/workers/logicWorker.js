@@ -74,13 +74,12 @@ import { clockNow, clockUnits } from '../util/animationClock.js';
 import { AbstractWorker } from './abstractWorker.js';
 import {
   classLogicWorker,
-  logicBlockRange,
-  logicWorkerThatShouldTick,
   resolveForceProcessOnLogicWorker,
   tickBucketPhase,
   fillTickBucket,
 } from '../util/logicOwner.js';
 
+import { listLive, wordsOf } from '../util/liveList.js';
 import { LOGIC_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { Ray } from '../core/ray.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
@@ -592,6 +591,15 @@ class LogicWorker extends AbstractWorker {
     // E-528: the types without tick() that list CameraInOutListener; their screen hooks run after the ticks
     // (_runScreenTypes), a tickAll type's too.
     this.screenTypes = [];
+    // E-726: the types those loops walk, each with this worker's list of its entities, { ids: [count, id, id, ...],
+    // entityType, from, to } (_listOwnEntities), and by type the version (GameObject.typeListVersions) it was made at.
+    this._ownLists = [];
+    this._listVersions = new Int32Array(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT);
+    // The column that says who is alive here, also four slots a word, and its value for this worker's entities:
+    // Transform.active and 1 with one logic worker, GameObject._liveOwner and the worker's index + 1 with more.
+    this._alive = new Uint8Array(0);
+    this._aliveWords = new Int32Array(0);
+    this._mine = 1;
 
     // ========================================
     // SPAWN/DESPAWN LIST UPDATE QUEUES
@@ -867,6 +875,8 @@ class LogicWorker extends AbstractWorker {
     this.messageListenerByType = new Uint8Array(numTypes);
     this.animEndListenerByType = new Uint8Array(numTypes);
     this.markActiveTypes = [];
+    this._ownLists = [];
+    this._listVersions.fill(-1);
     this._entityClassByType = [];
     clearStaticHookTables(this.staticHooks);
     // DX-TWEENEND: the types whose tweens tell their end (this worker's Tween.tick finds ends of any entity's tweens).
@@ -898,6 +908,10 @@ class LogicWorker extends AbstractWorker {
           EntityClass.entityIndices[j] = startIndex + j;
         }
 
+        // E-726: this worker's list of the type's entities, one for all its loops, made if there is any.
+        let ownIds = null;
+        const listed = () => (ownIds ??= this._ownListOf(entityType, startIndex, poolSize));
+
         GameObject._assignComponentClassMap(EntityClass);
         const components = GameObject._collectComponents(EntityClass);
         let hasCameraListener = false;
@@ -924,7 +938,7 @@ class LogicWorker extends AbstractWorker {
         let directionalEntry = null;
         if (facing !== null && poolSize > 0) {
           directionalEntry = {
-            activeList: EntityClass._activeList,
+            activeList: listed(),
             entityType,
             // Its resolve draws the direction; its directionIndex and notified columns say whether the game heard of it.
             component: facing,
@@ -957,18 +971,18 @@ class LogicWorker extends AbstractWorker {
           // decimated: as directionalEntry's (its entities' ends are found on their tick frames). WS-4: scanSkip and
           // scanWait, the end scan's back-off (_scanEnds), as directionalEntry's.
           if (hasSprite && poolSize > 0) {
-            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
+            animEndEntry = { activeList: listed(), entityType, decimated: null, adobe: false, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(animEndEntry);
           }
           if (hasAdobe && poolSize > 0) {
-            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
+            adobeEndEntry = { activeList: listed(), entityType, decimated: null, adobe: true, lpc: false, end: true, events: false, scanSkip: 0, scanWait: 1 };
             this.animEndTypes.push(adobeEndEntry);
           }
         }
         // DX-GPUANIM phase 5: a .lpc character's ends and its steps' events, in one entry.
         const listensEvents = definesHook(EntityClass, GameObject, 'onAnimationEvent');
         if (hasLpc && poolSize > 0 && (listensEnd || listensEvents)) {
-          lpcEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents, scanSkip: 0, scanWait: 1 };
+          lpcEntry = { activeList: listed(), entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents, scanSkip: 0, scanWait: 1 };
           this.animEndTypes.push(lpcEntry);
         }
         if (EntityClass.reportMarkActive) {
@@ -1013,19 +1027,18 @@ class LogicWorker extends AbstractWorker {
           const needsScreenCallbacks = hasCameraListener && needsTick;
           if (hasCameraListener && !needsTick) {
             // WS-5: the scan's back-off (_scanScreenList): chunks left to look at without the kernel, and the next wait.
-            this.screenTypes.push({ activeList: EntityClass._activeList, entityType, countsVisits: !hasTickAll, scanSkip: 0, scanWait: 1 });
+            this.screenTypes.push({ activeList: listed(), entityType, countsVisits: !hasTickAll, scanSkip: 0, scanWait: 1 });
           }
           if (hasTickAll && !needsTick) {
             const rawInterval = EntityClass.tickInterval;
             const tickInterval = rawInterval == null ? 1 : (rawInterval | 0);
             if (tickInterval > 1 && GameObject.nextTick) {
               // E-527: tickAll every N frames, through the buckets tick() ticks from (_freshTickBucket): each frame,
-              // the entities tick() would tick on it. The bucket fields are declared here (E-349); per phase, a view
-              // of the bucket from this worker's first row, and that row, as E-218 keeps one of the list.
+              // the entities tick() would tick on it. The bucket fields are declared here (E-349).
               this.tickAllBucketTypes.push({
                 EntityClass,
                 ticker,
-                activeList: EntityClass._activeList,
+                activeList: listed(),
                 tickInterval,
                 startIndex,
                 entityType,
@@ -1037,20 +1050,17 @@ class LogicWorker extends AbstractWorker {
                 _bucketStampCount: -1,
                 _bucketStampVer: -1,
                 _bucketStale: new Uint8Array(0),
-                _bucketViews: [],
-                _bucketViewFrom: new Int32Array(0),
               });
             } else {
               this.tickAllTypes.push({
                 EntityClass,
                 ticker,
-                activeList: EntityClass._activeList,
+                activeList: listed(),
                 startIndex,
                 entityType,
                 hasRigidBody,
-                // E-218: a view of the active list from this worker's first row, and that row.
-                view: EntityClass._activeList.subarray(1),
-                viewFrom: 0,
+                // E-218: the list from its first id.
+                view: listed().subarray(1),
               });
             }
           } else if (!needsTick) {
@@ -1065,7 +1075,7 @@ class LogicWorker extends AbstractWorker {
               // twice. A stamp count of -1 makes the first frame rebuild; an interval of 0 makes it allocate.
               const decimated = {
                 EntityClass,
-                activeList: EntityClass._activeList,
+                activeList: listed(),
                 tickInterval,
                 startIndex,
                 entityType,
@@ -1089,7 +1099,7 @@ class LogicWorker extends AbstractWorker {
             } else {
               this.nonDecimatedTypes.push({
                 EntityClass,
-                activeList: EntityClass._activeList,
+                activeList: listed(),
                 startIndex,
                 entityType,
                 needsScreenCallbacks,
@@ -1107,6 +1117,13 @@ class LogicWorker extends AbstractWorker {
     this.anyTypeNeedsCollisions = this.collisionListenerByType.some((flags) => (flags & COLLISION_LISTENS) !== 0);
     this.anyTypeNeedsJointBreaks = this.jointBreakListenerByType.includes(1);
     this._tickAllScratch = new (EntityIdArray())(this.globalEntityCount || 1);
+  }
+
+  /** E-726: this worker's list of a type's entities, empty until the next frame lists them (_listOwnEntities). */
+  _ownListOf(entityType, startIndex, poolSize) {
+    const ids = new (EntityIdArray())(1 + poolSize);
+    this._ownLists.push({ ids, entityType, from: startIndex, to: startIndex + poolSize });
+    return ids;
   }
 
   // ========================================
@@ -1616,6 +1633,7 @@ class LogicWorker extends AbstractWorker {
       this._drainListUpdateRings();
       this.processListUpdates();
     }
+    this._listOwnEntities();
 
     // Snapshot mouse edge flags BEFORE entity ticks so isButton0Pressed etc. are
     // stable for the entire frame. Every worker does this independently.
@@ -1647,10 +1665,10 @@ class LogicWorker extends AbstractWorker {
     // Count active entities while processing
     let activeCount = 0;
 
-    // Each logic worker ticks its own block of each type's active list (logicBlockRange: contiguous, disjoint, the
-    // whole list between them), type by type so the load splits evenly.
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
+    // E-726: this worker ticks the entities it owns, from its own list of each type (_listOwnEntities). `alive` and `mine`
+    // say whether one is still its own: it may have died this frame, and with several workers its slot may be another's.
+    const alive = this._alive;
+    const mine = this._mine;
 
     // Cache hot references outside all loops
     const gameObjects = this.gameObjects;
@@ -1664,7 +1682,6 @@ class LogicWorker extends AbstractWorker {
     const tickDeltaTime = TICK_ARGS[1];
     const accTime = TICK_ARGS[2];
     const frameNum = this.frameNumber;
-    const transformActive = Transform.active; // Cache for active check
 
     const collectDetailed = this.collectDetailedStats;
     const tEntity0 = collectDetailed ? performance.now() : 0;
@@ -1683,24 +1700,18 @@ class LogicWorker extends AbstractWorker {
     // This is the common case for most entity types
     const nonDecimatedTypes = this.nonDecimatedTypes;
     const nonDecimatedCount = nonDecimatedTypes.length;
-    const forceProcessOnLogicWorker = GameObject.forceProcessOnLogicWorker;
-    const entityTypeHasForcedLogicWorker = GameObject.entityTypeHasForcedLogicWorker;
 
     for (let t = 0; t < nonDecimatedCount; t++) {
       const typeInfo = nonDecimatedTypes[t];
       const activeList = typeInfo.activeList;
-      const count = Math.min(activeList[0], activeList.length - 1);
+      const count = activeList[0];
       const needsScreenCallbacks = typeInfo.needsScreenCallbacks;
-      const typeForced = !!(
-        entityTypeHasForcedLogicWorker && entityTypeHasForcedLogicWorker[typeInfo.entityType]
-      );
 
-      // E-140: a type without a RigidBody has no accelerations to reset; its own copy of these loops skips them.
+      // E-140: a type without a RigidBody has no accelerations to reset; its own copy of this loop skips them.
       if (!typeInfo.hasRigidBody) {
         activeCount += this._tickNonDecimatedTypeNoBody(
-          activeList, count, needsScreenCallbacks, typeForced,
-          tickDtRatio, tickDeltaTime, accTime, frameNum, transformActive, gameObjects,
-          totalWorkers, myIndex, forceProcessOnLogicWorker, collectDetailed
+          activeList, count, needsScreenCallbacks,
+          tickDtRatio, tickDeltaTime, accTime, frameNum, alive, mine, gameObjects, collectDetailed
         );
         if (collectDetailed) tickMs += this._lastTickMs;
         continue;
@@ -1708,64 +1719,23 @@ class LogicWorker extends AbstractWorker {
 
       // A throw from game code reports that entity and resumes after it. The
       // try sits outside the inner loop so the loop body compiles as before.
-      if (typeForced && forceProcessOnLogicWorker && totalWorkers > 1) {
-        let idx = 0;
-        for (;;) {
-          try {
-            for (; idx < count; idx++) {
-              const entityIndex = activeList[1 + idx];
-              if (
-                logicWorkerThatShouldTick(
-                  idx,
-                  entityIndex,
-                  totalWorkers,
-                  forceProcessOnLogicWorker,
-                ) !== myIndex
-              ) {
-                continue;
-              }
-              const n = this._tickNonDecimatedOne(
-                entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
-                needsScreenCallbacks, transformActive, gameObjects,
-                rbAx, rbAy, rbAa, collectDetailed
-              );
-              activeCount += n;
-              if (collectDetailed) tickMs += this._lastTickMs;
-            }
-            break;
-          } catch (error) {
-            this._entityThrew(error, activeList[1 + idx], 'tick');
-            idx++;
+      let idx = 0;
+      for (;;) {
+        try {
+          for (; idx < count; idx++) {
+            const entityIndex = activeList[1 + idx];
+            const n = this._tickNonDecimatedOne(
+              entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
+              needsScreenCallbacks, alive, mine, gameObjects,
+              rbAx, rbAy, rbAa, collectDetailed
+            );
+            activeCount += n;
+            if (collectDetailed) tickMs += this._lastTickMs;
           }
-        }
-      } else {
-        let from = myIndex;
-        let to = count;
-        let step = totalWorkers;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(count, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-          step = 1;
-        }
-        let idx = from;
-        for (;;) {
-          try {
-            for (; idx < to; idx += step) {
-              const entityIndex = activeList[1 + idx];
-              const n = this._tickNonDecimatedOne(
-                entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
-                needsScreenCallbacks, transformActive, gameObjects,
-                rbAx, rbAy, rbAa, collectDetailed
-              );
-              activeCount += n;
-              if (collectDetailed) tickMs += this._lastTickMs;
-            }
-            break;
-          } catch (error) {
-            this._entityThrew(error, activeList[1 + idx], 'tick');
-            idx += step;
-          }
+          break;
+        } catch (error) {
+          this._entityThrew(error, activeList[1 + idx], 'tick');
+          idx++;
         }
       }
     }
@@ -1778,12 +1748,13 @@ class LogicWorker extends AbstractWorker {
     const decimatedTypes = this.decimatedTypes;
     const decimatedCount = decimatedTypes.length;
     const nextTick = GameObject.nextTick; // Cache the typed array reference
+    const entityTypeHasForcedLogicWorker = GameObject.entityTypeHasForcedLogicWorker;
 
     if (decimatedCount > 0 && nextTick) {
       for (let t = 0; t < decimatedCount; t++) {
         const typeInfo = decimatedTypes[t];
         const activeList = typeInfo.activeList;
-        const count = Math.min(activeList[0], activeList.length - 1);
+        const count = activeList[0];
         const tickInterval = typeInfo.tickInterval; // Pre-cached, no prototype lookup
         const needsScreenCallbacks = typeInfo.needsScreenCallbacks;
         const typeForced = !!(
@@ -1797,86 +1768,42 @@ class LogicWorker extends AbstractWorker {
         ) {
           activeCount += this._tickIntervalBucket(
             typeInfo, activeList, count, tickInterval, frameNum,
-            tickDtRatio, tickDeltaTime, accTime, transformActive, gameObjects,
-            rbAx, rbAy, rbAa, totalWorkers, myIndex
+            tickDtRatio, tickDeltaTime, accTime, alive, mine, gameObjects,
+            rbAx, rbAy, rbAa
           );
           continue;
         }
 
-        if (typeForced && forceProcessOnLogicWorker && totalWorkers > 1) {
-          let idx = 0;
-          for (;;) {
-            try {
-              for (; idx < count; idx++) {
-                const entityIndex = activeList[1 + idx];
-                if (
-                  logicWorkerThatShouldTick(
-                    idx,
-                    entityIndex,
-                    totalWorkers,
-                    forceProcessOnLogicWorker,
-                  ) !== myIndex
-                ) {
-                  continue;
-                }
-                const n = this._tickDecimatedOne(
-                  entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
-                  tickInterval, needsScreenCallbacks, transformActive, gameObjects,
-                  rbAx, rbAy, rbAa, nextTick, collectDetailed
-                );
-                activeCount += n;
-                if (collectDetailed) {
-                  decimateMs += this._lastDecimateMs;
-                  tickMs += this._lastTickMs;
-                }
+        let idx = 0;
+        for (;;) {
+          try {
+            for (; idx < count; idx++) {
+              const entityIndex = activeList[1 + idx];
+              const n = this._tickDecimatedOne(
+                entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
+                tickInterval, needsScreenCallbacks, alive, mine, gameObjects,
+                rbAx, rbAy, rbAa, nextTick, collectDetailed
+              );
+              activeCount += n;
+              if (collectDetailed) {
+                decimateMs += this._lastDecimateMs;
+                tickMs += this._lastTickMs;
               }
-              break;
-            } catch (error) {
-              this._entityThrew(error, activeList[1 + idx], 'tick');
-              idx++;
             }
-          }
-        } else {
-          let from = myIndex;
-          let to = count;
-          let step = totalWorkers;
-          if (totalWorkers > 1) {
-            const range = logicBlockRange(count, myIndex, totalWorkers);
-            from = range.start;
-            to = range.end;
-            step = 1;
-          }
-          let idx = from;
-          for (;;) {
-            try {
-              for (; idx < to; idx += step) {
-                const entityIndex = activeList[1 + idx];
-                const n = this._tickDecimatedOne(
-                  entityIndex, tickDtRatio, tickDeltaTime, accTime, frameNum,
-                  tickInterval, needsScreenCallbacks, transformActive, gameObjects,
-                  rbAx, rbAy, rbAa, nextTick, collectDetailed
-                );
-                activeCount += n;
-                if (collectDetailed) {
-                  decimateMs += this._lastDecimateMs;
-                  tickMs += this._lastTickMs;
-                }
-              }
-              break;
-            } catch (error) {
-              this._entityThrew(error, activeList[1 + idx], 'tick');
-              idx += step;
-            }
+            break;
+          } catch (error) {
+            this._entityThrew(error, activeList[1 + idx], 'tick');
+            idx++;
           }
         }
       }
     }
 
-    activeCount += this._runTickAllTypes(dtRatio, transformActive, rbAx, rbAy, rbAa);
+    activeCount += this._runTickAllTypes(dtRatio, alive, mine, rbAx, rbAy, rbAa);
     if (this.tickAllBucketTypes.length > 0) {
-      activeCount += this._runTickAllBucketTypes(frameNum, tickDtRatio, transformActive, rbAx, rbAy, rbAa);
+      activeCount += this._runTickAllBucketTypes(frameNum, tickDtRatio, alive, mine, rbAx, rbAy, rbAa);
     }
-    if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(transformActive);
+    if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(Transform.active);
     if (this.directionalTypes.length > 0) this._resolveDirections(frameNum);
     if (this.animEndTypes.length > 0) this._scanAnimationEnds(frameNum);
     // E-140: the entities the paths above processed, counted once rather than written on `this` per entity.
@@ -1916,88 +1843,80 @@ class LogicWorker extends AbstractWorker {
     Mouse.snapshotPreviousFrame();
   }
 
-  _runTickAllTypes(dtRatio, transformActive, rbAx, rbAy, rbAa) {
+  /**
+   * E-726: this worker's lists for the frame that begins, one a type its loops walk: the type's entities that are alive
+   * and its own, going up. A type's is made again when one of its entities was born or died, on any thread, since it was
+   * made (GameObject.typeListVersions, read first: what changes meanwhile moves it again, for the next frame). It is no
+   * other thread's to write, and no loop of the frame sees it change: who is born from here on ticks from the next one.
+   */
+  _listOwnEntities() {
+    const liveOwner = GameObject._liveOwner;
+    const alive = liveOwner !== null ? liveOwner : Transform.active;
+    if (alive !== this._alive) {
+      this._alive = alive;
+      this._aliveWords = wordsOf(alive);
+    }
+    const mine = this._mine = liveOwner !== null ? this.workerIndex + 1 : 1;
+    const versions = GameObject.typeListVersions;
+    const listed = this._listVersions;
+    const lists = this._ownLists;
+    for (let t = 0; t < lists.length; t++) {
+      const { ids, entityType, from, to } = lists[t];
+      const version = versions !== null ? Atomics.load(versions, entityType) : listed[entityType] + 1;
+      if (version === listed[entityType]) continue;
+      listed[entityType] = version;
+      listLive(alive, this._aliveWords, mine, from, to, ids);
+    }
+  }
+
+  /**
+   * E-726: with several logic workers, entity e of this one's lists is another's by now: it died this frame, and its slot
+   * went to a spawn pinned to that one. The tick loops ask of every entity (`alive`, `mine`); the passes after them ask
+   * when there is something to tell.
+   */
+  _elsewhere(e) {
+    const liveOwner = GameObject._liveOwner;
+    return liveOwner !== null && liveOwner[e] !== this.workerIndex + 1;
+  }
+
+  _runTickAllTypes(dtRatio, alive, mine, rbAx, rbAy, rbAa) {
     const types = this.tickAllTypes;
     const typeCount = types.length;
     if (typeCount === 0) return 0;
     let packed = 0;
 
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
     const scratch = this._tickAllScratch;
-    const forceProcessOnLogicWorker = GameObject.forceProcessOnLogicWorker;
-    const entityTypeHasForcedLogicWorker = GameObject.entityTypeHasForcedLogicWorker;
 
     for (let t = 0; t < typeCount; t++) {
       const typeInfo = types[t];
       const activeList = typeInfo.activeList;
-      const count = Math.min(activeList[0], activeList.length - 1);
+      const count = activeList[0];
       const hasRigidBody = typeInfo.hasRigidBody;
-      const typeForced = !!(
-        entityTypeHasForcedLogicWorker && entityTypeHasForcedLogicWorker[typeInfo.entityType]
-      );
       let n = 0;
-      let viewed = false;
-      if (typeForced && forceProcessOnLogicWorker && totalWorkers > 1) {
+      // E-218: without a body to reset, a run of listed entities that are all active goes to tickAll as a view of the
+      // list, not copied into the scratch (a read of each entity's flag instead of a copy: BunnyMark's 200 000). One
+      // that is not (despawned this frame) and the copy filters as before.
+      let viewed = !hasRigidBody;
+      if (viewed) {
+        for (let idx = 0; idx < count; idx++) {
+          if (alive[activeList[1 + idx]] !== mine) {
+            viewed = false;
+            break;
+          }
+        }
+      }
+      if (viewed) {
+        n = count;
+      } else {
         for (let idx = 0; idx < count; idx++) {
           const entityIndex = activeList[1 + idx];
-          if (
-            logicWorkerThatShouldTick(
-              idx,
-              entityIndex,
-              totalWorkers,
-              forceProcessOnLogicWorker,
-            ) !== myIndex
-          ) {
-            continue;
-          }
-          if (transformActive[entityIndex] === 0) continue;
+          if (alive[entityIndex] !== mine) continue;
           if (hasRigidBody) {
             rbAx[entityIndex] = 0;
             rbAy[entityIndex] = 0;
             rbAa[entityIndex] = 0;
           }
           scratch[n++] = entityIndex;
-        }
-      } else {
-        let from = myIndex;
-        let to = count;
-        let step = totalWorkers;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(count, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-          step = 1;
-        }
-        // E-218: without a body to reset, a run of listed entities that are all active goes to tickAll as a view of the
-        // list, not copied into the scratch (a read of each entity's flag instead of a copy: BunnyMark's 200 000). One
-        // that is not (despawned this frame) and the copy filters as before.
-        if (!hasRigidBody && step === 1) {
-          viewed = true;
-          for (let idx = from; idx < to; idx++) {
-            if (transformActive[activeList[1 + idx]] === 0) {
-              viewed = false;
-              break;
-            }
-          }
-        }
-        if (viewed) {
-          n = to - from;
-          if (typeInfo.viewFrom !== from) {
-            typeInfo.view = activeList.subarray(1 + from);
-            typeInfo.viewFrom = from;
-          }
-        } else {
-          for (let idx = from; idx < to; idx += step) {
-            const entityIndex = activeList[1 + idx];
-            if (transformActive[entityIndex] === 0) continue;
-            if (hasRigidBody) {
-              rbAx[entityIndex] = 0;
-              rbAy[entityIndex] = 0;
-              rbAa[entityIndex] = 0;
-            }
-            scratch[n++] = entityIndex;
-          }
         }
       }
       if (n > 0) {
@@ -2014,106 +1933,54 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * E-527: the tickAll types with tickInterval > 1. Each frame a type's tickAll gets the entities tick() would tick on
-   * it: the frame's bucket (_freshTickBucket), split among the workers as _tickIntervalBucket splits it; for a type
-   * with entities pinned to a worker, the list's own split (the forced loop) and each entity's phase. It gets the frame's
-   * dtRatio, as tick() does. Accelerations are reset only for the entities ticked this frame: the others keep their last
-   * steering, as off-tick tick() entities do. A copy of _runTickAllTypes' loops, so that one stays as it was (E-218); its
-   * views are of the bucket, one per phase.
+   * it: the frame's bucket of this worker's list (_freshTickBucket). It gets the frame's dtRatio, as tick() does.
+   * Accelerations are reset only for the entities ticked this frame: the others keep their last steering, as off-tick
+   * tick() entities do. A copy of _runTickAllTypes' loops, so that one stays as it was (E-218); its views are the buckets.
    */
-  _runTickAllBucketTypes(frameNum, dtRatio, transformActive, rbAx, rbAy, rbAa) {
+  _runTickAllBucketTypes(frameNum, dtRatio, alive, mine, rbAx, rbAy, rbAa) {
     const types = this.tickAllBucketTypes;
     const typeCount = types.length;
     let packed = 0;
 
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
     const scratch = this._tickAllScratch;
-    const forceProcessOnLogicWorker = GameObject.forceProcessOnLogicWorker;
-    const entityTypeHasForcedLogicWorker = GameObject.entityTypeHasForcedLogicWorker;
 
     for (let t = 0; t < typeCount; t++) {
       const typeInfo = types[t];
       const activeList = typeInfo.activeList;
-      const count = Math.min(activeList[0], activeList.length - 1);
       const interval = typeInfo.tickInterval;
       const phase = frameNum % interval;
       const hasRigidBody = typeInfo.hasRigidBody;
-      const typeForced = !!(
-        entityTypeHasForcedLogicWorker && entityTypeHasForcedLogicWorker[typeInfo.entityType]
-      );
+      this._freshTickBucket(typeInfo, activeList, activeList[0], interval, phase);
+      const bucket = typeInfo._buckets[phase];
+      const count = typeInfo._bucketCounts[phase];
       let list = scratch;
       let n = 0;
-      if (typeForced && forceProcessOnLogicWorker && totalWorkers > 1) {
-        for (let idx = 0; idx < count; idx++) {
-          const entityIndex = activeList[1 + idx];
-          if (tickBucketPhase(entityIndex, interval) !== phase) continue;
-          if (
-            logicWorkerThatShouldTick(
-              idx,
-              entityIndex,
-              totalWorkers,
-              forceProcessOnLogicWorker,
-            ) !== myIndex
-          ) {
-            continue;
-          }
-          if (transformActive[entityIndex] === 0) continue;
-          if (hasRigidBody) {
-            rbAx[entityIndex] = 0;
-            rbAy[entityIndex] = 0;
-            rbAa[entityIndex] = 0;
-          }
+      if (hasRigidBody) {
+        for (let k = 0; k < count; k++) {
+          const entityIndex = bucket[k];
+          if (alive[entityIndex] !== mine) continue;
+          rbAx[entityIndex] = 0;
+          rbAy[entityIndex] = 0;
+          rbAa[entityIndex] = 0;
           scratch[n++] = entityIndex;
         }
       } else {
-        const previous = typeInfo._buckets;
-        this._freshTickBucket(typeInfo, activeList, count, interval, phase);
-        if (typeInfo._buckets !== previous) {
-          // New buckets: each phase's view is its bucket, from row 0.
-          typeInfo._bucketViews = typeInfo._buckets.slice();
-          typeInfo._bucketViewFrom = new Int32Array(interval);
-        }
-        const bucket = typeInfo._buckets[phase];
-        const nAll = typeInfo._bucketCounts[phase];
-        let from = 0;
-        let to = nAll;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(nAll, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-        }
-        if (hasRigidBody) {
-          for (let k = from; k < to; k++) {
-            const entityIndex = bucket[k];
-            if (transformActive[entityIndex] === 0) continue;
-            rbAx[entityIndex] = 0;
-            rbAy[entityIndex] = 0;
-            rbAa[entityIndex] = 0;
-            scratch[n++] = entityIndex;
+        // E-218's view: the bucket itself, when every entity of it is active.
+        let viewed = true;
+        for (let k = 0; k < count; k++) {
+          if (alive[bucket[k]] !== mine) {
+            viewed = false;
+            break;
           }
+        }
+        if (viewed) {
+          n = count;
+          list = bucket;
         } else {
-          // E-218's view, of the bucket: when every entity of this worker's share is active, no copy.
-          let viewed = true;
-          for (let k = from; k < to; k++) {
-            if (transformActive[bucket[k]] === 0) {
-              viewed = false;
-              break;
-            }
-          }
-          if (viewed) {
-            n = to - from;
-            const viewFrom = typeInfo._bucketViewFrom;
-            if (viewFrom[phase] !== from) {
-              typeInfo._bucketViews[phase] = bucket.subarray(from);
-              viewFrom[phase] = from;
-            }
-            list = typeInfo._bucketViews[phase];
-          } else {
-            for (let k = from; k < to; k++) {
-              const entityIndex = bucket[k];
-              if (transformActive[entityIndex] === 0) continue;
-              scratch[n++] = entityIndex;
-            }
+          for (let k = 0; k < count; k++) {
+            const entityIndex = bucket[k];
+            if (alive[entityIndex] !== mine) continue;
+            scratch[n++] = entityIndex;
           }
         }
       }
@@ -2131,18 +1998,13 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * E-528: onScreenEnter / onScreenExit for the types without tick() that list CameraInOutListener, a tickAll type
-   * among them, after the ticks: this worker's share of each one's active list, split as the tick loops split it (a
-   * pinned entity on its worker, the rest by block). A static form runs with no instance; a method makes the instance
-   * at the entity's first change. A throw is reported and the pass goes on at the next entity.
+   * among them, after the ticks: this worker's list of each one. A static form runs with no instance; a method makes the
+   * instance at the entity's first change. A throw is reported and the pass goes on at the next entity.
    * @param {Uint8Array} transformActive
    * @returns {number} the entities visited of the types without tickAll (tickAll's are counted where it ran)
    */
   _runScreenTypes(transformActive) {
     const types = this.screenTypes;
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const forced = GameObject.forceProcessOnLogicWorker;
-    const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
     // WS-5: the scan kernel's table (-1: the JavaScript loop), written again when a column it names moved. Without the
     // camera's words every entity is on screen (Camera.isOnScreen): the loop.
     if (this._screenScan !== null) this._bindScreenScan();
@@ -2151,36 +2013,9 @@ class LogicWorker extends AbstractWorker {
     for (let t = 0; t < types.length; t++) {
       const info = types[t];
       const list = info.activeList;
-      const count = Math.min(list[0], list.length - 1);
-      let visited = 0;
-      if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
-        let idx = 0;
-        for (;;) {
-          try {
-            for (; idx < count; idx++) {
-              const e = list[1 + idx];
-              if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex || transformActive[e] === 0) continue;
-              this.checkScreenVisibility(e, null);
-              visited++;
-            }
-            break;
-          } catch (error) {
-            this._entityThrew(error, list[1 + idx], 'onScreenEnter / onScreenExit');
-            idx++;
-          }
-        }
-      } else {
-        let from = 0;
-        let to = count;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(count, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-        }
-        visited = table >= 0
-          ? this._scanScreenList(list, from, to, table, info, transformActive)
-          : this._screenListLoop(list, from, to, transformActive);
-      }
+      const visited = table >= 0
+        ? this._scanScreenList(list, list[0], table, info, transformActive)
+        : this._screenListLoop(list, 0, list[0], transformActive);
       if (info.countsVisits) counted += visited;
     }
     return counted;
@@ -2223,28 +2058,25 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * WS-5: a listener type's ids from..to of its active list through the scan kernel, a chunk at a time. The kernel finds
+   * WS-5: a listener type's first `count` ids of its list through the scan kernel, a chunk at a time. The kernel finds
    * the next entity that crossed the view's edge (what checkScreenVisibility would tell), whether it is on screen, and
    * counts the active ones before it; _tellScreenChange tells it, in the loop's try; the kernel goes on from the next id
-   * with what the hook
-   * left: the view read again before every call (a hook may move the camera; one that turns it sends the rest to the
-   * loop), and the rest of the chunk copied again when the hook changed the type's list (its version moved). So the
-   * same entities are told in the same order as _screenListLoop tells them. Where a chunk tells more than half its ids
-   * (the camera leapt), the type's next chunks go through the loop, 1, 2, 4 ... 32 of them, before it tries again
-   * (`type`'s scanSkip and scanWait, kept between frames). The entities visited, as the loop counts them.
+   * with what the hook left: the view read again before every call (a hook may move the camera; one that turns it sends
+   * the rest to the loop). So the same entities are told in the same order as _screenListLoop tells them. Where a chunk
+   * tells more than half its ids (the camera leapt), the type's next chunks go through the loop, 1, 2, 4 ... 32 of them,
+   * before it tries again (`type`'s scanSkip and scanWait, kept between frames). The entities visited, as the loop counts
+   * them.
    */
-  _scanScreenList(list, from, to, table, type, transformActive) {
+  _scanScreenList(list, count, table, type, transformActive) {
     const k = this._screenScan;
     const chunk = k.ids;
     const words = k.table;
     const visitedWord = k.visited;
     const onWord = k.on;
-    const versions = GameObject.typeListVersions;
-    const entityType = type.entityType;
     let visited = 0;
-    let pos = from;
-    while (pos < to) {
-      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+    let pos = 0;
+    while (pos < count) {
+      const end = pos + SCAN_CHUNK < count ? pos + SCAN_CHUNK : count;
       if (type.scanSkip > 0) {
         type.scanSkip--;
         visited += this._screenListLoop(list, pos, end, transformActive);
@@ -2253,12 +2085,11 @@ class LogicWorker extends AbstractWorker {
       }
       const n = end - pos;
       chunk.set(list.subarray(1 + pos, 1 + end));
-      let version = versions !== null ? versions[entityType] : 0;
       let at = 0;
       let told = 0;
       for (;;) {
         const view = Camera._drawnView();
-        if (view.rotation) return visited + this._screenListLoop(list, pos + at, to, transformActive);
+        if (view.rotation) return visited + this._screenListLoop(list, pos + at, count, transformActive);
         const hit = k.scan(table, at, n, view.zoom, view.x, view.y, Camera._canvasWidth, Camera._canvasHeight);
         visited += words[visitedWord];
         if (hit >= n) break;
@@ -2270,11 +2101,6 @@ class LogicWorker extends AbstractWorker {
           this._entityThrew(error, list[1 + pos + hit], 'onScreenEnter / onScreenExit');
         }
         at = hit + 1;
-        if (versions === null || versions[entityType] !== version) {
-          // The hook changed the type's list: the rest of the chunk copied again from it.
-          chunk.set(list.subarray(1 + pos + at, 1 + end), at);
-          version = versions !== null ? versions[entityType] : 0;
-        }
       }
       if (told * 2 > n) {
         type.scanSkip = type.scanWait;
@@ -2288,15 +2114,14 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * tickInterval > 1 without per-frame screen callbacks: one id list per phase (_freshTickBucket keeps the frame's).
-   * Phase matches the old countdown: first frame is frameNumber 1, entity i starts at (i % interval) + 1.
-   * No alloc on the steady frame.
+   * tickInterval > 1 without per-frame screen callbacks: one id list per phase of this worker's list (_freshTickBucket
+   * keeps the frame's). Phase matches the old countdown: first frame is frameNumber 1, entity i starts at
+   * (i % interval) + 1. No alloc on the steady frame.
    */
-  /** The tickInterval buckets of a type no entity of which is forced onto a worker (update() sends forced ones elsewhere). */
   _tickIntervalBucket(
     typeInfo, activeList, count, interval, frameNum,
-    dtRatio, deltaTime, accTime, transformActive, gameObjects,
-    rbAx, rbAy, rbAa, totalWorkers, myIndex
+    dtRatio, deltaTime, accTime, alive, mine, gameObjects,
+    rbAx, rbAy, rbAa
   ) {
     const phase = frameNum % interval;
     this._freshTickBucket(typeInfo, activeList, count, interval, phase);
@@ -2304,27 +2129,20 @@ class LogicWorker extends AbstractWorker {
     typeInfo._bucketFrame = frameNum;
 
     const list = typeInfo._buckets[phase];
-    const nAll = typeInfo._bucketCounts[phase];
-    let from = 0;
-    let to = nAll;
-    if (totalWorkers > 1) {
-      const range = logicBlockRange(nAll, myIndex, totalWorkers);
-      from = range.start;
-      to = range.end;
-    }
+    const to = typeInfo._bucketCounts[phase];
 
     if (!typeInfo.hasRigidBody) {
-      return this._tickBucketNoBody(list, from, to, dtRatio, deltaTime, accTime, frameNum, transformActive, gameObjects);
+      return this._tickBucketNoBody(list, to, dtRatio, deltaTime, accTime, frameNum, alive, mine, gameObjects);
     }
 
     let visited = 0;
     // Same resume-after-the-throw shape as update(): try outside the loop.
-    let i = from;
+    let i = 0;
     for (;;) {
       try {
         for (; i < to; i++) {
           const entityIndex = list[i];
-          if (transformActive[entityIndex] === 0) continue;
+          if (alive[entityIndex] !== mine) continue;
           const obj = gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
           if (!obj || typeof obj.tick !== 'function') continue;
           rbAx[entityIndex] = 0;
@@ -2343,20 +2161,13 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * The frame's bucket (`phase`) up to date with the type's active list. A change of the list (its count, or the
-   * type's list version, E-180) leaves every bucket stale, and a stale one is built on the frame that ticks it: a type
-   * born and dying all the time built its `interval` buckets on every frame to read one. That one alone is searched
-   * for in the sorted list where that reads less than the walk that builds them all (TICK_BUCKET_SEARCH): on a long
-   * interval in a pool that is not nearly empty.
+   * The frame's bucket (`phase`) up to date with this worker's list of the type. A list made again leaves every bucket
+   * stale, and a stale one is built on the frame that ticks it: a type born and dying all the time built its `interval`
+   * buckets on every frame to read one. That one alone is searched for in the sorted list where that reads less than the
+   * walk that builds them all (TICK_BUCKET_SEARCH): on a long interval in a pool that is not nearly empty.
    */
   _freshTickBucket(typeInfo, activeList, count, interval, phase) {
-    const versions = GameObject.typeListVersions;
-    const ver =
-      versions !== null
-        ? Atomics.load(versions, typeInfo.entityType)
-        : this.queryVersionData
-          ? Atomics.load(this.queryVersionData, 0)
-          : 0;
+    const ver = this._listVersions[typeInfo.entityType];
     if (typeInfo._bucketStampCount !== count || typeInfo._bucketStampVer !== ver) {
       typeInfo._bucketStampCount = count;
       typeInfo._bucketStampVer = ver;
@@ -2392,7 +2203,7 @@ class LogicWorker extends AbstractWorker {
     typeInfo._bucketStale.fill(1);
   }
 
-  /** Every bucket of the type from one walk of its active list. */
+  /** Every bucket of the type from one walk of this worker's list. */
   _rebuildTickBuckets(typeInfo, activeList, count, interval) {
     const buckets = typeInfo._buckets;
     const counts = typeInfo._bucketCounts;
@@ -2404,10 +2215,6 @@ class LogicWorker extends AbstractWorker {
       buckets[phase][n] = id;
       counts[phase] = n + 1;
     }
-    // A worker other than logic0 may walk the list while logic0 moves its rows, and meet an id twice: no count past a
-    // bucket's end (the list's version moves after the edit, and the buckets are built again).
-    const room = buckets[0].length;
-    for (let b = 0; b < interval; b++) counts[b] = Math.min(counts[b], room);
     typeInfo._bucketStale.fill(0);
   }
 
@@ -2415,14 +2222,14 @@ class LogicWorker extends AbstractWorker {
    * The bucket's loop for a type without a RigidBody (E-140): _tickIntervalBucket's, without the acceleration
    * resets.
    */
-  _tickBucketNoBody(list, from, to, dtRatio, deltaTime, accTime, frameNum, transformActive, gameObjects) {
+  _tickBucketNoBody(list, count, dtRatio, deltaTime, accTime, frameNum, alive, mine, gameObjects) {
     let visited = 0;
-    let i = from;
+    let i = 0;
     for (;;) {
       try {
-        for (; i < to; i++) {
+        for (; i < count; i++) {
           const entityIndex = list[i];
-          if (transformActive[entityIndex] === 0) continue;
+          if (alive[entityIndex] !== mine) continue;
           const obj = gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
           if (!obj || typeof obj.tick !== 'function') continue;
           obj.tick(dtRatio, deltaTime, accTime, frameNum);
@@ -2438,66 +2245,30 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * update()'s loops over a non-decimated type without a RigidBody (E-140): the same two (forced, block range),
-   * calling _tickNonDecimatedOneNoBody. Returns the entities ticked; with detailed stats, leaves their tick time in
-   * _lastTickMs.
+   * update()'s loop over a non-decimated type without a RigidBody (E-140), calling _tickNonDecimatedOneNoBody. Returns
+   * the entities ticked; with detailed stats, leaves their tick time in _lastTickMs.
    */
   _tickNonDecimatedTypeNoBody(
-    activeList, count, needsScreenCallbacks, typeForced,
-    dtRatio, deltaTime, accTime, frameNum, transformActive, gameObjects,
-    totalWorkers, myIndex, forceProcessOnLogicWorker, collectDetailed
+    activeList, count, needsScreenCallbacks,
+    dtRatio, deltaTime, accTime, frameNum, alive, mine, gameObjects, collectDetailed
   ) {
     let ticked = 0;
     let tickMs = 0;
-    if (typeForced && forceProcessOnLogicWorker && totalWorkers > 1) {
-      let idx = 0;
-      for (;;) {
-        try {
-          for (; idx < count; idx++) {
-            const entityIndex = activeList[1 + idx];
-            if (
-              logicWorkerThatShouldTick(idx, entityIndex, totalWorkers, forceProcessOnLogicWorker) !== myIndex
-            ) {
-              continue;
-            }
-            ticked += this._tickNonDecimatedOneNoBody(
-              entityIndex, dtRatio, deltaTime, accTime, frameNum,
-              needsScreenCallbacks, transformActive, gameObjects, collectDetailed
-            );
-            if (collectDetailed) tickMs += this._lastTickMs;
-          }
-          break;
-        } catch (error) {
-          this._entityThrew(error, activeList[1 + idx], 'tick');
-          idx++;
+    let idx = 0;
+    for (;;) {
+      try {
+        for (; idx < count; idx++) {
+          const entityIndex = activeList[1 + idx];
+          ticked += this._tickNonDecimatedOneNoBody(
+            entityIndex, dtRatio, deltaTime, accTime, frameNum,
+            needsScreenCallbacks, alive, mine, gameObjects, collectDetailed
+          );
+          if (collectDetailed) tickMs += this._lastTickMs;
         }
-      }
-    } else {
-      let from = myIndex;
-      let to = count;
-      let step = totalWorkers;
-      if (totalWorkers > 1) {
-        const range = logicBlockRange(count, myIndex, totalWorkers);
-        from = range.start;
-        to = range.end;
-        step = 1;
-      }
-      let idx = from;
-      for (;;) {
-        try {
-          for (; idx < to; idx += step) {
-            const entityIndex = activeList[1 + idx];
-            ticked += this._tickNonDecimatedOneNoBody(
-              entityIndex, dtRatio, deltaTime, accTime, frameNum,
-              needsScreenCallbacks, transformActive, gameObjects, collectDetailed
-            );
-            if (collectDetailed) tickMs += this._lastTickMs;
-          }
-          break;
-        } catch (error) {
-          this._entityThrew(error, activeList[1 + idx], 'tick');
-          idx += step;
-        }
+        break;
+      } catch (error) {
+        this._entityThrew(error, activeList[1 + idx], 'tick');
+        idx++;
       }
     }
     if (collectDetailed) this._lastTickMs = tickMs;
@@ -2512,12 +2283,13 @@ class LogicWorker extends AbstractWorker {
     accTime,
     frameNum,
     needsScreenCallbacks,
-    transformActive,
+    alive,
+    mine,
     gameObjects,
     collectDetailed
   ) {
     if (collectDetailed) this._lastTickMs = 0;
-    if (transformActive[entityIndex] === 0) return 0;
+    if (alive[entityIndex] !== mine) return 0;
     const obj = gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
     if (!obj || typeof obj.tick !== 'function') return 0;
     if (collectDetailed) {
@@ -2538,7 +2310,8 @@ class LogicWorker extends AbstractWorker {
     accTime,
     frameNum,
     needsScreenCallbacks,
-    transformActive,
+    alive,
+    mine,
     gameObjects,
     rbAx,
     rbAy,
@@ -2546,7 +2319,7 @@ class LogicWorker extends AbstractWorker {
     collectDetailed
   ) {
     if (collectDetailed) this._lastTickMs = 0;
-    if (transformActive[entityIndex] === 0) return 0;
+    if (alive[entityIndex] !== mine) return 0;
     const obj = gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
     if (!obj || typeof obj.tick !== 'function') return 0;
     rbAx[entityIndex] = 0;
@@ -2571,7 +2344,8 @@ class LogicWorker extends AbstractWorker {
     frameNum,
     tickInterval,
     needsScreenCallbacks,
-    transformActive,
+    alive,
+    mine,
     gameObjects,
     rbAx,
     rbAy,
@@ -2583,7 +2357,7 @@ class LogicWorker extends AbstractWorker {
       this._lastTickMs = 0;
       this._lastDecimateMs = 0;
     }
-    if (transformActive[entityIndex] === 0) return 0;
+    if (alive[entityIndex] !== mine) return 0;
     const obj = gameObjects[entityIndex] ?? this._makeInstance(entityIndex);
     if (!obj || typeof obj.tick !== 'function') return 0;
     const tVisit0 = collectDetailed ? performance.now() : 0;
@@ -3034,10 +2808,6 @@ class LogicWorker extends AbstractWorker {
    */
   _resolveDirections(frameNum) {
     const types = this.directionalTypes;
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const forced = GameObject.forceProcessOnLogicWorker;
-    const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
     // WS-1: each facing component's scan table (-1: its JavaScript loops), written again when a column it names moved.
     if (this._facingScan !== null) this._bindFacingScan();
     const tables = this._facingScanTables;
@@ -3053,33 +2823,14 @@ class LogicWorker extends AbstractWorker {
       const table = hook ? -1 : tables[C === DirectionalSprite ? 0 : 1];
       if (decimated !== null && decimated._bucketFrame === frameNum) {
         const phase = frameNum % decimated.tickInterval;
-        const nAll = decimated._bucketCounts[phase];
-        let from = 0;
-        let to = nAll;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(nAll, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-        }
-        if (table >= 0) this._scanDirections(decimated._buckets[phase], 0, from, to, C, table, info);
-        else this._resolveBucketDirections(decimated._buckets[phase], from, to, hook, C);
+        const count = decimated._bucketCounts[phase];
+        if (table >= 0) this._scanDirections(decimated._buckets[phase], 0, count, C, table, info);
+        else this._resolveFacings(decimated._buckets[phase], 0, count, hook, C);
         continue;
       }
       const list = info.activeList;
-      const count = Math.min(list[0], list.length - 1);
-      if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
-        this._resolveForcedDirections(list, count, hook, forced, C);
-        continue;
-      }
-      let from = 0;
-      let to = count;
-      if (totalWorkers > 1) {
-        const range = logicBlockRange(count, myIndex, totalWorkers);
-        from = range.start;
-        to = range.end;
-      }
-      if (table >= 0) this._scanDirections(list, 1, from, to, C, table, info);
-      else this._resolveListDirections(list, from, to, hook, C);
+      if (table >= 0) this._scanDirections(list, 1, list[0], C, table, info);
+      else this._resolveFacings(list, 1, 1 + list[0], hook, C);
     }
   }
 
@@ -3107,20 +2858,20 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * WS-1: a hook-less type's ids from..to of `ids` (its active list from entry `skip`, or a bucket from 0) through the
+   * WS-1: a hook-less type's `count` ids of `ids` (its list, from entry `skip` = 1, or a bucket, from 0) through the
    * scan kernel, a chunk at a time: the kernel leaves out the inactive entities and those that stand in the direction
-   * already heard of (for which _resolveListDirections does nothing), _resolveKeptDirections the rest. Where the kernel
-   * keeps more than half a chunk (a crowd that walks), the type's next chunks go without it (_resolveBucketDirections on
-   * the same ids), 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and scanWait, kept between frames).
+   * already heard of (for which _resolveFacings does nothing), _resolveKeptDirections the rest. Where the kernel keeps
+   * more than half a chunk (a crowd that walks), the type's next chunks go without it (_resolveFacings on the same ids),
+   * 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and scanWait, kept between frames).
    */
-  _scanDirections(ids, skip, from, to, C, table, type) {
+  _scanDirections(ids, skip, count, C, table, type) {
     const k = this._facingScan;
     const chunk = k.ids;
-    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
-      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+    for (let pos = 0; pos < count; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < count ? pos + SCAN_CHUNK : count;
       if (type.scanSkip > 0) {
         type.scanSkip--;
-        this._resolveBucketDirections(ids, skip + pos, skip + end, false, C);
+        this._resolveFacings(ids, skip + pos, skip + end, false, C);
         continue;
       }
       chunk.set(ids.subarray(skip + pos, skip + end));
@@ -3135,7 +2886,7 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** WS-1: the ids the scan kept, out[0..kept), as _resolveListDirections resolves them (its type has no hook). */
+  /** WS-1: the ids the scan kept, out[0..kept), as _resolveFacings resolves them (its type has no hook). */
   _resolveKeptDirections(out, kept, C) {
     const active = Transform.active;
     const directionIndex = C.directionIndex;
@@ -3158,8 +2909,8 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** A decimated type's bucket this frame, entities from..to (_resolveDirections); C its facing component. */
-  _resolveBucketDirections(bucket, from, to, hook, C) {
+  /** Entries from..to of `ids`, a type's list or its bucket this frame (_resolveDirections); C its facing component. */
+  _resolveFacings(ids, from, to, hook, C) {
     const active = Transform.active;
     const directionIndex = C.directionIndex;
     const notified = C.notified;
@@ -3168,55 +2919,7 @@ class LogicWorker extends AbstractWorker {
     const vx = RigidBody.vx;
     const vy = RigidBody.vy;
     for (let k = from; k < to; k++) {
-      const e = bucket[k];
-      if (active[e] === 0) continue;
-      // E-597: one that stands keeps its direction (STAND_VELOCITY).
-      if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
-        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
-        if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
-        continue;
-      }
-      C.resolve(e);
-      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
-    }
-  }
-
-  /** A type with entities forced onto workers: this worker's share of its active list (_resolveDirections). */
-  _resolveForcedDirections(list, count, hook, forced, C) {
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const active = Transform.active;
-    const directionIndex = C.directionIndex;
-    const notified = C.notified;
-    const facingFrom = C.facingFrom;
-    const body = RigidBody.active ?? null;
-    const vx = RigidBody.vx;
-    const vy = RigidBody.vy;
-    for (let idx = 0; idx < count; idx++) {
-      const e = list[1 + idx];
-      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex || active[e] === 0) continue;
-      // E-597: one that stands keeps its direction (STAND_VELOCITY).
-      if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
-        && !(vx[e] * vx[e] + vy[e] * vy[e] > STAND_SPEED2)) {
-        if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
-        continue;
-      }
-      C.resolve(e);
-      if (directionIndex[e] !== notified[e]) this._directionChanged(e, hook, C);
-    }
-  }
-
-  /** A type's active list, entries from..to (_resolveDirections). */
-  _resolveListDirections(list, from, to, hook, C) {
-    const active = Transform.active;
-    const directionIndex = C.directionIndex;
-    const notified = C.notified;
-    const facingFrom = C.facingFrom;
-    const body = RigidBody.active ?? null;
-    const vx = RigidBody.vx;
-    const vy = RigidBody.vy;
-    for (let idx = from; idx < to; idx++) {
-      const e = list[1 + idx];
+      const e = ids[k];
       if (active[e] === 0) continue;
       // E-597: one that stands keeps its direction (STAND_VELOCITY).
       if (facingFrom[e] === STAND_VELOCITY && body !== null && body[e] !== 0 && directionIndex[e] !== STAND_NONE
@@ -3233,7 +2936,7 @@ class LogicWorker extends AbstractWorker {
   _directionChanged(e, hook, C) {
     const k = C.directionIndex[e];
     C.notified[e] = k;
-    if (!hook || k === NO_DIRECTION) return;
+    if (!hook || k === NO_DIRECTION || this._elsewhere(e)) return;
     // E-528: the type's static form, with no instance, else the instance's method.
     const type = Transform.entityType[e];
     const onDirectionChanged = this.staticHooks.onDirectionChanged[type];
@@ -3251,20 +2954,14 @@ class LogicWorker extends AbstractWorker {
 
   /**
    * DX-GPUANIM: a sprite animation or an Adobe clip played once ends when its clock passes its last frame
-   * (src/util/animationClock.js), drawn or not: onAnimationEnd once a play. After the ticks and the directions, split among the workers as the ticks
-   * are (an entity forced onto a worker is that worker's; a type that ticks every N frames, the entities it ticked this
-   * frame), so the worker that ticked an entity tells it. Its animationEndSeen takes the play's start + 1 through a
-   * compare-exchange, so one worker tells a play once even if the lists moved it; another play (setAnimation, a sheet,
-   * a spawn) has another start. Not through the message inboxes: the active lists split the work, where the inboxes'
-   * rule (entity % workers) would have every worker walk every list.
+   * (src/util/animationClock.js), drawn or not: onAnimationEnd once a play. After the ticks and the directions, each
+   * worker its own entities (of a type that ticks every N frames, those it ticked this frame). Its animationEndSeen takes
+   * the play's start + 1 through a compare-exchange, so a play is told once; another play (setAnimation, a sheet, a spawn)
+   * has another start.
    * @param {number} frameNum the frame update() ticked
    */
   _scanAnimationEnds(frameNum) {
     const types = this.animEndTypes;
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const forced = GameObject.forceProcessOnLogicWorker;
-    const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
     const now = clockNow();
     // WS-4: each kind's end scan table (-1: its JavaScript loops), written again when a column it names moved.
     if (this._animScan !== null) this._bindAnimScan();
@@ -3275,58 +2972,25 @@ class LogicWorker extends AbstractWorker {
       // The kind's scan table: 0 sprites, 1 Adobe clips, 2 .lpc actions.
       const kind = info.lpc ? 2 : info.adobe ? 1 : 0;
       const table = tables[kind];
+      // The entities it ticked this frame: its bucket of them, or its whole list, whose ids start at entry 1.
+      let ids = info.activeList;
+      let skip = 1;
+      let count = ids[0];
       if (decimated !== null && decimated._bucketFrame === frameNum) {
         const phase = frameNum % decimated.tickInterval;
-        const nAll = decimated._bucketCounts[phase];
-        let from = 0;
-        let to = nAll;
-        if (totalWorkers > 1) {
-          const range = logicBlockRange(nAll, myIndex, totalWorkers);
-          from = range.start;
-          to = range.end;
-        }
-        const bucket = decimated._buckets[phase];
-        if (info.lpc) {
-          if (info.events) {
-            if (tables[3] >= 0) this._scanEvents(bucket, 0, from, to, now, tables[3]);
-            else this._scanBucketLpcEvents(bucket, from, to, now);
-          }
-          if (!info.end) continue;
-          if (table >= 0) this._scanEnds(bucket, 0, from, to, now, kind, table, info);
-          else this._scanBucketLpcEnds(bucket, from, to, now);
-        } else if (table >= 0) this._scanEnds(bucket, 0, from, to, now, kind, table, info);
-        else if (info.adobe) this._scanBucketAdobeEnds(bucket, from, to, now);
-        else this._scanBucketAnimationEnds(bucket, from, to, now);
-        continue;
+        ids = decimated._buckets[phase];
+        skip = 0;
+        count = decimated._bucketCounts[phase];
       }
-      const list = info.activeList;
-      const count = Math.min(list[0], list.length - 1);
-      if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
-        if (info.lpc) {
-          if (info.events) this._scanForcedLpcEvents(list, count, forced, now);
-          if (info.end) this._scanForcedLpcEnds(list, count, forced, now);
-        } else if (info.adobe) this._scanForcedAdobeEnds(list, count, forced, now);
-        else this._scanForcedAnimationEnds(list, count, forced, now);
-        continue;
+      if (info.lpc && info.events) {
+        if (tables[3] >= 0) this._scanEvents(ids, skip, count, now, tables[3]);
+        else this._scanLpcEvents(ids, skip, skip + count, now);
       }
-      let from = 0;
-      let to = count;
-      if (totalWorkers > 1) {
-        const range = logicBlockRange(count, myIndex, totalWorkers);
-        from = range.start;
-        to = range.end;
-      }
-      if (info.lpc) {
-        if (info.events) {
-          if (tables[3] >= 0) this._scanEvents(list, 1, from, to, now, tables[3]);
-          else this._scanListLpcEvents(list, from, to, now);
-        }
-        if (!info.end) continue;
-        if (table >= 0) this._scanEnds(list, 1, from, to, now, kind, table, info);
-        else this._scanListLpcEnds(list, from, to, now);
-      } else if (table >= 0) this._scanEnds(list, 1, from, to, now, kind, table, info);
-      else if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
-      else this._scanListAnimationEnds(list, from, to, now);
+      if (info.lpc && !info.end) continue;
+      if (table >= 0) this._scanEnds(ids, skip, count, now, kind, table, info);
+      else if (kind === 0) this._scanSpriteEnds(ids, skip, skip + count, now);
+      else if (kind === 1) this._scanAdobeEnds(ids, skip, skip + count, now);
+      else this._scanLpcEnds(ids, skip, skip + count, now);
     }
   }
 
@@ -3358,28 +3022,28 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * WS-4: a type's ids from..to of `ids` (its active list from entry `skip`, or a bucket from 0) through the end scan
+   * WS-4: a type's `count` ids of `ids` (its list, from entry `skip` = 1, or a bucket, from 0) through the end scan
    * kernel (`kind` 0 sprites, 1 Adobe clips, 2 .lpc actions; `table` its table), a chunk at a time: the kernel leaves
    * out what cannot end this frame (looping, a frozen clock, its end told), _endKept… tests the rest, in list order. An
    * end told runs the game's onAnimationEnd, which may change any entity: the chunk's ids past that one are scanned again
    * (END_WINDOW of them, then twice as many each time none ends), so each id is tested after every hook before it, as
    * the JavaScript loop tests it. Where the kernel keeps more than half a chunk (a crowd playing once), or ends are told
    * so thick in it (END_TELLS_MAX) that the scans again cost more than they save, the type's next chunks go without it
-   * (_scanBucket…Ends on the same ids), 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and
+   * (_scanSpriteEnds and its copies on the same ids), 1, 2, 4 ... up to 32 of them before it tries again (`type`'s scanSkip and
    * scanWait, kept between frames).
    */
-  _scanEnds(ids, skip, from, to, now, kind, table, type) {
+  _scanEnds(ids, skip, count, now, kind, table, type) {
     const k = this._animScan;
     const chunk = k.ids;
     const out = k.out;
     const scan = kind === 0 ? k.spriteScan : k.clipScan;
-    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
-      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+    for (let pos = 0; pos < count; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < count ? pos + SCAN_CHUNK : count;
       if (type.scanSkip > 0) {
         type.scanSkip--;
-        if (kind === 0) this._scanBucketAnimationEnds(ids, skip + pos, skip + end, now);
-        else if (kind === 1) this._scanBucketAdobeEnds(ids, skip + pos, skip + end, now);
-        else this._scanBucketLpcEnds(ids, skip + pos, skip + end, now);
+        if (kind === 0) this._scanSpriteEnds(ids, skip + pos, skip + end, now);
+        else if (kind === 1) this._scanAdobeEnds(ids, skip + pos, skip + end, now);
+        else this._scanLpcEnds(ids, skip + pos, skip + end, now);
         continue;
       }
       const n = end - pos;
@@ -3412,9 +3076,9 @@ class LogicWorker extends AbstractWorker {
             type.scanSkip = type.scanWait;
             type.scanWait = type.scanWait < SCAN_WAIT_MAX ? type.scanWait * 2 : SCAN_WAIT_MAX;
           }
-          if (kind === 0) this._scanBucketAnimationEnds(chunk, told + 1, n, now);
-          else if (kind === 1) this._scanBucketAdobeEnds(chunk, told + 1, n, now);
-          else this._scanBucketLpcEnds(chunk, told + 1, n, now);
+          if (kind === 0) this._scanSpriteEnds(chunk, told + 1, n, now);
+          else if (kind === 1) this._scanAdobeEnds(chunk, told + 1, n, now);
+          else this._scanLpcEnds(chunk, told + 1, n, now);
           break;
         }
       }
@@ -3423,7 +3087,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * WS-4: the places the end scan kept, out[0..kept) of `chunk`, tested and ended as _scanListAnimationEnds does; the
+   * WS-4: the places the end scan kept, out[0..kept) of `chunk`, tested and ended as _scanSpriteEnds does; the
    * place of the first end told (its hook ran: the scan's later verdicts may be stale), or -1.
    */
   _endKeptSprites(chunk, out, kept, now) {
@@ -3439,7 +3103,7 @@ class LogicWorker extends AbstractWorker {
     return -1;
   }
 
-  /** WS-4: _endKeptSprites' copy for Adobe clips (_scanListAdobeEnds' test, _adobeEndAt). */
+  /** WS-4: _endKeptSprites' copy for Adobe clips (_scanAdobeEnds' test, _adobeEndAt). */
   _endKeptAdobe(chunk, out, kept, now) {
     const active = Transform.active;
     const adobe = AdobeAnimComponent.active;
@@ -3453,7 +3117,7 @@ class LogicWorker extends AbstractWorker {
     return -1;
   }
 
-  /** WS-4: _endKeptSprites' copy for .lpc actions (_scanListLpcEnds' test, _lpcEndAt). */
+  /** WS-4: _endKeptSprites' copy for .lpc actions (_scanLpcEnds' test, _lpcEndAt). */
   _endKeptLpc(chunk, out, kept, now) {
     const active = Transform.active;
     const lpc = LpcAnimComponent.active;
@@ -3467,41 +3131,14 @@ class LogicWorker extends AbstractWorker {
     return -1;
   }
 
-  /** A decimated type's bucket this frame, entities from..to (_scanAnimationEnds). */
-  _scanBucketAnimationEnds(bucket, from, to, now) {
+  /** Entries from..to of `ids`, a type's list or its bucket this frame (_scanAnimationEnds): looping sprites leave at once. */
+  _scanSpriteEnds(ids, from, to, now) {
     const active = Transform.active;
     const loop = SpriteRenderer.loop;
     const animated = SpriteRenderer.isAnimated;
     for (let k = from; k < to; k++) {
-      const e = bucket[k];
+      const e = ids[k];
       if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
-      this._animationEndAt(e, now);
-    }
-  }
-
-  /** A type's active list, entries from..to (_scanAnimationEnds): looping and static sprites leave at once. */
-  _scanListAnimationEnds(list, from, to, now) {
-    const active = Transform.active;
-    const loop = SpriteRenderer.loop;
-    const animated = SpriteRenderer.isAnimated;
-    for (let idx = from; idx < to; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
-      this._animationEndAt(e, now);
-    }
-  }
-
-  /** A type with entities forced onto workers: this worker's share of its active list (_scanAnimationEnds). */
-  _scanForcedAnimationEnds(list, count, forced, now) {
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const active = Transform.active;
-    const loop = SpriteRenderer.loop;
-    const animated = SpriteRenderer.isAnimated;
-    for (let idx = 0; idx < count; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
-      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
       this._animationEndAt(e, now);
     }
   }
@@ -3520,46 +3157,19 @@ class LogicWorker extends AbstractWorker {
     const state = SpriteRenderer.animationState[e];
     const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
     if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 0, state);
     return 1;
   }
 
-  /** An Adobe type's bucket this frame, entities from..to (_scanAnimationEnds; _scanBucketAnimationEnds' copy). */
-  _scanBucketAdobeEnds(bucket, from, to, now) {
+  /** _scanSpriteEnds' copy for an Adobe type. */
+  _scanAdobeEnds(ids, from, to, now) {
     const active = Transform.active;
     const adobe = AdobeAnimComponent.active;
     const loop = AdobeAnimComponent.loop;
     for (let k = from; k < to; k++) {
-      const e = bucket[k];
+      const e = ids[k];
       if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
-      this._adobeEndAt(e, now);
-    }
-  }
-
-  /** An Adobe type's active list, entries from..to (_scanAnimationEnds): looping clips leave at once. */
-  _scanListAdobeEnds(list, from, to, now) {
-    const active = Transform.active;
-    const adobe = AdobeAnimComponent.active;
-    const loop = AdobeAnimComponent.loop;
-    for (let idx = from; idx < to; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
-      this._adobeEndAt(e, now);
-    }
-  }
-
-  /** An Adobe type with entities forced onto workers: this worker's share of its active list (_scanAnimationEnds). */
-  _scanForcedAdobeEnds(list, count, forced, now) {
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const active = Transform.active;
-    const adobe = AdobeAnimComponent.active;
-    const loop = AdobeAnimComponent.loop;
-    for (let idx = 0; idx < count; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
-      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
       this._adobeEndAt(e, now);
     }
   }
@@ -3575,48 +3185,21 @@ class LogicWorker extends AbstractWorker {
     const clip = AdobeAnimComponent.clipId[e];
     const frames = AdobeAnimRegistry.getClipFrameCount(AdobeAnimComponent.assetId[e], clip);
     if (frames <= 0 || clockUnits(now, start, rate) < frames) return 0;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 1, clip);
     return 1;
   }
 
   // DX-GPUANIM phase 5: the .lpc characters' (LpcAnimComponent) ends and step events: the Adobe scans' copies.
 
-  /** A .lpc type's bucket this frame, entities from..to: its play-once actions' ends. */
-  _scanBucketLpcEnds(bucket, from, to, now) {
+  /** _scanSpriteEnds' copy for a .lpc type: its play-once actions' ends. */
+  _scanLpcEnds(ids, from, to, now) {
     const active = Transform.active;
     const lpc = LpcAnimComponent.active;
     const loop = LpcAnimComponent.loop;
     for (let k = from; k < to; k++) {
-      const e = bucket[k];
+      const e = ids[k];
       if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
-      this._lpcEndAt(e, now);
-    }
-  }
-
-  /** A .lpc type's active list, entries from..to: looping actions leave at once. */
-  _scanListLpcEnds(list, from, to, now) {
-    const active = Transform.active;
-    const lpc = LpcAnimComponent.active;
-    const loop = LpcAnimComponent.loop;
-    for (let idx = from; idx < to; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
-      this._lpcEndAt(e, now);
-    }
-  }
-
-  /** A .lpc type with entities forced onto workers: this worker's share of its active list. */
-  _scanForcedLpcEnds(list, count, forced, now) {
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const active = Transform.active;
-    const lpc = LpcAnimComponent.active;
-    const loop = LpcAnimComponent.loop;
-    for (let idx = 0; idx < count; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
-      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
       this._lpcEndAt(e, now);
     }
   }
@@ -3633,46 +3216,19 @@ class LogicWorker extends AbstractWorker {
     if (asset === null || !asset.clipTiming) return 0;
     const at = LpcAnimComponent.clipId[e] * CLIP_TIMING_WORDS + 2;
     if (at >= asset.clipTiming.length || clockUnits(now, start, rate) < asset.clipTiming[at]) return 0;
-    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
+    if (this._elsewhere(e) || Atomics.compareExchange(seen, e, told, start + 1) !== told) return 0;
     this._deliverAnimationEnd(e, 2, LpcAnimComponent.actionId[e]);
     return 1;
   }
 
-  /** A .lpc type's bucket this frame, entities from..to: its steps' events. */
-  _scanBucketLpcEvents(bucket, from, to, now) {
+  /** Entries from..to of `ids`, a .lpc type's list or its bucket this frame: its steps' events (a paused one tells none). */
+  _scanLpcEvents(ids, from, to, now) {
     const active = Transform.active;
     const lpc = LpcAnimComponent.active;
     const rate = LpcAnimComponent.animationRate;
     for (let k = from; k < to; k++) {
-      const e = bucket[k];
+      const e = ids[k];
       if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
-      this._lpcEventsAt(e, now);
-    }
-  }
-
-  /** A .lpc type's active list, entries from..to: paused actions tell nothing. */
-  _scanListLpcEvents(list, from, to, now) {
-    const active = Transform.active;
-    const lpc = LpcAnimComponent.active;
-    const rate = LpcAnimComponent.animationRate;
-    for (let idx = from; idx < to; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
-      this._lpcEventsAt(e, now);
-    }
-  }
-
-  /** A .lpc type with entities forced onto workers: this worker's share of its active list. */
-  _scanForcedLpcEvents(list, count, forced, now) {
-    const totalWorkers = this.totalLogicWorkers;
-    const myIndex = this.workerIndex;
-    const active = Transform.active;
-    const lpc = LpcAnimComponent.active;
-    const rate = LpcAnimComponent.animationRate;
-    for (let idx = 0; idx < count; idx++) {
-      const e = list[1 + idx];
-      if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
-      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
       this._lpcEventsAt(e, now);
     }
   }
@@ -3685,6 +3241,7 @@ class LogicWorker extends AbstractWorker {
    * (more than a pass), the last two passes' events alone.
    */
   _lpcEventsAt(e, now) {
+    if (this._elsewhere(e)) return;
     const L = LpcAnimComponent;
     const asset = AdobeAnimRegistry.getAsset(L.assetId[e]);
     if (asset === null || !asset.stepTime || !asset.clipTiming) return;
@@ -3737,12 +3294,12 @@ class LogicWorker extends AbstractWorker {
    * after it), and the kernel goes on from the place after. One logic worker's form, or several workers' (a
    * compare-exchange where it moves a told range on, as _lpcEventsAt's).
    */
-  _scanEvents(ids, skip, from, to, now, table) {
+  _scanEvents(ids, skip, count, now, table) {
     const k = this._animScan;
     const chunk = k.ids;
     const scan = this.totalLogicWorkers > 1 ? k.eventScanShared : k.eventScan;
-    for (let pos = from; pos < to; pos += SCAN_CHUNK) {
-      const end = pos + SCAN_CHUNK < to ? pos + SCAN_CHUNK : to;
+    for (let pos = 0; pos < count; pos += SCAN_CHUNK) {
+      const end = pos + SCAN_CHUNK < count ? pos + SCAN_CHUNK : count;
       const n = end - pos;
       chunk.set(ids.subarray(skip + pos, skip + end));
       let at = scan(table, 0, n, now);
@@ -3760,6 +3317,7 @@ class LogicWorker extends AbstractWorker {
    * worker's) stays.
    */
   _lpcEventsNext(e, now) {
+    if (this._elsewhere(e)) return;
     const L = LpcAnimComponent;
     const seen = L.eventNext[e];
     const asset = AdobeAnimRegistry.getAsset(L.assetId[e]);
@@ -4400,6 +3958,7 @@ class LogicWorker extends AbstractWorker {
    * @param {number} currentlyVisible 1 on screen, 0 off
    */
   _tellScreenChange(entityIndex, currentlyVisible) {
+    if (this._elsewhere(entityIndex)) return;
     const seen = this.previousScreenVisibility;
     const wasVisible = seen[entityIndex];
     if (currentlyVisible !== wasVisible && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
@@ -4428,8 +3987,8 @@ class LogicWorker extends AbstractWorker {
     ) ? 1 : 0;
     const seen = this.previousScreenVisibility;
     const wasVisible = seen[entityIndex];
-    // One worker tells each change: as the active list changes, two may visit the entity in one frame.
-    if (currentlyVisible !== wasVisible && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
+    if (currentlyVisible !== wasVisible && !this._elsewhere(entityIndex)
+      && Atomics.compareExchange(seen, entityIndex, wasVisible, currentlyVisible) === wasVisible) {
       // E-528: the type's static form, with no instance, else the instance's method.
       const type = Transform.entityType[entityIndex];
       const onScreen = (currentlyVisible === 1 ? this.staticHooks.onScreenEnter : this.staticHooks.onScreenExit)[type];

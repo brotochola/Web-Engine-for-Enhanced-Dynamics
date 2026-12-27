@@ -3,8 +3,8 @@
  * in Chrome (chromeKernel.mjs). One crowd of N entities of one kind (sprites, Adobe clips or .lpc actions) in a shared
  * wasm memory, as the engine block holds them (Transform, the kind's component, the logicScan region); a frame's step
  * re-arms the ones that end (not timed), then the pass (timed):
- *   js      the logic worker's loop as it is without the kernel (logicWorker.js _scanListAnimationEnds,
- *           _scanListAdobeEnds, _scanListLpcEnds and their _…EndAt)
+ *   js      the logic worker's loop as it is without the kernel (logicWorker.js _scanSpriteEnds, _scanAdobeEnds,
+ *           _scanLpcEnds and their _…EndAt)
  *   simd    the scan kernel, then the kept places' loop (logicWorker.js _scanEnds, _endKept…)
  * mix (each entity's role):
  *   main   the premise's: 94 % looping, 5 % playing once with their end ahead, 1 % played once and told (held)
@@ -208,7 +208,7 @@ function lpcEndAt(e, now) {
   return 1;
 }
 
-// logicWorker.js _scanBucketAnimationEnds, _scanBucketAdobeEnds, _scanBucketLpcEnds (a list from entry 1 is ids from 1).
+// logicWorker.js _scanSpriteEnds, _scanAdobeEnds, _scanLpcEnds (a list from entry 1 is ids from 1).
 function jsSprites(ids, from, to, now) {
   const active = Transform.active;
   const loop = SpriteRenderer.loop;

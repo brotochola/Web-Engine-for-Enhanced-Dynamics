@@ -245,6 +245,7 @@ export const WRITERS = {
   'sab.bodyGenEpoch': { w: [c('logic', 'event', 'src/box2d/box2dBodySync.js:238', 'Atomics.add per respawn')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:633', 'two loads per publish (633, 665)')] },
   'sab.nextTickData': { w: [c('logic', 'rare', 'src/core/gameObject.js:3492', 'spawn; the countdown path runs only for screen-callback or forced types')], r: [] },
   'sab.logicOwnerData': { what: 'a byte per entity', w: [c('logic', 'rare', 'src/core/gameObject.js writeForceProcessOnLogicWorker', 'a pinned spawn and its despawn')], r: [c('logic', 'frame')] },
+  'sab.liveOwnerData': { what: 'a byte per entity, only with several logic workers', w: [c('logic', 'event', 'src/core/gameObject.js _entityBorn, _despawnAt', 'a birth, a death')], r: [c('logic', 'tick', 'src/workers/logicWorker.js', 'the tick loops, and the lists of a type when its version moved')] },
   'sab.forceProcessOnLogicWorkerData': { w: [c('logic', 'rare', 'src/core/gameObject.js:645')], r: [c('logic', 'frame')] },
   'sab.poolExhaustionData': { w: [c('logic', 'rare', 'src/util/poolExhaustion.js:39')], r: [] },
   'sab.tweenData': { w: [c('logic', 'tick', 'src/core/tween.js:464', 'slots split by logicBlockRange: one writer a slot')], r: [] },

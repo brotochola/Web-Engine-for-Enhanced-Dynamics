@@ -275,8 +275,8 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.nextTickData = new SharedArrayBuffer(totalEntityCount * 2);
   }
 
-  // onScreenEnter / onScreenExit: whether each entity was on screen when a logic worker last looked. Shared, because the
-  // worker that ticks an entity changes as the entities of its class come and go. WS-5: the engine block's screenSeen
+  // onScreenEnter / onScreenExit: whether each entity was on screen when its logic worker last looked. Shared, because a
+  // slot's next entity may be another worker's. WS-5: the engine block's screenSeen
   // region where it has one (screenScanClient.js screenSeenView), else a buffer of its own.
   buffers.screenVisibilityData = listensToScreen(scene) && !(scene.renderQueueMemory?.layout.collect?.screenSeenByte >= 0)
     ? new SharedArrayBuffer(totalEntityCount)
@@ -297,8 +297,12 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   const logicWorkers = config.logic.numberOfLogicWorkers;
   if (logicWorkers > 1) {
     const owners = new Uint8Array(buffers.logicOwnerData);
-    for (const { entityType, startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, entityType, startIndex, count, logicWorkers);
+    for (const { class: { tickInterval }, entityType, startIndex, count } of scene.registeredClasses) {
+      fillLogicOwners(owners, entityType, startIndex, count, logicWorkers, tickInterval);
+    }
   }
+  // Which of them runs each entity that lives (GameObject._liveOwner): one worker goes by Transform.active.
+  buffers.liveOwnerData = logicWorkers > 1 ? new SharedArrayBuffer(totalEntityCount) : null;
 
   GameObject.initializeArrays(
     totalEntityCount,
@@ -311,6 +315,7 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.typeListVersions,
     buffers.logicOwnerData,
     logicWorkers,
+    buffers.liveOwnerData,
   );
 
   for (const [componentName, pool] of Object.entries(componentPools)) {

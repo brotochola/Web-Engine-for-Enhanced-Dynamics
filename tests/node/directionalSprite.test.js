@@ -446,10 +446,9 @@ test('the logic worker resolves after the ticks and tells the entity once per ch
     workerIndex: 0,
     gameObjects: [0, 1, 2].map((i) => ({ directionalSprite: { get direction() { return ['right', 'down', 'left', 'up'][DirectionalSprite.directionIndex[i]]; } }, onDirectionChanged: (d) => heard.push([i, d]) })),
     _directionChanged: logic._directionChanged,
-    // N-214: the entity loops are methods of their own.
-    _resolveBucketDirections: logic._resolveBucketDirections,
-    _resolveForcedDirections: logic._resolveForcedDirections,
-    _resolveListDirections: logic._resolveListDirections,
+    // N-214: the entity loop is a method of its own.
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
     // WS-1: no scan kernel (the JavaScript loops).
     _facingScan: null,
     _facingScanTables: new Int32Array([-1, -1]),
@@ -496,10 +495,9 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
     workerIndex: 0,
     gameObjects: [],
     _directionChanged: logic._directionChanged,
-    // N-214: the entity loops are methods of their own.
-    _resolveBucketDirections: logic._resolveBucketDirections,
-    _resolveForcedDirections: logic._resolveForcedDirections,
-    _resolveListDirections: logic._resolveListDirections,
+    // N-214: the entity loop is a method of its own.
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
     // WS-1: no scan kernel (the JavaScript loops).
     _facingScan: null,
     _facingScanTables: new Int32Array([-1, -1]),

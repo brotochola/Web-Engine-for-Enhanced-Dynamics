@@ -1,7 +1,8 @@
 // N-471: the page of the onSpawned-fields tests (tests/node/onSpawnedFields*.test.js): a scene of the classes a test
 // names and its real logic workers, each in its own thread (logicThreads.mjs); frames logic0 first. What every onSpawned
 // and tick did and read comes back in shared rows, and what the workers warn in `warnings`.
-import { logicBlockRange } from '../../src/util/logicOwner.js';
+import { Transform } from '../../src/components/transform.js';
+import { GameObject } from '../../src/core/gameObject.js';
 import { startLogicThreads } from './logicThreads.mjs';
 import { ROW, SEEN } from './onSpawnedFieldsWorld.mjs';
 
@@ -40,16 +41,13 @@ export async function startWorld({ classes, logicWorkers = 2, debug = {} }) {
       life: rows[r + SEEN.LIFE],
     };
   };
-  /** Class C's live entities in its list's order, each with the worker whose block holds it. */
-  const blocks = (C) => {
-    const list = C._activeList;
-    const count = list[0];
+  /** Class C's live entities, each with the worker that owns it. */
+  const owners = (C) => {
     const owner = new Map();
-    for (let w = 0; w < logicWorkers; w++) {
-      const { start, end } = logicBlockRange(count, w, logicWorkers);
-      for (let k = start; k < end; k++) owner.set(list[1 + k], w);
+    for (let i = C.startIndex; i < C.startIndex + C.poolSize; i++) {
+      if (Transform.active[i] === 1) owner.set(i, GameObject._logicOwner[i]);
     }
     return owner;
   };
-  return { scene, frame, read, blocks, cmd, warnings, stop };
+  return { scene, frame, read, owners, cmd, warnings, stop };
 }

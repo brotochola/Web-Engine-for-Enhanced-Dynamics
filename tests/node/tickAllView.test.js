@@ -21,8 +21,8 @@ async function setup() {
       calls.push({ list, ids: Array.from(list.subarray(0, count)) });
     }
   }
-  // Every logic worker's list of the type: [count, ids...] over shared memory.
-  const activeList = new Uint16Array(new SharedArrayBuffer(2 * (N + 1)));
+  // The worker's list of the type: [count, ids...].
+  const activeList = new Uint16Array(N + 1);
   activeList.set([5, 1, 2, 3, 5, 6]);
   for (const i of [1, 2, 3, 5, 6]) Transform.active[i] = 1;
   w.tickAllTypes = [{
@@ -33,17 +33,14 @@ async function setup() {
     entityType: 0,
     hasRigidBody: false,
     view: activeList.subarray(1),
-    viewFrom: 0,
   }];
-  w.totalLogicWorkers = 1;
-  w.workerIndex = 0;
   w._tickAllScratch = new Uint16Array(N);
   return { w, calls, activeList };
 }
 
 test('all listed entities active: tickAll reads a view of the active list, no copy', async () => {
   const { w, calls, activeList } = await setup();
-  const packed = w._runTickAllTypes(1, Transform.active, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
+  const packed = w._runTickAllTypes(1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
   assert.equal(packed, 5);
   assert.deepEqual(calls[0].ids, [1, 2, 3, 5, 6]);
   assert.equal(calls[0].list.buffer, activeList.buffer, 'the list itself');
@@ -53,7 +50,7 @@ test('all listed entities active: tickAll reads a view of the active list, no co
 test('an entity despawned this frame: filtered into the scratch as before', async () => {
   const { w, calls } = await setup();
   Transform.active[3] = 0;
-  const packed = w._runTickAllTypes(1, Transform.active, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
+  const packed = w._runTickAllTypes(1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
   assert.equal(packed, 4);
   assert.deepEqual(calls[0].ids, [1, 2, 5, 6]);
   assert.equal(calls[0].list, w._tickAllScratch, 'the scratch');
@@ -65,7 +62,7 @@ test('a type with a body still resets each accelerations and goes through the sc
   const ax = new Float32Array(N).fill(7);
   const ay = new Float32Array(N).fill(7);
   const aa = new Float32Array(N).fill(7);
-  w._runTickAllTypes(1, Transform.active, ax, ay, aa);
+  w._runTickAllTypes(1, Transform.active, 1, ax, ay, aa);
   assert.deepEqual(calls[0].ids, [1, 2, 3, 5, 6]);
   assert.equal(calls[0].list, w._tickAllScratch);
   for (const i of [1, 2, 3, 5, 6]) assert.equal(ax[i] + ay[i] + aa[i], 0, `entity ${i} reset`);

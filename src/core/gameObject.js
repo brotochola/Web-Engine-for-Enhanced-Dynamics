@@ -914,6 +914,14 @@ export class GameObject {
    */
   static _logicOwner = null;
 
+  /**
+   * With several logic workers: the worker that runs the code of each entity that lives, plus one, and 0 where none does
+   * (a slot that is free, its spawn not over, its despawn begun). What that worker's loops go by (LogicWorker._alive):
+   * unlike Transform.active, it tells an entity from the next one in its slot, pinned to another worker. Null with one.
+   * @type {Uint8Array|null}
+   */
+  static _liveOwner = null;
+
   /** The scene's logic workers (config.logic.numberOfLogicWorkers), on every thread. */
   static _logicWorkerCount = 1;
 
@@ -950,8 +958,9 @@ export class GameObject {
   // Decremented each frame; entity ticks when it reaches 0, then resets to tickInterval
   static nextTick = null;
 
-  // E-180: per entity type, a version its active list's edits bump (Int32Array, shared): the tickInterval buckets
-  // are rebuilt when their own type's list changed, not on every query version.
+  // E-180: per entity type, a version (Int32Array, shared) that each birth and death of one of its entities moves, on
+  // the thread where it happens, once the entity's flags say so (E-726), and each edit of its active list: who keeps a
+  // list of the type's entities makes it again when it moved.
   static typeListVersions = null;
 
   // Camera data (shared with main thread)
@@ -1116,6 +1125,7 @@ export class GameObject {
    * @param {SharedArrayBuffer} [typeListVersionsBuffer] - Int32 per entityType: its active list's version (E-180)
    * @param {SharedArrayBuffer} [logicOwnerBuffer] - Uint8 per entity: the logic worker that owns it
    * @param {number} [logicWorkerCount] - the scene's logic workers
+   * @param {SharedArrayBuffer} [liveOwnerBuffer] - Uint8 per entity, with several logic workers (_liveOwner)
    */
   static initializeArrays(
     count,
@@ -1127,7 +1137,8 @@ export class GameObject {
     neighborByte = 0,
     typeListVersionsBuffer = null,
     logicOwnerBuffer = null,
-    logicWorkerCount = 1
+    logicWorkerCount = 1,
+    liveOwnerBuffer = null
   ) {
     this.globalEntityCount = count;
 
@@ -1156,12 +1167,20 @@ export class GameObject {
     this._logicOwner = logicOwnerBuffer ? new Uint8Array(logicOwnerBuffer) : null;
     Messages.owners = this._logicOwner;
     this._logicWorkerCount = logicWorkerCount;
+    this._liveOwner = liveOwnerBuffer ? new Uint8Array(liveOwnerBuffer) : null;
+  }
+
+  /** Entity i, active and with all its spawn done, is its worker's to run from that one's next frame. */
+  static _entityBorn(EntityClass, i) {
+    const liveOwner = GameObject._liveOwner;
+    if (liveOwner !== null) liveOwner[i] = GameObject._logicOwner[i] + 1;
+    GameObject._typeListChanged(EntityClass);
   }
 
   /** The logic worker of entity `entityIndex` while nobody pins it. */
   static _unpinnedLogicWorker(entityIndex, entityType) {
-    const { startIndex, poolSize } = GameObject.classByType[entityType];
-    return unpinnedLogicWorker(entityIndex, entityType, startIndex + poolSize - 1, GameObject._logicWorkerCount);
+    const { startIndex, poolSize, tickInterval } = GameObject.classByType[entityType];
+    return unpinnedLogicWorker(entityIndex, entityType, startIndex + poolSize - 1, GameObject._logicWorkerCount, tickInterval);
   }
 
   /**
@@ -1704,6 +1723,8 @@ export class GameObject {
     Transform._poseMoved[this.index] = 1;
     Transform._poseTurned[this.index] = 1;
     Transform.active[this.index] = value;
+    if (Transform.active[this.index] === 1) GameObject._entityBorn(this.constructor, this.index);
+    else if (GameObject._liveOwner !== null) GameObject._liveOwner[this.index] = 0;
     staticSceneryChangedAt(this.index);
   }
 
@@ -2993,6 +3014,7 @@ export class GameObject {
       if (instance !== null) instance._spawnAborted = true;
       return false;
     }
+    if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
 
     const entityType = EntityClass.entityType;
     const hadPhysicsBody =
@@ -3010,6 +3032,7 @@ export class GameObject {
     // Active flags are already 0. The generation bump force-publishes lifecycle
     // even inside another spawn window, and the physics step destroys this body.
     if (hadPhysicsBody) bumpBodyGeneration(i);
+    GameObject._typeListChanged(EntityClass);
 
     // ========================================
     // FREE LIST PUSH (ATOMIC - any thread)
@@ -3830,6 +3853,7 @@ export class GameObject {
     if (logicWorker) {
       logicWorker.queueSpawnListUpdate(i, EntityClass.entityType, EntityClass);
     }
+    GameObject._entityBorn(EntityClass, i);
 
     return stillWanted;
   }
@@ -3976,6 +4000,7 @@ export class GameObject {
       // onDespawned, or another worker's despawn) is that despawn's, and one taken from the pool whose spawn is not set
       // up yet (the page's, another worker's) is the next entity's.
       if (transformActive[i] === 1 && Atomics.compareExchange(transformActive, i, 1, ACTIVE_DESPAWNING) === 1) {
+        if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
         const hadPhysicsBody =
           !!(RigidBody.active?.[i] || Collider.active?.[i]);
 

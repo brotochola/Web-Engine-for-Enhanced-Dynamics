@@ -90,6 +90,7 @@ async function setup(classes) {
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
+  lw._ownLists = []; // every slot lives, and a test says which ones tick
   // box2dReady makes the instances when they were not made yet (pose in Box2D's memory): here they were.
   lw._gameObjectInstancesCreated = true;
   for (let i = 0; i < n; i++) {
@@ -120,7 +121,7 @@ test('a request is heard the frame physics answers it, before the ticks; method 
   try {
     assert.equal(lw.useQueryRing, true, 'box2dReady bound the ring');
     assert.deepEqual(Array.from(queryHookByType.subarray(0, 3)), [1, 1, 0]);
-    const list = Seeker._activeList;
+    const list = lw.nonDecimatedTypes[0].activeList;
     list[0] = 1;
     list[1] = 2;
 

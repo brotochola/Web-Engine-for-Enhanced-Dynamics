@@ -44,8 +44,11 @@ async function world(workers) {
   });
   logic.previousScreenVisibility = copies[0].previousScreenVisibility; // the worker the spawns run on
   const look = () => {
-    logic.processListUpdates();
-    for (const w of copies) w._runScreenTypes(Transform.active);
+    for (const w of copies) {
+      w._listVersions.fill(-1); // the copies share one set of lists: each makes them its own before its pass
+      w._listOwnEntities();
+      w._runScreenTypes(Transform.active);
+    }
   };
   return { look };
 }
@@ -65,21 +68,20 @@ test('an enemy spawned on screen in the slot of one that died on screen is told 
   assert.deepEqual(told, [`enter ${first}`, `enter ${first}`]);
 });
 
-test('an enemy whose ticks move to another logic worker is told each change once', async () => {
+test('with two logic workers each enemy is told each change once', async () => {
   const { look } = await world(2);
   const all = [spawnAt(ON), spawnAt(ON), spawnAt(ON), spawnAt(ON)].sort((a, b) => a - b);
-  const last = all[3]; // in logic1's half of the list
   look();
   assert.deepEqual(told.sort(), all.map((i) => `enter ${i}`));
   told = [];
   for (const i of all.slice(0, 3)) Enemy.despawn(i);
-  look(); // alone in the list: logic0's
-  look();
-  assert.deepEqual(told, [], 'it never left the screen');
-  Transform.x[last] = OFF;
   look();
   look();
-  assert.deepEqual(told, [`exit ${last}`]);
+  assert.deepEqual(told, [], 'the last one never left the screen');
+  Transform.x[all[3]] = OFF;
+  look();
+  look();
+  assert.deepEqual(told, [`exit ${all[3]}`]);
 });
 
 test('an enemy that despawned in its tick is told nothing', async () => {

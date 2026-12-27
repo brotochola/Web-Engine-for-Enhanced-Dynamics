@@ -22,9 +22,8 @@ export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE = -1;
  */
 const BY_16_FROM = 256;
 const BY_64_FROM = 4096;
-/** What a block's number (the ids before it over its size) lacks to be its turn: they go on where the smaller ones ended. */
-const TURNS_TO_16 = BY_16_FROM - (BY_16_FROM >> 4);
-const TURNS_TO_64 = TURNS_TO_16 + (BY_64_FROM >> 4) - (BY_64_FROM >> 6);
+/** The turn of the first block of 64: one an id, and then one a block of 16, came before it. */
+const TURNS_BEFORE_64 = BY_16_FROM + ((BY_64_FROM - BY_16_FROM) >> 4);
 
 /**
  * The logic worker of an entity that is not pinned. Its type's ids are dealt in the order the pool hands them out, from
@@ -34,15 +33,41 @@ const TURNS_TO_64 = TURNS_TO_16 + (BY_64_FROM >> 4) - (BY_64_FROM >> 6);
  * @param {number} entityType
  * @param {number} lastIndex its type's last id
  * @param {number} logicWorkerCount
+ * @param {number} [tickInterval] its class's: those that tick on the same frame are dealt evenly too (turnsForPhases)
  * @returns {number}
  */
-export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWorkerCount) {
+export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWorkerCount, tickInterval = 1) {
   const lineEnd = lastIndex | 63;
   const before = lineEnd - entityIndex;
+  let blockIds = 1;
+  let block = before;
   let turn = before;
-  if (before >= BY_64_FROM) turn = TURNS_TO_64 + (before >> 6);
-  else if (before >= BY_16_FROM) turn = TURNS_TO_16 + (before >> 4);
+  if (before >= BY_64_FROM) {
+    blockIds = 64;
+    block = (before - BY_64_FROM) >> 6;
+    turn = TURNS_BEFORE_64 + block;
+  } else if (before >= BY_16_FROM) {
+    blockIds = 16;
+    block = (before - BY_16_FROM) >> 4;
+    turn = BY_16_FROM + block;
+  }
+  if (tickInterval > 1) turn += turnsForPhases(block, blockIds, tickInterval | 0, logicWorkerCount);
   return (turn - (lineEnd - lastIndex) + entityType) % logicWorkerCount;
+}
+
+/**
+ * The turns to skip up to a block of a type that ticks every `interval` frames. Those that tick on the same frame are
+ * `interval` ids apart (tickBucketPhase), so the blocks they are in repeat every `repeat`, and plain turns can give one
+ * worker all of them: one by one to two workers, with an interval of 2, one ticks everything on a frame and the other on
+ * the next. With these skipped, each repeat begins one worker later than the one before it.
+ */
+function turnsForPhases(block, blockIds, interval, logicWorkerCount) {
+  let a = interval;
+  let b = blockIds;
+  while (b !== 0) [a, b] = [b, a % b]; // a: the greatest common divisor
+  const repeat = interval / a;
+  const skip = (logicWorkerCount - ((repeat - 1) % logicWorkerCount)) % logicWorkerCount;
+  return Math.floor(block / repeat) * skip;
 }
 
 /**
@@ -52,10 +77,13 @@ export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWor
  * @param {number} startIndex
  * @param {number} poolSize
  * @param {number} logicWorkerCount
+ * @param {number} [tickInterval] its class's
  */
-export function fillLogicOwners(owners, entityType, startIndex, poolSize, logicWorkerCount) {
+export function fillLogicOwners(owners, entityType, startIndex, poolSize, logicWorkerCount, tickInterval = 1) {
   const last = startIndex + poolSize - 1;
-  for (let i = startIndex; i <= last; i++) owners[i] = unpinnedLogicWorker(i, entityType, last, logicWorkerCount);
+  for (let i = startIndex; i <= last; i++) {
+    owners[i] = unpinnedLogicWorker(i, entityType, last, logicWorkerCount, tickInterval);
+  }
 }
 
 /**
@@ -86,30 +114,8 @@ export function classLogicWorker(EntityClass, logicWorkerCount) {
 }
 
 /**
- * Which logic worker should tick this active-list slot.
- * If this entity has a forced worker, that worker ticks it; otherwise
- * worker `activeListSlot % logicWorkerCount` ticks it.
- *
- * @param {number} activeListSlot
- * @param {number} entityIndex
- * @param {number} logicWorkerCount
- * @param {Int16Array} forceProcessOnLogicWorker
- * @returns {number}
- */
-export function logicWorkerThatShouldTick(
-  activeListSlot,
-  entityIndex,
-  logicWorkerCount,
-  forceProcessOnLogicWorker,
-) {
-  const forced = forceProcessOnLogicWorker[entityIndex];
-  if (forced >= 0) return forced;
-  return activeListSlot % logicWorkerCount;
-}
-
-/**
- * Contiguous [start, end) of an active list for this worker.
- * Covers 0..count-1 exactly once across workers. W=1 is the whole list.
+ * Contiguous [start, end) of `count` slots for this worker (the tweens': an entity's worker is another matter).
+ * Covers 0..count-1 exactly once across workers. W=1 is all of them.
  * @param {number} count
  * @param {number} workerIndex
  * @param {number} workerCount
@@ -142,10 +148,10 @@ export function tickBucketPhase(entityIndex, interval) {
 }
 
 /**
- * One phase's ids of a type's active list ([count, ids...], ascending) into `bucket`, ascending, without walking the
+ * One phase's ids of a worker's list of a type ([count, ids...], ascending) into `bucket`, ascending, without walking the
  * list: each id of the phase is looked for where the one before it was, plus as far as that one was from its own
  * (between two of them there are at most `interval` rows, fewer by the free slots). The ids tickBucketPhase would pick
- * from the whole list. Another worker may be moving the list's rows meanwhile: it ends, and never past the bucket.
+ * from the whole list.
  * @param {Uint16Array|Uint32Array} bucket room for every id of the phase in the type's pool
  * @param {Uint16Array|Uint32Array} list
  * @param {number} count the list's ids

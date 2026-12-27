@@ -5,6 +5,7 @@ import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
+import { fillLogicOwners } from '../../src/util/logicOwner.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { EntityIdArray } from '../../src/util/entityIdWidth.js';
@@ -80,6 +81,10 @@ async function setup(classes, { staggered = true, workers = 1, worker = 0 } = {}
   lw._drainSpawnCommandRing = () => {};
   lw.processListUpdates = () => {};
   lw.sendListUpdatesToLogic0 = () => {};
+  // Each slot's worker, and that they all live.
+  GameObject._logicOwner = new Uint8Array(N);
+  classes.forEach((C, t) => fillLogicOwners(GameObject._logicOwner, t, t * PER_TYPE, PER_TYPE, workers, C.tickInterval));
+  GameObject._liveOwner = workers > 1 ? GameObject._logicOwner.map((w) => w + 1) : null;
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
     C._activeList = new (EntityIdArray())(1 + PER_TYPE);
@@ -108,6 +113,8 @@ function restore() {
   GameObject.nextTick = null;
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.entityTypeHasForcedLogicWorker = null;
+  GameObject._logicOwner = null;
+  GameObject._liveOwner = null;
   Transform.active.fill(0);
 }
 
@@ -153,8 +160,9 @@ test('interval 1 keeps the view of the active list (E-218), every entity every f
       frame(lw, f, 1);
       const [flock] = log.filter((e) => e.who === 'flock');
       assert.deepEqual(flock.ids, Array.from({ length: PER_TYPE }, (_, k) => k), `frame ${f}: all of them`);
-      assert.equal(flock.list.buffer, Flock._activeList.buffer, 'a view of the active list');
-      assert.equal(flock.list.byteOffset, Flock._activeList.byteOffset + Flock._activeList.BYTES_PER_ELEMENT);
+      const { activeList } = lw.tickAllTypes[0];
+      assert.equal(flock.list.buffer, activeList.buffer, "a view of the worker's list");
+      assert.equal(flock.list.byteOffset, activeList.byteOffset + activeList.BYTES_PER_ELEMENT);
       const [herd] = log.filter((e) => e.who === 'tickAll');
       assert.equal(herd.list.buffer, lw.tickAllBucketTypes[0]._buckets[f % INTERVAL].buffer, 'a view of the bucket');
     }
@@ -177,10 +185,15 @@ test('an entity despawned this frame is left out; with a body, only the frame\'s
       const reset = RigidBody.ax[i] + RigidBody.ay[i] + RigidBody.angularAccel[i] === 0;
       assert.equal(reset, cart1.includes(i), `entity ${i}: reset only on its tick frame`);
     }
-    // Frame 1 + 4 ticks the same bucket; one of it has despawned.
-    Transform.active[herd1[1]] = 0;
+    // Frame 1 + 4 ticks the same bucket; one of it despawns after the worker made its lists.
+    const makeLists = lw._listOwnEntities;
+    lw._listOwnEntities = function () {
+      makeLists.call(this);
+      Transform.active[herd1[1]] = 0;
+    };
     log = [];
     frame(lw, 1 + INTERVAL, 1);
+    delete lw._listOwnEntities; // the tests share the worker
     const herd5 = log.find((e) => e.who === 'tickAll');
     assert.deepEqual(herd5.ids, herd1.filter((id) => id !== herd1[1]));
     assert.equal(herd5.list, lw._tickAllScratch, 'filtered into the scratch');
@@ -196,10 +209,12 @@ test('two logic workers split each frame\'s bucket between them, a type with pin
       for (const worker of [0, 1]) {
         const lw = await setup([Herd], { workers: 2, worker });
         if (pinned) {
-          // Entity 6 runs on logic worker 1 only; the others keep the list's own split.
+          // Entity 6 is pinned to logic worker 1.
           GameObject.forceProcessOnLogicWorker = new Int16Array(N).fill(-1);
           GameObject.forceProcessOnLogicWorker[6] = 1;
           GameObject.entityTypeHasForcedLogicWorker = Uint8Array.of(1);
+          GameObject._logicOwner[6] = 1;
+          GameObject._liveOwner[6] = 2;
         }
         const byFrame = [];
         for (let f = 1; f <= INTERVAL; f++) {
@@ -215,9 +230,7 @@ test('two logic workers split each frame\'s bucket between them, a type with pin
       for (let f = 0; f < INTERVAL; f++) {
         const a = shares[0][f];
         const b = shares[1][f];
-        // The bucket's block split gives each worker some every frame. The list's own split (a type with pinned
-        // entities, as tick()'s countdown path splits it) gives the slot's parity: a frame's bucket may sit on one.
-        if (!pinned) assert.ok(a.length > 0 && b.length > 0, `frame ${f + 1}: both workers get some`);
+        assert.ok(a.length > 0 && b.length > 0, `frame ${f + 1}: both workers get some`);
         assert.equal(a.filter((id) => b.includes(id)).length, 0, 'no entity on both');
         all.push(...a, ...b);
         if (pinned) assert.ok(!a.includes(6), 'the pinned entity never on worker 0');

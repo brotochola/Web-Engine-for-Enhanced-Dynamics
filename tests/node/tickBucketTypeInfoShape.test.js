@@ -52,7 +52,7 @@ test('an interval type\'s entry keeps its fields through its first frames, and e
     let ticked = 0;
     for (let frame = 0; frame < INTERVAL; frame++) {
       ticked += lw._tickIntervalBucket(
-        info, list, N, INTERVAL, frame, 1, 16.6, frame * 16.6, active, lw.gameObjects, none, none, none, 1, 0,
+        info, list, N, INTERVAL, frame, 1, 16.6, frame * 16.6, active, 1, lw.gameObjects, none, none, none,
       );
     }
     assert.equal(ticked, N, 'one interval ticks every entity once');

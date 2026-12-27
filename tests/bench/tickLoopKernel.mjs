@@ -78,8 +78,8 @@ export async function run({ frames = 600, rounds = 5 } = {}) {
   const shipped = (frame) => {
     for (let t = 0; t < infos.length; t++) {
       const x = infos[t];
-      lw._tickIntervalBucket(x.info, x.activeList, PER_TYPE, x.interval, frame, 1, 16.6, frame * 16.6, transformActive,
-        gameObjects, rbAx, rbAy, rbAa, 1, 0);
+      lw._tickIntervalBucket(x.info, x.activeList, PER_TYPE, x.interval, frame, 1, 16.6, frame * 16.6, transformActive, 1,
+        gameObjects, rbAx, rbAy, rbAa);
     }
   };
   const candidate = (frame) => {

@@ -240,6 +240,7 @@ export function buildSceneSharedBuffers(scene) {
     entityTypeForcedLogicWorkerCount: scene.buffers.entityTypeForcedLogicWorkerCount || null,
     typeListVersions: scene.buffers.typeListVersions || null,
     logicOwnerData: scene.buffers.logicOwnerData || null,
+    liveOwnerData: scene.buffers.liveOwnerData || null,
     mouseData: scene.buffers.mouseData,
     gamepadData: scene.buffers.gamepadData,
     queryResults: scene.buffers.queryResults,

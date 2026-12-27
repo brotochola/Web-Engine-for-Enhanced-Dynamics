@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
   resolveForceProcessOnLogicWorker,
-  logicWorkerThatShouldTick,
   logicBlockRange,
   tickBucketPhase,
   fillTickBucket,
@@ -49,6 +48,25 @@ test('E-726: every entity has one owner; a pool goes one by one from its last id
   }
 });
 
+test('E-726: of a type that ticks every N frames, those that tick on the same frame are dealt evenly too', () => {
+  for (const workers of [2, 3, 4]) {
+    for (const interval of [2, 3, 4, 6, 8, 12, 16, 30, 32, 48, 60, 64, 128, 300]) {
+      for (const pool of [30, 100, 256, 1000, 3000, 10_000]) {
+        const last = 100 + pool - 1;
+        const owners = new Uint8Array(last + 1);
+        fillLogicOwners(owners, 1, 100, pool, workers, interval);
+        const onFrame = Array.from({ length: interval }, () => new Array(workers).fill(0));
+        for (let i = 100; i <= last; i++) onFrame[tickBucketPhase(i, interval)][owners[i]]++;
+        // Dealt as if they ticked every frame, one of four workers had 61 of 64 (256 ids, every 4 frames).
+        for (const had of onFrame) {
+          const even = had.reduce((sum, n) => sum + n, 0) / workers;
+          assert.ok(Math.max(...had) <= even * 1.25 + 2, `${workers} workers, ${pool} ids every ${interval} frames: ${had} on one frame`);
+        }
+      }
+    }
+  }
+});
+
 test('E-726: ten types, each with room for a thousand and twenty alive: every worker has its share of them, or one of a type more', () => {
   const [types, pool, alive] = [10, 1000, 20];
   for (const workers of [2, 3]) {
@@ -80,14 +98,6 @@ test('resolveForceProcessOnLogicWorker wraps into worker count', () => {
   assert.equal(resolveForceProcessOnLogicWorker(1, 2), 1);
   assert.equal(resolveForceProcessOnLogicWorker(3, 2), 1);
   assert.equal(resolveForceProcessOnLogicWorker(4, 3), 1);
-});
-
-test('logicWorkerThatShouldTick uses forced worker when set, else slot modulo', () => {
-  const forceProcessOnLogicWorker = new Int16Array([-1, 1, -1, 0]);
-  assert.equal(logicWorkerThatShouldTick(0, 0, 2, forceProcessOnLogicWorker), 0);
-  assert.equal(logicWorkerThatShouldTick(0, 1, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(1, 2, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(3, 3, 2, forceProcessOnLogicWorker), 0);
 });
 
 test('tickBucketPhase matches the countdown schedule', () => {
