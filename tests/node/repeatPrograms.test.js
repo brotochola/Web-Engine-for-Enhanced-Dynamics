@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlProgram, TextureSource } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch, SPLIT_SHARED_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { AUX_GBUF_WHOLE, InstancedSpriteBatch, SPLIT_SHARED_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { applyMipmapBias, mipmapBiasSource } from '../../src/render/mipmapBias.js';
 import { applyPixelSnap } from '../../src/render/pixelSnap.js';
 import { bindGpuPack } from '../../src/render/gpuPackClient.js';
@@ -236,7 +236,7 @@ test('WebGL: the G-buffer\'s twins link at load and draw once with each program\
   const maps = new TextureSource({ width: 1, height: 1 });
   const pass = batch.gbufMesh(0.75, 0.75, maps, 1e9);
   const own = pass.children.length > 0 ? pass.children.map((m) => m.shader.glProgram) : [pass.shader.glProgram];
-  batch.prepareGbufTwins();
+  batch.makeGbufPrograms(0.75, 0.75, maps, 1e9);
   const twins = own.map((program) => programs._twins.get(program)?.twin);
   assert.ok(twins.every((twin) => twin && renderer.started.includes(twin)), 'each twin\'s link started at load');
 
@@ -255,6 +255,27 @@ test('WebGL: the G-buffer\'s twins link at load and draw once with each program\
   const gpuPass = gpu.gbufMesh(0.75, 0.75, maps, 1e9);
   gpu.mesh.geometry.instanceCount = 3;
   assert.equal(gpu.warmGbufTwins(gpuPass), false, 'WebGPU builds its pipelines without a stop: nothing to warm');
+});
+
+// N-739: Hold the Barn's first frame waited 0.7 s for this program and its twin.
+test('WebGL: the G-buffer\'s program for a crowd links at load with its twin, where the batch has rows enough for a crowd', () => {
+  const maps = new TextureSource({ width: 1, height: 1 });
+  const load = (targetTexels) => {
+    const renderer = fakeRenderer();
+    const programs = new RepeatPrograms(renderer, false);
+    const batch = makeBatch({ useWebGpu: false, programs, pixelDepth: true, gbuf: true });
+    batch.makeGbufPrograms(0.75, 0.75, maps, targetTexels(batch.capacity));
+    return { batch, renderer, crowd: batch._aux[AUX_GBUF_WHOLE].row };
+  };
+  const few = load((rows) => rows * 15);
+  assert.ok(few.crowd, 'made at load');
+  assert.equal(few.renderer.started.length, 3, 'the three programs\' twins start their links with them');
+  few.batch.mesh.geometry.instanceCount = few.batch.capacity;
+  const drawn = few.batch.gbufMesh(0.75, 0.75, maps, few.batch.capacity * 15);
+  assert.equal(drawn.shader, few.crowd, 'a crowd\'s first frame draws with it');
+  const many = load((rows) => rows * 768);
+  assert.equal(many.crowd, null, 'a batch whose every row leaves 768 texels each never draws with it');
+  assert.equal(many.renderer.started.length, 2);
 });
 
 test('the second program keeps the mip bias of each read, and its text is the first one\'s but for the reads', () => {
