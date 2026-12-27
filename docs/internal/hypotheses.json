@@ -33817,7 +33817,8 @@
       "refs": [],
       "records": [
         "R-3093",
-        "R-3094"
+        "R-3094",
+        "R-3095"
       ],
       "result": "A cut list has its nearest searched apart within the visualRange: soldiers with an enemy in range told there is none, 71 % -> 0 (kernel, default cap); Red Harvest 6.3 % -> 0 at its cap of 900 and 79 % -> 0 at 128, spatial 5.56 -> 6.19 ms a worker at 900 and 5.39 at 128.",
       "kind": "bug",
@@ -33833,7 +33834,7 @@
         "scouts"
       ],
       "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), first as a `reach` of its own in nearest (R-3093); the owner wanted one distance, the visualRange, and the same API made right.",
-      "next": "Red Harvest can lower its maxNeighbors from 900 to 128 (branch demo/war-rts). The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7)."
+      "next": "Red Harvest can lower its maxNeighbors from 900 to 128 (demos/warScene/warScene.js). The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7)."
     },
     {
       "id": "N-727",
@@ -62703,6 +62704,18 @@
       "text": "The nearest of a type, right when the neighbour list was cut at maxNeighbors; the API as it was (no `reach`). Ryzen 7 4800H, on AC, headless Chrome, --src, main against e21ca643.\n\nWho is named, held to looking at everybody (of those with an enemy in range, the share told there is none):\n\n- the real SpatialWorker in Node, 20 000 in two crowds, visualRange 180, cap 128: 71.3 % -> 0.0 %\n- nearestEnemyStressScene, ?aim=neighbours&neighbors=128&interval=8: 79, 80 and 82 % -> 1, 0 and 1 %\n- Red Harvest (branch demo/war-rts), 20 000 soldiers in battle, 2 500 to 7 050 looks a run, one run each: its scouts at its cap of 900, 6.3 % -> 0.0 % (94 % of the lists it reads are cut); at 128, 79.0 % -> 0.0 %; each soldier its own nearest at 128, 84.5 % -> 0.0 %\n\nSpatial, ms a frame a worker:\n\n- Red Harvest, 4 runs a side, 60 fps in all: scouts at 900, 5.57 5.54 5.49 5.62 -> 6.27 6.09 6.18 6.22; the new engine at 128, 5.53 5.23 5.48 5.32; without scouts at 128, 6.62 6.54 6.50 6.64\n- nearestEnemyStressScene, 3 runs a side: 5.40 5.50 5.23 -> 6.08 6.08 5.98; with the 1 024 that made it nearly right before, 31.4 (one run)\n- the kernel, every frame: 21.7 -> 22.3, and 90 with 1 024; every 8 frames 3.8 -> 4.5, and 14.4\n- where no list is cut or nobody asks: Predator (crowd 1.5, 3 runs) 6.77 6.61 6.25 -> 6.83 6.36 6.30; Boids (4) 4.92 4.84 4.77 4.82 -> 4.81 4.82 4.80 4.87; Tower Defense, wave 25 (3) 0.91 1.00 0.90 -> 0.94 0.79 0.84\n\nAn entity spawned in a dead one's slot is alive before its pose is written: the first version found it where the dead one lay, for a whole refresh interval (4 to 9 of 40); the search now gives it its own first (nearestSearch.test.js, which fails without it).",
       "commits": [
         "e21ca643"
+      ]
+    },
+    {
+      "id": "R-3095",
+      "date": "2026-12-26",
+      "time": "21:53",
+      "timeFrom": "recorded",
+      "title": "Red Harvest as it reached main: the search costs its spatial workers about 0.25 ms",
+      "verdict": "kept",
+      "text": "Red Harvest as it reached main (c0b28129: walls, gates, medics), 20 000 soldiers in battle, two runs a side, 60 fps in all; spatial ms a frame a worker, main's engine against the merge of this branch (e872b4ae). Same machine as R-3094.\n\n- its cap of 900: 4.54 4.19 -> 4.73 4.50\n- the new engine at 128: 3.97 4.59\n\nThe game is lighter than the one of R-3094 (some 1 040 lists rebuilt a frame a worker instead of 1 700), and so is the search: +0.25 ms, near the spread between two runs. The shares were not counted again: the engine is the same.",
+      "commits": [
+        "e872b4ae"
       ]
     }
   ],
