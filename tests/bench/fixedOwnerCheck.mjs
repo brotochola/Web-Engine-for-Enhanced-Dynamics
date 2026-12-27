@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 
 import { parseCheckCli, verdict, withCheckBrowser } from './checks/checkLib.mjs';
+import { pageFaults } from './pageFaults.mjs';
 
 const USAGE = 'node tests/bench/fixedOwnerCheck.mjs [--logic 1,2,3,4] [--mode tickAll|tick|both] [--query k=v]... [--seconds 6] [--wait-ms 2500] [--headless] [--output result.json]';
 
@@ -38,11 +39,7 @@ const MEANS = {
 
 async function countIn({ browser, server }, query, opts) {
   const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?${new URLSearchParams({ src: 1, ...query })}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });
