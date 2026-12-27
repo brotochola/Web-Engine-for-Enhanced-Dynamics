@@ -458,14 +458,14 @@ class SpatialWorker extends AbstractWorker {
     this._logicWaitOffUntil = 0;
   }
 
-  /**
-   * Initialize spatial worker
-   * @param {Object} data - Initialization data from Scene
-   */
   _livingSlice(spec, data) {
     return spatialSlice(spec, data.workerIndex | 0);
   }
 
+  /**
+   * Initialize spatial worker
+   * @param {Object} data - Initialization data from Scene
+   */
   async initialize(data) {
     // Set worker identity
     this.workerId = data.workerIndex || 0;

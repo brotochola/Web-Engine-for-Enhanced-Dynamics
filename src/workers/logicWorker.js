@@ -536,14 +536,14 @@ class LogicWorker extends AbstractWorker {
     bindLogicWorkerRef(this);
   }
 
-  /**
-   * Initialize the logic worker (implementation of AbstractWorker.initialize)
-   * Sets up shared memory and creates GameObject instances
-   */
   _livingSlice(spec, data) {
     return logicSlice(spec, data.workerIndex | 0);
   }
 
+  /**
+   * Initialize the logic worker (implementation of AbstractWorker.initialize)
+   * Sets up shared memory and creates GameObject instances
+   */
   async initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;

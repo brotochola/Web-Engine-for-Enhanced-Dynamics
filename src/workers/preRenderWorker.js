@@ -708,15 +708,15 @@ class PreRenderWorker extends AbstractWorker {
         return textureId;
     }
 
+    _livingSlice(spec) {
+        return preRenderSlice(spec);
+    }
+
     /**
      * Initialize the pre-render worker, in steps (F11): its settings and counts; with a render queue, the queue's two
      * buffers, the emit's state and the kernels on the render-queue memory, and the custom layers' queues; the texture
      * metadata.
      */
-    _livingSlice(spec) {
-        return preRenderSlice(spec);
-    }
-
     async initialize(data) {
         this._initSettings(data);
 

@@ -9,9 +9,9 @@
    pool that churns is anybody's guess. The eight ids are written at once and as many stay as there were flags; they never
    pass the end of a list with room for every slot of the stretch.
 
-   Other threads spawn and despawn while it looks: each byte is read once, and is what it was before or after. The fence
-   after the last one is the caller's: of whoever it listed, all that the spawn wrote before its byte is there to read
-   from then on (GameObject._entityBorn's release store). */
+   Other threads spawn and despawn while it looks: each byte is read once, and is what it was before or after. It ends with
+   a full fence, which the caller counts on: of whoever is in its list, all that the spawn wrote before that byte is there
+   to read from then on (GameObject._entityBorn's release store). */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
