@@ -241,8 +241,9 @@ class ClientLink {
     this.behind = false;
     /** The number of the last view it told of. */
     this.view = 0;
-    /** When something last came from it (performance.now). */
+    /** When something last came from it, and when watch() last ran (performance.now). */
     this.newsAt = NaN;
+    this._watchedAt = NaN;
     this._sees = (i) => this.kernel.isInView(host.now.x[i], host.now.y[i]);
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
@@ -356,7 +357,9 @@ class ClientLink {
   watch(now) {
     const { seats } = this.host;
     const hidden = seats.isAway(this.seat, AWAY.HIDDEN);
-    if (hidden) this.newsAt = now;
+    // Not while this page itself stood still (a pause): nobody was asked anything.
+    if (hidden || now - this._watchedAt > SILENT_MS / 3) this.newsAt = now;
+    this._watchedAt = now;
     const silent = !hidden && now - this.newsAt > SILENT_MS;
     if (silent !== seats.isAway(this.seat, AWAY.SILENT)) seats.setAway(this.seat, AWAY.SILENT, silent);
   }
