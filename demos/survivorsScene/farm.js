@@ -94,7 +94,8 @@ export class Tree extends GameObject {
   static isStatic = true;
   static components = [RigidBody, Collider, SpriteRenderer, ShadowCaster];
 
-  onSpawned({ kind = 0, scale = 1, flipped = 0 } = {}) {
+  /** `lathe` false: its shadow is its silhouette's, leaf by leaf, not a round crown's. */
+  onSpawned({ kind = 0, scale = 1, flipped = 0, lathe = true } = {}) {
     const i = this.index;
     const tree = TREE_KINDS[kind % TREE_KINDS.length];
     const mirror = flipped ? -1 : 1;
@@ -107,7 +108,7 @@ export class Tree extends GameObject {
       frame: tree.sil, anchorX: tree.silAnchor[0], anchorY: tree.silAnchor[1],
       scaleX: tree.silScale[0] * scale * mirror, scaleY: tree.silScale[1] * scale,
     });
-    this.shadowCaster.setLathe();
+    if (lathe) this.shadowCaster.setLathe();
     const { branches } = tree;
     const sized = (list) => (scale === 1 ? list : list.map((v) => v * scale));
     attachDecorations(this, [{

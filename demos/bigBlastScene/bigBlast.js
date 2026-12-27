@@ -17,9 +17,13 @@
 
 const { ParticleEmitter, Decal, LAYER_KIND, BLEND_MODES, PARTICLE_EASE } = WEED;
 
-const FIRE_LAYER = 'blastFire';
-const SMOKE_LAYER = 'blastSmoke';
-const DIRT_LAYER = 'blastDirt';
+/** The layers' names. */
+const into = { fire: 'blastFire', smoke: 'blastSmoke', dirt: 'blastDirt' };
+/**
+ * For a scene short of layers (the engine holds sixteen): the blasts go into some of its own that are of the same kind, given
+ * by name, { fire, smoke, dirt }. Before bigBlastLayers, in the scene's module, which every thread reads.
+ */
+export const blastInto = (names) => Object.assign(into, names);
 
 /** What a blast is made of, as shares of its particles. */
 const FIRE_SHARE = 0.23;
@@ -52,9 +56,9 @@ export function bigBlastLayers(maxParticles) {
     blendMode,
   });
   return {
-    [DIRT_LAYER]: layer(3.4, DIRT_SHARE, BLEND_MODES.NORMAL),
-    [SMOKE_LAYER]: layer(3.5, COLUMN_SHARE + RING_SHARE, BLEND_MODES.NORMAL),
-    [FIRE_LAYER]: layer(3.6, FIRE_SHARE + EMBER_SHARE, BLEND_MODES.ADD),
+    [into.dirt]: layer(3.4, DIRT_SHARE, BLEND_MODES.NORMAL),
+    [into.smoke]: layer(3.5, COLUMN_SHARE + RING_SHARE, BLEND_MODES.NORMAL),
+    [into.fire]: layer(3.6, FIRE_SHARE + EMBER_SHARE, BLEND_MODES.ADD),
   };
 }
 
@@ -80,7 +84,7 @@ export function bigBlast(x, y, { particles, radius }) {
 function emitGlow(x, y, radius) {
   const scale = (radius * 7) / PUFF_PX;
   ParticleEmitter.emit({
-    layer: FIRE_LAYER,
+    layer: into.fire,
     flat: true,
     count: 1,
     x,
@@ -102,7 +106,7 @@ function emitFire(x, y, count, radius) {
     const reach = radius * random(0.15, 0.85);
     const climb = radius * random(0.1, 1.1);
     emitPuffs({
-      layer: FIRE_LAYER,
+      layer: into.fire,
       count: n,
       x: around(x, radius * 0.12),
       y: around(y, radius * 0.12 * SQUASH),
@@ -124,7 +128,7 @@ function emitEmbers(x, y, count, radius) {
   const drag = 1.2;
   for (const { n, angle } of lobes(count, 16)) {
     emitPuffs({
-      layer: FIRE_LAYER,
+      layer: into.fire,
       count: n,
       x: around(x, radius * 0.2),
       y: around(y, radius * 0.2 * SQUASH),
@@ -148,7 +152,7 @@ function emitColumn(x, y, count, radius) {
     const height = Math.random(); // 0 the foot of the column, 1 its top
     const shade = random(0.4, 1.3);
     emitPuffs({
-      layer: SMOKE_LAYER,
+      layer: into.smoke,
       count: n,
       x: around(x, radius * 0.22),
       y: around(y, radius * 0.22 * SQUASH),
@@ -172,7 +176,7 @@ function emitRing(x, y, count, radius) {
   for (const { n, angle } of lobes(count, 64)) {
     const shade = random(0.65, 1.15);
     emitPuffs({
-      layer: SMOKE_LAYER,
+      layer: into.smoke,
       count: n,
       x: around(x + Math.cos(angle) * radius * 0.3, radius * 0.12),
       y: around(y + Math.sin(angle) * radius * 0.3 * SQUASH, radius * 0.12 * SQUASH),
@@ -197,7 +201,7 @@ function emitDirt(x, y, count, radius) {
     const flightSeconds = (2 * up) / gravity;
     const out = (radius * random(0.5, 2.4)) / flightSeconds; // px/s
     ParticleEmitter.emit({
-      layer: DIRT_LAYER,
+      layer: into.dirt,
       count: n,
       x: around(x, radius * 0.2),
       y: around(y, radius * 0.2 * SQUASH),
