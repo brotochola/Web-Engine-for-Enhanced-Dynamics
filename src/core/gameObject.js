@@ -800,6 +800,14 @@ export function bindRemoteRealm(realm) {
   remoteRealm = realm || null;
 }
 
+/** On a logic worker of a scene played over the network, who hears of each spawn of a class with networkSync set up here. */
+let spawnNoted = null;
+
+/** @param {((EntityClass: Function, spawnConfig: Record<string, any>, i: number) => void) | null} heard */
+export function noteNetworkSpawns(heard) {
+  spawnNoted = heard;
+}
+
 /**
  * N-98: class → the spawn config keys that name a read-only property of its instances (a getter without a setter, such
  * as `speed`). The first spawn's write throws; the key is warned about once and skipped from then on. Null until then,
@@ -871,6 +879,20 @@ export class GameObject {
    * @type {Set<Function>}
    */
   static networkPuppets = new Set();
+  /**
+   * On a network client, once the scene's create() is over: which entities of those classes there are is the host's to say,
+   * so a spawn or a despawn of one here is none (netWorker.js NetPuppets does the host's, with _puppetHand up).
+   */
+  static _puppetsClosed = false;
+  static _puppetHand = false;
+
+  /** Whether EntityClass's entities come and go by the host's word alone now, said once for each class. */
+  static _isHostsToDo(EntityClass, what) {
+    if (GameObject._puppetHand || !GameObject.networkPuppets.has(EntityClass)) return false;
+    const { name } = EntityClass;
+    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what}ed on the host, and appears and goes here by itself. Ask for it with Network.send, or do it only where Network.isHost`);
+    return true;
+  }
 
   /**
    * False if logic workers should skip this type's active list.
@@ -2960,6 +2982,7 @@ export class GameObject {
    * @param {GameObject|null} instance
    */
   static _despawnAt(EntityClass, i, instance) {
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'despawn')) return;
     // Claim the slot once: of two despawns at once (logic0's of an orphaned child and its own on another worker, or
     // two workers) one runs, and the other finds ACTIVE_DESPAWNING, as does a despawn from inside onDespawned. A plain
     // read let both through, and the free list then had the slot twice.
@@ -3366,6 +3389,7 @@ export class GameObject {
       return null;
     }
     if (spawnConfig === null) spawnConfig = {};
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return null;
 
     if (isMainThread()) {
       // The page reserves the index; a logic worker sets the entity up.
@@ -3402,6 +3426,7 @@ export class GameObject {
       return -1;
     }
     if (spawnConfig === null) spawnConfig = {};
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return -1;
     if (isMainThread()) {
       const scene = window.scene;
       if (!scene) {
@@ -3427,6 +3452,7 @@ export class GameObject {
    */
   static _spawnAt(EntityClass, spawnConfig, preAssignedIndex, wantInstance = true) {
     const fail = wantInstance ? null : -1;
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return fail; // a custom worker's
     // Validate EntityClass has required metadata
     if (EntityClass.startIndex === undefined || EntityClass.poolSize === undefined) {
       console.error(
@@ -3596,6 +3622,8 @@ export class GameObject {
       GameObject._despawnAt(EntityClass, i, GameObject._instanceOf(EntityClass, i));
       return fail;
     }
+    // In a scene played over the network: what it was given goes with it to the other pages.
+    if (spawnNoted !== null && EntityClass.networkSync) spawnNoted(EntityClass, spawnConfig, i);
     return wantInstance ? instance : i;
   }
 
@@ -3663,6 +3691,7 @@ export class GameObject {
           className: EntityClass.name,
           spawnConfig: postableSpawnConfig(spawnConfig),
           entityIndex: i,
+          puppetHand: GameObject._puppetHand,
         });
     } catch (error) {
       GameObject._returnReservedSlot(EntityClass, i); // its config does not clone
@@ -4082,6 +4111,7 @@ onSceneReset(() => {
   typePlans.length = 0;
   logicWorkerRef = null;
   remoteRealm = null;
+  spawnNoted = null;
   readOnlySpawnKeys = null;
   _warnedDespawnOtherClass.clear();
 });

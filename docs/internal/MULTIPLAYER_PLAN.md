@@ -63,6 +63,19 @@ too much is queued a send is left out. There is never a queue of old positions.
 **Newest wins.** Each packet has a number. The client drops, unit by unit, whatever is older than what it has. A spawn
 carries the same number, so a late packet about a dead unit does not move the one that took its place.
 
+**Who there is** (`netSpawns.js`). A logic worker writes down what each spawn of a synced class was given, and it goes with where
+the unit is: `Sheep.spawn({ player })` makes a sheep on every page with the same `onSpawned`. About 20 bytes a unit; a packet says
+the names of the keys once. A unit goes with 3 or 4 bytes. Both happen on a client when it draws the moment they did on the
+host, but a place that another takes meanwhile is that one's at once. Until the client says that it has a new unit, what is
+told of it goes in packets that wait there for the one it was told in (**young** records), so it moves from its first send.
+Every life of a place has its number, and the older one never wins, whatever comes first.
+
+**What `create()` makes is on both pages already**, when nothing in it is random but the engine's `rng`. The client says a hash of
+each block of 64 places (who is there, what it was given, where it began); what is the same on the host is not told, and a
+block that differs is cleared and told. So a scene costs nothing to begin, one who comes late gets what changed, and a
+`create()` that is not the same on both is mended and not refused. From then on a synced class's `spawn` and `despawn` do nothing on
+a client, and say what to do instead.
+
 **The same index on both sides.** Both pages load the same scene with the same pools, so the host's index names the unit.
 When the client is ready it says what its scene is made of (classes, pool sizes, components); if it is not what the
 host's is made of, both say which class differs.
@@ -145,8 +158,10 @@ class Field extends Scene {
 - `scenes` is a closed list: a host cannot make a client load anything else.
 - A class with no `networkSync` does not travel: each page makes its own (scenery, the mark of a click). A component or a field
   that does not exist is an error at load, with the name it may have meant.
-- Making a synced entity on a client is an error that says what to do (stage 2; until then `create()` makes the same ones on both
-  pages, whose rng has the same seed).
+- `create()` runs on every page and makes the synced entities there too; after it, making one on a client gives null and says what
+  to do.
+- What a synced entity makes in its own `onSpawned` (a tank's turret, with `parent`) is of a class with no `networkSync`: each page
+  makes its own.
 - Inside, the connection stays on the page (`roomConnection.js`, `networkPage.js`), the sending on the misc worker
   (`netWorker.js`) and the packing in C (`netState.c`).
 
@@ -303,3 +318,4 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 0 | 27 Dec 2026 | The connection, tested with the pages of one machine. Not yet two PCs through Firebase. |
 | 1 | 27 Dec 2026 | Movement, and the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
 | 2, `Network` | 27 Dec 2026 | The class, its players and their controls, the messages, up to 64 players in a room (`tests/bench/netRoom.mjs`: four pages, 80 ms and 3 % lost: who comes, each one's keys and mouse on the host, the messages every way, who leaves, who takes its place, a room that is full). The two demos moved to it: the hands of `pushBallsScene` read their players' mice where they tick, with no message at all. |
+| 2, who there is | 27 Dec 2026 | Spawns, deaths, a game under way joined, and what `create()` made not told (`tests/bench/netLives.mjs`, and 150 runs of `networkLives.test.js`'s wire with late and crossed packets: every page ends with the same units, each as it was given and where it is). 3 000 births a second among 20 000 places, two clients: both have the 12 604 there are at the end. A spawn costs the host 0.2 µs. The kernel, 100 000 units in a battle: 1.26 ms a send before, 1.21 to 1.30 now. |

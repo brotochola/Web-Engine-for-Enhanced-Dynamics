@@ -136,6 +136,9 @@
         "net_measure",
         "net_rank",
         "net_pack",
+        "net_new",
+        "net_tell",
+        "net_gone",
         "net_unpack",
         "net_pose"
       ],
@@ -611,6 +614,9 @@
         "net_measure",
         "net_rank",
         "net_pack",
+        "net_new",
+        "net_tell",
+        "net_gone",
         "net_unpack",
         "net_pose"
       ],

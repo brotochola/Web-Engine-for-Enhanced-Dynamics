@@ -129,6 +129,15 @@ export function bindNetworkTicks(classes, client) {
   });
 }
 
+/**
+ * On a client, in each realm once the scene's create() is over there: the synced classes' entities are the host's from now on
+ * (GameObject._puppetsClosed). Their places have no free list here: the host's says which is whose.
+ */
+export function closeNetworkPuppets() {
+  for (const EntityClass of GameObject.networkPuppets) EntityClass.freeList = EntityClass.freeListTop = null;
+  GameObject._puppetsClosed = true;
+}
+
 function unbindNetworkTicks() {
   for (const [EntityClass, was] of hostTicks) {
     if (typeof EntityClass !== 'function') continue; // sceneResetComplete.test.js's marker

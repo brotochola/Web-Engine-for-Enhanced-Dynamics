@@ -11,7 +11,13 @@ export const STATE_PACKET = Object.freeze({
   CONTROLS: 3,
   /** Host to client: which of its controls the game reads, and up to which change of them it has (HEARD_BYTES). */
   HEARD: 4,
-  /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE), which record each has. With none, the host's clock: a send always has a packet. */
+  /** Host to client: units that are no more, each its place and the two last bytes of its life. */
+  GONE: 5,
+  /** Host to client: units that are new, where each is and then what its spawn was given (netSpawns.js), from the byte EXTRA says. */
+  NEW: 6,
+  /** Host to client: blocks of BLOCK_UNITS places where what the client's create() made is not what is here: cleared. */
+  CLEAR: 7,
+  /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE, RECORD_YOUNG), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 64,
 });
 
@@ -21,6 +27,16 @@ export const RECORD_TURNS = 1;
 export const RECORD_NEAR = 2;
 /** With RECORD_NEAR alone: its velocity is 12 bits an axis and not 8, for a unit that walks on as it was told. */
 export const RECORD_FINE = 4;
+
+/**
+ * Units that the client was told of (NEW) and has not said it has: with a direction, in a packet that waits on the client for
+ * every one up to the number in EXTRA.
+ */
+export const RECORD_YOUNG = 8;
+/** What a NEW packet and one of young units have after the header, before their units: a u32. */
+export const EXTRA_BYTES = 4;
+/** How many places a block of the client's answer to READY has (netSpawns.js blockHashes). */
+export const BLOCK_UNITS = 64;
 
 /** type u8, scene u8, 0 u16, the number u32. */
 export const ACK_BYTES = 8;

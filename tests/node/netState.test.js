@@ -11,14 +11,15 @@ import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from '../
 import {
   NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, RING_BYTES, netStateBytes, netStateViews, ringPut, ringTake,
 } from '../../src/core/network/netStateLayout.js';
-import { PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
+import { EXTRA_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, RECORD_YOUNG, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { NET_CLIENT_ARGS, NET_HOST_ARGS, NET_PATH_FIELDS, NET_SENT_FIELDS } from '../../src/wasm/kernelTables.js';
 import * as js from '../reference/netStateJs.mjs';
 
 const WORLD = { width: 6400, height: 4800 };
 const HOST = { world: WORLD, tolerance: 1, maxSpeed: 1000 };
 /** Every kind of record. */
-const KINDS = [0, RECORD_TURNS, RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, RECORD_NEAR | RECORD_FINE];
+const KINDS = [0, RECORD_TURNS, RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, RECORD_NEAR | RECORD_FINE, RECORD_YOUNG];
+const startOf = (kind) => STATE_HEADER_BYTES + (kind === RECORD_YOUNG ? EXTRA_BYTES : 0);
 const CLIENT = { world: WORLD, tolerance: HOST.tolerance, maxSpeed: 1000, snap: 200, bodies: true };
 const POSE = { x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array, active: Uint8Array, _poseMoved: Uint8Array, _poseTurned: Uint8Array };
 
@@ -54,7 +55,7 @@ const clientOf = ({ views, transform }) => ({
 const hostOf = ({ views, pose, keep, n }) => {
   const place = (k, prefix) => js.columnsOf(views[`keep${k}`], ['X', 'Y'], n, [], prefix);
   return {
-    ...copyOf(pose), c: pose.rotC.slice(), s: pose.rotS.slice(), mark: views.mark.slice(),
+    ...copyOf(pose), c: pose.rotC.slice(), s: pose.rotS.slice(), mark: views.mark.slice(), known: views.known.slice(),
     ...place(keep, 'keep'), ...place(1 - keep, 'kept'), ...js.columnsOf(views.sent, NET_SENT_FIELDS, n, ['at', 'key'], 'sent'),
   };
 };
@@ -124,17 +125,35 @@ function send(host, u, time, ms, from, to, { most = Infinity, size = PACKET_BYTE
   let least = NET_BUCKETS;
   let left = most;
   while (least > 1 && views.histogram[least - 1] < left) left -= views.histogram[--least];
-  kernel.quota = Math.min(left, 0x7fffffff);
   const packets = [];
+  kernel.gone(from, to, PACKET_MOST_BYTES);
+  // The new ones count as any other; where they are goes as a young one's.
+  let born = 0;
+  for (;;) {
+    const some = Math.min(kernel.fresh(from, to, 0), most - born, 1024);
+    if (some === 0) break;
+    born += some;
+    const bytes = kernel.tell(some, time, STATE_HEADER_BYTES);
+    packets.push({
+      bytes: views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + bytes), first: kernel.first, count: some, kind: RECORD_YOUNG, time,
+      born: [...views.list.slice(0, some)].map((e) => [e, kernel.keyOf(e)]),
+    });
+  }
+  kernel.quota = Math.min(left, 0x7fffffff);
   for (const kind of KINDS) {
-    for (let at = from; at < to;) {
+    for (let at = from; at < to && most - born > 0;) {
       at = kernel.pack(at, to, time, least, kind, size);
       if (kernel.count === 0) break;
-      const bytes = views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes);
-      packets.push({ bytes, first: kernel.first, count: kernel.count, kind, time });
+      const bytes = views.packet.slice(startOf(kind), startOf(kind) + kernel.bytes);
+      packets.push({ bytes, first: kernel.first, count: kernel.count, kind, time, born: [] });
     }
   }
   return packets;
+}
+
+/** The client says it has these: its new units are told as any other from then on. */
+function acknowledge(host, packets) {
+  for (const { born } of packets) for (const [e, key] of born) host.kernel.arrived(e, key);
 }
 
 function receive(client, packet, seq, now) {
@@ -151,6 +170,9 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
   const { kernel, views } = host;
   let near = 0;
   let fine = 0;
+  let young = 0;
+  let gone = 0;
+  const told = [];
   for (let k = 1; k <= 60; k++) {
     u.step(100);
     pose(host, u, 100);
@@ -163,19 +185,47 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
     views.histogram.fill(0);
     kernel.rank(from, to);
     assert.deepEqual([...views.histogram], [...js.rank(ref, from, to)]);
+    const size = k % 4 === 0 ? 5000 : PACKET_BYTES;
+    for (let at = from; at < to;) {
+      const r = js.gone(ref, at, to, 100);
+      at = kernel.gone(at, to, STATE_HEADER_BYTES + 100);
+      assert.deepEqual([at, kernel.count], [r.next, r.count]);
+      assert.deepEqual([...views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes)], r.bytes, `gone, send ${k}`);
+      if (r.count > 0) assert.equal(kernel.first, r.first);
+      gone += r.count;
+    }
+    const all = js.fresh(ref, from, to);
+    assert.equal(kernel.fresh(from, to, 0), all.length);
+    assert.deepEqual([...views.list.slice(0, all.length)], all);
+    // Now and then some wait for the next send.
+    const list = k % 5 === 0 ? all.slice(0, all.length >> 1) : all;
+    if (list.length > 0) {
+      const bytes = js.tell(ref, args, list, k * 800);
+      assert.equal(kernel.tell(list.length, k * 800, 64), bytes.length);
+      assert.deepEqual([...views.packet.slice(64, 64 + bytes.length)], bytes, `new, send ${k}`);
+      assert.equal(kernel.first, list[0]);
+      told.push(list.map((e) => [e, kernel.keyOf(e)]));
+    }
+    // What was told two sends before is there.
+    if (told.length > 2) {
+      for (const [e, key] of told.shift()) {
+        kernel.arrived(e, key);
+        if (ref.sentkey[e] === key) ref.sentkey[e] = key + 1;
+      }
+    }
     const least = k % 3 === 0 ? 3 : 1;
     let quota = k % 3 === 0 ? 5 : 1e9;
     kernel.quota = quota;
-    const size = k % 4 === 0 ? 5000 : PACKET_BYTES;
     for (const kind of KINDS) {
       for (let at = from; at < to;) {
-        const r = js.pack(ref, args, at, to, k * 800, size - STATE_HEADER_BYTES, least, kind, quota);
+        const r = js.pack(ref, args, at, to, k * 800, size - startOf(kind), least, kind, quota);
         const next = kernel.pack(at, to, k * 800, least, kind, size);
         near += ((kind >> 1) & 1) * r.count;
-        fine += (kind >> 2) * r.count;
+        fine += ((kind >> 2) & 1) * r.count;
+        young += (kind >> 3) * r.count;
         assert.equal(next, r.next);
         assert.equal(kernel.count, r.count);
-        assert.deepEqual([...views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes)], r.bytes, `packet of send ${k}`);
+        assert.deepEqual([...views.packet.slice(startOf(kind), startOf(kind) + kernel.bytes)], r.bytes, `packet of send ${k}`);
         if (r.count > 0) assert.equal(kernel.first, r.first);
         quota = r.quota;
         at = next;
@@ -184,11 +234,11 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
     }
     const got = hostOf(host);
     // A dead one's own are nobody's.
-    for (const c of ['keepX', 'keepY', 'sentx', 'senty', 'sentvx', 'sentvy', 'sentc', 'sents', 'sentat', 'sentkey', 'mark']) {
+    for (const c of ['keepX', 'keepY', 'sentx', 'senty', 'sentvx', 'sentvy', 'sentc', 'sents', 'sentat', 'sentkey', 'mark', 'known']) {
       for (let i = 0; i < n; i++) if (ref.active[i]) assert.equal(got[c][i], ref[c][i], `${c} of ${i} after send ${k}`);
     }
   }
-  assert.ok(near > 500 && fine > 100, `${near} units in near records, ${fine} with a fine velocity`);
+  assert.ok(near > 500 && fine > 100 && young > 100 && gone > 20, `${near} units in near records, ${fine} with a fine velocity, ${young} young, ${gone} gone`);
 });
 
 test('the paths and the poses are the reference\'s, to the bit, whatever the order of the packets', async () => {
@@ -201,6 +251,7 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
   const ref = clientOf(client);
   const late = [];
   const heard = new PacketsHeard();
+  const sent = [];
   /** The last packet of each send, and the newest send the client has with every one before. */
   const lasts = [0];
   let number = 0;
@@ -210,10 +261,13 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
   for (let k = 1; k <= 80; k++) {
     u.step(100);
     const acked = lasts.findLastIndex((last) => last <= heard.all) * 800;
+    acknowledge(host, sent.filter((p) => p.seq <= heard.all));
     for (const p of send(host, u, k * 800, 100, 0, n, { acked })) {
+      // What a client does with a slot's next life is netSpawns.js's: here nobody takes another's place.
       late.push({ ...p, seq: ++number });
+      sent.push(late[late.length - 1]);
       near += ((p.kind >> 1) & 1) * p.count;
-      fine += (p.kind >> 2) * p.count;
+      fine += ((p.kind >> 2) & 1) * p.count;
     }
     lasts.push(number);
     for (let i = late.length - 1; i >= 0; i--) {
@@ -242,11 +296,11 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
   const [has, told] = [clientOf(client), hostOf(host)];
   let known = 0;
   for (let i = 0; i < n; i++) {
-    if ((told.sentkey[i] & 1) === 0) continue;
+    if ((told.sentkey[i] & 3) === 0) continue;
     assert.deepEqual([has.bx[i], has.by[i], has.bvx[i], has.bvy[i], has.tb[i]], [told.sentx[i], told.senty[i], told.sentvx[i], told.sentvy[i], told.sentat[i]], `unit ${i}`);
     known++;
   }
-  assert.ok(known > n * 0.9 && near > 2000 && fine > 200, `${known} units known, ${near} near records, ${fine} fine`);
+  assert.ok(known > n * 0.7 && near > 2000 && fine > 200, `${known} units known, ${near} near records, ${fine} fine`);
 });
 
 test('a client that hears every send is within the tolerance of the host at each one', async () => {
@@ -261,7 +315,12 @@ test('a client that hears every send is within the tolerance of the host at each
   for (let k = 1; k <= 100; k++) {
     u.step(100);
     // It draws 100 ms behind: a send comes as it draws the one before.
-    for (const p of send(host, u, k * 800, 100, 0, n)) receive(client, p, k, (k - 1) * 800);
+    const packets = send(host, u, k * 800, 100, 0, n);
+    for (const p of packets) {
+      for (const [e] of p.born) client.kernel.another(e);
+      receive(client, p, k, (k - 1) * 800);
+    }
+    acknowledge(host, packets);
     client.kernel.pose(0, n, k * 800);
     for (let i = 0; i < n; i++) {
       if (u.active[i] === 0) continue;
@@ -337,7 +396,7 @@ test('with less room than units, the furthest off go first and none waits for go
   u.active.fill(1);
   const { views } = host;
   for (let k = 1; k <= 20; k++) send(host, u, k * 800, 100, 0, n, { most: 200 });
-  assert.ok(hostOf(host).sentkey.every((key) => (key & 1) === 1), 'every unit was sent once in ten sends');
+  assert.ok(hostOf(host).sentkey.every((key) => (key & 3) !== 0), 'every unit was sent once in ten sends');
   u.v.fill(0.1);
   // The sends in a row that each unit was off and not sent.
   const waits = new Uint16Array(n);

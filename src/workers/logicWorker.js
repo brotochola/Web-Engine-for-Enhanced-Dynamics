@@ -7,10 +7,11 @@ self.postMessage({
 // Runs GameObject.tick / AI; steering writes RigidBody accel fields for Box2D
 
 // Import engine dependencies
-import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable } from '../core/gameObject.js';
+import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable, noteNetworkSpawns } from '../core/gameObject.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages, MESSAGE_HOLD_FRAMES, MESSAGE_STAMP_PENDING } from '../core/messages.js';
+import { DecorationPool } from '../core/decorationPool.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
@@ -666,6 +667,11 @@ class LogicWorker extends AbstractWorker {
     this._despawnN = 0;
     // A network client's units (core/network/netWorker.js NetPuppets), logic0's; null in any other scene.
     this._puppets = null;
+    // What this worker's spawns of the synced classes were given, for the misc worker (netSpawns.js SpawnRecorder), in a scene
+    // played over the network; a client's until the first frame's end, when what create() made is all there.
+    this._netSpawns = null;
+    this._netMade = false;
+    this._closePuppets = null;
     // E-165: GameObject's spawn and despawn read this worker through a module reference, not self.logicWorker.
     bindLogicWorkerRef(this);
   }
@@ -748,10 +754,17 @@ class LogicWorker extends AbstractWorker {
     // with shared free lists, enabling any worker to spawn particles/decorations
 
     // On a network client the host thinks for the synced classes: before their ticks are looked up below.
-    const netClient = data.config?.network?.role === NET_ROLE.CLIENT;
+    const netRole = data.config?.network?.role | 0;
+    const netClient = netRole === NET_ROLE.CLIENT;
     if (netClient) {
-      const { bindNetworkTicks } = await import('../core/network/netSync.js');
+      const { bindNetworkTicks, closeNetworkPuppets } = await import('../core/network/netSync.js');
       bindNetworkTicks(data.registeredClasses.map((info) => self[info.name]), true);
+      this._closePuppets = closeNetworkPuppets;
+    }
+    if (netRole > 0) {
+      const { SpawnRecorder } = await import('../core/network/netSpawns.js');
+      const spawns = (this._netSpawns = new SpawnRecorder());
+      noteNetworkSpawns((EntityClass, spawnConfig, i) => spawns.record(EntityClass, spawnConfig, i, Transform));
     }
 
     // E-540: no instance table until an instance is made (createGameObjectInstances and _makeInstance).
@@ -782,7 +795,7 @@ class LogicWorker extends AbstractWorker {
     if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
     if (netClient && this.workerIndex === 0) {
       const { createNetPuppets } = await import('../core/network/netWorker.js');
-      this._puppets = await createNetPuppets(data, self, Transform);
+      this._puppets = await createNetPuppets(data, self, Transform, this._puppetLives());
     }
     // E-721: the static scenery's blocks.
     if (this._capture !== null) bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
@@ -1553,6 +1566,7 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
+    if (this._netSpawns !== null) this._tellNetSpawns();
     // E-197: the input this frame acted on, before the frame's capture below, which copies it (its picture shows it).
     if (this._latency !== null && this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
     // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
@@ -1578,6 +1592,40 @@ class LogicWorker extends AbstractWorker {
       Atomics.add(chain, 2, 1);
       Atomics.notify(chain, 2);
     }
+  }
+
+  /** How a network client's units come and go, at the host's word: at the host's index, whatever the free lists say. */
+  _puppetLives() {
+    const byHand = (run) => (i, config) => {
+      GameObject._puppetHand = true;
+      try {
+        run(GameObject.classByType[Transform.entityType[i]], i, config);
+      } catch (error) {
+        this._entityThrew(error, i, 'spawn');
+      } finally {
+        GameObject._puppetHand = false;
+      }
+    };
+    return {
+      spawn: byHand((EntityClass, i, config) => {
+        Messages.reserveGeneration(i);
+        DecorationPool.clearAttachedAndDespawnAll(i);
+        GameObject._spawnAt(EntityClass, config, i, false);
+      }),
+      despawn: byHand((EntityClass, i) => GameObject.despawn(i)),
+    };
+  }
+
+  /** This frame's spawns of synced entities, and once that the ones before the first frame are all told. */
+  _tellNetSpawns() {
+    const made = this._netSpawns.flush();
+    if (made !== null || !this._netMade) this.sendDataToWorker('misc', { type: 'NETWORK_SPAWNS', made, worker: this.workerIndex, all: !this._netMade });
+    if (this._netMade) return;
+    this._netMade = true;
+    if (this.config.network.role !== NET_ROLE.CLIENT) return;
+    this._closePuppets();
+    noteNetworkSpawns(null);
+    this._netSpawns = null;
   }
 
   update(deltaTime, dtRatio, resuming) {
@@ -1623,10 +1671,10 @@ class LogicWorker extends AbstractWorker {
       // DX-PARENT: the children physics found orphaned last step, despawned before their list updates are taken.
       this._drainOrphanedChildren();
       this._drainSpawnCommandRing();
+      // A network client: the units there are on the host and where it has them, before anything of this frame reads them.
+      if (this._puppets !== null) this._puppets.frame(TIME_ORIGIN + this.frameVsyncStart());
       this._drainListUpdateRings();
       this.processListUpdates();
-      // A network client: the units where the host has them, before anything of this frame reads them.
-      if (this._puppets !== null) this._puppets.frame(TIME_ORIGIN + this.frameVsyncStart());
     }
 
     // Snapshot mouse edge flags BEFORE entity ticks so isButton0Pressed etc. are
@@ -4971,11 +5019,17 @@ class LogicWorker extends AbstractWorker {
       );
       return;
     }
-    // E-534: by index: the page holds its own instance; this worker makes one on its first use, if ever.
-    if (GameObject._spawnAt(EntityClass, spawnConfig, entityIndex, false) < 0) {
-      // The index was reserved on main (an empty pool is reported there), so a
-      // null here is onSpawned despawning its own entity: a choice, not an error.
-      debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${className}[${entityIndex}] spawn did not complete`);
+    // A network client's, which logic0 makes at the host's word (_puppetLives).
+    GameObject._puppetHand = entry.puppetHand === true;
+    try {
+      // E-534: by index: the page holds its own instance; this worker makes one on its first use, if ever.
+      if (GameObject._spawnAt(EntityClass, spawnConfig, entityIndex, false) < 0) {
+        // The index was reserved on main (an empty pool is reported there), so a
+        // null here is onSpawned despawning its own entity: a choice, not an error.
+        debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${className}[${entityIndex}] spawn did not complete`);
+      }
+    } finally {
+      GameObject._puppetHand = false;
     }
   }
 

@@ -56,6 +56,19 @@ try {
     check(me.me === seat && me.isHost === (seat === 0) && me.mine === 1 && me.ids.join() === [...all.keys()].join() && me.inRoom === CLIENTS + 1, `player ${seat} knows who it is`);
   }
 
+  /** Until a page has the sheep of these players, each where the host has it. */
+  const flock = async (page, ids, what) => {
+    const there = await host.evaluate(() => [...net.scene().sheep].map(([id, sheep]) => [id, sheep.index]));
+    await until(page, ([sheep, n]) => {
+      const { Transform } = WEEDOf();
+      const { Sheep, Wool } = net.module;
+      let alive = 0;
+      for (let i = Sheep.startIndex; i < Sheep.endIndex; i++) alive += Transform.active[i];
+      return alive === n && sheep.every(([id, i]) => Transform.active[i] === 1 && Wool.player[i] === id);
+    }, [there, ids], what);
+  };
+  for (const [seat, page] of all.entries()) await flock(page, CLIENTS + 1, `player ${seat} sees the ${CLIENTS + 1} sheep`);
+
   // A full room says so.
   const { page: late } = await pages.client(url, 'one too many');
   await late.waitForFunction(() => window.ready === true);
@@ -117,14 +130,21 @@ try {
   await sleep(300);
   await clients[1].close();
   await until(host, () => net.scene().heard.some((h) => h.join() === 'leave,1,false'), null, 'player 1 leaves');
-  if (CLIENTS > 1) await until(clients[2], (n) => net.Network.players.length === n && !net.Network.getPlayer(1).connected, CLIENTS, 'and the others see it');
+  if (CLIENTS > 1) {
+    await until(clients[2], (n) => net.Network.players.length === n && !net.Network.getPlayer(1).connected, CLIENTS, 'and the others see it');
+    await flock(clients[2], CLIENTS, 'and its sheep gone');
+  }
   await host.evaluate(() => { net.scene().heard.length = 0; });
   await join(1);
   const [x0] = (await state()).filter((s) => s.id === 1).map((s) => s.x);
   await sleep(400);
   const [again] = (await state()).filter((s) => s.id === 1);
   check(again.x === x0 && again.jumps === 0, "who takes its place starts with nothing pressed");
-  if (CLIENTS > 1) await until(clients[2], (n) => net.Network.players.length === n, CLIENTS + 1, 'and is one more for the others');
+  await flock(clients[1], CLIENTS + 1, 'it sees the sheep of those who were there, and its own');
+  if (CLIENTS > 1) {
+    await until(clients[2], (n) => net.Network.players.length === n, CLIENTS + 1, 'and is one more for the others');
+    await flock(clients[2], CLIENTS + 1, 'with a sheep');
+  }
 
   // The host's page goes.
   await host.close();

@@ -456,11 +456,17 @@ export const NET_HOST_SLOTS = [
   'active', // u8: the capture's
   'keep', 'kept', // f32: x and y in blocks of four, this send's and the last one's
   'sent', // NET_SENT_FIELDS in blocks of four: what the client was last sent, as it reads it
-  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 32 for a near record with a fine velocity, + 64 for a near one, + 128 when it turned
+  // u8: 0, or how far off it is (1 to NET_BUCKETS), + 32 for a near record with a fine velocity, + 64 for a near one, + 128 when
+  // it turned; + 32 + 128 for one that the client may not have yet; a new one, NET_BUCKETS + 32
+  'mark',
+  'known', // u8: 1 where the client was told of one, and not that it is gone
   'histogram', // u32: how many of each mark (net_rank)
   'results', // i32: NET_RESULTS
 ];
-/** A unit the client knows has key life * 2 + 1; one seen and not yet sent, life * 2, and at, the send that first saw it. */
+/**
+ * A unit's key is life * 4 and how far the client is with that life: 0, seen here and not told yet (at: the send that first
+ * saw it); 1, told (at: when), and not known to be there; 2, there: it can be told that it moved.
+ */
 export const NET_SENT_FIELDS = ['x', 'y', 'vx', 'vy', 'c', 's', 'at', 'key'];
 /** The host's floats. */
 export const NET_HOST_ARGS = [

@@ -307,6 +307,7 @@ export class NetworkPage {
   }
 
   _loadEnded() {
+    if (this._role === NET_ROLE.CLIENT) this._sync.closeNetworkPuppets();
     if (this._role !== NET_ROLE.HOST) return;
     this._up = true;
     this._sitters.forEach((sitter, seat) => {

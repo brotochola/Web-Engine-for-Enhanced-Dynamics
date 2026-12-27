@@ -8,6 +8,11 @@ const FINE = 32;
 const STEADY = f(2.5 / 16129);
 const NEAR = 64;
 const TURNED = 128;
+const NEW = BUCKETS | FINE;
+const YOUNG = TURNED | FINE;
+const [TOLD, THERE] = [1, 2];
+const NOBODY = -4;
+const KIND_YOUNG = 8;
 const NEAR_MOST = 120;
 const PI = f(Math.PI);
 const TURN = f(2 * Math.PI);
@@ -47,7 +52,7 @@ export function columnsOf(blocks, fields, n, whole, prefix = '') {
 /** A position as far as it is told: past an eighth of the world outside it, the edge. */
 const within = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-/** `h`: the pose (x, y, c, s, life, active), keep (its x and y), sent (NET_SENT_FIELDS), mark. How many units have one. */
+/** `h`: the pose (x, y, c, s, life, active), keep (its x and y), sent (NET_SENT_FIELDS), mark, known. How many units have one. */
 export function measure(h, args, from, to, now, acked) {
   const nearX = f(args.nearStepX * NEAR_MOST);
   const nearY = f(args.nearStepY * NEAR_MOST);
@@ -60,10 +65,11 @@ export function measure(h, args, from, to, now, acked) {
     if (h.active[i] === 0) continue;
     h.keepX[i] = h.x[i];
     h.keepY[i] = h.y[i];
-    const seen = h.life[i] << 1;
+    const seen = h.life[i] << 2;
+    const told = h.sentkey[i] === (seen | TOLD);
     let m = 0;
-    if (h.sentkey[i] !== (seen | 1)) {
-      m = BUCKETS | (h.c[i] < args.cosTol ? TURNED : 0);
+    if (!told && h.sentkey[i] !== (seen | THERE)) {
+      m = NEW;
       if (h.sentkey[i] !== seen) {
         h.sentkey[i] = seen;
         h.sentat[i] = now;
@@ -80,8 +86,9 @@ export function measure(h, args, from, to, now, acked) {
       if (turns && m < TURN_MARK) m = TURN_MARK;
       if (m !== 0) {
         m = Math.min(m + Math.max(0, Math.min(AGE_MOST, since >> 11)), BUCKETS - 1);
-        if (turns) m |= TURNED;
-        if (h.sentat[i] <= acked && Math.abs(ex) <= nearX && Math.abs(ey) <= nearY){
+        if (turns || told) m |= TURNED;
+        if (told) m |= FINE;
+        else if (h.sentat[i] <= acked && Math.abs(ex) <= nearX && Math.abs(ey) <= nearY) {
           m |= NEAR;
           const speed = f(Math.abs(h.sentvx[i]) + Math.abs(h.sentvy[i]));
           if (!turns && off2 <= f(f(speed * f(args.maxSpeed * STEADY)) * f(dt * dt))) m |= FINE;
@@ -115,77 +122,124 @@ const stepsOf = (x, v, ms, origin, inverse) => nearest(f(f(f(x + f(v * ms)) - or
 const directionByte = (c, s) => nearest(Math.atan2(s, c) * (256 / 6.283185307179586476925)) & 255;
 const directionOf = (q) => f(f((q << 24) >> 24) * f(TURN / 256));
 
-/** @returns {{ next: number, count: number, first: number, bytes: number[], quota: number }} */
-export function pack(h, args, from, to, now, room, least, kind, quota) {
-  const turned = kind & 1;
-  const near = (kind >> 1) & 1;
-  const fine = kind >> 2;
+/** A unit's record after its place, into `out`, and what the client has of it from then on. */
+function record(h, args, e, now, out, turned, near, fine) {
   const speeds = fine ? 2047 : 127;
   const [invX, invY] = near ? [args.invNearX, args.invNearY] : [args.invStepX, args.invStepY];
   const [stepX, stepY] = near ? [args.nearStepX, args.nearStepY] : [args.stepX, args.stepY];
   const [mostX, mostY] = near ? [args.nearMostX, args.nearMostY] : [65535, 65535];
-  const out = [];
   const invMax = f(1 / args.maxSpeed);
   const unit = f(args.maxSpeed / (speeds * speeds));
+  let vx = 0;
+  let vy = 0;
+  if ((h.sentkey[e] & 3) !== 0 || h.sentat[e] !== now) {
+    vx = f(f(h.keepX[e] - h.keptX[e]) * args.invDt);
+    vy = f(f(h.keepY[e] - h.keptY[e]) * args.invDt);
+    const most = f(args.maxSpeed * 2);
+    if (!(f(f(vx * vx) + f(vy * vy)) <= f(most * most))) vx = vy = 0;
+  }
+  const qx = placeOf(h.keepX[e], args.originX, invX, mostX);
+  const qy = placeOf(h.keepY[e], args.originY, invY, mostY);
+  if (qx === 0 || qx === mostX) vx = 0;
+  if (qy === 0 || qy === mostY) vy = 0;
+  const qvx = speedStep(vx, invMax, speeds);
+  const qvy = speedStep(vy, invMax, speeds);
+  if (near) {
+    const ms = f(f((now - h.sentat[e]) | 0) * 0.125);
+    const hasX = stepsOf(h.sentx[e], h.sentvx[e], ms, args.originX, invX);
+    const hasY = stepsOf(h.senty[e], h.sentvy[e], ms, args.originY, invY);
+    out.push((qx - hasX) & 255, (qy - hasY) & 255);
+  } else {
+    out.push(qx & 255, qx >> 8, qy & 255, qy >> 8);
+  }
+  if (fine) out.push(qvx & 255, ((qvx >> 8) & 15) | ((qvy & 15) << 4), (qvy >> 4) & 255);
+  else out.push(qvx & 255, qvy & 255);
+  h.sentx[e] = f(args.originX + f(qx * stepX));
+  h.senty[e] = f(args.originY + f(qy * stepY));
+  h.sentvx[e] = speedOf(qvx, unit);
+  h.sentvy[e] = speedOf(qvy, unit);
+  h.sentat[e] = now;
+  if (turned) {
+    const q = directionByte(h.c[e], h.s[e]);
+    out.push(q);
+    h.sentc[e] = Math.cos(directionOf(q));
+    h.sents[e] = Math.sin(directionOf(q));
+  }
+  h.mark[e] = 0;
+}
+
+function place(out, jump) {
+  if (jump < 255) out.push(jump);
+  else out.push(255, jump & 255, (jump >> 8) & 255, (jump >> 16) & 255);
+}
+
+/** @returns {{ next: number, count: number, first: number, bytes: number[], quota: number }} */
+export function pack(h, args, from, to, now, room, least, kind, quota) {
+  const young = kind === KIND_YOUNG;
+  const turned = young ? 1 : kind & 1;
+  const near = (kind >> 1) & 1;
+  const fine = (kind >> 2) & 1;
+  const flags = young ? YOUNG : (turned ? TURNED : 0) | (near ? NEAR : 0) | (fine ? FINE : 0);
+  const out = [];
   let count = 0;
   let first = 0;
   let last = 0;
   let e = from;
   for (; e < to; e++) {
     const m = h.mark[e];
-    if (m === 0 || m >> 7 !== turned || ((m >> 6) & 1) !== near || ((m >> 5) & 1) !== fine) continue;
+    if (m === 0 || (m & ~RANK) !== flags) continue;
     const rank = m & RANK;
     if (rank < least || (rank === least && quota <= 0)) continue;
     if (out.length + 14 > room) break;
     if (rank === least) quota--;
-    const jump = count === 0 ? 0 : e - last;
     if (count === 0) first = e;
-    if (jump < 255) out.push(jump);
-    else out.push(255, jump & 255, (jump >> 8) & 255, (jump >> 16) & 255);
+    place(out, count === 0 ? 0 : e - last);
     last = e;
     count++;
-    let vx = 0;
-    let vy = 0;
-    if ((h.sentkey[e] & 1) !== 0 || h.sentat[e] !== now) {
-      vx = f(f(h.keepX[e] - h.keptX[e]) * args.invDt);
-      vy = f(f(h.keepY[e] - h.keptY[e]) * args.invDt);
-      const most = f(args.maxSpeed * 2);
-      if (!(f(f(vx * vx) + f(vy * vy)) <= f(most * most))) vx = vy = 0;
-    }
-    const qx = placeOf(h.keepX[e], args.originX, invX, mostX);
-    const qy = placeOf(h.keepY[e], args.originY, invY, mostY);
-    if (qx === 0 || qx === mostX) vx = 0;
-    if (qy === 0 || qy === mostY) vy = 0;
-    const qvx = speedStep(vx, invMax, speeds);
-    const qvy = speedStep(vy, invMax, speeds);
-    if (near) {
-      const ms = f(f((now - h.sentat[e]) | 0) * 0.125);
-      const hasX = stepsOf(h.sentx[e], h.sentvx[e], ms, args.originX, invX);
-      const hasY = stepsOf(h.senty[e], h.sentvy[e], ms, args.originY, invY);
-      out.push((qx - hasX) & 255, (qy - hasY) & 255);
-    } else {
-      out.push(qx & 255, qx >> 8, qy & 255, qy >> 8);
-    }
-    if (fine) out.push(qvx & 255, ((qvx >> 8) & 15) | ((qvy & 15) << 4), (qvy >> 4) & 255);
-    else out.push(qvx & 255, qvy & 255);
-    h.sentx[e] = f(args.originX + f(qx * stepX));
-    h.senty[e] = f(args.originY + f(qy * stepY));
-    h.sentvx[e] = speedOf(qvx, unit);
-    h.sentvy[e] = speedOf(qvy, unit);
-    h.sentat[e] = now;
-    if (turned) {
-      const q = directionByte(h.c[e], h.s[e]);
-      out.push(q);
-      h.sentc[e] = Math.cos(directionOf(q));
-      h.sents[e] = Math.sin(directionOf(q));
-    } else if ((h.sentkey[e] & 1) === 0) {
-      h.sentc[e] = 1;
-      h.sents[e] = 0;
-    }
-    h.sentkey[e] |= 1;
-    h.mark[e] = 0;
+    record(h, args, e, now, out, turned, near, fine);
   }
   return { next: e, count, first, bytes: out, quota };
+}
+
+/** The units the client knows nothing of. */
+export function fresh(h, from, to) {
+  const out = [];
+  for (let e = from; e < to; e++) if (h.mark[e] === NEW) out.push(e);
+  return out;
+}
+
+/** @returns {number[]} the bytes of `list`'s units, told */
+export function tell(h, args, list, now) {
+  const out = [];
+  list.forEach((e, k) => {
+    place(out, k === 0 ? 0 : e - list[k - 1]);
+    record(h, args, e, now, out, 1, 0, 0);
+    h.sentkey[e] |= TOLD;
+    h.known[e] = 1;
+  });
+  return out;
+}
+
+/** @returns {{ next: number, count: number, first: number, bytes: number[] }} */
+export function gone(h, from, to, room) {
+  const out = [];
+  let count = 0;
+  let first = 0;
+  let last = 0;
+  let e = from;
+  for (; e < to; e++) {
+    if (h.known[e] !== 1 || h.active[e] === 1) continue;
+    if (out.length + 6 > room) break;
+    if (count === 0) first = e;
+    place(out, count === 0 ? 0 : e - last);
+    last = e;
+    count++;
+    const life = h.sentkey[e] >>> 2;
+    out.push(life & 255, (life >> 8) & 255);
+    h.sentkey[e] = NOBODY;
+    h.known[e] = 0;
+  }
+  return { next: e, count, first, bytes: out };
 }
 
 function way(now, t0, te) {
@@ -198,9 +252,9 @@ const halfTurn = (a) => (a > PI ? f(a - TURN) : a < -PI ? f(a + TURN) : a);
 
 /** @returns {number} the units taken, or -1 */
 export function unpack(c, args, bytes, first, count, kind, seq, then, now, entities) {
-  const turned = kind & 1;
+  const turned = kind === KIND_YOUNG ? 1 : kind & 1;
   const near = (kind >> 1) & 1;
-  const fine = kind >> 2;
+  const fine = (kind >> 2) & 1;
   const unit = f(args.maxSpeed / (fine ? 2047 * 2047 : 16129));
   const size = (near ? 4 : 6) + turned + fine;
   let at = 0;

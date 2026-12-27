@@ -208,10 +208,14 @@ export class MessageWriter {
     this.u8(TAG.TYPED);
     this.u8(type);
     this.uint(v.length);
-    // At its own alignment from the packet's start, so what reads it reads it where it is.
+    // At its own alignment from the packet's start, so what reads it reads it where it is; how many bytes were passed over
+    // is said, for one that is copied into another packet (a spawn's).
     const size = v.BYTES_PER_ELEMENT;
     this.need(size + v.byteLength);
-    while (this.length % size !== 0) this.data[this.length++] = 0;
+    const pad = (size - ((this.length + 1) % size)) % size;
+    this.data[this.length++] = pad;
+    this.data.fill(0, this.length, this.length + pad);
+    this.length += pad;
     this.data.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), this.length);
     this.length += v.byteLength;
   }
@@ -355,7 +359,7 @@ export class MessageReader {
     if (Type === undefined) throw new RangeError('no such typed array');
     const n = this.uint();
     const size = Type.BYTES_PER_ELEMENT;
-    while (this.at % size !== 0) this._take(1);
+    this._take(this.u8());
     const at = this._take(n * size) + this.data.byteOffset;
     // Where it lies, or a copy when the packet itself is not aligned.
     if (at % size === 0) return new Type(this.data.buffer, at, n);

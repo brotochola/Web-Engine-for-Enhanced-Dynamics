@@ -10,7 +10,7 @@ import {
 
 export const NET_ROLE = Object.freeze({ HOST: 1, CLIENT: 2 });
 
-/** The marks a unit may have (netState.c BUCKETS): the last one, a unit the client knows nothing of. */
+/** The marks a unit may have (netState.c BUCKETS), a unit the client knows nothing of among the last. */
 export const NET_BUCKETS = 31;
 /** What a state packet takes on a slow link: with SCTP's, DTLS's, UDP's and IP's headers it is one datagram anywhere. */
 export const PACKET_BYTES = 1100;
@@ -22,6 +22,9 @@ export const RING_BYTES = 1 << 20;
 const RING_HEAD_BYTES = 16;
 const RING_WRAP = 0xffffffff;
 
+/** The most new units a packet has: 8 bytes each at least. */
+export const LIST_UNITS = PACKET_MOST_BYTES / 8;
+
 const F32 = Float32Array;
 const I32 = Int32Array;
 const U32 = Uint32Array;
@@ -29,7 +32,7 @@ const U8 = Uint8Array;
 
 /** What each half has once, not for each entity: [name, type, length]; the host has some of it for each client. */
 const HOST_BLOCKS = [
-  ['args', F32, NET_HOST_ARGS.length], ['packet', U8, PACKET_MOST_BYTES],
+  ['args', F32, NET_HOST_ARGS.length], ['packet', U8, PACKET_MOST_BYTES], ['list', I32, LIST_UNITS],
 ];
 const EACH_CLIENT_BLOCKS = [
   ['table', U32, NET_HOST_SLOTS.length], ['histogram', U32, NET_BUCKETS], ['results', I32, NET_RESULTS.length],
@@ -41,7 +44,7 @@ const CLIENT_BLOCKS = [
 ];
 /** The host's columns: [name, type, values an entity]. Those of more than one are in blocks of four entities. */
 const HOST_COLUMNS = [['keep0', F32, 2], ['keep1', F32, 2]];
-const EACH_CLIENT_COLUMNS = [['sent', F32, NET_SENT_FIELDS.length], ['mark', U8, 1]];
+const EACH_CLIENT_COLUMNS = [['sent', F32, NET_SENT_FIELDS.length], ['mark', U8, 1], ['known', U8, 1]];
 /** The client's. */
 const CLIENT_COLUMNS = [
   ['synced', U8, 1], ['state', U8, 1], ['path', F32, NET_PATH_FIELDS.length], ['aRot', F32, 1], ['dRot', F32, 1],

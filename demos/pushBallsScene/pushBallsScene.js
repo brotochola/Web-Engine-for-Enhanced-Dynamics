@@ -16,8 +16,7 @@ const WORLD_WIDTH = Math.round(WORLD_HEIGHT * 1.7);
 const WALL = 40;
 const REACH = 190;
 const PULL = 1500;
-const COLORS = [0x4aa3ff, 0xff6152];
-const NOBODY = { connected: false };
+const COLORS = [0x4aa3ff, 0xff6152, 0x9be564, 0xffd166, 0xc79bff, 0x5fe0d0, 0xf4a6d7, 0xd8d8e8];
 const clamp = (v, most) => Math.min(most, Math.max(0, v));
 const BALL_COLORS = [0xffd166, 0x9be564, 0xf4a6d7, 0xd8d8e8];
 
@@ -42,8 +41,8 @@ export class Hand extends GameObject {
 
   tick() {
     // Its player's mouse: this page's for the host's hand, and the other page's for the other.
-    const { mouse, connected } = Network.getPlayer(this.grip.player) ?? NOBODY;
-    if (!connected || !mouse.isPresent) {
+    const { mouse } = Network.getPlayer(this.grip.player);
+    if (!mouse.isPresent) {
       this.grip.does = 0;
       return;
     }
@@ -78,9 +77,9 @@ export class Ball extends GameObject {
   /** On the page with the physics. */
   tick() {
     const i = this.index;
-    for (let hand = Hand.startIndex; hand < Hand.startIndex + 2; hand++) {
+    for (let hand = Hand.startIndex; hand < Hand.endIndex; hand++) {
       const does = Grip.does[hand];
-      if (does === 0) continue;
+      if (does === 0 || Transform.active[hand] !== 1) continue;
       const dx = Transform.x[hand] - this.x;
       const dy = Transform.y[hand] - this.y;
       const d2 = dx * dx + dy * dy;
@@ -120,10 +119,16 @@ export class PushBallsScene extends Scene {
     network: { maxKbps: number('kbps', 3000, 100, 1000000) },
   };
 
-  static entities = [[Ball, BALLS], [Hand, 2], [Wall, 4]];
+  static entities = [[Ball, BALLS], [Hand, 8], [Wall, 4]];
 
   create() {
-    for (const player of [0, 1]) Hand.spawn({ player, x: WORLD_WIDTH * (0.35 + player * 0.3), y: WORLD_HEIGHT / 2 });
+    // A hand for each player who comes, this page's too; the others see it by themselves.
+    this.hands = new Map();
+    Network.on('join', (player) => this.hands.set(player.id, Hand.spawn({ player: player.id, x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 })));
+    Network.on('leave', (player) => {
+      this.hands.get(player.id).despawn();
+      this.hands.delete(player.id);
+    });
     for (let k = 0; k < BALLS; k++) {
       Ball.spawn({
         x: WALL * 2 + rng() * (WORLD_WIDTH - WALL * 4), y: WALL * 2 + rng() * (WORLD_HEIGHT - WALL * 4),

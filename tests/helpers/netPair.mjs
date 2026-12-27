@@ -1,0 +1,202 @@
+// The network's worker sides without a browser: a host (netWorker.js NetSender) and its clients (NetReceiver and NetPuppets), each
+// over a memory of its own laid out as the engine block has it, and a wire that delays, reorders and holds back. Time is the
+// test's: `step(ms)`.
+
+import { CAPTURE_HEADER_BYTES, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf } from '../../src/util/logicCapture.js';
+import { poseTimeOf } from '../../src/util/poseSlots.js';
+import { NET_ROLE, netStateBytes } from '../../src/core/network/netStateLayout.js';
+import { SEATS, Seats, createSeats } from '../../src/core/network/networkPlayers.js';
+import { SpawnRecorder } from '../../src/core/network/netSpawns.js';
+import { createNetChannelSide, createNetPuppets } from '../../src/core/network/netWorker.js';
+
+const KEYS = 4;
+const line = (byte) => Math.ceil(byte / 64) * 64;
+const TRANSFORM = {
+  x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array, life: Int32Array, active: Uint8Array,
+  _poseMoved: Uint8Array, _poseTurned: Uint8Array,
+};
+
+export function random(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** One page: its classes, its entities' columns, a captured frame, what its spawns were given. */
+class Side {
+  constructor(role, me, options) {
+    const { classes, world, network, players } = options;
+    let at = 0;
+    this.registered = classes.map(({ name, count, components = [] }) => {
+      const info = { name, startIndex: at, endIndex: at + count, components };
+      at += count;
+      return info;
+    });
+    const n = (this.n = at);
+    const region = netStateBytes(role, n, players);
+    const slot = captureSlotBytes(n);
+    const header = line(64 + region);
+    const slots = [0, 1, 2].map((s) => line(header + CAPTURE_HEADER_BYTES) + s * line(slot));
+    let end = slots[2] + line(slot);
+    const columns = Object.entries(TRANSFORM).map(([name, Type]) => {
+      const byte = end;
+      end = line(end + n * Type.BYTES_PER_ELEMENT) + 64;
+      return [name, Type, byte];
+    });
+    this.memory = new WebAssembly.Memory({ initial: Math.ceil(end / 65536), maximum: Math.ceil(end / 65536), shared: true });
+    const { buffer } = this.memory;
+    this.transform = Object.fromEntries(columns.map(([name, Type, byte]) => [name, new Type(buffer, byte, n)]));
+    this.transform.rotC.fill(1);
+    this.capture = bindCapture(buffer, header, slots, n);
+    this.frames = 0;
+    this.seats = new Seats(createSeats(KEYS, players));
+    Atomics.store(this.seats.ints, SEATS.ME, me);
+    this.recorder = new SpawnRecorder();
+    /** What each entity alive was given. */
+    this.given = new Array(n).fill(null);
+    this.data = {
+      config: {
+        worldWidth: world, worldHeight: world, logic: { numberOfLogicWorkers: 1 },
+        network: { role, players, sendsPerSecond: 10, inputsPerSecond: 60, tolerance: 1, maxKbps: 3000, delayMs: 100, maxSpeed: 1000, snapDistance: 200, ...network },
+      },
+      renderQueueMemory: this.memory,
+      renderQueueLayout: { collect: { netStateByte: 64, logicPoseHeaderByte: header, logicPoseBytes: slots, entities: n } },
+      registeredClasses: this.registered,
+      buffers: { networkSeats: { sab: this.seats.ints.buffer, keys: KEYS, players }, inputData: new SharedArrayBuffer(KEYS * 8), mouseData: new SharedArrayBuffer(400), gamepadData: new SharedArrayBuffer(4 * 39 * 4) },
+    };
+    this.scope = Object.fromEntries(classes.map((C) => [C.name, Object.assign(class {}, { networkSync: C.networkSync ?? true })]));
+  }
+
+  classOf(i) {
+    return this.scope[this.registered.find((r) => i < r.endIndex).name];
+  }
+
+  /** A spawn, as GameObject's leaves it. */
+  spawn(i, config, noted = true) {
+    const { transform: t } = this;
+    t.x[i] = config.x ?? 0;
+    t.y[i] = config.y ?? 0;
+    t.rotation[i] = config.rotation ?? 0;
+    t.rotC[i] = Math.cos(t.rotation[i]);
+    t.rotS[i] = Math.sin(t.rotation[i]);
+    t.active[i] = 1;
+    this.given[i] = config;
+    if (noted) this.recorder.record(this.classOf(i), config, i, t);
+  }
+
+  despawn(i) {
+    this.transform.active[i] = 0;
+    this.transform.life[i]++;
+    this.given[i] = null;
+  }
+
+  /** A logic frame's end: its spawns told, its poses captured at `now`. */
+  captureFrame(now) {
+    this.misc.takeSpawns({ made: this.recorder.flush(), worker: 0, all: true });
+    const frame = ++this.frames;
+    const slot = this.capture.slots[captureSlotOf(frame)];
+    for (const name of ['x', 'y', 'rotC', 'rotS', 'life', 'active']) slot[name].set(this.transform[name]);
+    this.capture.sync[CAPTURE_SYNC.TIME_0 + captureSlotOf(frame)] = poseTimeOf(now);
+    Atomics.store(this.capture.sync, CAPTURE_SYNC.READY, frame);
+  }
+}
+
+/**
+ * @param {{ mock: any }} t the test's: performance.now is the pair's clock
+ * @param {{ classes: { name: string, count: number, components?: string[], networkSync?: any }[], world?: number, players?: number,
+ *   network?: object, seed?: number, late?: (rnd: () => number) => number }} options late: how long a packet takes, ms
+ */
+export async function netPair(t, { world = 4000, players = 2, seed = 1, late = () => 0, ...options }) {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const rnd = random(seed);
+  /** @type {{ at: number, order: number, give: () => void }[]} */
+  const wire = [];
+  let order = 0;
+  const all = { ...options, world, players };
+  const host = new Side(NET_ROLE.HOST, 0, all);
+  host.misc = await createNetChannelSide(host.data, host.scope);
+  const clients = [];
+
+  /** Two ends of a channel. */
+  const channel = () => {
+    const ends = [0, 1].map(() => ({
+      readyState: 'open', bufferedAmount: 0, binaryType: '', onmessage: null, onclose: null, sent: 0,
+      close() {
+        if (this.readyState === 'closed') return;
+        for (const end of ends) end.readyState = 'closed';
+        ends[1 - ends.indexOf(this)].onclose?.();
+      },
+      send(packet) {
+        if (this.readyState !== 'open') throw new Error('closed');
+        const data = ArrayBuffer.isView(packet) ? packet.buffer.slice(packet.byteOffset, packet.byteOffset + packet.byteLength) : packet.slice(0);
+        this.sent += data.byteLength;
+        const other = ends[1 - ends.indexOf(this)];
+        wire.push({ at: now + pair.late(rnd), order: order++, give: () => other.readyState === 'open' && other.onmessage?.({ data }) });
+      },
+    }));
+    return ends;
+  };
+
+  const pair = {
+    host, clients, rnd, late,
+    get now() {
+      return now;
+    },
+    /** A client's page with its scene up: `make(side)` its create(). Its channel opens when it says so (connect). */
+    async client(make = () => {}) {
+      const seat = clients.length + 1;
+      const side = new Side(NET_ROLE.CLIENT, seat, all);
+      side.misc = await createNetChannelSide(side.data, side.scope);
+      side.born = 0;
+      side.ended = 0;
+      side.puppets = await createNetPuppets(side.data, side.scope, side.transform, {
+        spawn: (i, config) => {
+          if (side.transform.active[i] === 1) throw new Error(`a second one at ${i}`);
+          side.spawn(i, config, false);
+          side.born++;
+        },
+        despawn: (i) => {
+          side.despawn(i);
+          side.ended++;
+        },
+      });
+      make(side);
+      clients.push(side);
+      return side;
+    },
+    connect(side) {
+      const seat = clients.indexOf(side) + 1;
+      host.seats.seat(seat, true);
+      const [a, b] = channel();
+      side.captureFrame(now);
+      host.misc.attach(a, 1, seat);
+      side.misc.attach(b, 1);
+      side.channel = a;
+    },
+    /** `ms` of frames of 10 ms: `each()` moves the host's game before each. */
+    step(ms, each = () => {}) {
+      for (const until = now + ms; now < until;) {
+        now += 10;
+        each(now);
+        host.captureFrame(now);
+        // What is due, in its order of coming.
+        for (;;) {
+          const due = wire.filter((w) => w.at <= now).sort((a, b) => a.at - b.at || a.order - b.order)[0];
+          if (!due) break;
+          wire.splice(wire.indexOf(due), 1);
+          due.give();
+        }
+        host.misc.frame(now);
+        for (const side of clients) {
+          side.misc.frame(now);
+          side.puppets.frame(performance.timeOrigin + now);
+          side.captureFrame(now);
+        }
+      }
+    },
+  };
+  return pair;
+}

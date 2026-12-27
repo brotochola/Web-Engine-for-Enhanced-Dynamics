@@ -4,21 +4,28 @@
 import { loadWasmKernel } from '../../util/wasmKernel.js';
 import { engineWasmUrl } from '../../wasm/engine.js';
 import {
-  NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_RESULTS, NET_SENT_FIELDS,
+  NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_PATH_FIELDS, NET_RESULTS, NET_SENT_FIELDS,
 } from '../../wasm/kernelTables.js';
 import { blockIndex, positionScale } from './netStateLayout.js';
-import { STATE_HEADER_BYTES } from './statePacket.js';
+import { EXTRA_BYTES, RECORD_YOUNG, STATE_HEADER_BYTES } from './statePacket.js';
 
-const EXPORTS = ['net_measure', 'net_rank', 'net_pack', 'net_unpack', 'net_pose'];
+const EXPORTS = ['net_measure', 'net_rank', 'net_pack', 'net_new', 'net_tell', 'net_gone', 'net_unpack', 'net_pose'];
 const INV_DT = NET_HOST_ARGS.indexOf('invDt');
+const FIELDS = NET_SENT_FIELDS.length;
+const [AT, KEY] = ['at', 'key'].map((field) => NET_SENT_FIELDS.indexOf(field));
+const SEQ = NET_PATH_FIELDS.indexOf('seq');
 const SLOT = Object.fromEntries(NET_HOST_SLOTS.map((name, i) => [name, i]));
 const RESULT = Object.fromEntries(NET_RESULTS.map((name, i) => [name, i]));
 /** A direction further than this from the one sent is sent: about 3 degrees, two of the 256 directions. */
 const TURN_TOLERANCE = Math.fround(Math.cos((3 * Math.PI) / 180));
 /** HostKernel.measure's acked before the client says it has anything. */
 export const NOTHING_ACKED = -0x80000000;
-/** The key of a place nobody was seen in: no life's (NET_SENT_FIELDS). */
-const NOBODY = -2;
+/** The key of a place nobody was seen in: no life's (NET_SENT_FIELDS); and how far the client is with a life, in its key. */
+const NOBODY = -4;
+const TOLD = 1;
+const THERE = 2;
+/** When a unit that the client made itself was told: after any send that it says it has, so not near yet. */
+const NEVER = 0x7fffffff;
 
 /** @param {WebAssembly.Memory} memory the engine block's */
 export function loadNetStateKernel(memory, url = engineWasmUrl) {
@@ -63,18 +70,40 @@ export class HostKernel {
       invTol2: 1 / (tolerance * tolerance),
       cosTol: TURN_TOLERANCE,
     }, views.args);
-    for (const name of ['args', 'sent', 'mark', 'histogram', 'results']) views.table[SLOT[name]] = views[name].byteOffset;
+    this._sent = new Int32Array(views.sent.buffer, views.sent.byteOffset, views.sent.length);
+    this._list = views.list.byteOffset;
+    for (const name of ['args', 'sent', 'mark', 'known', 'histogram', 'results']) views.table[SLOT[name]] = views[name].byteOffset;
     this.forget();
   }
 
   /** The client knows nothing: another one, or its scene began again. */
   forget() {
-    const { sent, mark } = this.views;
-    const keys = new Int32Array(sent.buffer, sent.byteOffset, sent.length);
-    const fields = NET_SENT_FIELDS.length;
-    const key = NET_SENT_FIELDS.indexOf('key');
-    for (let e = 0; e < mark.length; e++) keys[blockIndex(e, fields, key)] = NOBODY;
+    const { mark, known } = this.views;
+    for (let e = 0; e < mark.length; e++) this._sent[blockIndex(e, FIELDS, KEY)] = NOBODY;
     mark.fill(0);
+    known.fill(0);
+  }
+
+  /** The client has unit `e` of this life as the scene's create() made it on both pages: standing at x, y, facing c, s. */
+  made(e, life, x, y, c, s) {
+    const { sent, known } = this.views;
+    [x, y, 0, 0, c, s].forEach((v, field) => {
+      sent[blockIndex(e, FIELDS, field)] = v;
+    });
+    this._sent[blockIndex(e, FIELDS, AT)] = NEVER;
+    this._sent[blockIndex(e, FIELDS, KEY)] = (life << 2) | THERE;
+    known[e] = 1;
+  }
+
+  /** The key of unit `e` as it is told: what arrived() wants to know that it is that life's still. */
+  keyOf(e) {
+    return this._sent[blockIndex(e, FIELDS, KEY)];
+  }
+
+  /** The client has unit `e`, told when its key was `key`: from now on it is told as any other. */
+  arrived(e, key) {
+    const at = blockIndex(e, FIELDS, KEY);
+    if (this._sent[at] === key && (key & 3) === TOLD) this._sent[at] = key + THERE - TOLD;
   }
 
   /**
@@ -119,7 +148,23 @@ export class HostKernel {
    * @returns {number} where the next one goes on from; `to` when there is no more
    */
   pack(from, to, time, least, kind, size) {
-    return this._k.net_pack(this._table, from, to, time, this._payload, this._payload + size - STATE_HEADER_BYTES, least, kind);
+    const extra = kind === RECORD_YOUNG ? EXTRA_BYTES : 0;
+    return this._k.net_pack(this._table, from, to, time, this._payload + extra, this._payload + size - STATE_HEADER_BYTES, least, kind);
+  }
+
+  /** The units of [from, to) that the client knows nothing of, into views.list from `at`: how many, up to its end. */
+  fresh(from, to, at) {
+    return this._k.net_new(this._table, from, to, this._list + at * 4, this.views.list.length - at);
+  }
+
+  /** The first `count` of views.list at `byte` of views.packet: where each is; told, from now on. The bytes. */
+  tell(count, time, byte) {
+    return this._k.net_tell(this._table, this._list, count, time, this.views.packet.byteOffset + byte);
+  }
+
+  /** As pack(): those of [from, to) that the client was told of, and that are no more. */
+  gone(from, to, size) {
+    return this._k.net_gone(this._table, from, to, this._payload, this._payload + size - STATE_HEADER_BYTES);
   }
 
   get count() {
@@ -154,6 +199,7 @@ export class ClientKernel {
     this._k = exports;
     this.views = views;
     this._entities = transform.x.length;
+    this._path = new Int32Array(views.path.buffer, views.path.byteOffset, views.path.length);
     this._table = views.table.byteOffset;
     write(NET_CLIENT_ARGS, { ...positionArgs(world, tolerance), maxSpeed: maxSpeed / 1000, snap2: snap * snap }, views.args);
     const columns = {
@@ -168,6 +214,17 @@ export class ClientKernel {
       table[slot] = slot.startsWith('body') && !bodies ? 0 : column.byteOffset;
     }
     write(NET_CLIENT_SLOTS, table, views.table);
+  }
+
+  /** Unit `e` is another from here on: what was told of the one before moves it no more. */
+  another(e) {
+    this._path[blockIndex(e, NET_PATH_FIELDS.length, SEQ)] = 0;
+    this.views.state[e] = 0;
+  }
+
+  /** The number of the packet with the newest news of unit `e`, 0 for none. */
+  newest(e) {
+    return this._path[blockIndex(e, NET_PATH_FIELDS.length, SEQ)] >>> 0;
   }
 
   /** @returns {number} the units taken, or -1 for bytes that are not a packet of this scene's */

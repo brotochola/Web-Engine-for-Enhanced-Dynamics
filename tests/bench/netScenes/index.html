@@ -96,9 +96,11 @@
       const waiting = [];
       air.onmessage = (e) => waiting.shift()?.(compare(e.data));
       window.WEEDMouse = () => WEED.Mouse.x;
+      window.WEEDOf = () => WEED;
       window.net = {
         game,
         scene: () => game.currentScene,
+        module,
         Network: WEED.Network,
         errors,
         record,

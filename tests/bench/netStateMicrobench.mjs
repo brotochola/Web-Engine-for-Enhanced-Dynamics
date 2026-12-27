@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ClientKernel, HostKernel } from '../../src/core/network/netStateKernel.js';
 import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, netStateBytes, netStateViews } from '../../src/core/network/netStateLayout.js';
-import { RECORD_FINE, RECORD_NEAR, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
+import { RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
 
 const SENDS = 24;
@@ -126,6 +126,13 @@ export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
       part('measure', () => host.measure(0, units, time, time - 800));
       host.quota = 0x7fffffff;
       const packets = [];
+      // The first send makes them all, and they are there at once.
+      for (let born = host.fresh(0, units, 0); born > 0; born = host.fresh(0, units, 0)) {
+        const some = Math.min(born, 1024);
+        const length = host.tell(some, time, STATE_HEADER_BYTES);
+        packets.push(host.first, some, hv.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + length), RECORD_TURNS);
+        for (const e of hv.list.subarray(0, some)) host.arrived(e, host.keyOf(e));
+      }
       part('pack', () => {
         for (const kind of [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, 0]) {
           for (let e = 0; e < units;) {

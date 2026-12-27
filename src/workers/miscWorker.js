@@ -441,6 +441,11 @@ class MiscWorker extends AbstractWorker {
         break;
       }
 
+      case 'NETWORK_SPAWNS': {
+        if (this._net !== null) this._net.takeSpawns(data);
+        break;
+      }
+
       case 'REBUILD_FROM_INDICES': {
         this.rebuildWalkabilityFromIndices(data.entityIndices || []);
         break;
