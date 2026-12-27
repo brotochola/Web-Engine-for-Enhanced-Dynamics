@@ -51,16 +51,19 @@ function scene(batch) {
   const draw = new DecorationGpuDraw(copy, 4000, 3000, KEY_BASE, 1, 0);
   const a = Decoration.spawn({ x: 100, y: 100 });
   const b = Decoration.spawn({ x: 200, y: 100 });
-  const frame = () => {
+  const take = () => {
     copy.takeMarks(1000);
     draw.takeChanged();
     draw.takeTints();
+  };
+  const frame = () => {
+    take();
     draw.flushStatics(batch, TERMS);
   };
   frame();
   batch.rows.length = 0;
   batch.tints.length = 0;
-  return { a, b, frame };
+  return { a, b, take, frame };
 }
 
 test('an alpha or a tint set alone sends the slot\'s tint word; a slot owed its row takes its tint with it', () => {
@@ -90,6 +93,25 @@ test('an alpha or a tint set alone sends the slot\'s tint word; a slot owed its 
   frame();
   assert.deepEqual(batch.tints, []);
   assert.equal(D.active[b], 0);
+});
+
+test('what several frames mark before a flush goes in it, each slot once', () => {
+  const batch = fakeBatch();
+  const { a, b, take, frame } = scene(batch);
+  const c = Decoration.spawn({ x: 300, y: 100 });
+  const d = Decoration.spawn({ x: 400, y: 100 });
+  frame();
+  batch.rows.length = 0;
+  Decoration.setScaleX(a, 2);
+  Decoration.setAlpha(c, 0.5);
+  take();
+  Decoration.setScaleX(a, 3);
+  Decoration.setScaleX(b, 3);
+  Decoration.setAlpha(c, 0.25);
+  Decoration.setAlpha(d, 0.25);
+  frame();
+  assert.deepEqual(batch.rows, [[KEY_BASE + a, KEY_BASE + b]]);
+  assert.deepEqual(batch.tints, [[KEY_BASE + c, decorationTintWord(c), KEY_BASE + d, decorationTintWord(d)]]);
 });
 
 test('a batch with no tint updates\' copy takes the tint-marked slots\' rows', () => {

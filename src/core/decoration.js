@@ -176,12 +176,12 @@ export class Decoration {
     if (worldOwnedAt(id)) DecorationSpatial.move(id, DecorationComponent.x[id], y);
   }
 
-  /** decoration.scaleX = v by pool id; the pool's largest reach follows (N-141). */
+  /** decoration.scaleX = v by pool id; its reach follows (N-141). */
   static setScaleX(id, v) {
     if (liveAt(id)) scaleXAt(id, v);
   }
 
-  /** decoration.scaleY = v by pool id; the pool's largest reach follows. */
+  /** decoration.scaleY = v by pool id; the reach follows. */
   static setScaleY(id, v) {
     if (liveAt(id)) scaleYAt(id, v);
   }
@@ -806,12 +806,14 @@ function skewAt(i) {
     DecorationComponent.sway[i] = SWAY_OFF;
     DecorationComponent.inheritParentRotation[i] = 0;
   }
+  DecorationPool.noteReach(i);
   markDrawn(i);
 }
 
 /** sway = on (a boolean), on a decoration that is not sheared: turning, or shearing if it was spawned with swaySkew. */
 function swayAt(i, on) {
   DecorationComponent.sway[i] = !on ? SWAY_OFF : DecorationComponent.swaySkew[i] ? SWAY_LOOP_SKEW : SWAY_LOOP;
+  if (DecorationComponent.swaySkew[i]) DecorationPool.noteReach(i);
   markDrawn(i);
 }
 
@@ -876,7 +878,9 @@ function swayAmplitudeAt(i, v) {
   const col = DecorationComponent.swayAmplitude;
   const old = col[i];
   col[i] = v;
-  if (col[i] !== old) markDrawn(i);
+  if (col[i] === old) return;
+  if (DecorationComponent.sway[i] === SWAY_LOOP_SKEW) DecorationPool.noteReach(i);
+  markDrawn(i);
 }
 
 function swayFrequencyAt(i, v) {

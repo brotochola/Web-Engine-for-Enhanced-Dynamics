@@ -2,7 +2,7 @@
 // - PARENTS_EPOCH (word 8) moves each time an entity's attached count goes from 0 to 1 or drops to 0 (the entities that
 //   have attached decorations changed), and only then: pre-render builds its list of the parents again when it moves.
 // - ATTACHED_REACH (word 9) is the largest |local| plus own reach of any attached decoration since the last despawnAll,
-//   raised at spawn and when the local, size, anchor or offset changes (as MAX_REACH is): a parent's cull grows by it.
+//   raised at spawn and when the local, size, anchor, offset or shear changes: a parent's cull grows by it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -71,12 +71,12 @@ test('C3: the parents epoch moves when an entity gets its first attached decorat
 test('C3: the attached reach is the largest |local| plus own reach of an attached decoration, raised and never lowered', () =>
   withTree(() => {
     buildPoolScene({ decorations: 64, maxAttached: 4, entities: 16 });
-    // Anchored at its foot, scale 1: its own reach is its frame's far corner, sqrt(100² + 600²).
-    const own = Math.sqrt(100 * 100 + 600 * 600);
+    // Anchored at its foot, scale 1: its own reach is its frame's far corner, sqrt(100² + 600²), up to a whole px.
+    const own = Math.ceil(Math.sqrt(100 * 100 + 600 * 600));
     const world = Decoration.spawn({ x: 100, y: 100, texture: 'tree' });
     assert.ok(world >= 0);
+    Decoration.setScale(world, 50);
     assert.equal(DecorationPool.attachedReach(), 0, 'a world-owned decoration leaves it');
-    assert.equal(DecorationPool.maxReach(), Math.ceil(own));
 
     const branch = Decoration.spawn({ parent: 2, localX: 30, localY: -40, texture: 'tree' });
     assert.ok(branch >= 0);
@@ -93,10 +93,11 @@ test('C3: the attached reach is the largest |local| plus own reach of an attache
     const reached = DecorationPool.attachedReach();
     Decoration.get(branch).scaleY = 3; // 1 800 px tall from its foot
     assert.equal(DecorationPool.attachedReach(), Math.max(reached, Math.ceil(Math.sqrt(100 * 100 + 1800 * 1800))), 'its size raises it too');
+    Decoration.setSkew(branch, 1, 0);
+    assert.equal(DecorationPool.attachedReach(), Math.ceil(Math.sqrt(1900 * 1900 + 1800 * 1800)), 'and its shear');
 
     DecorationPool.despawnAll();
     assert.equal(DecorationPool.attachedReach(), 0, 'despawnAll: no attached decoration, no reach');
-    assert.equal(DecorationPool.maxReach(), 0);
   }));
 
 test('C3: an attached decoration whose texture size is not known here reaches its local', () => {
@@ -105,5 +106,4 @@ test('C3: an attached decoration whose texture size is not known here reaches it
   assert.ok(dot >= 0);
   assert.equal(DecorationPool.decorationReach(dot), -1);
   assert.equal(DecorationPool.attachedReach(), 5000);
-  assert.equal(DecorationPool.maxReach(), 0);
 });
