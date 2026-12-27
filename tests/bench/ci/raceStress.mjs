@@ -37,7 +37,7 @@ import { bindJointBreakRing, closeJointBreakBatch, createJointBreakRingSab, drai
 import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSlot, stampStep }
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
-import { bindImpactRing, IMPACT_FLOATS, impactRingBytes, publishImpacts } from '../../../src/util/impactRing.js';
+import { bindImpactRing, createImpactRing, drainImpacts, IMPACT_FLOATS, publishImpacts } from '../../../src/util/impactRing.js';
 import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
   markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
@@ -630,46 +630,64 @@ export const CASES = {
   impactRing: {
     kind: 'engine',
     writers: 1,
-    // The ring has no back pressure: a reader that falls 8 frames behind loses records. The reader here checks only
-    // records the writer has not come back to (it re-reads the published count after them).
-    setup: () => ({ sab: new SharedArrayBuffer(impactRingBytes(64)) }),
+    // N-734: the misc worker's impacts, through the drain a logic worker calls. Frames of 1 to 64 impacts, and a reader
+    // that takes longer over one than the writer: it is lapped in mid drain all the time, and goes on from the oldest that
+    // is whole. Impact v carries v in every field, as many bits of it as the field holds.
+    setup: () => ({ sab: createImpactRing(64) }),
     write({ sab }, stop) {
-      const ring = bindImpactRing(sab, 64);
-      const src = new Float32Array(8 * IMPACT_FLOATS);
-      const NO_LIVES = new Int32Array(0); // the records hold counts here, not entities
-      return loop(stop, (k) => {
-        for (let j = 0; j < 8; j++) for (let f = 0; f < IMPACT_FLOATS; f++) src[j * IMPACT_FLOATS + f] = ((k * 8 + j) & 0x3fffff) + f;
-        publishImpacts(ring, src, 8, NO_LIVES);
-        pause(2000);
+      bindImpactRing(sab);
+      const src = new Float32Array(64 * IMPACT_FLOATS);
+      const lives = new Int32Array(0); // everybody's life is 0
+      let sent = 0;
+      loop(stop, (k) => {
+        const impacts = 1 + ((k * 7) % 64);
+        for (let w = 0; w < impacts * IMPACT_FLOATS; w += IMPACT_FLOATS) {
+          const v = sent & IMPACT_VALUES;
+          src[w] = src[w + 1] = src[w + 2] = src[w + 3] = v;
+          src[w + 4] = v & 0x7fff;
+          src[w + 5] = v & 0xff;
+          sent = (sent + 1) | 0;
+        }
+        publishImpacts(src, impacts, lives);
+        pause(20 * impacts);
       });
+      return sent;
     },
     read({ sab }, until) {
-      const ring = bindImpactRing(sab, 64);
-      let at = 0;
+      const ring = new Int32Array(sab);
+      let cursor = 0;
       let accepted = 0;
+      let lost = 0;
       let bad = 0;
-      const rec = new Float32Array(IMPACT_FLOATS);
+      let last = -1;
+      const take = (impacts, words) => {
+        for (let w = 0; w < words; w += IMPACT_FLOATS) {
+          const v = impacts[w];
+          const whole = impacts[w + 1] === v && impacts[w + 2] === v && impacts[w + 3] === v
+            && impacts[w + 4] === (v & 0x7fff) && impacts[w + 5] === (v & 0xff);
+          // After the last one heard: the next, or further on when some were lost.
+          const ahead = (v - last) & IMPACT_VALUES;
+          if (!whole || ahead === 0 || ahead > IMPACT_VALUES >> 1) bad++;
+          last = v;
+          accepted++;
+          pause(20 + (accepted & 63));
+        }
+      };
       while (performance.now() < until) {
-        const end = Atomics.load(ring.header, 0);
-        if (((end - at) | 0) > ring.slots >> 1) at = (end - 8) | 0;
-        while (at !== end) {
-          const o = (at & ring.mask) * IMPACT_FLOATS;
-          for (let f = 0; f < IMPACT_FLOATS; f++) rec[f] = ring.data[o + f];
-          const now = Atomics.load(ring.header, 0);
-          if (((now - at) | 0) < ring.slots >> 1) {
-            accepted++;
-            const want = at & 0x3fffff;
-            // Columns 0-3 are copied as written; 4 and 5 (shooter, type and life) are rewritten from the lives array
-            // since 42892f7e, which this case leaves empty, so only the copied columns say whether a record tore.
-            for (let f = 0; f < 4; f++) if (rec[f] !== want + f) { bad++; break; }
-          }
-          at = (at + 1) | 0;
+        for (let i = 0; i < 64; i++) {
+          const drained = drainImpacts(ring, cursor, take);
+          cursor = drained.nextCursor;
+          lost += drained.lost;
+          if (((accepted + lost) | 0) !== cursor) bad++; // each is heard, or counted lost
         }
       }
-      return { reads: accepted, accepted, bad };
+      return { reads: accepted, accepted, bad, lost };
     },
   },
 };
+
+/** The impactRing case's numbers: whole in a float32. */
+const IMPACT_VALUES = 0xfffff;
 
 /** Every entry of one of the writer's two lists (even slots or odd ones), in its order. */
 function wholeParity(dst, n) {

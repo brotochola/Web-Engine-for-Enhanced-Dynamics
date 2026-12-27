@@ -150,11 +150,11 @@ Box2D writes its begin/end events into its own memory each step. The physics wor
 
 | Property         | Value                                                                         |
 | ---------------- | ----------------------------------------------------------------------------- |
-| **Size**         | `64 + slots * 24` bytes; `slots` holds 8 frames of `bullet.maxImpactsPerFrame`, a power of two, 256 at least. By default a frame keeps a quarter of `bullet.maxBullets`, from 64 to 4 096: 2 048 bullets are 512 impacts a frame, 4 096 slots, ~98 KB |
+| **Size**         | `16 + slots * 24` bytes; `slots` holds 8 frames of `bullet.maxImpactsPerFrame`, a power of two, 256 at least. By default a frame keeps a quarter of `bullet.maxBullets`, from 64 to 4 096: 2 048 bullets are 512 impacts a frame, 4 096 slots, ~98 KB |
 | **Stride**       | 24 bytes (6 floats): `[targetId, damage, hitX, hitY, ownerId, shooterType + 256 * (the target's life & 0xffff)]`; an impact on a life that ended is skipped |
-| **Layout**       | A ring (`src/util/impactRing.js`): a 64-byte header whose word 0 counts the impacts ever published, then the records |
-| **Typed arrays** | `Int32Array` (the header), `Float32Array` (the records, at byte 64)           |
-| **Sync**         | The misc worker writes a frame's impacts after the last ones, then publishes the count (Atomics); each logic worker reads from where it stopped up to the count, so each impact is handled once whatever the two frame rates. One more than the ring behind loses the oldest, and warns |
+| **Layout**       | A ring (`src/util/impactRing.js`, on `src/util/eventRing.js` as physics' contacts, hits and broken joints): Int32 `[impacts published, slots, times a reader was lapped, impacts the misc worker may be writing]`, then the records |
+| **Typed arrays** | `Int32Array` and `Float32Array` over the whole buffer: the records begin at word 4 |
+| **Sync**         | A frame's impacts are one batch: the misc worker says how far it may write, writes them after the last ones, then says they are whole (Atomics, a fence a batch). Each logic worker reads from where it stopped, whatever the two frame rates: it copies 64 at a time into its own memory, checks that the misc worker cannot have come round to them meanwhile, and runs `onGotShot` from the copy, so each impact is heard whole and once. One further behind than 7 frames of the most loses the oldest, and warns |
 
 | Writer          | Reader        |
 | --------------- | ------------- |

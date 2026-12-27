@@ -15,7 +15,7 @@ import { Grid } from '../../src/core/grid.js';
 import { Scene } from '../../src/core/scene.js';
 import { createBulletEnds } from '../../src/util/bulletEnds.js';
 import { GPU_ENDS } from '../../src/util/gpuParticleLayout.js';
-import { bindImpactRing } from '../../src/util/impactRing.js';
+import { newestImpact } from '../../src/util/impactRing.js';
 
 const TARGET = 3;
 const X = 1000;
@@ -49,11 +49,8 @@ async function range(bullets, maxImpactsPerFrame, places = [X], onShot = () => {
   places.forEach((x, k) => standAt(TARGET + k, x));
 
   const logic = await loadWorker('logicWorker.js', 'logicWorker');
-  const cap = scene.config.bullet.maxImpactsPerFrame;
-  logic._impactRing = bindImpactRing(scene.buffers.impactBuffer, cap);
-  logic._impactData = logic._impactRing.data;
-  logic._impactMask = logic._impactRing.mask;
-  logic._impactRead = 0;
+  logic._impactRing = new Int32Array(scene.buffers.impactBuffer);
+  logic._impactCursor = newestImpact(logic._impactRing);
   logic.workerIndex = 0;
   logic.totalLogicWorkers = 1;
   logic.gotShotMethodByType[0] = 1;

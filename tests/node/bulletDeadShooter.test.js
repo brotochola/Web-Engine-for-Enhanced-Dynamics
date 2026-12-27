@@ -7,7 +7,7 @@ import { Transform } from '../../src/components/transform.js';
 import { BulletPool } from '../../src/core/bulletPool.js';
 import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { Layer } from '../../src/core/layer.js';
-import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
+import { IMPACT_FLOATS, bindImpactRing, createImpactRing, drainImpacts, publishImpacts } from '../../src/util/impactRing.js';
 
 // A bullet in flight names its shooter by its entity index, which a despawn gives to the next spawn. Of a shooter that
 // died, the bullet flew through whatever took its slot, and onGotShot heard that newcomer as the one who fired. The
@@ -59,10 +59,14 @@ async function shoot(kernel, prepare) {
     if (kernel) BulletPool.tick(...args);
     else bulletTickJs(...args);
     assert.equal(header[0], 1, 'one impact');
-    const ring = bindImpactRing(new SharedArrayBuffer(impactRingBytes(SIZE.impacts)), SIZE.impacts);
-    publishImpacts(ring, impacts, header[0], Transform.life);
-    const d = ring.data;
-    return { entity: d[0], owner: d[4], type: d[5] & 0xff, life: d[5] >>> 8 };
+    const ring = createImpactRing(SIZE.impacts);
+    bindImpactRing(ring);
+    publishImpacts(impacts, header[0], Transform.life);
+    let told = null;
+    drainImpacts(new Int32Array(ring), 0, (d) => {
+      told = { entity: d[0], owner: d[4], type: d[5] & 0xff, life: d[5] >>> 8 };
+    });
+    return told;
   } finally {
     BulletPool.returnToPool = realReturn;
     BulletPool._wasm = null;

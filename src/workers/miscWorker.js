@@ -290,7 +290,6 @@ class MiscWorker extends AbstractWorker {
     this._maxImpactsPerFrame = 0;
     // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a bullet that hits waits for the next frame).
     this._impactCapWarned = false;
-    this._impactRing = null;
   }
 
   /**
@@ -311,7 +310,7 @@ class MiscWorker extends AbstractWorker {
       this._maxImpactsPerFrame = maxImpacts;
       this._impactHeader = new Int32Array(2);
       this._impactData = new Float32Array(maxImpacts * IMPACT_FLOATS);
-      this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
+      bindImpactRing(data.impactBuffer);
     }
 
     // console.log(`[MISC WORKER] Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
@@ -467,7 +466,7 @@ class MiscWorker extends AbstractWorker {
       this._maxImpactsPerFrame
     );
     // N-129: this frame's impacts after the ones the logic workers have not all read.
-    if (this._impactRing !== null) publishImpacts(this._impactRing, this._impactData, this._impactHeader[0], Transform.life);
+    if (this._impactHeader !== null) publishImpacts(this._impactData, this._impactHeader[0], Transform.life);
     if (!this._impactCapWarned && this._maxImpactsPerFrame > 0 && this._impactHeader[0] >= this._maxImpactsPerFrame) {
       this._impactCapWarned = true;
       console.warn(
