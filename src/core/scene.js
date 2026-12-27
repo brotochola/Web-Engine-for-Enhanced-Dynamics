@@ -298,6 +298,8 @@ class Scene extends SceneCore {
      * its own host.
      */
     this.network = game?.network?._sceneRole() ?? NO_NETWORK;
+    /** The orders since the last frame (command). */
+    this._commands = [];
 
     // Merge static config with any runtime config
     this.config = { ...declaredSceneConfig(this.constructor) };
@@ -1806,6 +1808,43 @@ class Scene extends SceneCore {
     // Override this for per-frame scene logic
   }
 
+  /**
+   * An order of this page's player: onCommand gets it on the page that runs the game, this one's or, in a scene played
+   * over the network, the host's. The same call on both.
+   * @param {unknown} order JSON
+   */
+  command(order) {
+    if (this.network.isClient) this.game.network._sendCommand(order);
+    else this._takeCommand(this.network.player, order);
+  }
+
+  /**
+   * An order, on the page that runs the game, before its update(). Override it. What comes from the other player is
+   * whatever their page says: check it.
+   * @param {number} player 0, the host's or the only one; 1, the client's
+   * @param {any} order
+   */
+  onCommand(player, order) {
+    // Override this to obey
+  }
+
+  _takeCommand(player, order) {
+    this._commands.push({ player, order });
+  }
+
+  _runCommands() {
+    const commands = this._commands;
+    if (!commands?.length) return;
+    this._commands = [];
+    for (const { player, order } of commands) {
+      try {
+        this.onCommand(player, order);
+      } catch (error) {
+        console.error(`WeedJS: ${this.constructor.name}.onCommand threw at player ${player}'s order:`, error);
+      }
+    }
+  }
+
   createSharedBuffers() {
     scenePage().createSceneSharedBuffers(this);
     if (!this._physicsEnabled) {
@@ -2938,6 +2977,8 @@ class Scene extends SceneCore {
     Keyboard.updateEdgeFlags();
     Mouse.updateEdgeFlags();
     Gamepad.updateEdgeFlags();
+
+    this._runCommands();
 
     // Call user's update hook
     try {

@@ -146,6 +146,7 @@ export class GameNetwork {
       net.onMessage('scene', (_, told) => this._hearScene(told));
       net.onMessage('ready', (_, ready) => this._hearReady(ready));
       net.onMessage('refused', (_, why) => this._fail(new Error(why)));
+      net.onMessage('command', (_, said) => this._hearCommand(said));
       net.onState = (channel) => this._handOver(channel);
       this._net = net;
       return net;
@@ -281,6 +282,19 @@ export class GameNetwork {
     }
     const channel = this._net.openState(this._net.peerIds[0]);
     if (channel) this._handOver(channel);
+  }
+
+  // --- Orders ---
+
+  /** The client's: an order of its player's to the host. Lost with the connection, as the rest of the game is. */
+  _sendCommand(order) {
+    if (this.connected) this._net.send(this._net.hostId, 'command', { load: this._load, order });
+  }
+
+  /** The host's: one of the other player's. Of a scene that is over it says nothing to this one. */
+  _hearCommand(said) {
+    if (!this.isHost || !this._up || said?.load !== this._load) return;
+    this._game.currentScene._takeCommand(1, said.order);
   }
 
   /** A state channel to the misc worker, in the task that made it or brought it (Chrome moves it at no other time). */

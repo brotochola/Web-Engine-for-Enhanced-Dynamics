@@ -245,6 +245,8 @@ export interface SceneNetwork {
   readonly active: boolean;
   readonly isHost: boolean;
   readonly isClient: boolean;
+  /** This page's player: 0, the host's (and a page's on its own); 1, the client's. */
+  readonly player: 0 | 1;
 }
 
 /** Main-thread camera snapshot synced from {@link Camera} static state. */
@@ -3042,6 +3044,16 @@ export declare class Scene {
   /** Once per finished boot step (main thread): drive an HTML loading screen. Last call: 'world'. */
   onLoadProgress(done: number, total: number, stage: string): void;
   update(dtRatio: number, deltaTime: number, accumulatedTime: number, frameNumber: number): void;
+  /**
+   * An order of this page's player, as JSON: onCommand gets it on the page that runs the game, the host's in a scene played
+   * over the network. The same call on both pages, and on one alone.
+   */
+  command(order: unknown): void;
+  /**
+   * An order, on the page that runs the game, before update(). Override it. `player`: 0, the host's or the only one; 1, the
+   * other's, whose orders are whatever their page says: check them.
+   */
+  onCommand(player: number, order: any): void;
   createSharedBuffers(): void;
   preInitializeEntityTypeArrays(): void;
   /** The scene's atlas described by name, made when asked; null before it loads. */
