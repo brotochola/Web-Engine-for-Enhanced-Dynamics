@@ -23,9 +23,20 @@ export class Sheep extends GameObject {
     if (keyboard.isPressed(' ')) {
       this.wool.jumps++;
       Network.sendToAllPlayers('jumped', { id: playerId, sheep: this });
+      Mark.spawn({ x: this.x, y: this.y });
     }
     if (mouse.isButton0Pressed) this.wool.clicks++;
     this.wool.atX = mouse.x;
+  }
+}
+
+/** What a sheep leaves where it jumps, spawned by its tick with nothing asked: one a jump, on every page. */
+export class Mark extends GameObject {
+  static components = [SpriteRenderer];
+  static networkSync = true;
+
+  onSpawned() {
+    this.setSprite('_white');
   }
 }
 
@@ -40,7 +51,7 @@ export class RoomNetScene extends Scene {
     renderer: { backend: 'webgl' },
   };
 
-  static entities = [[Sheep, 16]];
+  static entities = [[Sheep, 16], [Mark, 64]];
 
   create() {
     /** What happened, for the page that drives this one. */

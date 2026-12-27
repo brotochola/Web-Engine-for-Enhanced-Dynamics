@@ -115,6 +115,10 @@ try {
     const heard = await page.evaluate(() => net.scene().heard.filter(([what]) => what === 'jumped').map(([, id]) => id).sort().join());
     check(heard === clients.slice(1).flatMap((_, i) => [i + 1, i + 1]).join(), `player ${seat} heard each jump once, said by a worker (${heard})`);
   }
+  for (const [seat, page] of all.entries()) {
+    const marks = await page.evaluate(() => net.module.Mark.getAllActive().length);
+    check(marks === 2 * CLIENTS, `player ${seat} sees ${marks} marks, one for each jump: a tick that runs on two pages spawns once`);
+  }
   if (CLIENTS > 1) check(await clients[2].evaluate(() => !net.scene().heard.some(([what]) => what === 'built')), 'and player 2 does not hear what was for player 1');
   const said = await clients[1].evaluate(() => {
     try {
