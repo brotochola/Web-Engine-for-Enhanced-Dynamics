@@ -38,13 +38,29 @@ export class Rival {
   /** `truce`: minutes it attacks nobody at first. */
   constructor(commander, level, truce = 0) {
     this.head = commander;
-    this.level = LEVELS[level];
-    commander.pace = this.level.pace;
+    this.play(level);
+    /** It does nothing (debug.js). */
+    this.asleep = false;
     /** A mission's (missions.js): it only sends whoever is idle at the enemy; and whether it builds. */
     this.horde = false;
     this.builds = true;
     this.truceMs = truce * 60000;
     this.reset();
+  }
+
+  /** It is as hard as `level` says from now on. */
+  play(level) {
+    this.level = { ...LEVELS[level] };
+    this.head.pace = this.level.pace;
+  }
+
+  /** Everybody it has goes for the enemy now, truce or not. Returns how many. */
+  charge() {
+    this.truceMs = 0;
+    const all = muster(this.head.side, isFighter);
+    const goal = all.length > 0 ? this.prey(all) : null;
+    if (goal) command(all, ORDER.HUNT, goal.x, goal.y);
+    return goal ? all.length : 0;
   }
 
   reset() {
@@ -71,6 +87,7 @@ export class Rival {
   }
 
   update(ms) {
+    if (this.asleep) return;
     if (this.defendsMs > 0) this.defendsMs -= ms;
     if (this.truceMs > 0) this.truceMs = Math.max(0, this.truceMs - ms);
     if (this.restMs > 0) this.restMs -= ms;

@@ -16,7 +16,7 @@ export const ARMORS = 4;
 /** What a weapon throws; how it is fired is arms.js's. */
 export const ARM = Object.freeze({ GUN: 0, GRENADE: 1, ROCKET: 2, FLAME: 3, SHELL: 4, MISSILE: 5, BOLT: 6, CRUSH: 7, BLOW: 8 });
 /** The share of its damage each arm does to each ARMOR, [man, light, heavy, base]. */
-export const VERSUS = Object.freeze([
+export const VERSUS = [
   [1, 0.5, 0.16, 0.14], // GUN
   [1, 0.8, 0.45, 1], // GRENADE
   [0.4, 1.3, 1.25, 1], // ROCKET
@@ -26,7 +26,7 @@ export const VERSUS = Object.freeze([
   [1.2, 1.2, 1, 0.5], // BOLT
   [1, 0, 0, 0], // CRUSH
   [1, 0.3, 0.1, 0.3], // BLOW
-]);
+];
 
 /**
  * `range` px; `every` ms from one attack to the next; `burst` shots in one; `damage` a shot; `area` px of its blast;
@@ -34,7 +34,16 @@ export const VERSUS = Object.freeze([
  */
 /** By rank (Unit.rank): seconds of fighting it takes, and what its shots do more. */
 export const RANKS = Object.freeze([{ after: 0, hits: 1 }, { after: 34, hits: 1.25 }, { after: 100, hits: 1.6 }]);
-const ranked = (weapon) => ({ ...weapon, ranks: RANKS.map(({ hits }) => ({ ...weapon, damage: weapon.damage * hits })) });
+/** `weapon.ranks`: the weapon as each rank fires it. Again whenever its numbers change (knobs.js). */
+export function rankWeapon(weapon) {
+  const { ranks: _, ...plain } = weapon;
+  weapon.ranks.forEach((it, k) => Object.assign(it, plain, { damage: weapon.damage * RANKS[k].hits }));
+}
+function ranked(weapon) {
+  const one = { ...weapon, ranks: RANKS.map(() => ({})) };
+  rankWeapon(one);
+  return one;
+}
 /** A worker's tool. Near a wall it is nearer than its reach says (soldier.js). */
 const TOOL = ranked({ arm: ARM.BLOW, range: 13, every: 710, damage: 9 });
 const RIFLE = ranked({ arm: ARM.GUN, range: 178, every: 1150, damage: 6.5, sound: 'rifle' });

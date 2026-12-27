@@ -7,11 +7,13 @@ import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
 import { BLUE, MEN_MASK, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { isFree, treads, viaNear, wayTo } from './nav.js';
+import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
-import { mark } from './watch.js';
+import { STEEL } from './tuning.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
+import { mark } from './watch.js';
 
 const {
   Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, ParticleEmitter, SoundManager, SpriteRenderer, Sun,
@@ -25,10 +27,7 @@ const ANCHOR_X = 70 / CELL_PX;
 const ANCHOR_Y = 84 / CELL_PX;
 /** The art was drawn from 30 degrees over the floor: a barrel as long comes this much down the screen. */
 const ART_FLOOR = 0.5;
-const THINK_MS = 130;
 const LOOKS_EVERY = 4; // thinks
-const TURRET_TURN = 4.2; // rad/s
-const LEASH = 260;
 /** Px of way between two prints of its wheels. */
 const PRINT_PX = 13;
 /** Its guns are over a wall this near, px. */
@@ -82,9 +81,10 @@ export class Turret extends GameObject {
 export class Vehicle extends GameObject {
   static components = [Collider, DirectionalSprite, LightEmitter, Unit, Wheels];
 
-  static onSpawned(i, { side = BLUE, vehicle = 0, goalX = NaN, goalY = NaN, order = ORDER.GUARD, facing = 0, health = 1 } = {}) {
+  static onSpawned(i, { side = BLUE, vehicle = 0, goalX = NaN, goalY = NaN, order = ORDER.GUARD, facing = 0, health = 1, rank = 0 } = {}) {
+    heedKnobs();
     const is = VEHICLES[vehicle];
-    enlist(i, side, FIRST_VEHICLE + vehicle, is.armor, is.health * health, HULL_RADIUS * is.size);
+    enlist(i, side, FIRST_VEHICLE + vehicle, is.armor, is.health * health, HULL_RADIUS * is.size, rank);
     if (goalX === goalX) {
       Unit.goalX[i] = Unit.viaX[i] = goalX;
       Unit.goalY[i] = Unit.viaY[i] = goalY;
@@ -95,7 +95,7 @@ export class Vehicle extends GameObject {
     Wheels.coolMs[i] = rng() * 600;
     Wheels.salvo[i] = Wheels.still[i] = 0;
     Wheels.salvoMs[i] = Wheels.recoilMs[i] = Wheels.printPx[i] = 0;
-    Wheels.sinceMs[i] = rng() * THINK_MS;
+    Wheels.sinceMs[i] = rng() * STEEL.thinkMs;
     Wheels.lookIn[i] = 0;
     SpriteRenderer.setSpritesheet(i, `apc_${SIDE_NAMES[side]}`);
     SpriteRenderer.inheritTransformRotation[i] = 0;
@@ -141,6 +141,7 @@ export class Vehicle extends GameObject {
     const ms = dtRatio * 16.667;
     const s = ms * 0.001;
     const go = playing();
+    heedKnobs();
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;
@@ -155,10 +156,10 @@ export class Vehicle extends GameObject {
       if (!go) continue;
       if (Unit.ask[i] !== Unit.done[i]) {
         listen(i);
-        Wheels.sinceMs[i] = THINK_MS;
+        Wheels.sinceMs[i] = STEEL.thinkMs;
         Wheels.still[i] = 0;
       }
-      if ((Wheels.sinceMs[i] += ms) >= THINK_MS) {
+      if ((Wheels.sinceMs[i] += ms) >= STEEL.thinkMs) {
         Wheels.sinceMs[i] = 0;
         think(i);
       }
@@ -230,7 +231,7 @@ function think(i) {
       halt(i);
       return;
     }
-    const strays = order === ORDER.GUARD && (x - toX) ** 2 + (y - toY) ** 2 > LEASH * LEASH;
+    const strays = order === ORDER.GUARD && (x - toX) ** 2 + (y - toY) ** 2 > STEEL.leash * STEEL.leash;
     if (!strays) {
       toX = Transform.x[target];
       toY = Transform.y[target];
@@ -311,7 +312,7 @@ function drive(i, s) {
     heading += off > turn ? turn : off < -turn ? -turn : off;
     Wheels.heading[i] = near0(heading);
     // It brakes for a sharp turn.
-    wants = is.speed * (Wheels.wet[i] === 1 ? 0.68 : 1) * Math.max(0.12, Math.cos(Math.min(Math.abs(off), 1.5)));
+    wants = is.speed * (Wheels.wet[i] === 1 ? STEEL.wades : 1) * Math.max(0.12, Math.cos(Math.min(Math.abs(off), 1.5)));
     DirectionalSprite.setFacing(i, heading);
     if (LightEmitter.brightness[i] > 0) LightEmitter.setDirection(i, heading);
   }
@@ -393,7 +394,7 @@ function gun(i, ms, s) {
   const armed = target >= 0 && Unit.alive[target] === 1;
   const wants = armed ? Math.atan2(Transform.y[target] - y, Transform.x[target] - x) : Wheels.heading[i];
   const off = near0(wants - Wheels.aim[i]);
-  const turn = (armed ? TURRET_TURN : 1.6) * s;
+  const turn = (armed ? STEEL.turretTurn : 1.6) * s;
   const aim = near0(Wheels.aim[i] + (off > turn ? turn : off < -turn ? -turn : off));
   Wheels.aim[i] = aim;
   const turret = Wheels.turret[i];

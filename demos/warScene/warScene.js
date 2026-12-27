@@ -14,6 +14,7 @@ import { Bench } from './bench.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
 import { Commander, demolish, slots } from './commander.js';
 import { Controls } from './controls.js';
+import { Debug } from './debug.js';
 import { Director } from './director.js';
 import { Fog, fogLayers } from './fog.js';
 import { Hud, PAGES } from './hud.js';
@@ -24,9 +25,10 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, DAY_MINUTES, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
+import { Knobs, fromText, publish, turned } from './knobs.js';
 import { Rival } from './rival.js';
 import { BANKS, BRIDGES, Bank, Bridge, RiverBed, fillRiver, riverLayers } from './river.js';
 import { BlueSoldier, RedSoldier, armyAssets } from './soldier.js';
@@ -143,7 +145,7 @@ export class WarScene extends Scene {
     },
   };
 
-  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Walls, Walls.schema], [Gates, Gates.schema], [Crops, Crops.schema]];
+  static sharedResources = [[War, War.schema], [Nodes, Nodes.schema], [Watch, Watch.schema], [Fog, Fog.schema], [RiverBed, RiverBed.schema], [Walls, Walls.schema], [Gates, Gates.schema], [Knobs, Knobs.schema], [Crops, Crops.schema]];
 
   static entities = [
     [Director, 1],
@@ -238,11 +240,18 @@ export class WarScene extends Scene {
 
   /** What the next click does: { build }, { power }, or null. A wall stays in hand till it is let go. */
   holding = null;
+  /** The debug panel's: the clock stands still, or goes so many times as fast; and nobody wins. */
+  frozen = false;
+  pace = 1;
+  endless = false;
   /** The mission that is played (missions.js), or null. */
   mission = null;
 
   create() {
     forgetGrid();
+    // What was turned on this page stays so in its next war.
+    fromText(KNOBS_TEXT);
+    if (turned().length > 0) publish();
     Sun.setTimeOfDay(START_HOUR);
     Camera.maxZoom = 4;
     this.heads = [new Commander(BLUE), new Commander(RED)];
@@ -264,6 +273,8 @@ export class WarScene extends Scene {
       mapClick: (x, y) => this.mapClick(x, y),
       mapOrder: (x, y) => this.running() && this.controls.smart(x, y),
     });
+    this.debug = new Debug(this);
+    if (PANEL) this.debug.show(true);
   }
 
   createNewGame() {
@@ -301,8 +312,13 @@ export class WarScene extends Scene {
     for (const box of [War.stock, War.earned]) for (let k = 0; k < 2 * GOODS.length; k++) box.store(0, k);
     for (const box of [War.lostMen, War.lostSteel, War.lostBase, War.alarm]) for (let k = 0; k < 2; k++) box.store(0, k);
     War.asked.store(0);
+    // What the debug panel changed of the last war is over with it; the numbers it turned stay.
+    this.frozen = this.endless = false;
+    this.pace = 1;
+    this.debug?.rest();
     for (const head of this.heads) {
-      head.pace = 1;
+      head.pace = head.quick = 1;
+      head.free = false;
       head.reset();
     }
     this.holding = null;
@@ -418,9 +434,9 @@ export class WarScene extends Scene {
     goods.forEach((good, k) => {
       const px = x + (k - 5.5) * 17;
       const node = nearestNode(good, px, y + 100, 2200, 2);
-      Soldier.spawn({ x: px, y: y + 84, side: head.side, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
+      Soldier.spawn({ x: px, y: y + 84, kind: WORKER, order: node >= 0 ? ORDER.GATHER : ORDER.GUARD, aim: node });
     });
-    for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, side: head.side, kind: 1, facing: to > 0 ? 0 : Math.PI });
+    for (const [gx, gy] of slots(8, x + 190 * to, y - 130 * to, to, -to, MAN_ROOM + 3)) Soldier.spawn({ x: gx, y: gy, kind: 1, facing: to > 0 ? 0 : Math.PI });
     Vehicle.spawn({ x: x + 250 * to, y: y - 50 * to, side: head.side, vehicle: 0, facing: to > 0 ? -0.6 : 2.5 });
   }
 
@@ -442,7 +458,7 @@ export class WarScene extends Scene {
           const column = Math.floor(placed / rows);
           const x = middle - to * (gap + column * MAN_ROOM);
           const y = WORLD_H / 2 + ((placed % rows) - rows / 2) * 16;
-          Soldier.spawn({ x: x + (column % 2) * 4, y: y + (column % 2) * 8, side: head.side, kind, health, facing: to > 0 ? 0 : Math.PI });
+          Soldier.spawn({ x: x + (column % 2) * 4, y: y + (column % 2) * 8, kind, health, facing: to > 0 ? 0 : Math.PI });
         }
       }
       const deep = Math.ceil(placed / rows) * MAN_ROOM;
@@ -475,6 +491,7 @@ export class WarScene extends Scene {
     this._last = now;
     if (!this.controls || !Camera.isInitialized) return;
     this.controls.move(s);
+    this.debug.update(now);
     if (War.phase[0] === PHASE.TITLE) return;
     this.play(s * 1000, now);
     this.bench?.update(s * 1000);
@@ -576,7 +593,7 @@ export class WarScene extends Scene {
       if (performance.now() - this._overAt > 2600) this.showEnd();
       return;
     }
-    if (this.mission) return;
+    if (this.mission || this.endless) return;
     if (performance.now() - this._startedAt < 4000) return;
     const lives = [0, 1].map((side) => {
       if (War.battle[0] === 0) return this.heads[side].bases.length > 0;
@@ -778,12 +795,33 @@ export class WarScene extends Scene {
 
   setSpeed(k) {
     this._speed = k;
-    Time.scale = SPEED * SPEEDS[k];
+    this.tick();
+  }
+
+  /** The war's clock: by the player's speed, and by the debug panel's. */
+  tick() {
+    Time.scale = this.frozen ? 0 : SPEED * SPEEDS[this._speed] * this.pace;
+  }
+
+  /** The player commands `side` from now on (debug.js): whoever played it rests, and whoever plays the other goes on. */
+  takeSide(side) {
+    if (side === this.head.side) return;
+    this.controls.clear();
+    this.controls.groups.forEach((group) => { group.length = 0; });
+    this.holding = null;
+    this.head = this.heads[side];
+    Fog.mine[0] = side;
+    for (const rival of this.rivals) rival.asleep = rival.head.side === side;
+    this.hud.dress(side);
   }
 
   /** A key: whether it meant something. */
   key(name, event) {
     const { controls, hud } = this;
+    if (name === 'f2') {
+      this.debug.show(!this.debug.open);
+      return true;
+    }
     if (hud.open_) {
       if (name === 'escape' && this._halted) this.go();
       else if (name === 'enter') hud.screen.querySelector('.rh-go')?.click();
@@ -822,6 +860,7 @@ export class WarScene extends Scene {
       '-': () => this.setSpeed(Math.max(0, this._speed - 1)),
       p: () => this.showPause(),
       escape: () => {
+        if (this.debug.layDown()) return;
         if (this.letGo() || controls.mode !== '') controls.mode = '';
         else if (controls.units.length > 0 || controls.building >= 0) controls.clear();
         else this.showPause();
@@ -967,7 +1006,7 @@ export class WarScene extends Scene {
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
       ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['A wall', 'drag it; the right button lets go of it'], ['A gate', 'click on a wall of yours, or where it goes; it opens for your own'], ['Del', 'the selected building or wall comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
-      ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'],
+      ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'], ['F2', 'the debug panel: puts anything anywhere, and turns every number'],
     ];
     return el('div', 'rh-keys', keys.map(([key, what]) => `<b>${key}</b><span>${what}</span>`).join(''));
   }
@@ -991,7 +1030,10 @@ export class WarScene extends Scene {
         this.startMission(mission.spec);
       }));
     }
-    row.append(quit);
+    row.append(quit, this.button('Debug panel<small>F2</small>', () => {
+      this.go();
+      this.debug.show(true);
+    }));
     this.hud.openScreen([el('h2', '', 'Paused'), WarScene.keysTable(), row]);
   }
 
@@ -1036,6 +1078,7 @@ export class WarScene extends Scene {
   destroy() {
     cancelAnimationFrame(this._raf);
     this.controls?.destroy();
+    this.debug?.destroy();
     Time.scale = 1;
     this.hud?.destroy();
     this.hud = this.controls = null;

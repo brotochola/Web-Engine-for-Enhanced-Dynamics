@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 import { decodeLpc } from '../../src/core/lpcFile.js';
+import { SharedResource } from '../../src/core/sharedResource.js';
 
 // Red Harvest: the map's layout, the numbers of the units and the buildings, and what the scene loads, as the game runs them.
 
@@ -14,17 +15,19 @@ const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
 const { MOST_NODES, War } = await import('../warScene/war.js');
-const { CELL, WORLD_H, WORLD_W } = await import('../warScene/params.js');
+const { BLUE, CELL, RED, WORLD_H, WORLD_W } = await import('../warScene/params.js');
 const { COLUMNS, Gates, ROWS, forgetGrid, isFree, treads, viaNear, wayTo } = await import('../warScene/nav.js');
 const { Unit } = await import('../warScene/unit.js');
 const { Commander, TRAINED, slots } = await import('../warScene/commander.js');
 const { BaseState } = await import('../warScene/base.js');
 const { LEVELS, PURSES, TRUCES } = await import('../warScene/levels.js');
 const { NARROW, Walls, gateLine, gatePicture, pictureOf, wallLine } = await import('../warScene/walls.js');
+const { KNOBS, Knobs, armOf, asText, fromText, heedKnobs, knobOf, knobsOf, onKnobs, publish, turn, turned } = await import('../warScene/knobs.js');
+const { CROWD } = await import('../warScene/tuning.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { pick } = await import('../warScene/aim.js');
 const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
-const { BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
+const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,6 +95,10 @@ test('the kinds are numbered one after another, and each weapon hurts every skin
   // The bazooka is for tanks and the rifle for people.
   assert.ok(VERSUS[2][2] > VERSUS[2][0]);
   assert.ok(VERSUS[0][0] > VERSUS[0][2]);
+});
+
+test('a soldier is of its class\'s side, whatever it is spawned with', () => {
+  assert.deepEqual(ARMY.map((Soldier) => Soldier.side), [BLUE, RED]);
 });
 
 test('the missions open one after another, and say what to do', () => {
@@ -388,6 +395,91 @@ test('the workers have a tool for each thing, in the hand and at work', async ()
       for (const direction of ['up', 'left', 'down', 'right']) assert.ok(doc.actions[action]?.directions[direction].length >= 5, `${name} ${action} ${direction}`);
     }
   }
+});
+
+test('every knob of the debug panel is a number of the game, within its slider', () => {
+  assert.equal(new Set(KNOBS.map(({ key }) => key)).size, KNOBS.length);
+  assert.equal(Knobs.schema.values.length, KNOBS.length);
+  for (const { key, of, prop, first, min, max, step, name } of KNOBS) {
+    assert.ok(Number.isFinite(first) && of[prop] === first, key);
+    assert.ok(name && first >= min && first <= max && step > 0 && step < max - min, `${key}: ${first} in ${min} to ${max} by ${step}`);
+  }
+  // Whoever is made has its own, and whoever has a weapon, what it does to each skin.
+  [...SOLDIERS, ...VEHICLES, ...BUILDINGS].forEach(({ key, weapon }, kind) => {
+    assert.equal(knobsOf(`kind${kind}`)[0].key, `${key}.health`);
+    assert.equal(knobsOf(armOf(kind)).length, weapon ? ARMORS : 0, key);
+  });
+});
+
+test('what is turned is told to whoever looks, with what is worked out from it, and goes into a link and back', () => {
+  Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
+  // Nobody is on the field.
+  const kept = ARMY.map((type) => type._activeList);
+  for (const type of ARMY) type._activeList = new Int32Array(1);
+  try {
+    const rifle = SOLDIERS[RIFLES];
+    const { damage } = rifle.weapon;
+    const veteran = rifle.weapon.ranks[2].damage / damage;
+    assert.equal(asText(), '');
+    assert.equal(fromText('rifle.weapon.damage:20,rifle.train:3,crowd.push:500,no.such:4,rifle.speed:,rifle.health:x'), 3);
+    assert.equal(asText(), 'rifle.train:3,rifle.weapon.damage:20,crowd.push:500'.split(',').sort((a, b) => knobOf(a.split(':')[0]).at - knobOf(b.split(':')[0]).at).join(','));
+    let told = 0;
+    onKnobs(() => told++);
+    publish();
+    assert.equal(told, 1);
+    assert.ok(Math.abs(rifle.weapon.ranks[2].damage - 20 * veteran) < 1e-9);
+    assert.equal(TRAINED[RIFLES].train, 3);
+    // A worker, whose tables are still as they come: it takes them once, and looks no further until the next.
+    for (const { of, prop, first } of turned()) of[prop] = first;
+    heedKnobs();
+    assert.deepEqual([rifle.weapon.damage, CROWD.push, told], [20, 500, 2]);
+    heedKnobs();
+    assert.equal(told, 2);
+    for (const one of turned()) turn(one, one.first);
+    publish();
+    assert.deepEqual([asText(), rifle.weapon.damage, rifle.weapon.ranks[2].damage], ['', damage, damage * veteran]);
+  } finally {
+    ARMY.forEach((type, side) => { type._activeList = kept[side]; });
+    Knobs.reset();
+  }
+});
+
+test('a soldier on the field sees as far as its reach that was turned; one that dies or rides goes on seeing nothing', () => {
+  const { Collider } = WEED;
+  const kept = [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList];
+  Knobs.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(Knobs.schema)), Knobs.schema);
+  const reach = knobOf('rifle.weapon.range');
+  const past = 50;
+  try {
+    // Two riflemen, one of them dying, and a medic; and theirs.
+    const medic = SOLDIERS.findIndex(({ weapon }) => !weapon);
+    Unit.kind = Uint8Array.of(RIFLES, RIFLES, medic, RIFLES);
+    Collider.visualRange = Float32Array.of(reach.first + past, 0, 215, reach.first + past);
+    BlueSoldier._activeList = Int32Array.of(3, 0, 1, 2);
+    RedSoldier._activeList = Int32Array.of(1, 3);
+    turn(reach, 230);
+    publish();
+    assert.deepEqual([...Collider.visualRange], [230 + past, 0, 215, 230 + past]);
+    turn(reach, reach.first);
+    publish();
+    assert.deepEqual([...Collider.visualRange], [reach.first + past, 0, 215, reach.first + past]);
+  } finally {
+    turn(reach, reach.first);
+    [Collider.visualRange, Unit.kind, BlueSoldier._activeList, RedSoldier._activeList] = kept;
+    Knobs.reset();
+  }
+});
+
+test('on the debug panel\'s word a side pays nothing, needs nothing and is quick', () => {
+  barracks(0, (head, purse) => {
+    assert.notEqual(head.train(RIFLES), '');
+    head.free = true;
+    assert.equal(head.train(RIFLES), '');
+    assert.deepEqual([purse[0], head.lacks(['lab'])], [0, []]);
+    head.quick = 1000;
+    head.update(TRAINED[RIFLES].train + 1);
+    assert.equal(head.out.length, 1);
+  });
 });
 
 test('a soldier fights whom the engine names to it, alive and in sight; a tank asks the grid; and tanks are seen by both', () => {

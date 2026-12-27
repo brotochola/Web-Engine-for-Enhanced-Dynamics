@@ -13,9 +13,11 @@ import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
 import { BLUE, CELL, GHOST_LAYER, MEN_MASK, QUERY_BIT, RED, WALL_MASK, WORLD_H, WORLD_W, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
+import { heedKnobs, onKnobs } from './knobs.js';
 import { Building } from './base.js';
 import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
+import { CROWD, GORE, GUNS, WORK } from './tuning.js';
 import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
 import { Wheels } from './vehicle.js';
@@ -68,59 +70,25 @@ export const armyAssets = Object.fromEntries(LOOKS.flatMap((kinds) => kinds.flat
 ]))));
 const CHARACTERS = Object.keys(armyAssets);
 
-/** How hard the separation pushes, px/s for a sum of 1/px; how fast one gives in to it, and takes to a new way, 1/s. */
-const PUSH_APART = 760;
-const GIVES_IN = 4.5;
-const TAKES_TO = 5.5;
-/** And stops: nobody slides to where it aims from. */
-const STOPS = 16;
-/**
- * Nobody is carried along by the crowd. A walker steps aside at most at this share of its pace, slows down behind somebody
- * (to LEAST of it; by half at SLOWS px/s of push) and never walks backwards.
- */
-const ASIDE = 0.42;
-const LEAST = 0.3;
-const SLOWS = 90;
-/** One that stands makes room only for who is on top of it: from STIRS px/s of push until SETTLES, at a slow step. In a fight, less. */
-const STIRS = 34;
-const STIRS_FIRING = 80;
-const SETTLES = 14;
-const SHUFFLES = 13;
 /** It keeps apart from its own that are nearer than this, px. */
 const APART = 15;
 /** Whoever mends does not walk up to an enemy it sees this near, px. */
 const WARY = 215;
-/** How far each kind sees, px: a little farther than it shoots, and whoever has nothing to shoot with, as far as it is wary. */
-const SEES = SOLDIERS.map(({ weapon }) => (weapon ? weapon.range + SIGHT_PAST_REACH : WARY));
+/** How far a kind sees, px: a little farther than it shoots, and whoever has nothing to shoot with, as far as it is wary. */
+const seesOf = ({ weapon }) => (weapon ? weapon.range + SIGHT_PAST_REACH : WARY);
+const SEES = SOLDIERS.map(seesOf);
 /** How many of the enemies nearest to it the engine names to each: more than one, so that a rank spreads its fire (aim.js). */
 const NAMED = 8;
-/** With more than ROOM touching it a walker slows down, as people do in a crowd. */
-const ROOM = 9;
-const FULL = 18;
 /** Turned this much past the diagonal, rad, it is drawn from another side. */
 const TURNS_PAST = 0.32;
-/** Ms from one thought to the next, by the war's clock: a fast screen or a slow one changes nothing. */
-const THINK_MS = 165;
 /** Near enough to its place; and how far it is pushed off it before it walks back. */
 const THERE = 7;
 const OFF = 17;
-/** A guard chases this far from its place. */
-const LEASH = 230;
-/** Of its pace, in water. */
-const WADES = 0.62;
 const DYING_MS = 1500;
 const GRAVITY = 720;
-const GIB_KICK = 330;
-/** The share of the dead that come apart, by CAUSE; how many a frame on each worker. */
-const TORN = [0.08, 0, 0, 0.3, 1];
-const GIBS_PER_FRAME = 7;
-const LOAD = 30;
 /** A worker's blow lands this long after it starts, ms; and with its tool it reaches over what the grid keeps free of a building, px. */
 const BLOW_LANDS = 320;
 const OVER_WALLS = 32;
-/** What a worker takes at a time, and how often, ms. */
-const TAKES = 6;
-const TAKES_MS = [620, 760, 820, 1000];
 
 export class Man extends Component {
   static ARRAY_SCHEMA = {
@@ -189,9 +157,12 @@ function setPose(i, pose) {
 class Soldier extends GameObject {
   static components = [Collider, LpcAnimComponent, ShadowCaster, Unit, Man];
 
-  static onSpawned(i, { side = BLUE, kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, facing = Math.PI / 2 } = {}) {
+  /** Its side is its class's, whoever spawns it. */
+  static onSpawned(i, { kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, rank = 0, facing = Math.PI / 2 } = {}) {
+    heedKnobs();
+    const { side } = this;
     const is = SOLDIERS[kind];
-    enlist(i, side, kind, ARMOR.MAN, is.health * (0.9 + rng() * 0.2) * health, 5);
+    enlist(i, side, kind, ARMOR.MAN, is.health * (0.9 + rng() * 0.2) * health, 5, rank);
     if (goalX === goalX) {
       Unit.goalX[i] = Unit.viaX[i] = goalX;
       Unit.goalY[i] = Unit.viaY[i] = goalY;
@@ -203,7 +174,7 @@ class Soldier extends GameObject {
     Man.character[i] = CHARACTERS.indexOf(name);
     Man.act[i] = READY;
     Man.pose[i] = POSE.NONE;
-    Man.sinceMs[i] = rng() * THINK_MS;
+    Man.sinceMs[i] = rng() * CROWD.thinkMs;
     Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = Man.barred[i] = 0;
     Man.aside[i] = i % 2 === 0 ? 1 : -1;
     Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.pushX[i] = Man.pushY[i] = Man.stirs[i] = Man.ms[i] = 0;
@@ -257,13 +228,15 @@ class Soldier extends GameObject {
     const s = ms * 0.001;
     const go = playing();
     gibs = 0;
+    heedKnobs();
+    const { push: pushes, aside: sideways, least, slows, stirs: stirsAt, stirsFiring, settles, shuffles, room, full, thinkMs, wades } = CROWD;
     const { act, wet, sinceMs, fights, vx, vy, wayX, wayY, pushX, pushY, stirs, coolMs } = Man;
     const { alive, flashMs, health, kickX, kickY, kind, ask, done } = Unit;
     const { x: X, y: Y } = Transform;
     const { separationX, separationY, separationCount } = NeighborAggregates;
-    const takes = Math.min(1, TAKES_TO * s);
-    const stops = Math.min(1, STOPS * s);
-    const gives = Math.min(1, GIVES_IN * s);
+    const takes = Math.min(1, CROWD.takesTo * s);
+    const stops = Math.min(1, CROWD.stops * s);
+    const gives = Math.min(1, CROWD.givesIn * s);
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (act[i] !== READY) {
@@ -295,27 +268,27 @@ class Soldier extends GameObject {
       }
       const since = sinceMs[i] + ms;
       sinceMs[i] = since;
-      if (since >= THINK_MS) {
+      if (since >= thinkMs) {
         sinceMs[i] = 0;
         think(i, since);
       }
       if (fights[i] === 1) attack(i, ms);
       else if (coolMs[i] > 0) coolMs[i] -= ms;
       // Where it goes: its way, and aside for its neighbours.
-      const px = (pushX[i] += (separationX[i] * PUSH_APART - pushX[i]) * gives);
-      const py = (pushY[i] += (separationY[i] * PUSH_APART - pushY[i]) * gives);
+      const px = (pushX[i] += (separationX[i] * pushes - pushX[i]) * gives);
+      const py = (pushY[i] += (separationY[i] * pushes - pushY[i]) * gives);
       const wx = wayX[i];
       const wy = wayY[i];
       let toX = 0;
       let toY = 0;
       let eases = takes;
       if (wx !== 0 || wy !== 0) {
-        const own = SPEEDS[kind[i]] * (wet[i] === 1 ? WADES : 1);
+        const own = SPEEDS[kind[i]] * (wet[i] === 1 ? wades : 1);
         const round = separationCount[i];
         const along = px * wx + py * wy;
-        let pace = along < 0 ? own * Math.max(LEAST, SLOWS / (SLOWS - along)) : own * (1 + Math.min(0.12, along * 0.002));
-        if (round > ROOM) pace *= round >= FULL ? 0.4 : 1 - (0.6 * (round - ROOM)) / (FULL - ROOM);
-        const most = own * ASIDE;
+        let pace = along < 0 ? own * Math.max(least, slows / (slows - along)) : own * (1 + Math.min(0.12, along * 0.002));
+        if (round > room) pace *= round >= full ? 0.4 : 1 - (0.6 * (round - room)) / (full - room);
+        const most = own * sideways;
         let aside = py * wx - px * wy;
         aside = aside > most ? most : aside < -most ? -most : aside;
         toX = wx * pace - wy * aside;
@@ -323,10 +296,10 @@ class Soldier extends GameObject {
       } else {
         eases = stops;
         const push = Math.sqrt(px * px + py * py);
-        if (push > (fights[i] === 1 ? STIRS_FIRING : STIRS)) stirs[i] = 1;
-        else if (push < SETTLES) stirs[i] = 0;
+        if (push > (fights[i] === 1 ? stirsFiring : stirsAt)) stirs[i] = 1;
+        else if (push < settles) stirs[i] = 0;
         if (stirs[i] === 1) {
-          const slow = push > SHUFFLES ? SHUFFLES / push : 1;
+          const slow = push > shuffles ? shuffles / push : 1;
           toX = px * slow;
           toY = py * slow;
         } else if (vx[i] * vx[i] + vy[i] * vy[i] < 9) {
@@ -343,6 +316,7 @@ class Soldier extends GameObject {
   }
 }
 const SPEEDS = Float32Array.from(SOLDIERS, (is) => is.speed);
+onKnobs(() => SPEEDS.set(SOLDIERS.map((is) => is.speed)));
 
 /** The dying, and who is inside a vehicle: bullets fly through. */
 function ghost(i, on) {
@@ -393,7 +367,7 @@ function heed(i) {
   Man.fights[i] = 0;
   Man.still[i] = 0;
   // At once, but not ten thousand in one frame.
-  Man.sinceMs[i] = THINK_MS * (0.45 + rng() * 0.55);
+  Man.sinceMs[i] = CROWD.thinkMs * (0.45 + rng() * 0.55);
   const gathers = Unit.order[i] === ORDER.GATHER && Unit.kind[i] === WORKER;
   Man.patient[i] = -1;
   // With nothing to fight with it goes where the others do.
@@ -406,7 +380,7 @@ function heed(i) {
   take(i, Unit.aim[i]);
   // With its hands full of something else, it lets it fall.
   if (Man.load[i] > 0 && Man.node[i] >= 0 && Man.good[i] !== Nodes.good[Man.node[i]]) Man.load[i] = 0;
-  Man.phase[i] = Man.load[i] >= LOAD ? 2 : 0;
+  Man.phase[i] = Man.load[i] >= WORK.load ? 2 : 0;
 }
 
 /** Through the water it goes slower, and leaves rings. */
@@ -453,7 +427,7 @@ function think(i, ms) {
     if (!isEnemy(target, side) || gapTo(target, x, y) > sight || rng() < 0.12) target = pick(i, weapon, sight);
     // A guard does not follow far.
     if (target >= 0 && order === ORDER.GUARD && gapTo(target, x, y) > weapon.range
-      && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > LEASH * LEASH) target = -1;
+      && (x - Unit.goalX[i]) ** 2 + (y - Unit.goalY[i]) ** 2 > CROWD.leash * CROWD.leash) target = -1;
   }
   // One that fires already lets it go a little farther: at the edge of its reach it would set off and stop all the time.
   let reaches = target >= 0 && gapOf(target, x, y, weapon) <= weapon.range + (Man.fights[i] === 1 ? 12 : 0);
@@ -787,7 +761,7 @@ function attack(i, ms) {
   const target = Unit.target[i];
   if (target < 0 || Unit.alive[target] !== 1) {
     Man.fights[i] = 0;
-    Man.sinceMs[i] = THINK_MS;
+    Man.sinceMs[i] = CROWD.thinkMs;
     return;
   }
   Man.coolMs[i] -= ms;
@@ -846,8 +820,6 @@ function strike(i, target, weapon) {
 }
 
 const GUN_HEIGHT = 18;
-/** Rad off at most: at the end of its reach half of a rifle's bullets hit the one they were for. */
-const SPREAD = 0.085;
 /** A shot leaves the gun: the animation says when. */
 function fire(i) {
   const target = Unit.target[i];
@@ -863,7 +835,7 @@ function fire(i) {
   if (weapon.arm === ARM.GUN) {
     // Somebody may have stepped in since it took aim.
     if (barrier(i, target) >= 0) Man.barred[i]++;
-    else shoot(x + (dx / d) * Math.max(9, line.from), y + (dy / d) * Math.max(9, line.from), GUN_HEIGHT, i, target, weapon, SPREAD);
+    else shoot(x + (dx / d) * Math.max(9, line.from), y + (dy / d) * Math.max(9, line.from), GUN_HEIGHT, i, target, weapon, GUNS.spread);
     return;
   }
   // From afar a rocket goes a little wide of a man.
@@ -905,7 +877,7 @@ function work(i, ms) {
   if (Man.phase[i] < 2 && (node < 0 || Nodes.left.view[node] <= 0)) {
     // Its patch is done: the next of the same, or home with what it has.
     const good = node >= 0 ? Nodes.good[node] : Man.good[i];
-    if (Man.load[i] > 0 && node >= 0 && Man.load[i] >= LOAD / 2) Man.phase[i] = 2;
+    if (Man.load[i] > 0 && node >= 0 && Man.load[i] >= WORK.load / 2) Man.phase[i] = 2;
     else {
       node = nearestNode(good, x, y, 1500);
       if (node < 0) {
@@ -944,19 +916,19 @@ function work(i, ms) {
   // Somebody pushed it off.
   if (away > 95) Man.phase[i] = 0;
   Man.ms[i] += ms;
-  if (Man.ms[i] < TAKES_MS[good]) return;
-  Man.ms[i] -= TAKES_MS[good];
-  const before = Nodes.left.add(-TAKES, node);
+  if (Man.ms[i] < WORK.every[good]) return;
+  Man.ms[i] -= WORK.every[good];
+  const before = Nodes.left.add(-WORK.takes, node);
   // Two at the last of it: both take, and one of them finishes it.
-  if (before > 0 && before <= TAKES) finish(node, good);
-  Man.load[i] += TAKES;
+  if (before > 0 && before <= WORK.takes) finish(node, good);
+  Man.load[i] += WORK.takes;
   if (good === FOOD) flatten(x + (rng() - 0.5) * 34, y + (rng() - 0.5) * 24, 9);
   else if (watched(x, y)) {
     const share = 0.3 + 10 / Math.max(20, away + Nodes.reach[node]);
     ParticleEmitter.emitPreset(good === GOLD ? STONE : SPLINTERS, x + (Nodes.x[node] - x) * share, y + (Nodes.y[node] - y) * share, 8, 4);
   }
   if (rng() < 0.12 && watched(x, y)) SoundManager.play(good === WOOD ? 'chop' : good === GOLD ? 'dig' : 'reap', x, y);
-  if (Man.load[i] >= LOAD) Man.phase[i] = 2;
+  if (Man.load[i] >= WORK.load) Man.phase[i] = 2;
 }
 
 /** Where worker `i` stands to work at `node`, into out[0], out[1]: a place of its own, before it or beside it, where it is seen. */
@@ -976,7 +948,7 @@ function spotAt(node, i, good, out) {
 function finish(node, good) {
   if (good === FOOD) {
     flatten(Nodes.x[node], Nodes.y[node], 40);
-    Nodes.backMs[node] = 65000 + rng() * 25000;
+    Nodes.backMs[node] = WORK.growsMs + rng() * WORK.growsMore;
     return;
   }
   const entity = Nodes.entity[node];
@@ -1036,7 +1008,7 @@ function die(i, kx, ky) {
   const uy = kick > 0 ? ky / kick : 1;
   if (seen && cause !== CAUSE.FIRE) bleed(x, y, 16, ux, uy, 60 + Math.floor(rng() * 260));
   const character = CHARACTERS[Man.character[i]];
-  if (seen && gibs < GIBS_PER_FRAME && (cause === CAUSE.BLAST ? kick > GIB_KICK : rng() < TORN[cause])) {
+  if (seen && gibs < GORE.gibsPerFrame && (cause === CAUSE.BLAST ? kick > GORE.gibKick : rng() < GORE.torn[cause])) {
     gibs++;
     const more = cause === CAUSE.BLAST || kick < 1 ? 1 : 330 / kick;
     burstIntoGibs({
@@ -1125,13 +1097,23 @@ const finds = (own, enemy) => ({
 });
 
 export class BlueSoldier extends Soldier {
+  static side = BLUE;
+
   static get neighborAggregates() {
     return finds(BlueSoldier, RedSoldier);
   }
 }
 export class RedSoldier extends Soldier {
+  static side = RED;
+
   static get neighborAggregates() {
     return finds(RedSoldier, BlueSoldier);
   }
 }
 export const ARMY = [BlueSoldier, RedSoldier];
+
+// A reach that was turned: whoever is on the field sees as far from now on. Who is dying, or rides, sees nothing meanwhile.
+onKnobs(() => {
+  SOLDIERS.forEach((it, kind) => { SEES[kind] = seesOf(it); });
+  for (const type of ARMY) for (const i of type.getAllActive()) if (Collider.visualRange[i] > 0) Collider.visualRange[i] = SEES[Unit.kind[i]];
+});
