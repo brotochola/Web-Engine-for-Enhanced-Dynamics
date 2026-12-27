@@ -20,7 +20,6 @@ import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decora
 import {
   DECORATION_ATTACHED_COUNT,
   DECORATION_ATTACHED_REACH,
-  DECORATION_MAX_REACH,
   DECORATION_PARENTS_EPOCH,
   DecorationSpatial,
 } from './decorationSpatial.js';
@@ -120,8 +119,6 @@ export class DecorationPool extends SharedAtomicPool {
   // Uint16Array, or Uint32Array past 65 535 decorations (E-129), like the attachment table.
   static activeDecorationsData = null;
   static _activeListLock = null;
-  /** N-141: bigAtlas frame sizes by decoration texture id (decorationReach). */
-  static _textureSizes = new Map();
 
   // Entity -> attached decoration indices (SAB, not ECS). Row stride = _maxAttachedPerEntity.
   static _attachedDecorationCount = null; // Uint8Array length entityCount
@@ -200,41 +197,26 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor, offset or shear).
-   * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
-   * reach (the local's setters through noteLocal).
+   * Slot `i` spawned, or its size, anchor, offset, picture or shear changed: its reach goes in its column, before the mark
+   * that tells the renderer. One that is not known, or is no number (a size divided by zero), is 0.
    */
   static noteReach(i) {
-    const lock = this._activeListLock;
-    if (lock === null || lock.length <= DECORATION_MAX_REACH) return;
     const r = this.decorationReach(i);
-    if (r > 0) raiseHeaderWord(lock, DECORATION_MAX_REACH, Math.ceil(r));
-    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent() || lock.length <= DECORATION_ATTACHED_REACH) return;
-    const lx = DecorationComponent.localX[i];
-    const ly = DecorationComponent.localY[i];
-    const a = Math.sqrt(lx * lx + ly * ly) + (r > 0 ? r : 0);
-    if (a > 0) raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(a));
+    DecorationComponent.reach[i] = r > 0 ? Math.ceil(r) : 0;
+    this.noteLocal(i);
   }
 
   /**
-   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame): the attached reach raised as noteReach raises
-   * it. Its own reach is read only when the pool's largest (no less than its own: noteReach raised it) could take its
-   * |local| past the word, so a local that moves inside it reads nothing more.
+   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame), or its reach: an attached one raises the attached
+   * reach (DECORATION_ATTACHED_REACH) to its |local| plus its own.
    */
   static noteLocal(i) {
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
     const lock = this._activeListLock;
     if (lock === null || lock.length <= DECORATION_ATTACHED_REACH) return;
-    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
     const lx = DecorationComponent.localX[i];
     const ly = DecorationComponent.localY[i];
-    if (Math.sqrt(lx * lx + ly * ly) + Atomics.load(lock, DECORATION_MAX_REACH) <= Atomics.load(lock, DECORATION_ATTACHED_REACH)) return;
-    this.noteReach(i);
-  }
-
-  /** N-141: the pool's largest reach (px), 0 without the header word. */
-  static maxReach() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_MAX_REACH ? Atomics.load(lock, DECORATION_MAX_REACH) : 0;
+    raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(Math.sqrt(lx * lx + ly * ly) + DecorationComponent.reach[i]));
   }
 
   /** DX-GPUDECO (C3): the attached decorations' largest reach from their parent (px), 0 without the header word. */
@@ -597,11 +579,9 @@ export class DecorationPool extends SharedAtomicPool {
     }
 
     const hasParent = this._writeSpawned(i, config, textureId);
-
-    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
-    // N-141: its reach into the pool's largest, before the list shows it to the screen test.
     this.noteReach(i);
 
+    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -1016,11 +996,7 @@ export class DecorationPool extends SharedAtomicPool {
       try {
         this.activeDecorationsData[0] = 0;
         if (DecorationComponent.listPos) DecorationComponent.listPos.fill(0);
-        // N-141: no decoration left, no reach.
-        if (this._activeListLock !== null && this._activeListLock.length > DECORATION_MAX_REACH) {
-          Atomics.store(this._activeListLock, DECORATION_MAX_REACH, 0);
-        }
-        // DX-GPUDECO: nor an attached one's.
+        // DX-GPUDECO: none attached, no reach.
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_REACH) {
           Atomics.store(this._activeListLock, DECORATION_ATTACHED_REACH, 0);
         }
@@ -1058,7 +1034,6 @@ export class DecorationPool extends SharedAtomicPool {
     super.reset();
     this.activeDecorationsData = null;
     this._activeListLock = null;
-    this._textureSizes = new Map();
     DecorationMarks.reset();
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;

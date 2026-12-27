@@ -176,12 +176,12 @@ export class Decoration {
     if (worldOwnedAt(id)) DecorationSpatial.move(id, DecorationComponent.x[id], y);
   }
 
-  /** decoration.scaleX = v by pool id; the pool's largest reach follows (N-141). */
+  /** decoration.scaleX = v by pool id; its reach follows (N-141). */
   static setScaleX(id, v) {
     if (liveAt(id)) scaleXAt(id, v);
   }
 
-  /** decoration.scaleY = v by pool id; the pool's largest reach follows. */
+  /** decoration.scaleY = v by pool id; the reach follows. */
   static setScaleY(id, v) {
     if (liveAt(id)) scaleYAt(id, v);
   }

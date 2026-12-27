@@ -485,11 +485,10 @@ export class DecorationLayerDraw {
   }
 
   /**
-   * This frame's decorations: the world ones whose position (x, y) lies in the world rectangle [minX, maxX] x [minY,
-   * maxY] (the view grown by the cull margin and the pool's reach), gathered from their chunks in painter order, merged
-   * by key with this layer's slots of the runs of the parents pre-render listed (all of each: the parents are culled,
-   * not their decorations), at most `cap`. The runs are laid out again only when the parents (entities or keys) or the
-   * runs changed. Returns how many.
+   * This frame's decorations: the world ones that can show in the world rectangle [minX, maxX] x [minY, maxY] (the view
+   * grown by the cull margin), gathered from their chunks in painter order, merged by key with this layer's slots of the
+   * runs of the parents pre-render listed (all of each: the parents are culled, not their decorations), at most `cap`.
+   * The runs are laid out again only when the parents (entities or keys) or the runs changed. Returns how many.
    * @param {number} minX
    * @param {number} minY
    * @param {number} maxX

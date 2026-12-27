@@ -7,6 +7,10 @@
 // A decoration's chunk is its x and its foot, so a row of chunks holds the feet in its band and the rows go in painter
 // order. Inside a row the chunks follow each other, so two decorations side by side across a chunk's side are drawn in
 // chunk order: their solid pixels sort by their depth, their soft edges blend in that order.
+//
+// E-728: a decoration is drawn as far from its position as its picture reaches (a tree from its foot, a cloud's shadow), so
+// one just out of view may show (N-141). Each chunk keeps how far its own reach: the view is grown for the rows that hold a
+// huge one near it, and for no other.
 
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { decorationNoParent } from '../core/decorationPool.js';
@@ -18,6 +22,11 @@ export const DECO_CHUNK_PX = 512;
 const ROW_SPAN_MARGIN = 1;
 
 const NONE = -1;
+const INF = Infinity;
+/** DecorationChunks.filedAs, a slot: its position and its reach. */
+const FILED_WORDS = 3;
+const FILED_Y = 1;
+const FILED_REACH = 2;
 /** More changes than this in a frame refile their chunks whole (_bulk) rather than one by one. */
 const BULK_CHANGES = 512;
 
@@ -34,9 +43,11 @@ export class DecorationChunks {
     /** Each slot's chunk (NONE: in none) and the key it was filed under. */
     this.chunkOf = new Int32Array(Math.max(0, maxDecorations | 0)).fill(NONE);
     this.keyOf = new Float64Array(Math.max(0, maxDecorations | 0));
-    /** The position each slot was filed at (gather's row caches copy it). */
-    this.xOf = new Float32Array(Math.max(0, maxDecorations | 0));
-    this.yOf = new Float32Array(Math.max(0, maxDecorations | 0));
+    /**
+     * What each slot was filed with, side by side (FILED_WORDS): its position, which gather's row caches copy, and its reach
+     * (DecorationComponent.reach) as its chunk counts it. A mark that changes none of them reads one cache line here.
+     */
+    this.filedAs = new Float32Array(FILED_WORDS * Math.max(0, maxDecorations | 0));
     /** update's scratch: the changed slots that must be filed again. */
     this._refile = new Uint32Array(Math.max(0, maxDecorations | 0));
     /** Each chunk's slots and keys in painter order, and how many it holds. */
@@ -56,6 +67,14 @@ export class DecorationChunks {
     this._dirtyList = new Int32Array(chunks);
     /** The largest |sortOffsetY| filed: a row of chunks holds feet this far from where they are drawn and culled. */
     this.maxSortReach = 0;
+    /**
+     * The largest reach of each chunk and of each row of chunks. Owed: the one that reached the farthest left or shrank, so
+     * the largest is less than what is kept, until a gather near the row works it out.
+     */
+    this.chunkReach = new Float32Array(chunks);
+    this.rowReach = new Float32Array(this.rows);
+    this._chunkReachOwed = new Uint8Array(chunks);
+    this._rowReachOwed = new Uint8Array(this.rows);
     /** Each row of chunks' version: moved by every change to one of its chunks (gather's cache of the row is stale). */
     this.rowVersion = new Uint32Array(this.rows);
     /**
@@ -89,6 +108,13 @@ export class DecorationChunks {
     /** How many the last gather returned; changed: whether its list differs from the one before. */
     this._gn = -1;
     this._gPrev = new Uint32Array(0);
+    /**
+     * What the last gather read of each row of chunks: its first and last chunk that can show (NONE: none of the row can)
+     * and the largest reach among those.
+     */
+    this._viewC0 = new Int32Array(this.rows).fill(NONE);
+    this._viewC1 = new Int32Array(this.rows).fill(NONE);
+    this._viewReach = new Float32Array(this.rows);
     /** The last gather's view (minX, minY, maxX, maxY) and the arrays it wrote its list into. */
     this._gView = new Float64Array(4).fill(NaN);
     this._gOut = new Uint32Array(0);
@@ -106,14 +132,15 @@ export class DecorationChunks {
    */
   update(changed, count, keep) {
     // A slot filed where its columns would file it again, at the position gather's cache copied (a tint, an alpha, a
-    // sway changed), stays: its row's cache holds.
+    // sway, a size changed), stays: its row's cache holds, and only its reach may be another.
     const refile = this._refile;
     let n = 0;
     for (let k = 0; k < count; k++) {
       const i = changed[k];
       const filed = this.chunkOf[i] !== NONE;
       const kept = keep(i);
-      if (filed ? !(kept && this._filedAsIs(i)) : kept) refile[n++] = i;
+      if (filed && kept && this._filedAsIs(i)) this._followReach(i);
+      else if (filed || kept) refile[n++] = i;
     }
     if (n > BULK_CHANGES) {
       this._bulk(refile, n, keep);
@@ -131,7 +158,8 @@ export class DecorationChunks {
     const D = DecorationComponent;
     const x = D.x[i];
     const y = D.y[i];
-    if (x !== this.xOf[i] || y !== this.yOf[i]) return false;
+    const at = i * FILED_WORDS;
+    if (x !== this.filedAs[at] || y !== this.filedAs[at + FILED_Y]) return false;
     const foot = y + D.sortOffsetY[i];
     return this.keyOf[i] === foot * DECORATION_Y_SORT_SCALE + D.innerZ[i] && this.chunkOf[i] === this._chunkAt(x, foot);
   }
@@ -151,6 +179,7 @@ export class DecorationChunks {
           dirty[c] = stamp;
           this._dirtyList[dirtyCount++] = c;
         }
+        this._oweReach(c, this.filedAs[i * FILED_WORDS + FILED_REACH]);
         this.chunkOf[i] = NONE;
         this.filed--;
       }
@@ -217,10 +246,67 @@ export class DecorationChunks {
     const c = this._chunkAt(D.x[i], foot);
     this.keyOf[i] = foot * DECORATION_Y_SORT_SCALE + D.innerZ[i];
     this.chunkOf[i] = c;
-    this.xOf[i] = D.x[i];
-    this.yOf[i] = D.y[i];
+    this.filedAs[i * FILED_WORDS] = D.x[i];
+    this.filedAs[i * FILED_WORDS + FILED_Y] = D.y[i];
+    this._takeReach(i, c);
     this.filed++;
     return c;
+  }
+
+  /** Slot i of chunk c: its reach kept, and its chunk's and its row's raised to it. */
+  _takeReach(i, c) {
+    const r = DecorationComponent.reach[i];
+    this.filedAs[i * FILED_WORDS + FILED_REACH] = r;
+    if (r > this.chunkReach[c]) {
+      this.chunkReach[c] = r;
+      const row = (c / this.cols) | 0;
+      if (r > this.rowReach[row]) this.rowReach[row] = r;
+    }
+  }
+
+  /** Filed slot i was marked where it stands: its reach may be another. */
+  _followReach(i) {
+    const was = this.filedAs[i * FILED_WORDS + FILED_REACH];
+    const now = DecorationComponent.reach[i];
+    if (now === was) return;
+    const c = this.chunkOf[i];
+    this._takeReach(i, c);
+    if (now < was) this._oweReach(c, was);
+  }
+
+  /** One that reached `r` left chunk c, or shrank: the chunk's largest is owed if that was it. */
+  _oweReach(c, r) {
+    if (r === 0 || r < this.chunkReach[c]) return;
+    this._chunkReachOwed[c] = 1;
+    this._rowReachOwed[(c / this.cols) | 0] = 1;
+  }
+
+  /** The owed reaches of row `row`: its chunks' from what they hold now, and its own from theirs. */
+  _settleReach(row) {
+    const reach = this.chunkReach;
+    const owed = this._chunkReachOwed;
+    let most = 0;
+    for (let c = row * this.cols, end = c + this.cols; c < end; c++) {
+      if (owed[c] !== 0) {
+        owed[c] = 0;
+        reach[c] = this._largestReach(c);
+      }
+      if (reach[c] > most) most = reach[c];
+    }
+    this.rowReach[row] = most;
+    this._rowReachOwed[row] = 0;
+  }
+
+  _largestReach(c) {
+    const list = this.lists[c];
+    const filedAs = this.filedAs;
+    const n = this.counts[c];
+    let most = 0;
+    for (let k = 0; k < n; k++) {
+      const r = filedAs[list[k] * FILED_WORDS + FILED_REACH];
+      if (r > most) most = r;
+    }
+    return most;
   }
 
   _insert(i) {
@@ -268,6 +354,7 @@ export class DecorationChunks {
     keys.copyWithin(lo, lo + 1, n);
     this.counts[c] = n - 1;
     this.rowVersion[(c / this.cols) | 0]++;
+    this._oweReach(c, this.filedAs[i * FILED_WORDS + FILED_REACH]);
     this.chunkOf[i] = NONE;
     this.filed--;
   }
@@ -293,13 +380,13 @@ export class DecorationChunks {
   }
 
   /**
-   * The decorations whose position lies inside the world rectangle (minX, maxX) x (minY, maxY) (the view grown by the
-   * pool's largest reach: the caller's), from the chunks that can hold them, into `out` in painter order, and each one's
-   * sort key as the painter compares it (its float32) into `outKeys`: rows of chunks from the top, each row's chunks
+   * The decorations that can show in the world rectangle (minX, maxX) x (minY, maxY), into `out` in painter order, and each
+   * one's sort key as the painter compares it (its float32) into `outKeys`: rows of chunks from the top, each row's chunks
    * merged by (key, slot), so two decorations side by side across a chunk's side keep the order one sorted list would
    * give them. A row's feet all lie in its band (the world's edge rows take what lies past them), so the rows follow each
-   * other in key order too. The test reads each row's own copy of its positions, made with its cache. Stops when `out`
-   * is full. `changed` says whether the list differs from what `out` held.
+   * other in key order too. A row gives those whose position lies in the rectangle grown by the largest reach among its
+   * chunks that can show there (_lookAtRows): all that show, and the few just past them. Stops when `out` is full.
+   * `changed` says whether the list differs from what `out` held.
    * @param {number} minX
    * @param {number} minY
    * @param {number} maxX
@@ -309,80 +396,121 @@ export class DecorationChunks {
    * @returns {number} how many
    */
   gather(minX, minY, maxX, maxY, out, outKeys) {
-    const r = this.maxSortReach;
-    const c0 = this._clampCol(Math.floor(minX / DECO_CHUNK_PX));
-    const c1 = this._clampCol(Math.floor(maxX / DECO_CHUNK_PX));
-    const r0 = this._clampRow(Math.floor((minY - r) / DECO_CHUNK_PX));
-    const r1 = this._clampRow(Math.floor((maxY + r) / DECO_CHUNK_PX));
-    const room = Math.min(out.length, outKeys.length);
-    // The view and the rows of the last gather, none of them changed since: `out` holds its list already.
-    if (this._sameGather(minX, minY, maxX, maxY, r0, r1, c0, c1, out, outKeys)) {
-      this.changed = false;
-      return this._gn;
-    }
-    let changed = false;
-    let n = 0;
-    for (let row = r0; row <= r1 && n < room; row++) {
-      // A row is cached ROW_SPAN_MARGIN chunks wider than the view each side: a pan inside that span reads it as it is.
-      if (this._rowC0[row] > c0 || this._rowC1[row] < c1 || this._rowAt[row] !== this.rowVersion[row]) {
-        this._cacheRow(row, this._clampCol(c0 - ROW_SPAN_MARGIN), this._clampCol(c1 + ROW_SPAN_MARGIN));
-        changed = true;
-      }
-      const k = this._rowCount[row];
-      const slots = this._rowSlots[row];
-      const keys = this._rowKeys[row];
-      const xs = this._rowX[row];
-      const ys = this._rowY[row];
-      // Every one written, the count moved by whether it is inside: no branch on positions that are random along a row
-      // (one cost 1 ms a frame for 100 000 tested). Each write is at the count, inside the room.
-      for (let j = 0; j < k && n < room; j++) {
-        const px = xs[j];
-        const py = ys[j];
-        out[n] = slots[j];
-        outKeys[n] = keys[j];
-        n += (px > minX) & (px < maxX) & (py > minY) & (py < maxY);
-      }
-    }
-    // The list against the last one's copy, in order.
-    const prev = this._gPrev;
-    if (!changed && n === this._gn) {
-      for (let j = 0; j < n; j++) {
-        if (prev[j] !== out[j]) {
-          changed = true;
-          break;
-        }
-      }
-    } else {
-      changed = true;
-    }
-    if (changed) {
-      if (prev.length < n) this._gPrev = new Uint32Array(Math.max(n, prev.length * 2));
-      this._gPrev.set(out.subarray(0, n));
-    }
-    this.changed = changed;
-    this._gn = n;
     const g = this._gView;
+    const sameView = this._gn >= 0 && out === this._gOut && outKeys === this._gOutKeys
+      && minX === g[0] && minY === g[1] && maxX === g[2] && maxY === g[3];
     g[0] = minX;
     g[1] = minY;
     g[2] = maxX;
     g[3] = maxY;
     this._gOut = out;
     this._gOutKeys = outKeys;
+    // The last gather's view, and it would read the same of every row: `out` holds its list already.
+    if (this._lookAtRows() && sameView) {
+      this.changed = false;
+      return this._gn;
+    }
+    const room = Math.min(out.length, outKeys.length);
+    let changed = false;
+    let n = 0;
+    for (let row = 0; row < this.rows && n < room; row++) {
+      const c0 = this._viewC0[row];
+      const c1 = this._viewC1[row];
+      if (c0 === NONE) continue;
+      // A row is cached ROW_SPAN_MARGIN chunks wider than the view each side: a pan inside that span reads it as it is.
+      if (this._rowC0[row] > c0 || this._rowC1[row] < c1 || this._rowAt[row] !== this.rowVersion[row]) {
+        this._cacheRow(row, this._clampCol(c0 - ROW_SPAN_MARGIN), this._clampCol(c1 + ROW_SPAN_MARGIN));
+        changed = true;
+      }
+      n = this._testRow(row, out, outKeys, n, room);
+    }
+    changed = changed || n !== this._gn || this._differs(out, n);
+    if (changed) {
+      if (this._gPrev.length < n) this._gPrev = new Uint32Array(Math.max(n, this._gPrev.length * 2));
+      this._gPrev.set(out.subarray(0, n));
+    }
+    this.changed = changed;
+    this._gn = n;
     return n;
   }
 
   /**
-   * Whether gather's view is the last one's (the same bounds, into the same arrays) and each of its rows of chunks
-   * [r0, r1] is cached at its version over columns [c0, c1]: the list would be the one `out` holds.
+   * What the view (_gView) can show of each row of chunks, into _viewC0, _viewC1 and _viewReach. A chunk's decorations stand in
+   * its square (their feet do: a position is up to maxSortReach above or below), or past the world's edge beside it, and are
+   * drawn up to the chunk's reach from there. Returns whether each row is as the last gather read it, its cache at its version.
    */
-  _sameGather(minX, minY, maxX, maxY, r0, r1, c0, c1, out, outKeys) {
-    const g = this._gView;
-    if (this._gn < 0 || out !== this._gOut || outKeys !== this._gOutKeys
-      || minX !== g[0] || minY !== g[1] || maxX !== g[2] || maxY !== g[3]) return false;
-    for (let row = r0; row <= r1; row++) {
-      if (this._rowC0[row] > c0 || this._rowC1[row] < c1 || this._rowAt[row] !== this.rowVersion[row]) return false;
+  _lookAtRows() {
+    const minX = this._gView[0];
+    const minY = this._gView[1];
+    const maxX = this._gView[2];
+    const maxY = this._gView[3];
+    const { rows, cols, counts, chunkReach, rowReach, maxSortReach } = this;
+    let same = true;
+    for (let row = 0; row < rows; row++) {
+      const top = row === 0 ? -INF : row * DECO_CHUNK_PX - maxSortReach;
+      const bottom = row === rows - 1 ? INF : (row + 1) * DECO_CHUNK_PX + maxSortReach;
+      let c0 = NONE;
+      let c1 = NONE;
+      let most = 0;
+      if (bottom + rowReach[row] > minY && top - rowReach[row] < maxY) {
+        if (this._rowReachOwed[row] !== 0) this._settleReach(row);
+        const from = this._clampCol(Math.floor((minX - rowReach[row]) / DECO_CHUNK_PX));
+        const to = this._clampCol(Math.floor((maxX + rowReach[row]) / DECO_CHUNK_PX));
+        for (let col = from, c = row * cols + from; col <= to; col++, c++) {
+          const r = chunkReach[c];
+          const left = col === 0 ? -INF : col * DECO_CHUNK_PX;
+          const right = col === cols - 1 ? INF : (col + 1) * DECO_CHUNK_PX;
+          if (counts[c] === 0 || right + r <= minX || left - r >= maxX || bottom + r <= minY || top - r >= maxY) continue;
+          if (c0 === NONE) c0 = col;
+          c1 = col;
+          if (r > most) most = r;
+        }
+      }
+      if (c0 !== this._viewC0[row] || c1 !== this._viewC1[row] || most !== this._viewReach[row]
+        || (c0 !== NONE && this._rowAt[row] !== this.rowVersion[row])) same = false;
+      this._viewC0[row] = c0;
+      this._viewC1[row] = c1;
+      this._viewReach[row] = most;
     }
-    return true;
+    return same;
+  }
+
+  /**
+   * Row `row`'s decorations whose position lies in the view grown by the row's reach, from its cache (its own copy of their
+   * positions), into out and outKeys from `at` on, up to `room`. Returns the count after them.
+   */
+  _testRow(row, out, outKeys, at, room) {
+    // Integers of this function's own: V8 would take a parameter apart again at every turn of the loop.
+    const end = room | 0;
+    let n = at | 0;
+    const g = this._gView;
+    const r = this._viewReach[row];
+    const minX = g[0] - r;
+    const minY = g[1] - r;
+    const maxX = g[2] + r;
+    const maxY = g[3] + r;
+    const k = this._rowCount[row];
+    const slots = this._rowSlots[row];
+    const keys = this._rowKeys[row];
+    const xs = this._rowX[row];
+    const ys = this._rowY[row];
+    // Every one written, the count moved by whether it is inside: no branch on positions that are random along a row
+    // (one cost 1 ms a frame for 100 000 tested). Each write is at the count, inside the room.
+    for (let j = 0; j < k && n < end; j++) {
+      const px = xs[j];
+      const py = ys[j];
+      out[n] = slots[j];
+      outKeys[n] = keys[j];
+      n += (px > minX) & (px < maxX) & (py > minY) & (py < maxY);
+    }
+    return n;
+  }
+
+  /** Whether out[0..n) differs from the last gather's list, as long as it. */
+  _differs(out, n) {
+    const prev = this._gPrev;
+    for (let j = 0; j < n; j++) if (prev[j] !== out[j]) return true;
+    return false;
   }
 
   /** gather's cache of row `row` made again for the chunks [c0, c1]: one chunk copied, more merged (_mergeRow). */
@@ -517,10 +645,6 @@ export class DecorationChunks {
     return c < 0 ? 0 : c >= this.cols ? this.cols - 1 : c;
   }
 
-  _clampRow(r) {
-    return r < 0 ? 0 : r >= this.rows ? this.rows - 1 : r;
-  }
-
   /** Every slot out of the chunks (a scene's end, a pool cleared before marks reach the renderer). */
   clear() {
     this._gn = -1;
@@ -529,5 +653,9 @@ export class DecorationChunks {
     for (let r = 0; r < this.rows; r++) this.rowVersion[r]++;
     this.filed = 0;
     this.maxSortReach = 0;
+    this.chunkReach.fill(0);
+    this.rowReach.fill(0);
+    this._chunkReachOwed.fill(0);
+    this._rowReachOwed.fill(0);
   }
 }

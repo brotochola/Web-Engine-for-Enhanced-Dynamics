@@ -1494,10 +1494,9 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
-   * E-203, DX-GPUDECO: the decorations of layer `layerId` (-1: none) for its keyed batch this frame: the world ones in
-   * view gathered from their chunks (the misc worker's screen test's bounds before: the view grown by the cull margin
-   * and the pool's reach, none while the zoom hides them) and its parents' runs, which its keyed frame merges into its
-   * stream; `sorted`: the layer's stream is in the painter's order.
+   * E-203, DX-GPUDECO: the decorations of layer `layerId` (-1: none) for its keyed batch this frame: the world ones that
+   * can show in the view and its cull margin, gathered from their chunks (none while the zoom hides them), and its
+   * parents' runs, which its keyed frame merges into its stream; `sorted`: the layer's stream is in the painter's order.
    * @param {object} batch
    * @param {number} layerId
    * @param {boolean} sorted
@@ -1518,9 +1517,8 @@ class PixiRenderer extends AbstractWorker {
       const b = calculateCameraScreenBounds(zoom, this._renderCameraX, this._renderCameraY, this.canvasWidth,
         this.canvasHeight, this.config?.preRender?.cullingRatio ?? PRE_RENDER_DEFAULTS.cullingRatio, this._decoBounds,
         this._renderCameraRot || 0);
-      const m = DecorationPool.maxReach() * zoom;
-      layer.gather((b.minX - m + b.cameraOffsetX) / zoom, (b.minY - m + b.cameraOffsetY) / zoom,
-        (b.maxX + m + b.cameraOffsetX) / zoom, (b.maxY + m + b.cameraOffsetY) / zoom, batch.capacity | 0);
+      layer.gather((b.minX + b.cameraOffsetX) / zoom, (b.minY + b.cameraOffsetY) / zoom,
+        (b.maxX + b.cameraOffsetX) / zoom, (b.maxY + b.cameraOffsetY) / zoom, batch.capacity | 0);
     }
     batch.setDecorations(layer, this._decoKeyBase, sorted, DecorationComponent.owner);
   }

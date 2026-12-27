@@ -11,15 +11,8 @@ import { DecorationMarks } from './decorationMarks.js';
 const NOT_IN_GRID = -1;
 
 // The decoration pool's list header: its lock's buffer, 16 Int32 words on one cache line. Word 0 is the lock; the words
-// below, and 5 (faces in use, decorationPool.js). Words 1, 2, 6 and 7 held the list, move, sway and edge epochs of the
-// misc worker's passes (gone with DX-GPUDECO) and are free.
+// below, and 5 (faces in use, decorationPool.js). Words 1, 2, 3, 6 and 7 are free.
 
-/**
- * N-141: the largest reach (px, rounded up) any decoration of the pool has had from its position to the farthest
- * corner of its sprite (its anchor, scale and draw offset), since the last despawnAll. The decorations' cull pads the
- * view with it, so a large one is kept while any part of it shows.
- */
-export const DECORATION_MAX_REACH = 3;
 /**
  * E-334: how many decorations the active list holds with a parent (spawned attached, not yet despawned), changed under
  * the list's lock with the list: 0 says no decoration is attached.
@@ -33,9 +26,8 @@ export const DECORATION_ATTACHED_COUNT = 4;
 export const DECORATION_PARENTS_EPOCH = 8;
 /**
  * DX-GPUDECO (contract C3): the largest reach (px, rounded up) an attached decoration has had from its parent's position
- * since the last despawnAll: its |local| plus its own reach (DecorationPool.decorationReach), raised as
- * DECORATION_MAX_REACH is, at spawn and whenever its local, size, anchor or offset changes. Pre-render grows a parent's
- * cull by it.
+ * since the last despawnAll: its |local| plus its own reach (DecorationComponent.reach), raised at spawn and whenever its
+ * local or its reach changes. Pre-render grows a parent's cull by it.
  */
 export const DECORATION_ATTACHED_REACH = 9;
 
