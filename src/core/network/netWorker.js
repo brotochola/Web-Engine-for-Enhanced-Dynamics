@@ -244,7 +244,7 @@ class ClientLink {
     /** When something last came from it, and when watch() last ran (performance.now). */
     this.newsAt = NaN;
     this._watchedAt = NaN;
-    this._sees = (i) => this.kernel.isInView(host.now.x[i], host.now.y[i]);
+    this._sees = (i) => host.tellsAll || this.kernel.isInView(host.now.x[i], host.now.y[i]) || this._drives(i);
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
     /** Whether the client was told of the unit that is at a place now. */
@@ -351,6 +351,12 @@ class ClientLink {
       const some = Uint16Array.from(clear.slice(from, from + PACKET_BYTES / 4));
       this._post(STATE_PACKET.CLEAR, host.time, some.length, 0, new Uint8Array(some.buffer), 0, some.byteLength);
     }
+  }
+
+  /** Whether unit `i` is one that its player drives (networkPredict). */
+  _drives(i) {
+    for (const { first, end, whose } of this.host.predicted) if (i >= first && i < end) return whose[i] === this.seat;
+    return false;
   }
 
   /** Nothing comes from it, though it is told ten times a second and answers: it is out of reach, and lets go of its keys. */
@@ -638,6 +644,8 @@ export class NetSender {
     /** What went of each field, to everyone. */
     this.fieldBytes = new Float64Array(strips.length);
     this.predicted = predicted;
+    /** Whether what a camera does not see is told as finely as what it does. */
+    this.tellsAll = !(settings.offScreenTolerance > settings.tolerance);
     this.own = new Uint8Array(OWN_HEAD_BYTES + MOST_OWN * OWN_UNIT_BYTES);
     this.ownView = new DataView(this.own.buffer);
     this.logicWorkers = logicWorkers;

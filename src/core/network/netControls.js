@@ -18,6 +18,8 @@ const HEADER_BYTES = 12;
 const WORD_BYTES = 6;
 /** A frame this part of the period before its time is on time: frames come a few ms early and late. */
 const EARLY = 0.3;
+/** A change that the host has not said it has goes again so long after (ms): a lost packet is sent again by itself, but late. */
+const AGAIN_MS = [20, 50];
 
 const KINDS = [['keyboard', CONTROLS.KEYBOARD], ['mouse', CONTROLS.MOUSE], ['gamepad', CONTROLS.GAMEPAD]];
 
@@ -121,6 +123,9 @@ export class ControlsSender {
     this.sent = 0;
     this.heard = 0;
     this.nextAt = 0;
+    /** How many times the last one has gone again, and when it went first. */
+    this.again = 0;
+    this.sentAt = 0;
   }
 
   /** The host's word (STATE_PACKET.HEARD). */
@@ -133,9 +138,16 @@ export class ControlsSender {
   /** Each frame, and when logic0 says that something changed. */
   frame(now, channel, scene) {
     const number = Atomics.load(this.seats.ints, SEATS.NUMBER);
-    if (number === this.sent || now < this.nextAt - this.period * EARLY) return;
-    this.nextAt = now - this.nextAt > this.period ? now + this.period : this.nextAt + this.period;
-    this.sent = number;
+    if (number === this.sent) {
+      if (this.heard === number || this.again === AGAIN_MS.length || now - this.sentAt < AGAIN_MS[this.again]) return;
+      this.again++;
+    } else {
+      if (now < this.nextAt - this.period * EARLY) return;
+      this.nextAt = now - this.nextAt > this.period ? now + this.period : this.nextAt + this.period;
+      this.sent = number;
+      this.sentAt = now;
+      this.again = 0;
+    }
     this._send(channel, scene, number);
   }
 

@@ -98,7 +98,8 @@ export class LivesNetScene extends Scene {
     lighting: { enabled: false },
     logic: { numberOfLogicWorkers: 2 },
     renderer: { backend: 'webgl', maxVisibleRenderables: Math.max(20000, UNITS + 100) },
-    network: { maxKbps: number('kbps', 3000) },
+    // Every unit as finely as those on the screen: the check wants them all in their place.
+    network: { maxKbps: number('kbps', 3000), offScreenTolerance: 1 },
   };
 
   static sharedResources = [[Ground, { grass: { type: Float32Array, length: COLS * COLS }, eaten: { type: Int32Array, length: 1, atomic: true } }]];

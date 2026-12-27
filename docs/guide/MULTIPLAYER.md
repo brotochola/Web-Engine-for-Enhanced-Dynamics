@@ -123,7 +123,7 @@ export class Tank extends GameObject {
 }
 ```
 
-- A field goes when it changes: a health is 3 bytes. `tolerance` (in its own units) leaves small changes out; `smooth: true`, or `'angle'` for radians, takes it to each new value over the time between sends.
+- A field goes when it changes: a health is 3 bytes. `tolerance` (in its own units) leaves small changes out; `smooth: true`, or `'angle'` for radians, takes it to each new value over the time between sends: for what is seen, so of an entity off the screen it waits until it is on it.
 - What only the host thinks with (a path, a timer) and what only one page knows (whether its player has chosen it) stay out.
 - A client's `spawn` and `despawn` of such a class do nothing and say so. Ask the host with `Network.send`.
 

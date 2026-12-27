@@ -254,7 +254,8 @@ export interface NetworkFieldOptions {
   tolerance?: number;
   /**
    * It goes to each new value over the time between sends, and not at once: true, or 'angle' for radians that go round. For
-   * what changes all the time and is seen, as a turret's aim. Of a Float32Array or a Float64Array.
+   * what changes all the time and is seen, as a turret's aim. Of a Float32Array or a Float64Array. A client whose camera does not
+   * see the entity is told of it once it does (config.network.offScreenTolerance).
    */
   smooth?: boolean | 'angle';
 }
