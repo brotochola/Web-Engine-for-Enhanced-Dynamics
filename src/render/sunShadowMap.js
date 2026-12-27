@@ -499,7 +499,10 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   z += aInstShadow.w;
   vec2 b = base - z * uSunK.xy;
   float zA = aInstShadow.w;
-  if (aInstBase.y >= 1.0) {
+  // N-727: only a render's base keeps a footprint's row there: a picture of one view set to cast its solid keeps its feet's
+  // radius (frameBase.js lutBaseFloats), and swept to whatever render had that row.
+  bool swept = aInstBase.x < 0.0 && aInstBase.y >= 1.0;
+  if (swept) {
     float north = aInstXY.y * uGroundInvScaleY
       + footprintNorth(int(aInstBase.y + 0.5) - 1, content.x - aInstAnchor.x * aInstSize.x) * abs(aInstScale.y)
         * artFloorRatio(aInstBase.y, uGroundInvScaleY);
@@ -513,7 +516,7 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   vec2 across = len > 1e-3 ? vec2(-along.y, along.x) / len : vec2(1.0, 0.0);
   // N-192: a quarter cell past both ends of the line. The strip's ends stopped at the cell's centre, its far edge in
   // steps up to half a cell inside the outline; a whole half put it as far outside.
-  if (aInstBase.y < 1.0 && len > 1e-3) {
+  if (!swept && len > 1e-3) {
     vec2 endPad = along / len * (0.25 * max(cell.x, cell.y * uGroundInvScaleY));
     a -= endPad;
     b += endPad;
@@ -710,7 +713,9 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   z += aInstShadow.w;
   var b = base - z * uniforms.uSunK.xy;
   var zA = aInstShadow.w;
-  if (aInstBase.y >= 1.0) {
+  // N-727: only a render's base keeps a footprint's row there (sunMapColumnsVertex says why).
+  let swept = aInstBase.x < 0.0 && aInstBase.y >= 1.0;
+  if (swept) {
     let north = aInstXY.y * uniforms.uGroundInvScaleY
       + footprintNorth(i32(aInstBase.y + 0.5) - 1, content.x - aInstAnchor.x * aInstSize.x) * abs(aInstScale.y)
         * artFloorRatio(aInstBase.y, uniforms.uGroundInvScaleY);
@@ -724,7 +729,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   var across = vec2<f32>(1.0, 0.0);
   if (len > 1e-3) { across = vec2<f32>(-along.y, along.x) / len; }
   // N-192: a quarter cell past both ends of the line (sunMapColumnsVertex says why).
-  if (aInstBase.y < 1.0 && len > 1e-3) {
+  if (!swept && len > 1e-3) {
     let endPad = along / len * (0.25 * max(cell.x, cell.y * uniforms.uGroundInvScaleY));
     a -= endPad;
     b += endPad;

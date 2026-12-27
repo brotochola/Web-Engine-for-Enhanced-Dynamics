@@ -11,6 +11,9 @@ In the next release (since v0.24.0):
   it. Now each frame draws its own. Such a scene does the shadow maps' work it was skipping, and draws fewer frames for
   it: Predator filled with shadows on an integrated Radeon, which skipped them on about half of its frames, goes from 38
   to 35 frames a second. A GPU that keeps up draws as before, at the same cost. No API change.
+- **`shadowCaster.setHeightMap()` on a sheet of one view casts its own solid** (N-727). In a scene where another sheet has
+  footprints, the sun's shadow of such a sprite stretched back to that sheet's footprint. Its solid now goes from the floor to
+  its heights, as the guide says. Sheets of eight directions or more, and the lamps' shadows, are as they were. No API change.
 - **A pool hands out its ids one after another** (E-722). An entity type's ids used to come 8 apart (and a decoration's
   after a `despawnAll`), so a pool with room to spare kept 2 entities on each cache line that holds 16, and a type with an
   even `tickInterval` had frames with twice the ticks and frames with almost none. Now what lives is together in memory,
