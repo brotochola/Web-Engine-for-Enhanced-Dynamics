@@ -72,9 +72,10 @@ export async function bindBulletTick(memory, layout, variant = BULLET_TICK_VARIA
 
 /**
  * The column table for this frame. False when a column the tick reads or writes is not in the memory, or the owners are
- * not at the bound width. A grid that is not there (a scene without spatial workers) is one of no cells.
+ * not at the bound width. A grid that is not there (a scene without spatial workers) is one of no cells, and RigidBody
+ * outside the memory (a scene without physics) is none.
  */
-export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints) {
+export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints, RigidBody) {
   const t = b.table;
   const buffer = b.buffer;
   // A column the scene has must be in the memory; one it lacks is 0, which the kernel reads as absent.
@@ -94,11 +95,17 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.bOwner, bc.ownerId, true, buffer);
   ok &= putColumn(t, SLOT.bShooter, bc.shooterEntityType, true, buffer);
   ok &= putColumn(t, SLOT.bOwnerLife, bc.ownerLife, true, buffer);
+  ok &= putColumn(t, SLOT.bHits, bc.hits, true, buffer);
+  ok &= putColumn(t, SLOT.bPierce, bc.pierce, true, buffer);
+  ok &= putColumn(t, SLOT.bThrough, bc.through, true, buffer);
   const Ids = b.wideIds ? Uint32Array : Uint16Array;
   if (!(bc.ownerId instanceof Ids)) ok = 0;
   ok &= putColliderColumns(t, SLOT, buffer, Transform, Collider, ColliderFixture, ChainPoints);
   ok &= putColumn(t, SLOT.tLife, Transform.life, true, buffer);
   ok &= putColumn(t, SLOT.cTrigger, Collider.isTrigger, true, buffer);
+  const bodies = Boolean(RigidBody.static) && RigidBody.static.buffer === buffer;
+  t[SLOT.rActive] = bodies ? RigidBody.active.byteOffset : 0;
+  t[SLOT.rStatic] = bodies ? RigidBody.static.byteOffset : 0;
   const counts = Grid._gridCounts;
   const gridHere = Boolean(counts) && counts.buffer === buffer && Grid._gridEntities instanceof Ids;
   t[SLOT.gGrid] = gridHere ? counts.byteOffset : 0;

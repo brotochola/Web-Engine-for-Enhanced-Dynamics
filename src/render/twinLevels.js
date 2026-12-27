@@ -44,6 +44,22 @@ function twinPageBytes(bitmap) {
 }
 
 /**
+ * A row of a level, `dw` texels from `at`: each the first of its 2 x 2 block above that is not 0 (rows from `top` and
+ * `bottom` in `src`, `right` 0 where the level above is one texel wide), or 0. Alone in its function: inside the loop
+ * over the rows, V8 left its code at the end of every row (N-738).
+ */
+function pickRow(src, top, bottom, right, dst, at, dw) {
+  for (let x = 0; x < dw; x++) {
+    const left = 2 * x;
+    let texel = src[top + left];
+    if (texel === 0) texel = src[top + left + right];
+    if (texel === 0) texel = src[bottom + left];
+    if (texel === 0) texel = src[bottom + left + right];
+    dst[at + x] = texel;
+  }
+}
+
+/**
  * The level chain from level 0's bytes: every level down to 1 x 1 (a mipmap-complete texture on WebGL), each texel the
  * first of its block above that holds a map (any byte not 0), else the block's first. A level's sides are the one
  * above's halved and rounded down (WebGL's and WebGPU's level sizes): an odd side's last texel is in no block, and a
@@ -57,37 +73,18 @@ export function twinPickLevels(bytes, w, h) {
   const levels = [bytes];
   const widths = [w];
   const heights = [h];
-  let src = bytes;
+  // A texel is one 32-bit word: 0 is "no map".
+  let src = new Int32Array(bytes.buffer, bytes.byteOffset, w * h);
   let sw = w;
   let sh = h;
   while (sw > 1 || sh > 1) {
     const dw = Math.max(1, sw >> 1);
     const dh = Math.max(1, sh >> 1);
-    const dst = new Uint8Array(dw * dh * 4);
-    for (let y = 0; y < dh; y++) {
-      const y0 = Math.min(sh - 1, 2 * y);
-      const y1 = Math.min(sh - 1, 2 * y + 1);
-      for (let x = 0; x < dw; x++) {
-        const x0 = Math.min(sw - 1, 2 * x);
-        const x1 = Math.min(sw - 1, 2 * x + 1);
-        let pick = (y0 * sw + x0) * 4;
-        // The block's texels in order (top left, top right, bottom left, bottom right): the first that holds a map.
-        const a = pick;
-        const b = (y0 * sw + x1) * 4;
-        const c = (y1 * sw + x0) * 4;
-        const d = (y1 * sw + x1) * 4;
-        if ((src[a] | src[a + 1] | src[a + 2] | src[a + 3]) !== 0) pick = a;
-        else if ((src[b] | src[b + 1] | src[b + 2] | src[b + 3]) !== 0) pick = b;
-        else if ((src[c] | src[c + 1] | src[c + 2] | src[c + 3]) !== 0) pick = c;
-        else if ((src[d] | src[d + 1] | src[d + 2] | src[d + 3]) !== 0) pick = d;
-        const o = (y * dw + x) * 4;
-        dst[o] = src[pick];
-        dst[o + 1] = src[pick + 1];
-        dst[o + 2] = src[pick + 2];
-        dst[o + 3] = src[pick + 3];
-      }
-    }
-    levels.push(dst);
+    const dst = new Int32Array(dw * dh);
+    const right = sw > 1 ? 1 : 0;
+    const below = sh > 1 ? sw : 0;
+    for (let y = 0; y < dh; y++) pickRow(src, 2 * y * sw, 2 * y * sw + below, right, dst, y * dw, dw);
+    levels.push(new Uint8Array(dst.buffer));
     widths.push(dw);
     heights.push(dh);
     src = dst;

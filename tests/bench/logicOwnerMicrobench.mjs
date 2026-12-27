@@ -24,7 +24,7 @@ import { CollisionListener } from '../../src/components/collisionListener.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Messages } from '../../src/core/messages.js';
 import { EntityIdArray } from '../../src/util/entityIdWidth.js';
-import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
+import { IMPACT_FLOATS, bindImpactRing, createImpactRing, publishImpacts } from '../../src/util/impactRing.js';
 import {
   bindContactHitRing,
   closeContactHitBatch,
@@ -94,18 +94,16 @@ async function logicWorkers(n, workers) {
 /** Each news: its ring filled once, and a frame(count) in which every worker reads its last `count` and tells its own. */
 const NEWS = {
   shots(workers, rnd, n) {
-    const ring = bindImpactRing(new SharedArrayBuffer(impactRingBytes(EVENTS)), EVENTS);
+    const buffer = createImpactRing(EVENTS);
+    bindImpactRing(buffer);
     const shots = new Float32Array(EVENTS * IMPACT_FLOATS);
     for (let k = 0; k < EVENTS; k++) shots.set([(rnd() * n) | 0, 1 + (k & 7), 10, 20, 0, 0], k * IMPACT_FLOATS);
-    publishImpacts(ring, shots, EVENTS, Transform.life);
-    for (const lw of workers) {
-      lw._impactRing = ring;
-      lw._impactData = ring.data;
-      lw._impactMask = ring.mask;
-    }
+    publishImpacts(shots, EVENTS);
+    const ring = new Int32Array(buffer);
+    for (const lw of workers) lw._impactRing = ring;
     return (count) => {
       for (const lw of workers) {
-        lw._impactRead = EVENTS - count;
+        lw._impactCursor = EVENTS - count;
         lw._pollImpacts();
       }
     };

@@ -19,7 +19,7 @@ const { DanoState } = await import('../buenosAiresGame/vidaAuto.js');
 const { AutoIAJuego, AutoEstacionadoJuego } = await import('../buenosAiresGame/targets.js');
 const { Auto } = await import('../buenosAiresScene/cars.js');
 const { Comisaria, Policia, Patrullero, POLICE_ACTIONS, CREW_BY_STAR, PATROLS_BY_STAR, MAX_OFFICERS, MAX_PATROLS } = await import('../buenosAiresGame/policia.js');
-const { PartidaState, STAR_RULES, MAX_STARS, starsOf } = await import('../buenosAiresGame/busqueda.js');
+const { LAYER, PartidaState, STAR_RULES, MAX_STARS, starsOf } = await import('../buenosAiresGame/busqueda.js');
 const { POLICE_CHARACTERS, PEOPLE, CivilFSM, CivilState } = await import('../buenosAiresGame/civil.js');
 const { Poblacion, POPULATION_EVERY, FAR_PX, ON_SCREEN, peopleWanted } = await import('../buenosAiresGame/poblacion.js');
 const { CIVIL_EVERY, STYLE, BURNT_TINT, SCARE } = await import('../buenosAiresGame/civil.js');
@@ -104,7 +104,11 @@ test('eight weapons on the number keys: four guns, the bazooka\'s rocket, two th
     assert.ok(weapon.everyMs > 0, weapon.name);
     if (weapon.thrown) continue;
     assert.ok(weapon.anim, `${weapon.name} has its actions`);
-    if (!weapon.rocket && !weapon.flame) assert.ok(weapon.pellets >= 1 && weapon.speed > 0 && weapon.bullet !== undefined, weapon.name);
+    if (weapon.rocket || weapon.flame) continue;
+    assert.ok(weapon.pellets >= 1 && weapon.speed > 0, weapon.name);
+    // Its bullet is one for each side that shoots: each flies through its own (armas.js's HITS).
+    const sides = [LAYER.TOWN, LAYER.POLICE, LAYER.PLAYER].map((layer) => weapon.bullet[layer]);
+    assert.ok(sides.every(Number.isInteger) && new Set(sides).size === 3, `${weapon.name}: ${sides}`);
   }
   assert.ok(WEAPONS.find((weapon) => weapon.name === 'escopeta').pellets > 1);
   for (const EntityClass of [Cohete, Granada, Molotov, Fuego]) assert.ok(game.get(EntityClass) > 0, EntityClass.name);

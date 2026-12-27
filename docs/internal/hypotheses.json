@@ -33981,7 +33981,7 @@
       "id": "N-734",
       "kind": "bug",
       "area": "particle",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "A bullet that hits past bullet.maxImpactsPerFrame is gone without its impact",
       "aliases": [
@@ -33990,8 +33990,10 @@
         "maxImpactsPerFrame"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3108"
+      ],
+      "result": "Volleys of 16 384: 155 648 of 311 296 hits told before, 278 528 of 278 528 now; the misc worker's frame that lands 16 384, 1.87 -> 1.19 ms",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. wasm/bulletTick.c frees the bullet whether or not its impact had room; the default is 64 whatever maxBullets is, and four places write it. bulletStormScene (cap 256, about 1 700 hits a frame) loses about 85 % of them (worked out, not counted).",
       "next": "Past the cap the bullet stays where it was and hits a frame later; the default is a quarter of maxBullets, 64 to 4 096, from one function in impactRing.js."
     },
@@ -33999,7 +34001,7 @@
       "id": "E-725",
       "kind": "feature",
       "area": "particle",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "BulletPool.define's hits and pierce: the collision layers a bullet hits, and how many it goes through",
       "aliases": [
@@ -34010,8 +34012,10 @@
         "pierce"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3109"
+      ],
+      "result": "Both keys, optional; a bullet without them costs what it did (storm 52.2 -> 51.6 ns, crowd 293 -> 293, volley 127 -> 131)",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. A bullet hits everybody but its shooter, so a comrade stops it: Cops & Crops and the Buenos Aires game drop those hits in onGotShot, and the bullet is gone all the same. The kernel tests a layer mask already, one for all the bullets (-1). The owner approved both keys (2026-12-27).",
       "next": "Two columns (the mask, the hits left), the kernel reads them per bullet; no cost over 3 % for bullets without the keys (bench:micro:bullets)."
     },
@@ -34074,7 +34078,7 @@
       "id": "E-729",
       "kind": "hypothesis",
       "area": "preRender",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-27",
       "title": "A draw queue whose rows name the entity: poses at the entity's place, pre-render writes only the ids in painter order (prototype)",
       "aliases": [
@@ -34084,8 +34088,10 @@
         "moving camera full emit"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3110"
+      ],
+      "result": "Worth a plan: pre-render -73 to -76 % and Pixi -86 to -87 % at 480 000 bunnies with a moving camera; plain sprites only, Predator not measured",
       "statusText": "Filed 2026-12-27: the owner asked for the prototype and its numbers (left out of the plan of the architecture review of 2026-12-26). A queue row is a place in the painter's order, so one sprite that enters or leaves the view renumbers the rows after it and the persist path (E-115 to E-117) finds nothing in its place: a moving camera takes the full emit each frame. bunnyMarkRoam with 480 000 bunnies: pre-render 12.65 ms, about 80 % of it the emit and the collect (R-2947). A loose scalar loop that culls 600 000 and writes the visible ids took 2.5 ms in Node (no order, alone: a lower bound, not a result).",
       "next": "Branch proto/queue-by-entity, plain sprites only, WebGL first: a row is an entity id, its pose and statics are read at the entity's place, pre-render writes the ids in painter order and marks what moved. bunnyMarkRoam at 100 000, 300 000 and 480 000, ySort 0 and 1, still camera, still=0.9, most movers off screen: pre-render, renderer, bytes uploaded, GPU time on both GPUs, the same picture. It answers one question: is the real change worth a plan."
     },
@@ -34153,7 +34159,7 @@
       "id": "N-738",
       "kind": "js",
       "area": "engine",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "The other places that keep leaving V8's optimized code at the end of a loop",
       "aliases": [
@@ -34162,10 +34168,88 @@
         "deoptScenes places"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3107"
+      ],
+      "result": "A 4 096 px map page's levels 57-73 -> 21-24 ms at load; the statics' mirror 22-24 -> 17-19 us a frame; no uDecoCopy warning in 14 WebGPU demos",
       "statusText": "The deoptScenes task on 2026-12-27, 137 scenes with every hot loop compiled at once and 13 as Chrome compiles. In a real run, times one worker left the place: twinLevels.js:67 883 (load), stillPoints.js:319 269, staticFlowfieldFile.js:143 95 (load), keyedStatics.js:466 83 and :350 24, decorationCopy.js:173 72, gpuParticleCalls.js:179 59, decorationChunks.js:469 47, frameBase.js:155 45 (load), gpuParticleLandings.js:907 31 (wrong map), colliderFillBatch.js:1075 25, logicCapture.js:578 16, decorationGpuDraw.js:138 14, gpuParticles.js:535 14, lightTiles.js:162 13, decorationMarks.js:40 12, spatialWorker.js:1239 9. About 10 µs each: under 0.01 ms a frame.",
       "next": "The loop alone in its function where that is all it takes; the table again at the end of the architecture review's plan."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-739",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "A first visit compiles three of the light's programs in its first lit frames: the G-buffer's for a crowd, the shadow maps' columns and lathes",
+      "aliases": [
+        "late programs",
+        "gbufWhole at load",
+        "sun-map-columns-keyed late",
+        "sun-map-lathes late",
+        "first visit freeze"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs (a cold shader cache, installed Chrome, GTX 1650, WebGL). E-475 and E-494 make every program while the scene loads; three came later and nobody added them: gbufWhole (E-378: load makes the pass's two programs, a crowd draws with the single one) and its twin (N-563), sun-map-columns-keyed (E-395) and sun-map-lathes (DX-LATHE), with the lamps' two. The first lit frame waits for each. Hold the Barn: 1 261 ms blocked, the first drawn frame 1 327 ms (columns 222, lathes 174, gbufWhole 319 and its twin 421). Cops & Crops: 841 ms blocked, a first frame of 508 ms and then 423 more (gbufWhole 285, columns 254, lathes 169). Predator by night, warScene, Little City and Boids wait for none of these.",
+      "next": "Make them with the others (_makeFirstUsePrograms), each where the scene can draw it. Then: what WebGPU builds by a draw in the same frames, and a check that finds the next one (programLinkProbe.mjs --demos). Apart, known: ANGLE compiles a program of two targets again at its first draw (N-563, 0.2 to 0.3 s once); one draw while the scene loads would hide it."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-740",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "Y-sort: sprites on one foot line can swap which is in front for a frame, when two frames in a row draw the same number of rows",
+      "aliases": [
+        "painter ties",
+        "reinsert ties",
+        "painterSameSet equal count"
+      ],
+      "statusText": "Found 2026-12-27 by the prototype of E-729, whose pictures differed from today's: 58 491 of 921 600 pixels at 100 000 bunnies with a moving camera, and equal to the pixel once today's painter sorted that frame whole. painterSameSet (painterRadixClient.js) takes an equal count of rows for the same rows, so the order is last frame's with the changed rows put back in it (reinsert, wasm/painterRadix.c); among rows of one key an unchanged one goes before every changed one, and the changed ones keep last frame's order, not the queue's. In Node, synthetic movers under a moving camera: exactly the frames that repeat a count, 110 of 600 at about 510 rows, 18 of 600 at 16 000.",
+      "next": "Not tried: gather the changed rows in slot order (a pass over keys and prevKey side by side, four at a time, instead of through the order) and break the merge's ties by slot: then the result is the whole sort's, bit for bit. Test: the kept state against one sorted whole, over a moving camera."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-741",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "On WebGL a first visit waits 2 to 3 s for the GPU particles' programs to compile before the scene starts",
+      "aliases": [
+        "gpu particles link time",
+        "gpuParticle.vert compile",
+        "cold shader cache start",
+        "first visit load"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs (a cold shader cache, installed Chrome, GTX 1650). The worker says it is ready when the last program linked ahead is done, and the particles' are the last. Hold the Barn: 38 links start at 3.84 s and the last ends at 6.62 s; six of the particles' programs and the stamps' take 2 645 to 2 782 ms each, none of them drawn in the first 10 s (next: lamp-map-keyed 2 664, never drawn, sun-map-keyed 2 110, lighting-basic 2 082, the entities' 558). Predator by night: 2.05 to 3.89 s, the particles' 1 475 to 1 763 and the stamps' 1 836. On WebGPU the same programs take 325 to 510 ms, and Hold the Barn is ready at 4.34 s instead of 6.6. A second visit finds them in Chrome's cache.",
+      "next": "A bench that compiles gpuParticle.vert.glsl with one construct taken out at a time, to find what D3D's compiler is slow with: the loops one inside the other (bounces by FLIGHT_DRAG_STEPS, for the head and again for a streak's tail) and easeOf's fourteen branches, inlined seven times. And the worker ready when what the first frame draws is linked, the rest going on beside the game."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-742",
+      "kind": "bug",
+      "area": "renderer",
+      "status": "open",
+      "title": "What a first visit still compiles in its first lit frames: fifteen pipelines on WebGPU, Pixi's batch program on WebGL",
+      "aliases": [
+        "pipelines made by a draw",
+        "weedPipelineAhead missing passes",
+        "batch program late",
+        "ANGLE second compile"
+      ],
+      "statusText": "Found 2026-12-27 with programLinkProbe.mjs, as N-739 was cured on WebGL. WebGPU, Hold the Barn: _buildPipelinesAhead knows the entities' batch, the halos', the particles', the decals' and the light pass; a draw makes Pixi's batch, the five of weed-light-edges, the sun map's three (keyed, columns, lathes), gbufWhole-rows, unshaded, unshadedMask, unshadedEdge, rows-edge and rows-mark: ready at 4.34 s, the first drawn frame at 4.62, and the GPU 1 041 ms late with its submit. WebGL: Pixi's batch (every sprite of its own: the light on the canvas, a layer's picture) links at its first draw, 106 to 112 ms, and then again (it is no GLSL ES 3.00, so Pixi links it a second time to fix its attributes); and ANGLE compiles a program of two targets a second time at its first draw (N-563), most of a first drawn frame of 305 ms.",
+      "next": "WebGPU: weedPipelineAhead for those passes (their geometry, state, target, stencil and colour mask are part of the key). WebGL: make Pixi's batch at boot (renderPipes.batch.buildStart), linked with the rest and finished before the first frame; one draw of the G-buffer while the scene loads. Then programLinkProbe.mjs --demos on both, so the next late one is seen."
     }
   ],
   "records": [
@@ -63188,6 +63272,64 @@
       "title": "Stage 1 of the architecture review's plan as a whole, against the engine before it",
       "verdict": "kept",
       "text": "Stage 1 of the architecture review's plan measured as a whole: src of d8f812e5 (main before it) against the stage's, the same scenes on both sides.\n\n- GitHub, the final src (316f1f3a), nothing drawn: Predator's crowd, boids, Little City and the particle emitters, 6 x64 and 8 ARM VMs, 6 pairs each. 40 rows, one past its limit: ARM, the crowd's logic, +10.3 % (0.12 ms).\n- That row is the machine's noise. Measured five times it gave +14.4 % (18 runs a side), -1.2 (60), +10.3 (48), -0.4 (72) and -3.7 % (72); in the last round the same engine against itself gave +3.8 %, 6 VMs of 8 on one side. Ten threads share 4 cores there: 36 of the older engine's 270 runs and 45 of the new one's took over 1.15 of their machine's median. Function by function on 12 VMs, nothing of logic's costs more by over 18 µs of its 2 400 a frame, and the particles alive are the same.\n- GitHub, earlier in the stage (795e770f), twelve scenes, 8 x64 and 6 ARM VMs, 3 pairs: two of about 100 rows past their limit, that one and boids' renderer (+14.6 %); 10 VMs and 6 pairs later, -1.2 and +2.9 %.\n- This PC (the installed Chrome, GTX 1650), the final src, Predator, 4 pairs: logic 0.592 → 0.581 ms, spatial 3.365 → 3.382, physics 1.782 → 1.790, renderer 1.882 → 1.862, pre-render 1.971 → 1.967, lighting 0.477 → 0.481; CPU a drawn frame 19.46 → 19.55 ms, paired -1.1 %.\n- Pictures in lockstep: nine scenes the same to the pixel; Predator (three logic workers) differs as it does between two runs of one commit.\n- Suites on Linux x64, Linux ARM and Windows: 5 519 and 347 tests, none failed. Races on Linux ARM and Windows ARM: 0 in every case of the engine; the unprotected control broke 733 million times.\n- contactDrainStressScene with 8 000 balls, garbage a frame: logic 510 → 490 bytes in its two workers, the others within 7.\n- 64 lamps at 1 200 px/s, WebGL recorder: 207 calls and 10.1 draws a frame on both sides; GPU 2.86 and 2.39 ms before (the second at a higher clock), 2.85 and 2.83 after.\n\nVerdict: no worker of any scene dearer."
+    },
+    {
+      "id": "R-3107",
+      "date": "2026-12-27",
+      "time": "10:39",
+      "timeFrom": "recorded",
+      "title": "Two loops alone in their functions (the map page's levels, the statics' mirror), one tried and dropped, the rest left",
+      "verdict": "kept",
+      "text": "N-738: two of the places cured, one tried and dropped, the rest not worth a function (branch review/loops-alone, merged into main).\n\nKept, each loop alone in its function (N-735's cure):\n- twinLevels.js, the map page's levels (a0d0c008): a row is a call, and a texel is one 32-bit word instead of four bytes. A 4 096 px page with its chain, a load's first calls: Chrome 159 57-73 → 21-24 ms, Node 24 55-73 → 20-26. The same bytes at every level for eight shapes, odd and one-texel sides among them.\n- keyedStatics.js, the mirror's loops over the rows and over the textures (7647664c): 2 000 updates of each, one frame a turn of the event loop in Chrome 159: 22-25 µs both ways for the first 16 000 frames, then 22-24 → 17-19.\n\nDropped: stillPoints.js:319, the place left most often in play (269 times in a run of Buenos Aires). Its loop alone read 24 → 30 µs in the first frames; one exit costs about 10 µs, under 0.01 ms a frame there.\n\nLeft as they are: decorationCopy.js:173 (72 in a run), gpuParticleCalls.js:179 (59), decorationChunks.js:469 (47, stage 5 rewrites it), staticFlowfieldFile.js:143 and frameBase.js:155 (at load), the others under 31.\n\nWith them, 4d7f9549: the shadow maps' programs no longer hold the decorations' copy, which their WGSL does not read: Pixi's warning is gone from fourteen WebGPU demos.\n\nAgainst main (376f3844):\n- Predator on this PC, 4 pairs, neutral: logic 0.591 → 0.617 ms, spatial 3.389 → 3.444, physics 1.790 → 1.884 (the branch does not touch it), renderer 1.865 → 1.922, misc 0.047 both, pre-render 1.992 → 1.970, lighting 0.471 → 0.465; the browser's CPU a frame 19.59 → 20.22 (3 of 4).\n- GitHub, 6 x64 and 8 ARM machines, 6 pairs each of particleEmit, boids, littleCity and predatorCrowd: no worker past its limit with more; predatorCrowd's pre-render −2.1 % on both (more on 0 of 6 and 1 of 8).\n- Pictures (dxCaptureScene at 22 h and 9 h, WebGPU and WebGL, the GTX 1650 and the Radeon, the screen and the face and ids maps): 0 of 921 600 pixels different in 8 of 8.\n- Suites on GitHub (x64, ARM, Windows) and here: green.",
+      "commits": [
+        "a0d0c008",
+        "7647664c",
+        "4d7f9549"
+      ]
+    },
+    {
+      "id": "R-3108",
+      "date": "2026-12-27",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Bullets: no hit is lost past maxImpactsPerFrame, and no impact is read half written",
+      "verdict": "kept",
+      "text": "N-734 fixed: a bullet with no room for its hit waits for the next frame (stage 2 of the architecture review's plan, branch review/stage-2-bullets, merged into main).\n\n- A bullet that hit with the frame's impacts full was taken out with nobody told. Of volleys of 16 384 at the old engine's cap, logic heard 155 648 of\n  311 296 hits; of 65 536, 225 359 of 1 179 648. Now it waits where it was and hits in a frame with room (its reach is a distance, so waiting costs it\n  none): 278 528 of 278 528 and 589 824 of 589 824 in the same seconds, each once.\n- maxImpactsPerFrame not set: a quarter of maxBullets, 64 to 4 096, resolved once with the scene's config. The ring is 98 KB for 2 048 bullets and 786 KB\n  from 16 384 on (12 KB before).\n- A bullet that waits is not cast again while the frames are full: 16 384 bullets at a cap of 64, 0.46 -> 0.21 ms a frame of the tick.\n- The impacts' ring is one more user of eventRing.js (N-732): a logic worker 7 or 8 frames behind could read an impact made of two, or one twice. raceStress'\n  case, now through the engine's own drain, 2 s: 0 bad of 25 484 690; with the check taken out by hand, 140 025 bad of 23 129 212.\n- The tick writes the target's life at the hit. It was read at the publish, after the tick: one born again in between passed for the one hit (3 to 6 in\n  18 432 in pierceTheReborn, none now).\n- A frame's impacts go from the kernel's memory to the ring in one set(), and its ended bullets back to the pool in one exchange: tick has no loop (E-668),\n  32 to 39 leaves of optimized code in 60 volleys before (Node, two runs), none after.\n- An impact (Node, a frame a turn of the event loop, median of three): written 8.8 -> 1.3 ns and read by one logic worker 29.1 -> 31.7 with 4 000 a frame,\n  11.4 -> 4.9 and 27.4 -> 32.2 with 64; with 4, 0.13 us a frame more in all. The reader's safe copy is what it pays for. The misc worker's frame in which\n  16 384 bullets land, 1.87 -> 1.19 ms; 4 096, 0.59 -> 0.42. In Chrome (bulletVolleyStressScene, 84 volleys of 16 384 on both sides), the misc worker's\n  own functions 26.0 -> 23.7 ms a second; none of ours leaves its optimized code nor runs inside a caller's.\n- The kernel now reads the target's and the shooter's lives at each hit: volley, where every bullet hits in one frame, 127 -> 131 ns a bullet\n  (+3.3 % in Chrome's V8, +2.3 in Node), less than the publish gave back.\n- Garbage, counted and not sampled (Node, V8's middle tier): 150.4 bytes a frame before and after with 256 bullets flying; in a frame that spawns 32\n  more and lands them, 5 035.6 before and after with Chrome's inlining limits (4 524.3 -> 5 035.6 with Node's own: a double boxed a bullet that lands).\n- Lost: the ring's reader copying 2 or 6 words a turn (no faster).\n- The whole stage against main. Predator, 4 pairs, installed Chrome: neutral (logic 0.527 -> 0.541 ms, spatial 3.235 -> 3.254, physics 1.604 -> 1.624,\n  misc 0.046 -> 0.042, pre-render 1.956 -> 1.960; CPU a frame 18.55 -> 18.51). Volleys of 16 384: misc 0.491 -> 0.438, logic 0.592 -> 0.587, CPU a frame\n  9.58 -> 9.17. GitHub, 24 jobs: Predator's crowd, boids and the storm neutral on x64 and ARM; the volleys' misc worker -12.7 and -14.8 %, their logic\n  +5.3 % (0.49 -> 0.52 ms) and +2.2 %: the safe copy of each impact.",
+      "commits": [
+        "8fc4e9b9",
+        "54e4d7eb",
+        "04c87ab8",
+        "9e5956d4",
+        "4b938b0b",
+        "6ef52d40"
+      ]
+    },
+    {
+      "id": "R-3109",
+      "date": "2026-12-27",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Bullets: hits (the layers they hit) and pierce (how many they go through)",
+      "verdict": "kept",
+      "text": "E-725: both keys in BulletPool.define and spawn, optional (stage 2 of the architecture review's plan, branch review/stage-2-bullets, merged into main).\n\n- hits: a u32 mask a bullet, read only when its step has somebody to test. pierce: a second, cold function of the kernel (pierce_step), which the tick\n  leaves for after the walk; a bullet without it pays one load a hit.\n- A bullet without the new keys, against the kernel before (709ac345), Chrome's V8 (d8) and Node, medians of three runs, the old one against itself within\n  0.2 %: storm -1.5 and -3.4 %, storm64 -0.4 and -2.5, crowd -1.5 and -1.2, volley +0.2 and -0.4, pieces -2.9 and -2.8, sparse -11.5 and -11.3. It is not\n  dearer because of 90bc8cc5 (a step inside one cell divides nothing); before it: storm +2.4 and +3.2. The last kernel, with N-734's lives at the\n  hit: storm 52.2 -> 51.6 ns a bullet, storm64 29.9 -> 29.9, crowd 293 -> 293, volley 127 -> 131, pieces 173 -> 168, sparse 60 -> 54 (Chrome's V8).\n- With pierce, 40 000 bullets (Chrome's V8): one that stops at the first 131 ns; through 1, 2 and 8 in one step 343, 538 and 2 615.\n- Memory: 38 bytes a bullet (hits 4, pierce 2, whom it went through 32). engine.wasm 458 866 -> 466 323 bytes (123 631 -> 127 150 gzip).\n- Nobody twice: the last seven it went through whole (id and 12 bits of its life), and a bit for each before them that still holds the bullet. Lost: three\n  whole and all the bits kept (1 flown through in 300 to 700 past the fourth, in a crowd that overlaps, and 1 in 5 000 told twice while waiting); eight whole\n  and no bits (a big target among small ones hit again, 1 in 40).\n- What stops it whatever it has left: with physics a chain, a static body and anything with a Collider and no RigidBody; without physics, a chain alone.\n- Lost: pierce called from the walk's loop (+2 to +4 % for every bullet, +17 % in a pool nearly empty: the registers the call takes); the box's reciprocals\n  once a cell (volley +4 %).",
+      "commits": [
+        "8fe04093",
+        "c57abb03",
+        "90bc8cc5",
+        "16488603"
+      ]
+    },
+    {
+      "id": "R-3110",
+      "date": "2026-12-27",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Prototype measured: 16-byte rows (x, y, entity, turn) take pre-render from 14-16 ms to 3.8-3.9 and Pixi from 8.1-8.6 to 1.1-1.2 at 480 000 bunnies",
+      "verdict": "answered",
+      "text": "E-729 answered: the real change is worth a plan, with a go or no-go in Predator after its animated rows (branch proto/queue-by-entity, af81c639, kept and not merged).\n\nbunnyMarkRoam, GTX 1650, installed Chrome, WebGL, camera moving, ySort 1, 480 000 bunnies, 4 rounds: pre-render 14-16 -> 3.8-3.9 ms (-73 to -76 %), Pixi 8.1-8.6 -> 1.1-1.2 (-86 to -87 %). Over all the cases (100 000 to 480 000, ySort 0 and 1, camera still or moving, most movers off screen or all in view) the thin row gives pre-render -51 to -89 % and Pixi from a tie (480 000, all in view) to -88 %; logic +0.05 ms when nothing moves. One frozen GPU frame: GTX 1650 3.8 -> 2.3 ms, Radeon 11.9 -> 6.7-6.9. Bytes uploaded a frame 4.49 -> 2.60 MB.\n\nWhy: today every visible sprite is gathered into 32 columns by row, then sorted, packed and compared again in Pixi. The thin row (16 bytes: x, y, entity, turn) is written once by a SIMD cull and drawn as it is.\n\n- The same picture to the pixel, except where today's painter keeps last frame's order among equals (N-740). No GPU refusal (WebGL; the new rows have no WebGPU draw).\n- A SIMD cull alone in today's queue: pre-render -25 to -28 %, Pixi +13 to +33 %.\n- The pose in one texel instead of five: -28 % GPU on both.\n- Plain sprites only: animated sprites, shadows, layers, decorations and WebGPU are not covered, and Predator is not measured.\n\nThe real change in order: statics by entity; the 16-byte row for plain sprites; animated sprites, then Predator without shadows as the go or no-go; the queue's readers (casters, lights, G-buffer); the other rows; the old path deleted (2 000 to 2 500 lines).",
+      "commits": [
+        "af81c639"
+      ]
     }
   ],
   "leads": [

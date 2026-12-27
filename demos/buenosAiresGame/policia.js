@@ -29,11 +29,12 @@ import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import { Granada, throwAt } from './arrojables.js';
 import { ENEMY_DOT, addDot } from './marcas.js';
 import {
-  BandoState, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
+  BandoState, LAYER, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
 
 const {
-  Camera, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
+  Camera, Collider, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time,
+  Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and every gun's poses (its gun goes with the stars). */
@@ -421,6 +422,7 @@ export class Policia extends Civil {
     setUpBody(this, characters[k], OFFICER_SIZE);
     bornAs(i, CIVILIANS.length + (riot ? POLICE_CHARACTERS.length : 0) + k, OFFICER_SIZE);
     CivilState.officer[i] = 1;
+    Collider.setCollisionLayer(i, LAYER.POLICE);
     // Red over its head (marcas.js): an enemy.
     CivilState.dot[i] = addDot(i, ENEMY_DOT);
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
@@ -436,11 +438,10 @@ export class Policia extends Civil {
     PoliciaState.side[i] = 0;
   }
 
-  /** A riot officer takes three bullets (any but its fellows'); the rest die of one, as anyone. */
+  /** A riot officer takes three bullets; the rest die of one, as anyone. */
   onGotShot(damage, hitX, hitY, ownerId) {
     const i = this.index;
     if (PoliciaState.riot[i] !== 1 || PersonaState.person[i] !== 1) return super.onGotShot(damage, hitX, hitY, ownerId);
-    if (ownerId >= 0 && CivilState.officer[ownerId] === 1) return;
     hitPerson(this.x, this.y, ownerId);
     CivilState.health[i] -= RIOT_BULLET;
     if (CivilState.health[i] > 0) return;

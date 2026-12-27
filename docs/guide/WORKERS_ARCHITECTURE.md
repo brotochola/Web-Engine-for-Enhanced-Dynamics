@@ -263,8 +263,10 @@ side jobs that need no game code.
    on the GPU, so that list holds only the attached ones and those routed to a custom layer.
 2. **Bullets** (`BulletPool`, in WebAssembly): each bullet moves and its step is cast as a ray against the spatial
    grid. A hit writes an impact (target, damage, point, shooter) into the impact ring, then publishes the ring's count
-   for the logic workers (`onGotShot`). A bullet that hit, ran out its lifespan, left the world or was despawned ends,
-   and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU particle.
+   for the logic workers (`onGotShot`). A frame writes at most `bullet.maxImpactsPerFrame`: a bullet that hits past them
+   waits where it was and hits a frame later, so no hit is lost. A bullet that hit, ran out its lifespan, left the world
+   or was despawned ends, and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU
+   particle.
 3. **Sway** of the decorations the CPU draws.
 4. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
    has no ring or it is full) are computed into `navigationData`: flowfields in WebAssembly, A\* paths. Walkability is

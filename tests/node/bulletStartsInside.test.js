@@ -81,12 +81,9 @@ async function shoot(target, from, owner) {
     for (const kernel of [false, true]) {
       const w = world(target, from, owner);
       BulletPool._wasm = kernel ? await bindBullets(w) : null;
-      const header = new Int32Array(2);
-      const impacts = new Float32Array(SIZE.impacts * 6);
-      const args = [1, new Uint16Array(SIZE.bullets + 1), header, impacts, SIZE.impacts];
-      if (kernel) BulletPool.tick(...args);
-      else bulletTickJs(...args);
-      results.push(header[0] === 0 ? null : [impacts[0], impacts[2], impacts[3]]);
+      const args = [1, new Uint16Array(SIZE.bullets + 1), SIZE.impacts];
+      const { impactWrite, impacts } = kernel ? BulletPool.tick(...args) : bulletTickJs(...args);
+      results.push(impactWrite === 0 ? null : [impacts[0], impacts[2], impacts[3]]);
     }
     assert.deepEqual(results[1], results[0], 'the kernel does as the JS');
     return results[0];

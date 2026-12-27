@@ -71,6 +71,7 @@ import { Time, simClockStepMs } from './timeScale.js';
 import { Tween } from './tween.js';
 import { GpuParticleFollow } from './gpuParticleFollow.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
+import { maxImpactsPerFrameOf } from '../util/impactRing.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import {
   bindFrameClock,
@@ -1049,6 +1050,7 @@ class Scene extends SceneCore {
       console.warn(`WeedJS: decoration.maxAttachedDecorationsPerEntity is ${ma}; an entity holds at most 255 attached decorations, so the scene uses 255.`);
     }
     this.config.decoration.maxAttachedDecorationsPerEntity = ma < 1 ? 1 : ma > 255 ? 255 : ma;
+    this.config.bullet.maxImpactsPerFrame = maxImpactsPerFrameOf(this.config.bullet);
 
     this.config.renderer.backend = assertSceneRendererConfig(this.config);
     // E-595: the atlas's mip filter, 'linear' or 'nearest' (null: as atlasScaleMode); anything else throws here, at load.
