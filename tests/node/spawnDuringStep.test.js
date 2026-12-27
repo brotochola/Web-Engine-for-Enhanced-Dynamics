@@ -191,6 +191,18 @@ physicsTest('what is asked of an enemy after its despawn is left out, and holds 
   assert.deepEqual([physics.made(), physics.destroyed()], [[], [dying]]);
 });
 
+physicsTest('nor does the next one born in the slot get it', Enemy, (physics) => {
+  const i = spawnEnemy(0, 0);
+  physics.step();
+  Enemy.despawn(i);
+  enemyAt(i).setVelocity(300, 0);
+  RigidBody.applyImpulse(i, 900, 0);
+  assert.equal(spawnEnemy(1000, 700, { vx: 6 }), i, 'the same slot');
+  physics.step();
+  assert.equal(RigidBody.vx[i], 6);
+  assert.ok(Math.abs(physics.drawn().x[i] - 1000.1) < 1e-3);
+});
+
 physicsTest('a spawn that never ends holds the ring 8 steps, not for good', Enemy, (physics) => {
   const other = spawnEnemy(0, 0);
   physics.step();

@@ -3491,8 +3491,9 @@ export class GameObject {
     // Check _hasComponents which is set in constructor based on entity's component list
     // The class's flags: its instance's (on its prototype), or the class's own with no instance (E-534).
     const has = instance !== null ? instance._hasComponents : plan.has;
-    // N-744: physics may still have the body of the slot's last entity, and be at the end of a step with it.
-    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 0) waitForLastBody(i);
+    // N-744: physics may still have the body of the slot's last entity, and be at the end of a step with it (life 1: it is
+    // the slot's first).
+    if ((has.RigidBody || has.Collider) && Transform.life[i] !== 1) waitForLastBody(i);
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);
@@ -3594,40 +3595,18 @@ export class GameObject {
    * @returns {number}
    */
   static _takeSpawnSlot(EntityClass, preAssignedIndex) {
-    let i;
     if (preAssignedIndex >= 0) {
-      // Use pre-assigned index from main thread (already acquired atomically there)
-      // Skip freeList operations - index was already removed from freeList
-      i = preAssignedIndex;
-      if (Messages.isCalledOff(i)) {
-        GameObject._undoSpawn(EntityClass, i); // despawned before it got here
-        return -1;
-      }
-    } else {
-      // ATOMIC SPAWN: Any worker can spawn directly using atomic free list operations
-      if (!EntityClass.freeList || !EntityClass.freeListTop) {
-        console.error(
-          `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
-        );
-        return -1;
-      }
-
-      // Lock-free CAS pop (Treiber stack) - safe against concurrent
-      // spawns/despawns from any worker or the main thread
-      i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
-
-      if (i < 0) {
-        // Pool exhausted: one warning per type per scene, the rest are counted
-        reportPoolExhausted(EntityClass);
-        return -1;
-      }
-      // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
-      Messages.reserveGeneration(i);
-      // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
-      // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
-      DecorationPool.clearAttachedAndDespawnAll(i);
+      if (!Messages.isCalledOff(preAssignedIndex)) return preAssignedIndex;
+      GameObject._undoSpawn(EntityClass, preAssignedIndex); // despawned before it got here
+      return -1;
     }
-    return i;
+    if (!EntityClass.freeList || !EntityClass.freeListTop) {
+      console.error(
+        `Cannot spawn ${EntityClass.name}: free list not initialized. Was scene properly initialized?`
+      );
+      return -1;
+    }
+    return GameObject._reserveSlot(EntityClass);
   }
 
   /**
@@ -3819,6 +3798,25 @@ export class GameObject {
     if (EntityClass.freeList && EntityClass.freeListTop) {
       pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
     }
+  }
+
+  /**
+   * A slot of the class's pool for a new entity, on any thread (a logic worker's spawn, the page's, a custom worker's):
+   * −1 with none left. The life of the entity begins here, reserved until a logic worker sets it up (N-507): what is sent
+   * to it meanwhile waits for it, and what the slot's last entity is still sent is not for it (N-751).
+   */
+  static _reserveSlot(EntityClass) {
+    const i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+    if (i < 0) {
+      reportPoolExhausted(EntityClass); // one warning a type a scene, the rest are counted
+      return -1;
+    }
+    Transform.beginLife(i);
+    Messages.reserveGeneration(i);
+    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
+    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
+    DecorationPool.clearAttachedAndDespawnAll(i);
+    return i;
   }
 
   /**

@@ -233,7 +233,7 @@ export class DebugCanvas {
     return slot;
   }
 
-  /** N-718: the slot's entities, without those whose life ended since logic captured it (Pixi does not draw them). */
+  /** N-718: the slot's entities, without those whose life ended since logic captured it (dropGoneEntities: Pixi draws none). */
   _drawnActiveOf(slot) {
     const capture = this._capture;
     if (!livesEndedSince(capture, this._queueCaptureFrame, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
@@ -247,7 +247,7 @@ export class DebugCanvas {
     const liveActive = Transform.active;
     const liveLife = Transform.life;
     for (let i = 0; i < n; i++) {
-      out[i] = active[i] !== 0 && liveActive[i] !== 0 && life[i] === liveLife[i] ? 1 : 0;
+      out[i] = active[i] !== 0 && liveActive[i] !== 0 && (life[i] | 1) === (liveLife[i] | 1) ? 1 : 0;
     }
     return out;
   }

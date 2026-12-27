@@ -132,8 +132,9 @@ export class Transform extends Component {
   /** The life of each child's parent when it was linked (logic writes it; the child walk and logic0 compare it). */
   static parentLife = new Int32Array(0);
   /**
-   * Each entity's life: it moves when the entity despawns (or its spawn is undone), so a child
-   * whose parent despawned is an orphan whoever takes the slot next (endLife).
+   * Each entity's life: an odd number of its own, from when its slot is taken for it (beginLife) until it despawns or its
+   * spawn is undone (endLife). A child whose parent despawned is an orphan whoever takes the slot next, and what is still
+   * asked for an entity that died is not for the one born after it.
    */
   static life = new Int32Array(0);
   /**
@@ -251,6 +252,17 @@ export class Transform extends Component {
   }
 
   /**
+   * Slot i was taken from its pool: the life of the entity that goes in it begins, before a logic worker has set it up (a
+   * child may be linked to it already). N-751: the number the slot has had since its last entity died is not its own: a
+   * tick that goes on after its own despawn still gives it to its commands. Not counted in LINK_LIVES_ENDED: logic's
+   * captures may hold the number from before (logicCapture.js dropGoneEntities).
+   */
+  static beginLife(i) {
+    const life = Transform.life;
+    if (i < life.length) life[i] = (life[i] + 1) | 1;
+  }
+
+  /**
    * The end of entity i's life (its despawn, or its spawn undone): its life moves, so its children are orphans from now
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
    * the child walk finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
@@ -262,7 +274,7 @@ export class Transform extends Component {
   static endLife(i) {
     const life = Transform.life;
     if (i < life.length) {
-      Atomics.store(life, i, (life[i] + 1) | 0);
+      Atomics.store(life, i, ((life[i] | 1) + 1) | 0);
       const links = Transform.links;
       Transform.lifeEnd[i] = links[LINK_DRAW_FRAME];
       Atomics.add(links, LINK_LIVES_ENDED, 1);
