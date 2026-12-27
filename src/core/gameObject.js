@@ -2978,6 +2978,7 @@ export class GameObject {
    * @param {Function} EntityClass
    * @param {number} i
    * @param {GameObject|null} instance
+   * @returns {boolean} this call ended the entity, or called its spawn off
    */
   static _despawnAt(EntityClass, i, instance) {
     // Claim the slot once: of two despawns at once (logic0's of an orphaned child and its own on another worker, or
@@ -2986,10 +2987,11 @@ export class GameObject {
     // 0 = inactive: during spawn, onSpawned may reject before activate.
     const activeState = Atomics.compareExchange(Transform.active, i, 1, ACTIVE_DESPAWNING);
     if (activeState !== 1) {
-      if (activeState !== 0 || abortSpawnHere(i) || Messages.callOffHandedOff(i)) return;
-      if (Transform.active[i] === 1) GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
-      else if (instance !== null) instance._spawnAborted = true;
-      return;
+      if (activeState !== 0) return false;
+      if (abortSpawnHere(i) || Messages.callOffHandedOff(i)) return true;
+      if (Transform.active[i] === 1) return GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
+      if (instance !== null) instance._spawnAborted = true;
+      return false;
     }
 
     const entityType = EntityClass.entityType;
@@ -3029,6 +3031,7 @@ export class GameObject {
     if (logicWorker) {
       logicWorker.queueDespawnListUpdate(i, entityType, EntityClass);
     }
+    return true;
   }
 
   /**
@@ -3041,7 +3044,9 @@ export class GameObject {
    * inside its own onSpawned. On the page it is sent to logic0 and runs there.
    * @param {number|GameObject} entity
    * @returns {boolean} false when nothing was despawned or sent: not an entity
-   *   of this class, or (in a worker) not alive nor being spawned
+   *   of this class, or (in a worker) not alive nor being spawned. Of two logic
+   *   workers that despawn it at once, one gets true: `if (Coin.despawn(coin)) this.score++`
+   *   counts a coin that two players touch once.
    */
   static despawn(entity) {
     const i = typeof entity === 'number' ? entity : entity != null ? entity.index : -1;
@@ -3084,8 +3089,9 @@ export class GameObject {
       instance = GameObject._instanceOf(C, i);
       if (instance === undefined || instance === null) return false;
     }
-    if (instance !== undefined && instance !== null) instance.despawn();
-    else GameObject._despawnAt(C, i, null);
+    if (instance === undefined || instance === null) return GameObject._despawnAt(C, i, null);
+    if (instance.despawn === GameObject.prototype.despawn) return GameObject._despawnAt(C, i, instance);
+    instance.despawn(); // the class has its own, which may end it or not
     return true;
   }
 

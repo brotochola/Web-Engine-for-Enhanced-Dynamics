@@ -2437,6 +2437,8 @@ export declare class GameObject {
    * its index (callbacks give indices). On a class, only its entities (subclasses count);
    * GameObject.despawn takes any. On the page it is sent to logic0 (true = sent). False when it is
    * not an entity of the class or, in a worker, not alive. An entity ends itself with this.despawn().
+   * Of two logic workers that despawn it at once, one gets true: if (Coin.despawn(coin)) this.score++
+   * counts a coin that two players touch once.
    */
   static despawn(entity: number | GameObject): boolean;
   /** The entity at a global index, on any thread (the page holds one instance per slot too). */
