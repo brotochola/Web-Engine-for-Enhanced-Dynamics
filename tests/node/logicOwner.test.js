@@ -13,10 +13,10 @@ import {
 
 const POOLS = [1, 2, 30, 1000, 100000];
 const WORKERS = [1, 2, 3, 4, 7];
-/** Where a pool starts: the first ids, the start of a block of 16 and inside one. */
+/** Where a pool starts: the first ids, the start of a cache line and inside one. */
 const STARTS = [0, 1, 37, 64, 1000];
 
-test('E-726: every entity has one owner; a pool goes one by one from its last id down, and past 256 by blocks of 16', () => {
+test('E-726: every entity has one owner; a pool goes one by one from its last id down, past 256 by blocks of 16, past 4 096 by 64', () => {
   const NOBODY = 255;
   for (const workers of WORKERS) {
     for (const pool of POOLS) {
@@ -28,17 +28,20 @@ test('E-726: every entity has one owner; a pool goes one by one from its last id
         const others = owners.subarray(0, start).every((w) => w === NOBODY) && owners.subarray(last + 1).every((w) => w === NOBODY);
         assert.ok(others, `${where}: only the pool's ids`);
         assert.equal(owners[last], type % workers, `${where}: the first one handed out`);
-        // The first `alive` that a pool hands out, however many: as many on each worker, to within one or a block.
+        // The first `alive` that a pool hands out, however many: as many on each worker, to within one or a block. The blocks
+        // are counted from the end of the last id's line, up to 63 past it.
         const had = new Array(workers).fill(0);
         for (let alive = 1; alive <= pool; alive++) {
           const i = last - alive + 1;
           assert.equal(owners[i], unpinnedLogicWorker(i, type, last, workers));
           had[owners[i]]++;
-          // No cache line of a float column is two workers' there.
-          if (alive > 257 && i % 16 !== 15) assert.equal(owners[i], owners[i + 1], `${where}: ${i} is of another worker than its block`);
-          if (alive > 2000 && alive < pool) continue;
+          const before = alive - 1 + (63 - (last % 64));
+          const block = before < 256 ? 1 : before < 4096 ? 16 : 64;
+          // No line of a float column is two workers' past 256, and none of a byte column past 4 096.
+          if (i % block !== block - 1 && i < last) assert.equal(owners[i], owners[i + 1], `${where}: ${i} is of another worker than its block`);
+          if (alive > 5000 && alive < pool && alive % 61 !== 0) continue;
           const gap = Math.max(...had) - Math.min(...had);
-          assert.ok(gap <= (alive <= 256 ? 1 : 16), `${where}, ${alive} alive: ${had}`);
+          assert.ok(gap <= block, `${where}, ${alive} alive: ${had}`);
         }
         assert.equal(had.reduce((sum, n) => sum + n, 0), pool);
       });

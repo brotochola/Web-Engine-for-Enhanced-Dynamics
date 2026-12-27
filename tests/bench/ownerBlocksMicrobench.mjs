@@ -3,7 +3,7 @@
  * E-726 kernel: several logic workers that tick at the same moment, each over a list of its own entities, by how a type's
  * ids are dealt to them. Two workers that write entities of one cache line pass it to and fro between their cores.
  *   ranks     today's split of an active list: one run of ids a worker
- *   shipped   src/util/logicOwner.js: the first 256 one by one, the rest by blocks of 16 (a line of floats)
+ *   shipped   src/util/logicOwner.js: the first 256 one by one, by blocks of 16 (a line of floats) up to 4 096, then of 64
  *   1, 16, 64 blocks of that many ids
  * The ticks, on columns as the engine lays them out:
  *   move      x and y, from vx and vy: 16 entities a line

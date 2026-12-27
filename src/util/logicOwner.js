@@ -11,21 +11,25 @@
 export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE = -1;
 
 /**
- * The first 256 ids a pool hands out go to the workers one by one. A type with few alive is often the one with long ticks:
- * a hundred of 20 us, by blocks of 16, would leave one worker four more than the other, 80 us. One by one, an entity's
- * writes land in lines the other worker writes too, which costs about half a microsecond of those 20 (worked out). Past
- * 256 a block is a sixteenth of them at most, and with short ticks those lines are what costs.
+ * The ids a pool hands out go to the workers in turns, of more ids the more are alive already. Two costs pull apart:
+ *   - a turn more on one worker is its entities' ticks more, and a type with few alive is often the one with long ticks: a
+ *     hundred of 20 us, by blocks of 16, would leave one worker four more than the other, 80 us;
+ *   - two workers that write entities of one cache line pass it to and fro. A line has 16 floats, and 64 of the marks that a
+ *     move leaves (Transform._poseMoved). With many alive the ticks are short, and that is what costs: 100 000 that move,
+ *     by blocks of 16 and of 64: 4.3 and 3.7 ns an entity with 2 workers, 6.2 and 5.1 with 3, 7.4 and 5.2 with 4
+ *     (tests/bench/ownerBlocksMicrobench.mjs).
+ * So one by one up to here, by 16 up to BY_64_FROM, and then by 64: a turn is never over a sixteenth of those alive.
  */
-const DEALT_ONE_BY_ONE = 256;
-/** The rest go by 16, a cache line of floats. Three workers ticking at once: 5.0 and 4.7 ns an entity (by 64: 6.4, 5.2). */
-const BLOCK_SHIFT = 4;
+const BY_16_FROM = 256;
+const BY_64_FROM = 4096;
+/** What a block's number (the ids before it over its size) lacks to be its turn: they go on where the smaller ones ended. */
+const TURNS_TO_16 = BY_16_FROM - (BY_16_FROM >> 4);
+const TURNS_TO_64 = TURNS_TO_16 + (BY_64_FROM >> 4) - (BY_64_FROM >> 6);
 
 /**
  * The logic worker of an entity that is not pinned. Its type's ids are dealt in the order the pool hands them out, from
- * the last one down. The first ones go one by one, so the few live entities of a type, whose ticks may be long, are shared
- * out evenly however large their pool is. The rest go by blocks that start at a multiple of their size, so two workers that
- * move their own entities do not write the same cache line. Each type's turns begin at another worker, or one worker would
- * have the first entity of every type.
+ * the last one down, counted from the end of the last one's line of 64, for a block to start where a cache line does.
+ * Each type's turns begin at another worker, or one worker would have the first entity of every type.
  * @param {number} entityIndex
  * @param {number} entityType
  * @param {number} lastIndex its type's last id
@@ -33,11 +37,12 @@ const BLOCK_SHIFT = 4;
  * @returns {number}
  */
 export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWorkerCount) {
-  const before = lastIndex - entityIndex;
-  const turn = before < DEALT_ONE_BY_ONE
-    ? before
-    : DEALT_ONE_BY_ONE + ((lastIndex - DEALT_ONE_BY_ONE) >> BLOCK_SHIFT) - (entityIndex >> BLOCK_SHIFT);
-  return (turn + entityType) % logicWorkerCount;
+  const lineEnd = lastIndex | 63;
+  const before = lineEnd - entityIndex;
+  let turn = before;
+  if (before >= BY_64_FROM) turn = TURNS_TO_64 + (before >> 6);
+  else if (before >= BY_16_FROM) turn = TURNS_TO_16 + (before >> 4);
+  return (turn - (lineEnd - lastIndex) + entityType) % logicWorkerCount;
 }
 
 /**
