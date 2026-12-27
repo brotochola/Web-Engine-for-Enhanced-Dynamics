@@ -61,6 +61,20 @@ In the next release (since v0.24.0):
   instead of 57 to 73. No API change.
 - **With WebGPU, no more "the resource 'uDecoCopy' matches no binding"** in the console of a scene with shadows (N-737). It was
   harmless.
+- **No bullet's hit is lost** (N-734). Past `bullet.maxImpactsPerFrame` a bullet that hit was taken out and nobody was told: of volleys
+  of 16 384 landing at once, logic heard half. Now a bullet with no room waits where it was and hits a frame later, or a few; its
+  lifespan counts distance, so waiting costs it none. The console says once that hits wait, and which key gives them room.
+- **`bullet.maxImpactsPerFrame` follows `bullet.maxBullets` when you do not set it** (N-734): a quarter of it, from 64 to 4 096 (it
+  was 64). A number of yours stays. The impacts' memory grows with it: 98 KB with 2 048 bullets, 786 KB from 16 384 on (12 KB before).
+- **`hits` in a bullet preset** (E-725), new and optional: `hits: [ENEMY, WALL]`, the collision layers its bullets hit. They fly
+  through every other collider, their own side's too, and nobody's `onGotShot` has to ignore them. Without it they hit every
+  layer, as before.
+- **`pierce: n` in a bullet preset** (E-725), new and optional: a bullet hits n targets and flies on, and the next one stops it.
+  Each is told once, nearest first, also when one step crosses several. A wall stops it whatever it has left: with physics a chain, a
+  static body, and anything with a Collider and no RigidBody; without physics, a chain.
+- **An entity whose despawn is running is hit by no bullet** (E-725), and a shot whose `ownerId` is no entity is nobody's:
+  `onGotShot` hears -1 (N-734).
+- **Cops & Crops and the Buenos Aires game**: shots fly past the shooter's own side, so more of the cops' reach the hero.
 
 In v0.24.0 (since v0.23.0):
 

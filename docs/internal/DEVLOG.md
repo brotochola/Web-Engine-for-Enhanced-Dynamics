@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 27 December 2026 (noon) — Every Shot Counts
+
+**The want.** Thousands of bullets that land in the same frame, and each of them hurts somebody. And two things every shooter has and this
+engine did not: bullets that fly past my own soldiers, and bullets that go through one enemy and into the next.
+
+**What was wrong.** The bullets live in one worker and the soldiers in others, and between them there was room for 64 hits a frame. The 65th
+bullet hit, disappeared, and nobody was hurt. The console said so once, if you were looking. In a volley of 16 384 that was half of the hits.
+
+**Now a bullet with no room waits.** It stays where it is and lands a frame later. How many fit in a frame follows the size of the pool by
+itself. A full pool, 65 536 bullets all landing together, over and over: 589 824 hits fired, 589 824 heard.
+
+**`hits: [ENEMY, WALL]`.** Whom the bullet hits, said once in its preset. My soldiers' shots go past my soldiers. Cops & Crops and the Buenos
+Aires game had a line of code to ignore friendly fire, and that line stopped the bullet all the same.
+
+**`pierce: 2`.** Through two of them, and the third stops it. Each is told once. That was the hard part: when a bullet goes through somebody,
+its next step begins inside him. So it remembers whom it went through: the last seven by name, and a mark for whoever still has it inside.
+And a wall is a wall, whatever is left.
+
+**What the volleys found.** I wrote a scene that fires them and counts every hit, and it found what the tests had not: a target that dies in
+the instant between the hit and the note of it, and the one born in its place heard the shot. Between three and six in every eighteen
+thousand. Now none.
+
+**What it costs.** To a bullet that uses none of this, nothing: 52 billionths of a second a frame, before and after. The new work did cost at
+first. Looking for where it hid I found divisions nobody needed, and they paid for it. The frame in which 16 384 bullets land all at once
+went from 1.9 ms to 1.2. And a bullet carries 38 bytes more, to remember whom it went through.
+
 ## Sunday 27 December 2026 — The Rulers Were Bent
 
 **The want.** I have some thirty tools that say what the engine does: which function eats the time, who makes garbage, what V8 throws
