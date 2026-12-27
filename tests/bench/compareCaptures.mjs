@@ -46,6 +46,7 @@ import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkSer
 import { SOFTWARE_GL_ARGS } from '../helpers/softwareGl.mjs';
 import { analyzePng, captureCanvasPng, diffPngs } from '../helpers/visualPngCompare.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { pageFaults } from './pageFaults.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -86,11 +87,7 @@ function parseCli(argv) {
 async function capture(browser, root, opts, sideQuery) {
   const server = await createStaticBenchmarkServer(root);
   const page = await browser.newPage({ viewport: VIEWPORT });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     // A side's key replaces the shared one.
     const params = new URLSearchParams('src=1');

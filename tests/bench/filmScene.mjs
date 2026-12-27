@@ -37,6 +37,7 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
 import { JUMP_DEFAULTS, analyseJumps } from './filmJumps.mjs';
+import { pageFaults } from './pageFaults.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -89,11 +90,7 @@ function findFfmpeg(given) {
 async function film(browser, root, opts, sideQuery, dir) {
   const server = await createStaticBenchmarkServer(root);
   const page = await browser.newPage({ viewport: VIEWPORT });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     const params = new URLSearchParams('src=1');
     for (const pair of [...opts.query, ...sideQuery]) {

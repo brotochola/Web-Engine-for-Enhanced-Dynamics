@@ -29,6 +29,7 @@ import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmark
 import { menuScenes } from '../demoWarnings.mjs';
 import { repoRoot } from '../measureLib.mjs';
 import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { watchFaults } from '../pageFaults.mjs';
 import { sceneExport } from '../profileSceneSweep.mjs';
 
 const BOOT_TIMEOUT_MS = 120000;
@@ -308,11 +309,12 @@ async function runScene(browser, port, { file, exportName }, opts) {
   let page = null;
   try {
     page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    page.on('pageerror', (e) => note(`[page error] ${String(e).slice(0, 300)}`));
-    page.on('console', (m) => {
-      if (m.type() === 'error' || m.type() === 'warning') note(`[${m.type()}] ${m.text().slice(0, 300)}`);
-      else if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
-    });
+    await watchFaults(page, (kind, text) => note(`[${kind}] ${text.slice(0, 300)}`));
+    if (row.trace) {
+      page.on('console', (m) => {
+        if (m.type() !== 'error' && m.type() !== 'warning' && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
+      });
+    }
     if (row.trace) page.on('crash', () => note('[harness] the page crashed'));
     const query = [opts.query, opts.webgl.includes(name) ? 'rendererBackend=webgl' : ''].filter(Boolean).map((q) => `&${q}`).join('');
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query}`, { waitUntil: 'load', timeout: 60000 });
