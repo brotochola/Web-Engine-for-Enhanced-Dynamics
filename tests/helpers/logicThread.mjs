@@ -21,8 +21,15 @@ self.postMessage = (m) => {
   }
 };
 
-parentPort.on('message', (data) => {
+const handle = (data) => {
   quietly(() => worker.handleMessage({ data })).catch((error) => parentPort.postMessage({ msg: 'threadError', error: String(error?.stack || error) }));
+};
+parentPort.on('message', (data) => {
+  // Node reads a port for as long as it finds messages there. A thread that lost its core after one step finds the next
+  // one waiting, and would run frame after frame with the other workers' ports unread, their pinned spawns in them. So a
+  // frame begins once every port has been read, as in a browser, where frames do not come by message.
+  if (data?.msg === 'step') setImmediate(handle, data);
+  else handle(data);
 });
 try {
   await quietly(() => worker.handleMessage({ data: init }));
