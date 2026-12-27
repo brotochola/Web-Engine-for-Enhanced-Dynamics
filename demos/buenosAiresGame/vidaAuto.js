@@ -4,13 +4,14 @@
 import { TUNE } from './ajustes.js';
 import { AutoState } from '../buenosAiresScene/town.js';
 import { byPlayerSide, playerIndex } from './busqueda.js';
+import { takeHealth } from './vida.js';
 
 const { Component, Transform } = WEED;
 
-/** A car's health, 0 to 1, whether it burns, and whether the player has hurt it (its blast is the player's doing then). */
+/** A car's health (vida.js), whether it burns, and whether the player has hurt it (its blast is the player's doing then). */
 export class DanoState extends Component {
   static ARRAY_SCHEMA = {
-    health: Float32Array,
+    health: Int32Array,
     burning: Uint8Array,
     byPlayer: Uint8Array,
   };
@@ -23,7 +24,7 @@ export const BULLET_DAMAGE = 1 / 60;
  * 2026-12-17: "50 % más resistentes"). 60 bullets become 90.
  */
 export const CAR_TOUGHNESS = 1.5;
-/** Under these healths it smokes, and catches fire. */
+/** Under these healths (of 1) it smokes, and catches fire. */
 export const SMOKES_UNDER = 0.5;
 export const BURNS_UNDER = 0.25;
 /** A burning car loses this much health a second (the owner's 0.001 a frame at 60 fps). */
@@ -41,10 +42,9 @@ export function rammedByPlayer(other) {
   return other >= 0 && other === playerIndex() && AutoState.car[other] === 1;
 }
 
-/** Take `amount` of car `index`'s health (not below 0); `byPlayer` when the player did it. */
+/** Take `amount` (of 1) of car `index`'s health, from any thread; `byPlayer` when the player did it. */
 export function damageCar(index, amount, byPlayer = false) {
   if (AutoState.car[index] !== 1 || Transform.active[index] !== 1) return;
   if (byPlayer) DanoState.byPlayer[index] = 1;
-  const health = DanoState.health[index] - amount / TUNE.carToughness;
-  DanoState.health[index] = health > 0 ? health : 0;
+  takeHealth(DanoState.health, index, amount / TUNE.carToughness);
 }

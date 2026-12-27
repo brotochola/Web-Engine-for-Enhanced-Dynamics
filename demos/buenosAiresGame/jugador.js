@@ -25,6 +25,7 @@ import { AnimFsm, POSE, actionsOf } from './animacion.js';
 import { throwAt, Granada, Molotov } from './arrojables.js';
 import { keepSquad, readAllyKeys, spawnSquad } from './aliados.js';
 import { setPlayerClass } from './armasTiradas.js';
+import { WHOLE, healthOf } from './vida.js';
 
 const {
   Component, GameObject, RigidBody, Collider, LpcAnimComponent, ShadowCaster, SpriteRenderer, Transform, Keyboard, Mouse,
@@ -416,7 +417,7 @@ export function takeCar(car, footZoom, weapon = 0) {
   const rotation = Math.atan2(Transform.rotS[car], Transform.rotC[car]);
   const vx = RigidBody.vx[car];
   const vy = RigidBody.vy[car];
-  const health = DanoState.health[car];
+  const health = healthOf(DanoState.health, car);
   if (!GameObject.is(car, Auto) || !GameObject.despawn(car)) return false;
   const taken = AutoJugador.spawn({ x, y, rotation, sheet, vx, vy, footZoom, weapon, health });
   return !!taken;
@@ -506,7 +507,7 @@ export class AutoJugador extends Auto {
     this.collider.visualRange = 0;
     this.conduccionState.footZoom = config.footZoom || 2;
     this.conduccionState.weapon = config.weapon || 0;
-    DanoState.health[this.index] = config.health ?? 1;
+    DanoState.health[this.index] = (config.health ?? 1) * WHOLE;
     DanoState.burning[this.index] = 0;
     DanoState.byPlayer[this.index] = 0;
     if (config.vx || config.vy) {
@@ -522,7 +523,7 @@ export class AutoJugador extends Auto {
     const index = this.index;
     if (!Transform.active[index]) return;
     // About to blow up: the player jumps out first.
-    if (AutoState.drives[index] === 1 && DanoState.health[index] < 0.02) this.getOut();
+    if (AutoState.drives[index] === 1 && healthOf(DanoState.health, index) < 0.02) this.getOut();
     if (carDamageTick(index, deltaTime || 16)) return;
     if (AutoState.drives[index] !== 1) {
       this.roll(dtRatio);

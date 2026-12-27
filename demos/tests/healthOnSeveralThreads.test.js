@@ -14,6 +14,7 @@ const barn = await import('../towerDefenseScene/cops.js');
 const war = await import('../warScene/unit.js');
 const { War } = await import('../warScene/war.js');
 const { ARM } = await import('../warScene/units.js');
+const { takeHealth } = await import('../buenosAiresGame/vida.js');
 
 const THREADS = 2;
 const TIMES = 100_000;
@@ -22,6 +23,11 @@ const HEALTH = 1e9;
 /** Entity 0 and 1 are hit by both threads; on 2 the test sees what one hit takes. */
 const ENTITIES = 3;
 const ALONE = 2;
+
+/** Buenos Aires' people, cars and player share takeHealth: any column does. */
+class SomeoneState extends WEED.Component {
+  static ARRAY_SCHEMA = { alive: Uint8Array, health: Int32Array };
+}
 
 /** What thread `me` does to entity `i`, over and over. */
 const JOBS = [
@@ -32,9 +38,10 @@ const JOBS = [
     name: 'Red Harvest, one hurts and the other mends', of: war.Unit, i: 1,
     does: (me, i) => (me === 0 ? war.hurt(i, 0.25, ARM.GUN, 1, 1, war.CAUSE.SHOT) : war.mend(i, 0.4)),
   },
+  { name: 'Buenos Aires', of: SomeoneState, i: 0, does: (me, i) => takeHealth(SomeoneState.health, i, 0.0004) },
 ];
 
-const COLUMNS = [crops.CopState, barn.CopState, war.Unit];
+const COLUMNS = [crops.CopState, barn.CopState, war.Unit, SomeoneState];
 function bind({ columns, warNumbers }) {
   COLUMNS.forEach((component, k) => component.initializeArrays(columns[k], ENTITIES));
   War.initialize(warNumbers, War.schema);
