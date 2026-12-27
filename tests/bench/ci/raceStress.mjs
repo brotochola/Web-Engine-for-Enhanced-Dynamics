@@ -93,7 +93,8 @@ const LIST_N = 2000;
 const SEQ_F64 = 128;
 
 /**
- * name → { kind, writers, setup() → shared (buffers only), write(shared, stop, id), read(shared, deadline) → counts }.
+ * name → { kind, writers, setup() → shared (buffers only), prepare(shared, id) → a writer's state (before the clock
+ * starts; its `hello` goes to the reader), write(shared, stop, id, state), read(shared, deadline, hellos) → counts }.
  * `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
  */
 export const CASES = {
@@ -684,6 +685,9 @@ export const CASES = {
       return { reads: accepted, accepted, bad, lost };
     },
   },
+  slotReuse: slotReuse('engine'),
+  slotReuseNoWait: slotReuse('variant', { wait: false }),
+  slotReuseNoLives: slotReuse('variant', { lives: false }),
 };
 
 /** The impactRing case's numbers: whole in a float32. */
@@ -745,6 +749,89 @@ function eventRing(create, bind, { open, write, close }, drain) {
         }
       }
       return { reads: accepted, accepted, bad, laps };
+    },
+  };
+}
+
+/**
+ * N-744: a slot that changes hands while Box2D steps. The writer is the physics worker as shipped (physicsWorkerBodies.mjs),
+ * stepping as fast as it can; the reader is a logic world (saveWorld.mjs) whose entities die and are born again in their
+ * slots, one after another, by the engine's own despawn and spawn. Each is born on a line of its own (its y) and moves
+ * along it, so another y in its columns, in its spawn or at its end, is of the slot's last body: an export that landed over
+ * its place, or a body made from one. `accepted`: the lives that had a body, whose slot was raced for as they ended.
+ * `lives: false`: Box2D's exports do not look at a slot's life, as before N-744. `wait: false`: they do, and the spawn does
+ * not wait for one that has looked and not written yet.
+ */
+function slotReuse(kind, { lives = true, wait = true } = {}) {
+  const SLOTS = 64;
+  return {
+    kind,
+    writers: 1,
+    async setup() {
+      const { BOX2D_MEMORY_MB_DEFAULT } = await import('../../../src/box2d/box2dMemory.js');
+      const pages = BOX2D_MEMORY_MB_DEFAULT * 16;
+      return { memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }) };
+    },
+    async prepare({ memory }) {
+      const { bootPhysicsBodies } = await import('../../helpers/physicsWorkerBodies.mjs');
+      const physics = bootPhysicsBodies(SLOTS, { memory, physics: { gravity: { x: 0, y: 0 }, sleeping: false } });
+      if (!lives) physics.fn('bind_entity_lives')(0);
+      const { ready, init: { buffers } } = physics;
+      return { physics, hello: { ready, buffers, livesAt: physics.fn('get_body_lives_byte_offset')() } };
+    },
+    write(_shared, stop, _id, { physics }) {
+      return loop(stop, () => {
+        physics.step();
+        physics.posted.length = physics.wasmCalls.length = 0;
+      });
+    },
+    async read({ memory }, until, [{ ready, buffers, livesAt }]) {
+      const { buildSaveWorld } = await import('../../helpers/saveWorld.mjs');
+      const { GameObject } = await import('../../../src/core/gameObject.js');
+      const { Transform } = await import('../../../src/components/transform.js');
+      const { RigidBody } = await import('../../../src/components/rigidBody.js');
+      const { Collider } = await import('../../../src/components/collider.js');
+      const { bindBodySyncBuffers } = await import('../../../src/box2d/box2dBodySync.js');
+      const { bindColumnWriters } = await import('../../../src/box2d/columnWriters.js');
+      let bad = 0;
+      class Reborn extends GameObject {
+        static components = [RigidBody, Collider];
+        onSpawned({ y }) {
+          this.collider.radius = 1;
+          Collider.collisionMask[this.index] = 0;
+          pause(400);
+          if (Transform.y[this.index] !== y) bad++;
+        }
+      }
+      const { logic } = await buildSaveWorld([{ class: Reborn, pool: SLOTS, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+      for (const C of [Transform, RigidBody, Collider]) {
+        const at = buffers.componentDataByte[C.name];
+        const bytes = C.getBufferSize(SLOTS);
+        new Uint8Array(memory.buffer, at, bytes).set(new Uint8Array(C.sharedBuffer, C.sharedBufferByte, bytes));
+        C.initializeArrays(memory.buffer, SLOTS, at);
+      }
+      bindBodySyncBuffers(buffers);
+      logic.reportReady = () => {}; // this world has no page to load
+      logic.handleCustomMessage(ready);
+      if (!wait) bindColumnWriters(null);
+      const bodyLives = new Int32Array(memory.buffer, livesAt, SLOTS);
+      const lines = new Int32Array(SLOTS);
+      let line = 0;
+      let reads = 0;
+      let accepted = 0;
+      while (performance.now() < until) {
+        for (let i = 0; i < SLOTS; i++) {
+          if (Transform.active[i] === 1) {
+            reads++;
+            if (Atomics.load(bodyLives, i) === Transform.life[i]) accepted++;
+            if (Transform.y[i] !== lines[i]) bad++;
+            Reborn.despawn(i);
+          }
+          line = (line & 0xffff) + 1;
+          lines[GameObject._spawnAt(Reborn, { x: 0, y: line, vx: 6000 }, -1, false)] = line;
+        }
+      }
+      return { reads, accepted, bad };
     },
   };
 }
@@ -882,7 +969,7 @@ function cameraVariant(writer, reader) {
 
 async function runCase(name, seconds) {
   const c = CASES[name];
-  const shared = c.setup();
+  const shared = await c.setup();
   const stop = new Int32Array(new SharedArrayBuffer(4));
   const threads = [];
   for (let id = 0; id < c.writers; id++) {
@@ -893,13 +980,14 @@ async function runCase(name, seconds) {
     });
     threads.push({ w, up });
   }
-  await Promise.all(threads.map((t) => t.up));
+  // What each writer's prepare says to the reader ('up' for none).
+  const hellos = await Promise.all(threads.map((t) => t.up));
   const done = threads.map((t) => new Promise((resolve, reject) => {
     t.w.once('message', resolve);
     t.w.once('error', reject);
   }));
   for (const t of threads) t.w.postMessage('go');
-  const counts = c.read(shared, performance.now() + seconds * 1000);
+  const counts = await c.read(shared, performance.now() + seconds * 1000, hellos);
   Atomics.store(stop, 0, 1);
   const writes = (await Promise.all(done)).reduce((a, b) => a + b, 0);
   await Promise.all(threads.map((t) => t.w.terminate()));
@@ -909,11 +997,11 @@ async function runCase(name, seconds) {
 if (!isMainThread) {
   const { name, shared, stop, id } = workerData;
   const c = CASES[name];
-  const state = c.prepare ? c.prepare(shared, id) : null;
+  const state = c.prepare ? await c.prepare(shared, id) : null;
   parentPort.once('message', () => {
     parentPort.postMessage(c.write(shared, new Int32Array(stop), id, state));
   });
-  parentPort.postMessage('up');
+  parentPort.postMessage(state?.hello ?? 'up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {
   const args = parseArgs();
   const seconds = Number(args.seconds ?? 10);
