@@ -61,7 +61,7 @@ Bare ctor = length 1, not a mailbox. Unmarked fields are TypedArrays (`WorldGrid
 | Unmarked | Whoever the scene says (typically logic `tick` or `scene.update`) | All threads that imported the class |
 | `atomic: true` / `mailbox: true` | Any thread via `GameState.score.add` / `.load` / `.store` (or `Atomics.*` on `.view`) | Same |
 
-Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
+Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker`: a type with a `tickInterval` ticks by its countdowns, not its buckets, while one of its entities is pinned.
 
 ---
 
@@ -792,7 +792,9 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `syncData`         | 20 bytes (5 × Int32)        | `Int32Array[5]`                                                                        | Main thread               | All workers               |
 | `nextTickData`     | `totalEntityCount * 2` bytes | `Uint16` per entity (tick decimation countdown)                                       | Logic workers             | Logic workers             |
 | `screenVisibilityData` | `totalEntityCount` bytes, when a type lists `CameraInOutListener` | 1 byte/entity: on screen when a logic worker last looked; 0 at each spawn | Logic workers | Logic workers (`onScreenEnter` / `onScreenExit`) |
-| `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = stride `slot % workerCount` | Logic spawn/despawn | Logic tick |
+| `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = not pinned | Logic spawn/despawn | Logic tick |
+| `logicOwnerData` | `totalEntityCount` bytes | Uint8 per entity: the logic worker that runs its code (its pin, or what its index says) | Scene init, logic spawn/despawn of a pinned one | Logic workers |
+| `liveOwnerData` | `totalEntityCount` bytes, with two or more logic workers | Uint8 per entity: that worker + 1 while it is alive, else 0 | Whoever spawns or despawns it | Logic workers (their own lists, their tick loops) |
 | `entityTypeHasForcedLogicWorker` | 256 bytes | Uint8 flag per entityType; 1 while any live instance is forced | Logic spawn/despawn | Logic tick |
 | `entityTypeForcedLogicWorkerCount` | 512 bytes | Uint16 live forced count per entityType | Logic spawn/despawn | Logic (via the flag) |
 

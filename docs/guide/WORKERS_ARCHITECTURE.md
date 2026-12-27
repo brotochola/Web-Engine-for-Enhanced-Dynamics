@@ -176,25 +176,34 @@ entity messages, screen enter and exit, spawn and despawn.
    handled once however the two workers' frames fall (see [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)).
 3. **(Logic 0 only)** Despawn the children physics found orphaned, drain the spawn ring and the other logic workers'
    list updates, then update the active lists (despawns first, spawns second) and publish the active-query snapshots.
+   Then every worker lists its own entities of each type that had a birth or a death since its last frame.
 4. Snapshot the mouse's edge flags (`isButton0Pressed` and the like stay stable for the whole frame).
 5. Dispatch collision, hit and joint-break callbacks (`onCollisionEnter`, `onCollisionStay`, `onCollisionExit`), before
    any tick, and fill the frame's pair set that `isCollidingWith()` reads.
 6. Deliver the entity messages that arrived (`sendFast`, then `send`).
-7. Run `tick(dtRatio)` on this worker's share of each type's active list, then the screen enter and exit hooks.
+7. Run `tick(dtRatio)` on the living entities this worker owns, type by type and by index, then the screen enter and
+   exit hooks.
 8. `Mouse.snapshotPreviousFrame()`, for the next frame's deltas.
 
-**Entity partition:** each worker ticks one contiguous block of each type's active list (`logicBlockRange`: the list
-cut into `totalWorkers` runs in order, the first `count % totalWorkers` of them one longer). While a type has a live
-entity pinned with `forceProcessOnLogicWorker` (the class's or the spawn field), the pinned ones tick on their worker
-and the rest by stride, slot `idx` on worker `idx % totalWorkers`.
+**Entity partition:** one logic worker owns each entity and runs all its code from its spawn to its despawn: `tick`, the
+collision, hit, joint-break and impact callbacks, its messages, its screen and animation hooks. (`onSpawned` runs on the
+thread that spawns it and `onDespawned` on the one that despawns it.) An entity pinned with `forceProcessOnLogicWorker`
+(the class's or the spawn field) is that worker's. The others are dealt by their index in the order the pool hands them
+out (`src/util/logicOwner.js`), a type's first 256 one by one, up to 4 096 by blocks of 16 and the rest by blocks of 64:
+however many are alive each worker has about as many, and two workers seldom write one cache line. With a
+`tickInterval` each frame's entities are shared out evenly too.
+
+Each worker keeps a list of its own living entities of each type and makes it again at its frame's start when one of the
+type was born or died since. An entity born during a frame ticks from the next one.
 
 **Collision set:** every logic worker records every physics pair (normalized `min,max` key) so `isCollidingWith()` works
 during `tick()` on any worker. Pairs the worker fires callbacks for are checked against the bodies' generations and
 `Transform.active` every frame (when some type defines `onCollisionStay`); the others only when `isCollidingWith()` asks
 for them, plus a sweep every 30 frames. Skipped entirely when no entity type has `CollisionListener`.
 
-**Collision callback partition:** enter, stay and exit run only on the worker where
-`minEntity % totalWorkers === myIndex`. Listener gating applies to the callbacks only, not to the pair set.
+**Collision callback partition:** each of the two entities of a pair hears of it on its own worker, so with two or more
+workers the pair's two callbacks may run at the same moment. What only one may do goes by a call that says who did it:
+`if (Coin.despawn(coin)) score++`. Listener gating applies to the callbacks only, not to the pair set.
 
 **Tickless types:** a type with no `tick()`, no `tickAll` and no state machines (or with `tickInterval === 0`, which
 stops all three: the explicit opt-out for an empty `tick(){}` override) runs nothing per frame. Its active lists,
@@ -639,9 +648,9 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Logic Workers
 
-- Active entities split by `idx % totalWorkers === workerIndex` over each type's active list (a pinned type on its worker).
-- Collision pairs split by `min(entityA, entityB) % totalWorkers === myIndex`.
-- Bullet impacts split by `targetId % totalWorkers === myIndex` (a pinned target on its worker).
+- Each entity is one worker's, for its ticks, its callbacks and its messages: the one it is pinned to, or the one its index
+  says (`src/util/logicOwner.js`). Each side of a collision is told on its own entity's worker.
+- Tweens split by their slot.
 - Logic worker 0 has the extra duties above: list changes, spawn and despawn processing.
 - Keyboard, mouse and gamepads: the page writes their shared buffers; every worker reads them.
 
