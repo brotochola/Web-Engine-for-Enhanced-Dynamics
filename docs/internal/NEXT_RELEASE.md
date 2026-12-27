@@ -88,6 +88,8 @@ In the next release (since v0.24.0):
   the shadow maps' for rendered sheets with heights and for round volumes (`shadowCaster.setLathe`). With nothing in the browser's cache,
   Hold the Barn took 1.5 to 1.8 s from ready to its first frame, now 0.6; the longest first frame of Cops & Crops, 0.5 to 1.0 s, now 0.2. No
   API change.
+- **A decoration whose `x` or `y` is not a number shows nowhere, and takes no other with it** (N-743). It cost the frame it was
+  spawned in, and the decorations spawned after it in that frame did not show. No API change.
 
 In v0.24.0 (since v0.23.0):
 
