@@ -7,7 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Buffer, Container, DOMAdapter, Geometry, Shader, Texture, TextureSource, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
+import {
+  Buffer, BufferUsage, Container, DOMAdapter, Geometry, GpuProgram, Shader, Texture, TextureSource, UniformGroup, WebWorkerAdapter,
+} from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
@@ -15,6 +17,9 @@ import {
 } from '../../src/render/gpuPackClient.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { OPAQUE_RECT_TEXELS } from '../../src/render/opaquePass.js';
+import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
+import { sunMapWgsl } from '../../src/render/sunShadowMap.js';
+import { sunShadowGpuProgram } from '../../src/render/webgpu/instancedSpriteWgsl.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { assertAllDestroyed, assertNoneDestroyed, pixiObjects as walkPixiObjects } from './pixiResourceWalk.mjs';
@@ -62,6 +67,11 @@ function queue(alloc, rows, keyed) {
 const worldOpts = (q) => ({
   space: BATCH_SPACE.WORLD, type: q.type, depthDenom: q.count, includeType: -1, excludeType0: -1, excludeType1: -1,
 });
+
+/** What the renderer gives its batches as the clip table and as the decorations' copy, on either backend. */
+const table = (webgpu, label) => (webgpu
+  ? new Buffer({ data: new Uint32Array(16), usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label })
+  : new TextureSource({ width: 4, height: 1, label }));
 
 /**
  * The entities' keyed batch (the opaque pass, an arena, the casters' records), a custom layer's and the glows' (its
@@ -127,8 +137,12 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
   const atlas = new TextureSource({ width: 8, height: 8, label: 'atlas' });
   const lut = new TextureSource({ width: 8, height: 1, label: 'lut' });
   const maps = new TextureSource({ width: 1, height: 1, label: 'maps' });
-  const given = [atlas, lut, maps, Texture.EMPTY.source, Texture.WHITE.source, statics, pack];
-  const common = { useWebGpu: webgpu, shaders, gpuPack: pack, split: true, statics, atlasSource: atlas, lutSource: lut };
+  const animClips = table(webgpu, 'clips');
+  const decorationCopy = table(webgpu, 'decorations');
+  const given = [atlas, lut, maps, animClips, decorationCopy, Texture.EMPTY.source, Texture.WHITE.source, statics, pack];
+  const common = {
+    useWebGpu: webgpu, shaders, gpuPack: pack, split: true, statics, atlasSource: atlas, lutSource: lut, animClips, decorationCopy,
+  };
   const owner = new InstancedSpriteBatch({
     ...common, capacity: N * layers, queueRows: N, label: 'entities', data: rowsE, keyed, depthTest: false, depthMask: false,
     arena: createPrivateArena(memory, 1 << 21),
@@ -159,7 +173,7 @@ async function setup({ webgpu = false, gbuf = false, layers = 1 } = {}) {
       assert.equal(b.upload(q, worldOpts(q)), q.count, `${b._label} drew frame ${frame}`);
     }
   };
-  return { owner, layer, glow, draw, given, maps };
+  return { owner, layer, glow, draw, given, maps, atlas, lut };
 }
 
 /** What each batch reaches, the owner's apart from its followers'. */
@@ -201,7 +215,7 @@ for (const webgpu of [false, true]) {
 
     owner.destroy();
     assertAllDestroyed(r.owner, 'the entities\' batch');
-    assertNoneDestroyed(new Set(s.given.filter((o) => o instanceof TextureSource)), 'what the batches were given');
+    assertNoneDestroyed(new Set(s.given.filter((o) => o instanceof TextureSource || o instanceof Buffer)), 'what the batches were given');
     owner.destroy();
     layer.destroy();
   });
@@ -305,6 +319,30 @@ for (const webgpu of [false, true]) {
     }
   });
 }
+
+test('WebGPU: every program of the batches, and the sun map\'s over the casters\' keyed rows, is given what its WGSL declares and no more', async () => {
+  const { owner, layer, glow, draw, atlas, lut } = await setup({ webgpu: true });
+  const wgsl = sunMapWgsl(spriteIndexedWgsl(readEngineShader('instancedSpriteShadow.wgsl'), { shadow: true, casterRows: true }));
+  const casters = owner.makeKeyedRowsShader(
+    { gpuProgram: sunShadowGpuProgram(GpuProgram, wgsl, 'mainFragMap', 'sun-map-keyed', { statics: true }) },
+    { uTexture: atlas, uSampler: atlas.style, uTexLut: lut, uniforms: new UniformGroup({ uSun: { value: 1, type: 'f32' } }) },
+  );
+  draw();
+  const shaders = [...new Set([owner, layer, glow].flatMap((b) => [...walkPixiObjects(b, [])]))].filter((o) => o instanceof Shader);
+  assert.ok(shaders.includes(casters) && shaders.includes(owner._rowShader) && shaders.includes(owner.opaque.rowShader));
+  // Pixi warns of a resource that the program does not name, and files it in a group of its own, 99.
+  assert.deepEqual(shaders.filter((shader) => shader.groups[99] !== undefined).map((shader) => shader.gpuProgram.name), []);
+
+  // A table made again (it grew) reaches each program that reads it.
+  const [clips, copy] = [table(true, 'more clips'), table(true, 'more decorations')];
+  owner.setAnimClips(clips);
+  owner.setDecorationCopy(copy);
+  for (const shader of [owner._rowShader, owner.opaque.rowShader]) {
+    assert.ok(shader.resources.uAnimClips === clips && shader.resources.uDecoCopy === copy, shader.gpuProgram.name);
+  }
+  assert.equal(casters.resources.uAnimClips, clips);
+  assert.equal(casters.resources.uDecoCopy, undefined, 'a caster\'s row is no decoration');
+});
 
 test('WebGL: the opaque pass\'s rectangles texture made again for more frames: the old one goes once the program holds the new', async () => {
   const s = await setup();

@@ -57,6 +57,10 @@ In the next release (since v0.24.0):
 - **The memory report charges the bullets their own block** (N-733), not the whole render-queue memory. No API change.
 - **The guide says how to step physics at 30 and draw at 60** (N-733): `physics.fixedFps: 30` with `preRender.interpolation: true`,
   what it saves and what to watch ([PHYSICS.md](../guide/PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
+- **Scenes with normal or height maps load a little sooner** (N-738): the smaller copies of a 4 096 px map page take 21 to 24 ms
+  instead of 57 to 73. No API change.
+- **With WebGPU, no more "the resource 'uDecoCopy' matches no binding"** in the console of a scene with shadows (N-737). It was
+  harmless.
 
 In v0.24.0 (since v0.23.0):
 
