@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -9024,7 +9024,7 @@
       "area": "spatial",
       "kind": "wasm",
       "result": "No scene passes the limit: planetScene's 256 x 256 grid is the largest and the 16-bit key holds it. The coarser key is the fix for a game past it, decided only with a scene knob that builds one.",
-      "next": "When a game needs it: a scene knob that builds a world past 65 536 cells, then the coarser key."
+      "next": "Red Harvest with 100 000 soldiers is past the limit; the order tried there won nothing (R-3097). Look again when a scene spends more in the gather."
     },
     {
       "aliases": [],
@@ -33817,10 +33817,11 @@
       "refs": [],
       "records": [
         "R-3093",
-        "R-3094",
-        "R-3095"
+        "R-3096",
+        "R-3095",
+        "R-3097"
       ],
-      "result": "A cut list has its nearest searched apart within the visualRange: soldiers with an enemy in range told there is none, 71 % -> 0 (kernel, default cap); Red Harvest 6.3 % -> 0 at its cap of 900 and 79 % -> 0 at 128, spatial 5.56 -> 6.19 ms a worker at 900 and 5.39 at 128.",
+      "result": "A cut list has its nearest searched apart within the visualRange: told there is none with an enemy in range, 71 % -> 0 (kernel, default cap), Red Harvest 12 % -> 0 at 20 000. With list: false (the type's code reads no list) and the search in WebAssembly, Red Harvest without its scouts: 20 000 soldiers 5.6 -> 4.3 ms a spatial worker, 100 000 16.5 -> 17.0; nearestEnemyStressScene, 60 000: 15.3 -> 10.1.",
       "kind": "bug",
       "area": "spatial",
       "status": "kept",
@@ -33834,10 +33835,10 @@
         "scouts"
       ],
       "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), first as a `reach` of its own in nearest (R-3093); the owner wanted one distance, the visualRange, and the same API made right.",
-      "next": "The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7). In the largest crowds most of the cost is the lists of the ranks with no enemy near: 17 -> 29 ms in Red Harvest with 100 000 soldiers."
+      "next": "At 100 000 soldiers the scouts are still 3 % ahead: one looks for all those of its 80 px. What is left is some 2.5 us a look at the front; in the kernel alone, naming 8 instead of 1 is 40 % of the search."
     },
     {
-      "id": "N-727",
+      "id": "N-728",
       "kind": "bug",
       "area": "spatial",
       "status": "open",
@@ -62695,7 +62696,7 @@
       ]
     },
     {
-      "id": "R-3094",
+      "id": "R-3096",
       "date": "2026-12-26",
       "time": "21:45",
       "timeFrom": "recorded",
@@ -62713,7 +62714,16 @@
       "timeFrom": "recorded",
       "title": "Red Harvest without its scouts, each soldier its own nearest: right for everybody, +0.6 ms with 20 000, +12 with 100 000",
       "verdict": "kept",
-      "text": "Red Harvest as it reached main (c0b28129), battles in which nobody dies (its bench's own switch), against the same game with no scouts: each soldier's own nearest (16 of the other side) within its weapon's range + 50, maxNeighbors 128, on this branch's engine. Same machine as R-3094, 60 fps in all; ms a frame a worker.\n\n- 20 000 soldiers, four rounds: spatial, scouts 8.02 5.70 5.69 5.89, own 6.60 6.34 6.26 6.54 (the 8.02 is a run with every thread slow, the renderer's too: 20.4 against 12.3); logic 9.22 5.91 6.09 6.16 -> 6.45 6.40 6.18 5.73\n- 20 000, the scouts with maxNeighbors 128 on this engine: spatial 5.92 5.38 5.61\n- 100 000, two rounds: spatial, scouts 16.45 24.58, own 28.92 44.70 (the machine was slower in the whole second one); logic 19.92 27.93 -> 26.38 40.58. The scouts in two rounds before: 17.39 17.01; at 128 on this engine 20.09 19.63\n- told there is none, of the soldiers near the front with an enemy in reach: scouts 6.5 % (of 1 300), at 128 on this engine 0.1 % (1 700), own 0.0 % (1 400); nobody named past its visualRange\n- battles of 6 000 to the end of 25 s, two each: dead 2 459 + 2 626 and 2 386 + 2 619 with scouts, 2 594 + 2 573 and 2 669 + 2 567 without; vehicles 115, 116 and 116, 117\n\nWith 100 000 every soldier gathers a list as far as it sees, the ranks behind the front too; a scout gathered one for all those of its 80 px, and only where both sides were."
+      "text": "Red Harvest as it reached main (c0b28129), battles in which nobody dies (its bench's own switch), against the same game with no scouts: each soldier's own nearest (16 of the other side) within its weapon's range + 50, maxNeighbors 128, on this branch's engine. Same machine as R-3096, 60 fps in all; ms a frame a worker.\n\n- 20 000 soldiers, four rounds: spatial, scouts 8.02 5.70 5.69 5.89, own 6.60 6.34 6.26 6.54 (the 8.02 is a run with every thread slow, the renderer's too: 20.4 against 12.3); logic 9.22 5.91 6.09 6.16 -> 6.45 6.40 6.18 5.73\n- 20 000, the scouts with maxNeighbors 128 on this engine: spatial 5.92 5.38 5.61\n- 100 000, two rounds: spatial, scouts 16.45 24.58, own 28.92 44.70 (the machine was slower in the whole second one); logic 19.92 27.93 -> 26.38 40.58. The scouts in two rounds before: 17.39 17.01; at 128 on this engine 20.09 19.63\n- told there is none, of the soldiers near the front with an enemy in reach: scouts 6.5 % (of 1 300), at 128 on this engine 0.1 % (1 700), own 0.0 % (1 400); nobody named past its visualRange\n- battles of 6 000 to the end of 25 s, two each: dead 2 459 + 2 626 and 2 386 + 2 619 with scouts, 2 594 + 2 573 and 2 669 + 2 567 without; vehicles 115, 116 and 116, 117\n\nWith 100 000 every soldier gathers a list as far as it sees, the ranks behind the front too; a scout gathered one for all those of its 80 px, and only where both sides were."
+    },
+    {
+      "id": "R-3097",
+      "date": "2026-12-27",
+      "time": "02:33",
+      "timeFrom": "recorded",
+      "title": "list: false: 100 000 soldiers without scouts, 28.5 -> 17 ms; 20 000, 5.6 with scouts -> 4.3",
+      "verdict": "kept",
+      "text": "`list: false` in static neighborAggregates (the type's code reads no neighbour list): the lists end at the separation's radius and every nearest is looked for apart (wasm/spatialNearest.c). Ryzen 7 4800H, on AC, headless Chrome, --src, 60 fps in all; spatial, ms a frame a worker, two alternating rounds.\n\nRed Harvest, battles in which nobody dies, main (its scouts) against each soldier its own 8 nearest:\n\n- 20 000 soldiers: 5.45 5.82 -> 4.37 4.29; logic 5.15 5.42 -> 5.05 5.02\n- 100 000: 16.47 16.44 -> 16.84 17.16; logic 17.5 20.7 -> 18.2 18.9\n\nOn the way at 100 000 (the same scouts at 16.3 to 16.5): whole lists 28.5; list: false with the search in JavaScript, all 100 000 sorted into squares every frame, 25.8; a map of where the enemy is and the grid's cells walked in SIMD, 20.2 and 20.8; the map a byte a cell instead of squares of four by four, 20.2 and 21.3; the first look at a cell copies the enemies out of it for the others, 17.9 naming 16 and 17.2 naming 8 (one run each). A look at the front met 110 enemies among 1 600 ids; three looks in four find no marked cell in reach and end there.\n\nnearestEnemyStressScene, 1 nearest within 180 px, interval 8:\n\n- 20 000: scouts 4.86 4.95, whole lists of 128 5.48 5.60, list: false 3.81 3.75\n- 60 000: 15.33 15.29, 15.22 15.43, 9.80 10.36\n- of those with an enemy in reach, 98 to 99 % find it with list: false and 97 to 99 % with whole lists: what is missed came into reach since the last look\n\nTold there is none, of the soldiers near the front with an enemy in reach: 20 000, scouts 12 % (of 5 500), own 0 (of 7 750); 100 000, scouts 4 of 1 750, own 0 of 1 750. Nobody named past its visualRange.\n\nBattles of 6 000, 25 s, two each: dead 2 576 + 2 476 and 2 483 + 2 516 with scouts, 2 649 + 2 578 and 2 465 + 2 534 without; vehicles 117, 118 and 119, 116.\n\nScenes that do not say it, main against this: Predator (crowd 1.5, 3 runs) 7.20 7.29 7.66 -> 6.58 7.22 7.87; Boids (2) 5.09 6.00 -> 5.55 5.39.\n\nTried and left out: the gather's cell order past 65 536 cells (E-163), Red Harvest at 100 000 being the first scene past it: 20.5 -> 20.5 ms, the gather 6.4 -> 6.1 and the publish slower by as much. The looks in cell order, in the kernel alone: 0.87 -> 0.89 ms."
     }
   ],
   "leads": [
