@@ -184,7 +184,21 @@ walks through a tank that stands (`tools/tankWalk.js`: 0 of 60; now, 35). It is 
 how they steer were not tuned.
 
 `pixelDepth` puts the people round a tank in their order, and costs the renderer's CPU nothing; but the grass comes out over the
-walls, the tanks and the gold (`tools/tankOrder.js`). What it costs a GPU is not measured.
+walls, the tanks and the gold (`tools/tankOrder.js`).
+
+On the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1536 × 738), `?mode=bench&compare=1&army=20000`, one run, near / far. "Now" is
+the mean of the first turn and the last, which differ by up to 21 % in the renderer's ms:
+
+| Soldiers in all | Physics, ms | Spatial, now → Box2D | Renderer, now | Renderer, `pixelDepth` |
+|---|---|---|---|---|
+| 10 000 | 6.6 / 5.8 | 2.6 → 2.8 | 31.3 / 59.7 | 32.3 / 59.8 |
+| 20 000 | 12.1 / 12.0 | 3.7 → 4.0 | 24.1 / 62.8 | 24.8 / 66.1 |
+| 40 000 | 26.7 / 32.2 | 6.0 → 6.9 | 22.0 / 41.9 | 21.8 / 40.3 |
+
+So `pixelDepth` costs less than this can tell, and Box2D does not fit in a frame at 40 000. Two things not to read in it: the
+renderer's ms are not those of the table further down (7 to 18, with the frames capped at 60), though a frame draws as much as then
+(54 draws and 53): with no cap it waits for the GPU, or something else was using it, and which is not known. And with Box2D the
+renderer was quicker because it draws less, some 160 000 instances a frame against 260 000 (10 000 soldiers, from near).
 
 `?mode=bench&compare=1&army=20000` runs the three ways one after another on this machine, and gives one table.
 
