@@ -18,7 +18,7 @@ let givenUp = NO_WORDS;
 /** The lives that had ended when this thread last waited (LINK_LIVES_ENDED). */
 let waitedAt = -1;
 
-/** Looks at a word before the thread sleeps: about 20 us, ten times what a thread takes to move it on. */
+/** Looks at a word before the thread sleeps: about 20 us, a few times what a thread takes to move it on. */
 const SPINS = 4096;
 /** How long a word is waited for, in ms: longer than any time Windows leaves a thread without a core. */
 const WAIT_MS = 100;

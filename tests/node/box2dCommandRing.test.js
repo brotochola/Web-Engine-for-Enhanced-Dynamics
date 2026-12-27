@@ -92,6 +92,26 @@ if (!isMainThread) {
     }
     assert.equal(ok, capacity);
   });
+
+  test('a full ring has room again while its drain runs: the slots are freed every 32 commands', () => {
+    const capacity = 64;
+    const sab = createCommandRingSab(capacity);
+    bindCommandRing(sab);
+    for (let i = 0; i < capacity; i++) enqueueSetVelocity(i, 0, 0);
+    const taken = [];
+    const found = [];
+    const drained = drainCommandRing(new Int32Array(sab), f32View(sab), {
+      setVelocity(entity) {
+        taken.push(entity);
+        // Logic, on its thread, asks for one more as physics takes the 11th, the 41st and the 42nd.
+        if (entity === 10 || entity === 40 || entity === 41) found.push(enqueueSetVelocity(100 + entity, 0, 0));
+      },
+    });
+    assert.deepEqual(found, [false, true, true]);
+    assert.equal(drained, capacity + 2);
+    assert.deepEqual(taken, [...Array(capacity).keys(), 140, 141], 'and those are taken in their turn');
+    assert.equal(drainCommandRing(new Int32Array(sab), f32View(sab), {}), 0, 'once');
+  });
 }
 
 function f32View(sab) {

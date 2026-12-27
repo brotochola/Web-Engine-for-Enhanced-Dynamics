@@ -5,10 +5,11 @@
 //
 // Sequence-slot MPSC: HDR_WRITE/HDR_READ are monotonic claim counters.
 // Per-slot seq at base+0; payload at base+1..6; base+7 the life of the entity (bindCommandRing). Init seq[i]=i.
-// Publish stores claim+1; consumer frees with read+cap.
+// Publish stores claim+1. The consumer frees slots by moving READ past them, every 32 commands and at its end, and writes
+// nothing in them: the last lap's seq (claim+1-cap) is not the one it waits for.
 // A writer never waits for its slot (F13): it claims count W only while W - READ < cap, so the slot's last command
-// (W - cap) is behind READ, and the consumer frees a slot (seq = W) before it moves READ past it. The consumer never
-// waits either: it stops at the first slot not yet published and takes it on its next drain.
+// (W - cap) is behind READ. The consumer never waits either: it stops at the first slot not yet published and takes it
+// on its next drain.
 // N-484: the counters and sequences are Int32 and wrap past 2^31 - 1 (about 66 hours at Predator's 9 000 commands a
 // second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the wrap, and every
 // comparison of two counts goes through | 0.
@@ -682,6 +683,9 @@ function enqueueFrameMark(time) {
   return enqueueBits(BOX2D_CMD.FRAME_MARK, -1, time | 0);
 }
 
+/** The frame marks the last drain passed: no commands. */
+var marksPassed = 0;
+
 /**
  * @param {Int32Array} i32
  * @param {Float32Array} f32
@@ -699,9 +703,23 @@ function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
   var cap = i32[HDR_CAP] | 0;
   if (!(cap > 0)) return 0;
   warnCommandRingOverflow(i32, cap);
-  var n = 0;
+  marksPassed = 0;
+  var from = Atomics.load(i32, HDR_READ);
+  var to = takeCommands(i32, f32, handlers, limit, bodyLives, cap, from);
+  Atomics.store(i32, HDR_READ, to);
+  // The marks out of it: the count is what the drain changed (a paused frame whose ring held only marks has nothing to
+  // publish).
+  return ((to - from) | 0) - marksPassed;
+}
+
+/**
+ * drainCommandRing's loop, alone in its function (N-735), from count `read` on. Returns the count of the first command
+ * left. An Atomics call costs 7 to 10 ns: one a command, its seq. READ, which only this thread moves, is a local, stored
+ * every 32 commands: the writers find room while a long drain runs.
+ */
+function takeCommands(i32, f32, handlers, limit, bodyLives, cap, read) {
   for (;;) {
-    var read = Atomics.load(i32, HDR_READ);
+    if ((read & 31) === 0) Atomics.store(i32, HDR_READ, read);
     var base = BOX2D_CMD_HEADER_I32 + (read & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
     if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
     var op = i32[base + 1] | 0;
@@ -865,18 +883,15 @@ function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
         if (handlers.setRadialGravity) handlers.setRadialGravity(a, b, c);
         break;
       case BOX2D_CMD.FRAME_MARK:
-        // N-701: a logic frame's start, passed: not a command (the count is what the drain changed; a paused frame
-        // whose ring held only marks has nothing to publish).
-        n--;
+        // N-701: a logic frame's start, passed: not a command.
+        marksPassed++;
         break;
       default:
         break;
     }
-    Atomics.store(i32, base, read + cap);
-    Atomics.store(i32, HDR_READ, read + 1);
-    n++;
+    read = (read + 1) | 0;
   }
-  return n;
+  return read;
 }
 
 export {

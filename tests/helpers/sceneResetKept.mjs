@@ -23,6 +23,7 @@ function kept(file, reason, ...names) {
 }
 
 // Box2D's modules (both sides import them).
+kept('box2d/box2dCommandRing.js', SCRATCH, 'marksPassed');
 kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
 kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
 kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');

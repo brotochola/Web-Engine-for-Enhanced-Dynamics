@@ -25,7 +25,7 @@ import { workerConsole, workerScope } from './workerScope.mjs';
  * default size to run Box2D on (one another thread holds too), else a new one.
  */
 export function loadPhysicsWorker({ memory: given = null } = {}) {
-  const { memory, fn, names } = instantiateBox2dWasm([], given ? { memory: given } : {});
+  const { memory, fn, names, printed } = instantiateBox2dWasm([], given ? { memory: given } : {});
   const wasmCalls = [];
   const Module = {
     HEAPF32: new Float32Array(memory.buffer),
@@ -66,7 +66,7 @@ export function loadPhysicsWorker({ memory: given = null } = {}) {
   // What Emscripten calls once its runtime is up.
   scope.run(() => Module.onRuntimeInitialized());
   const context = hostContext(bridge, Module, scope);
-  return { context, bridge, scope, memory, fn, wasmCalls, posted, send: (data) => context.onmessage({ data }) };
+  return { context, bridge, scope, memory, fn, wasmCalls, printed, posted, send: (data) => context.onmessage({ data }) };
 }
 
 /**

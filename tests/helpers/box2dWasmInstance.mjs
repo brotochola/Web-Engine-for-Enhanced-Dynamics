@@ -57,7 +57,8 @@ function load() {
  * @param {{ pages?: number, memory?: WebAssembly.Memory }} [options] memory size in 64 KB pages (default: the engine's,
  *   2048), or the shared memory to run on (made by the caller, so another thread can hold it too)
  * @returns {{ instance: WebAssembly.Instance, memory: WebAssembly.Memory,
- *   fn: (name: string) => Function, names: Record<string, string> }}
+ *   fn: (name: string) => Function, names: Record<string, string>, printed: string[] }} printed: what Box2D said (an
+ *   input it refused)
  */
 export function instantiateBox2dWasm(requiredExports = [], options = {}) {
   const { pages = BOX2D_MEMORY_MB_DEFAULT * 16, memory: given = null } = options;
@@ -67,6 +68,7 @@ export function instantiateBox2dWasm(requiredExports = [], options = {}) {
   }
   collectGarbage();
   let memory = null;
+  const printed = [];
   const imports = {};
   for (const imp of WebAssembly.Module.imports(wasmModule)) {
     if (!imports[imp.module]) imports[imp.module] = {};
@@ -89,6 +91,18 @@ export function instantiateBox2dWasm(requiredExports = [], options = {}) {
               `has ${memory.buffer.byteLength >>> 16} pages`
           );
         };
+      } else if (glueName === '_fd_write') {
+        // As the glue's: the bytes taken are told, or C goes on writing them, past the end of the memory.
+        imports[imp.module][imp.name] = (fd, pieces, count, taken) => {
+          const u32 = new Uint32Array(memory.buffer);
+          let bytes = 0;
+          for (let k = pieces >> 2, end = k + count * 2; k < end; k += 2) {
+            printed.push(Buffer.from(new Uint8Array(memory.buffer).slice(u32[k], u32[k] + u32[k + 1])).toString());
+            bytes += u32[k + 1];
+          }
+          u32[taken >> 2] = bytes;
+          return 0;
+        };
       } else {
         imports[imp.module][imp.name] = () => 0;
       }
@@ -104,5 +118,5 @@ export function instantiateBox2dWasm(requiredExports = [], options = {}) {
     if (typeof f !== 'function') throw new Error(`missing wasm export ${name} (${exp})`);
     return f;
   };
-  return { instance, memory, fn, names: exportNames };
+  return { instance, memory, fn, names: exportNames, printed };
 }

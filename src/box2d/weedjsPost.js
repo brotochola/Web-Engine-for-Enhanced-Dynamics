@@ -2114,8 +2114,10 @@ export function createWeedjsPost(Module) {
   // poseTimeOf time or after waits for the next step (0: none waits; set for each step by the host's frame).
   let commandLimit = 0;
 
-  function drainCommands() {
+  /** @param {number} stepFollows 1: a step comes right after, which writes the velocities the commands give itself */
+  function drainCommands(stepFollows) {
     if (!cmdI32 || !cmdF32) return 0;
+    Module._set_step_follows(stepFollows);
     return drainBox2dCommandRing(cmdI32, cmdF32, cmdHandlers, commandLimit, bodyLives);
   }
 
@@ -3330,7 +3332,7 @@ export function createWeedjsPost(Module) {
     }
     if (!collectDetailedStats) {
       syncBodies(entityCount);
-      drainCommands();
+      drainCommands(1);
       syncJoints();
       serviceQueryAabb();
       serviceOverlapCircle();
@@ -3355,7 +3357,7 @@ export function createWeedjsPost(Module) {
     const t0 = performance.now();
     const bodySyncChanges = syncBodies(entityCount);
     const t1 = performance.now();
-    const commandCount = drainCommands();
+    const commandCount = drainCommands(1);
     const t2 = performance.now();
     const jointSyncChanges = syncJoints();
     const t3 = performance.now();
@@ -3773,7 +3775,7 @@ export function createWeedjsPost(Module) {
     if (!world) return 0;
     commandLimit = 0;
     const changes = syncBodies(hostEntityCount | 0);
-    drainCommands();
+    drainCommands(0);
     syncJoints();
     if (final === true) {
       world.collide();
@@ -3798,7 +3800,7 @@ export function createWeedjsPost(Module) {
     if (!world) return 0;
     commandLimit = markLimit | 0;
     const entityCount = hostEntityCount | 0;
-    const changes = syncBodies(entityCount) + drainCommands() + syncJoints();
+    const changes = syncBodies(entityCount) + drainCommands(0) + syncJoints();
     serviceQueryAabb();
     serviceOverlapCircle();
     serviceRayCast();
@@ -3919,7 +3921,7 @@ export function createWeedjsPost(Module) {
     }
     // N-701: a restore takes every command, frame marks or not.
     commandLimit = 0;
-    drainCommands();
+    drainCommands(0);
     const n = payload.count | 0;
     const r = world.restoreParticles(
       n, payload.x, payload.y, payload.vx, payload.vy, payload.flags, payload.userData, payload.color,
