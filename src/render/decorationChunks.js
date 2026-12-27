@@ -263,7 +263,10 @@ export class DecorationChunks {
     return DecorationComponent.active[i] !== 0 && DecorationComponent.parentEntityIndex[i] === decorationNoParent();
   }
 
-  /** Slot i's key and chunk from its columns, kept (keyOf, chunkOf; one more filed); returns the chunk. */
+  /**
+   * Slot i's key and chunk from its columns, kept (keyOf, chunkOf; one more filed); returns the chunk. One whose place is
+   * not a number shows nowhere and is filed as at 0, so that the others of its chunk stay in order.
+   */
   _file(i) {
     const D = DecorationComponent;
     const off = D.sortOffsetY[i];
@@ -271,7 +274,8 @@ export class DecorationChunks {
     const reach = off < 0 ? -off : off;
     if (reach > this.maxSortReach) this.maxSortReach = reach;
     const c = this._chunkAt(D.x[i], foot);
-    this.keyOf[i] = foot * DECORATION_Y_SORT_SCALE + D.innerZ[i];
+    const key = foot * DECORATION_Y_SORT_SCALE + D.innerZ[i];
+    this.keyOf[i] = key === key ? key : 0;
     this.chunkOf[i] = c;
     this.filedAs[i * FILED_WORDS] = D.x[i];
     this.filedAs[i * FILED_WORDS + FILED_Y] = D.y[i];
@@ -397,12 +401,12 @@ export class DecorationChunks {
     this.keys[c] = keys;
   }
 
-  /** The chunk of world point (x, foot), the world's edge chunks taking what lies past it. */
+  /** The chunk of world point (x, foot), the world's edge chunks taking what lies past it (the first, what is not a number). */
   _chunkAt(x, foot) {
     let cx = Math.floor(x / DECO_CHUNK_PX);
     let cy = Math.floor(foot / DECO_CHUNK_PX);
-    cx = cx < 0 ? 0 : cx >= this.cols ? this.cols - 1 : cx;
-    cy = cy < 0 ? 0 : cy >= this.rows ? this.rows - 1 : cy;
+    cx = cx >= 0 ? (cx < this.cols ? cx : this.cols - 1) : 0;
+    cy = cy >= 0 ? (cy < this.rows ? cy : this.rows - 1) : 0;
     return cy * this.cols + cx;
   }
 

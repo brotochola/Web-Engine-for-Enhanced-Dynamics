@@ -282,3 +282,33 @@ test('a mark that changes neither the chunk, the key nor the position leaves the
   chunks.clear();
   DecorationPool.despawnAll();
 });
+
+test('one whose place is not a number takes no other with it, one by one and in a burst', () => {
+  buildPoolScene({ decorations: N, entities: 4, maxAttached: 8, world: [W, H] });
+  const copy = new DecorationCopy(N, 4);
+  const chunks = new DecorationChunks(N, W, H);
+  const out = new Uint32Array(N);
+  const outKeys = new Float32Array(N);
+  const frame = () => {
+    copy.takeMarks(0);
+    chunks.update(copy.changed, copy.changedCount, DecorationChunks.worldOwned);
+  };
+  const seen = (...view) => Array.from(out.subarray(0, chunks.gather(...view, out, outKeys)));
+  for (const others of [3, 1500]) {
+    const lost = [Decoration.spawn({ x: 200, y: NaN }), Decoration.spawn({ x: NaN, y: 200 })];
+    const ids = [];
+    for (let k = 0; k < others; k++) ids.push(Decoration.spawn({ x: 10 + (k % 40) * 10, y: 10 + ((k * 7) % 400) }));
+    frame();
+    assert.equal(chunks.filed, others + 2);
+    const inView = seen(5, 5, 450, 450);
+    assert.deepEqual(inView.filter((i) => !lost.includes(i)), ids.sort((a, b) => keyOf(a) - keyOf(b) || a - b), `${others} beside them`);
+    // Put somewhere, it shows there.
+    Decoration.setPosition(lost[0], 1700, 1700);
+    Decoration.setPosition(lost[1], 1710, 1710);
+    frame();
+    assert.deepEqual(seen(1650, 1650, 1750, 1750), lost);
+    Decoration.despawnAll();
+    frame();
+    assert.equal(chunks.filed, 0);
+  }
+});
