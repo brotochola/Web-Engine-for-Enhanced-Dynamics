@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The games of demos/network/: each scene the room offers is there, has something for the other player to see, and takes an
-// order from a page that sends rubbish.
+// The games of demos/network/: each scene the room offers is there, has something for the other player to see, and takes a
+// message from a page that sends rubbish.
 
 const WEED = (await import('../../src/index.js')).default;
 globalThis.WEED = WEED;
@@ -24,9 +24,10 @@ test('every game of the room is a scene with a class the other player sees', asy
     assert.equal(scenes.length, 1, 'one scene a module: a client loads it by its URL alone');
     const [PlayedScene] = scenes;
     assert.ok(PlayedScene.entities.some(([C]) => C.networkSync === true));
-    const scene = Object.assign(Object.create(PlayedScene.prototype), { flags: [0, 1], hands: [0, 1] });
+    const scene = Object.assign(Object.create(PlayedScene.prototype), { flags: [0, 1] });
+    if (!scene.obey) continue; // it takes none
     for (const order of [null, undefined, 7, 'x', {}, { x: 'a', y: 1 }, { x: 1 }, { x: 1, y: 1, fromX: {}, fromY: 2 }]) {
-      assert.doesNotThrow(() => scene.onCommand(1, order));
+      for (const player of [1, 3]) assert.doesNotThrow(() => scene.obey(order, player));
       assert.ok(columns.every((column) => column.every(Number.isFinite)), JSON.stringify(order));
     }
   }

@@ -78,7 +78,7 @@ export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
   const poses = crowdPoses(units, side, mix);
   const hostBytes = netStateBytes(NET_ROLE.HOST, units);
   const hostMemory = memoryOf(hostBytes + units * 25 + 4096);
-  const hv = netStateViews(hostMemory.buffer, 64, NET_ROLE.HOST, units);
+  const hv = netStateViews(hostMemory.buffer, 64, NET_ROLE.HOST, units).clients[0];
   // The poses as logic's capture has them, in the same memory.
   const pose = {};
   let end = 64 + hostBytes;

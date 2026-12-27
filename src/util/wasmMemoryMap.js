@@ -364,7 +364,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // bindCaptureLocals, the scene's buffers.captureLocals), which the children passes' kernel reads.
       { name: 'captureLocals', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureLocalBytes(e) },
       // A scene played over the network (core/network/netStateLayout.js): what its host sent, or what its client draws.
-      { name: 'netState', owner: "misc on the host; on the client logic0, the ring's packets misc's", bytes: netStateBytes(collect.netRole | 0, e) },
+      { name: 'netState', owner: "misc on the host; on the client logic0, the ring's packets misc's", bytes: netStateBytes(collect.netRole | 0, e, collect.netPlayers | 0) },
     );
   }
   if (painter) {

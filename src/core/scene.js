@@ -135,7 +135,7 @@ import {
 import { sceneUsesLightingWorker } from '../util/lightingWorkerRule.js';
 import { CustomWorker } from './customWorker.js';
 import { parseCustomWorkers } from './customWorkerRoutes.js';
-import { NO_NETWORK, networkRoleOf } from './network/sceneNetwork.js';
+import { Network } from './network/network.js';
 import { NET_ROLE } from './network/netStateLayout.js';
 import { ParticleEmitter } from './particleEmitter.js';
 import { Joint } from './joint.js';
@@ -293,13 +293,6 @@ class Scene extends SceneCore {
      */
     this._loadMarks = { main: [], workers: {} };
 
-    /**
-     * Who this page is in a scene played over the network (game.network): { active, isHost, isClient }. A page on its own is
-     * its own host.
-     */
-    this.network = game?.network?._sceneRole() ?? NO_NETWORK;
-    /** The orders since the last frame (command). */
-    this._commands = [];
 
     // Merge static config with any runtime config
     this.config = { ...declaredSceneConfig(this.constructor) };
@@ -1046,7 +1039,8 @@ class Scene extends SceneCore {
     }
 
     // The host has the physics: the client's units go where it says.
-    this.config.network.role = networkRoleOf(this.network);
+    this.config.network.role = this.game?._network?.sceneRole ?? 0;
+    this.config.network.players = this.game?._network?.maxPlayers ?? 1;
     if (this.config.network.role === NET_ROLE.CLIENT) this.config.physics.enabled = false;
 
     // particle: its decal tile in px
@@ -1808,43 +1802,6 @@ class Scene extends SceneCore {
     // Override this for per-frame scene logic
   }
 
-  /**
-   * An order of this page's player: onCommand gets it on the page that runs the game, this one's or, in a scene played
-   * over the network, the host's. The same call on both.
-   * @param {unknown} order JSON
-   */
-  command(order) {
-    if (this.network.isClient) this.game.network._sendCommand(order);
-    else this._takeCommand(this.network.player, order);
-  }
-
-  /**
-   * An order, on the page that runs the game, before its update(). Override it. What comes from the other player is
-   * whatever their page says: check it.
-   * @param {number} player 0, the host's or the only one; 1, the client's
-   * @param {any} order
-   */
-  onCommand(player, order) {
-    // Override this to obey
-  }
-
-  _takeCommand(player, order) {
-    this._commands.push({ player, order });
-  }
-
-  _runCommands() {
-    const commands = this._commands;
-    if (!commands?.length) return;
-    this._commands = [];
-    for (const { player, order } of commands) {
-      try {
-        this.onCommand(player, order);
-      } catch (error) {
-        console.error(`WeedJS: ${this.constructor.name}.onCommand threw at player ${player}'s order:`, error);
-      }
-    }
-  }
-
   createSharedBuffers() {
     scenePage().createSceneSharedBuffers(this);
     if (!this._physicsEnabled) {
@@ -1853,7 +1810,7 @@ class Scene extends SceneCore {
       this.weedPose = collect
         ? createWeedPosePayload(this.totalEntityCount, this.renderQueueMemory.buffer, collect.poseByte)
         : createWeedPosePayload(this.totalEntityCount);
-      if (this.network?.isClient && collect) this.weedPose.netStateByte = collect.netStateByte;
+      if (this.config.network?.role === NET_ROLE.CLIENT && collect) this.weedPose.netStateByte = collect.netStateByte;
       initWeedPoseDefaults(this.weedPose);
     } else {
       this.weedPose = null;
@@ -2198,6 +2155,8 @@ class Scene extends SceneCore {
       this._workerFailed(workerName, title, message);
     } else if (e.data.msg === SCENE_SEND_MSG) {
       this._deliverMessage(e.data.data);
+    } else if (e.data.msg === 'networkSend') {
+      Network._route(e.data.how, e.data.to, e.data.bytes);
     } else if (e.data.msg === 'entityError' || e.data.msg === 'entityErrorCount') {
       this._onEntityError(e.data, e.currentTarget.name);
     } else if (e.data.msg === 'box2dReady') {
@@ -2904,7 +2863,8 @@ class Scene extends SceneCore {
       }
 
       if (!this.state.pause) {
-        if (this._framePaused) {
+        const resuming = this._framePaused;
+        if (resuming) {
           this._framePaused = false;
           dropPausedPresses();
         }
@@ -2916,7 +2876,7 @@ class Scene extends SceneCore {
         Time._stepSimFrame(frameAbs);
 
         const t0 = performance.now();
-        this.updateInternal(deltaTime);
+        this.updateInternal(deltaTime, resuming);
         this.mainStepMs = performance.now() - t0;
         if (totals) addFrame(totals, mainSlot, this.mainStepMs, 0, 0);
 
@@ -2955,7 +2915,8 @@ class Scene extends SceneCore {
     this.animationFrameId = requestAnimationFrame(loop);
   }
 
-  updateInternal(deltaTime) {
+  /** @param {boolean} [resuming] the first frame after a pause */
+  updateInternal(deltaTime, resuming = false) {
     // Sim dt for scene gameplay and the sun. Free-cam keeps the wall clock
     // (input). mainStepMs / mainFPS are measured around this call, unscaled.
     const simMs = Time.scaleSimMs(deltaTime);
@@ -2978,7 +2939,9 @@ class Scene extends SceneCore {
     Mouse.updateEdgeFlags();
     Gamepad.updateEdgeFlags();
 
-    this._runCommands();
+    // Who came and who left the room, and the messages.
+    Network._beginFrame(resuming);
+    Network._hear();
 
     // Call user's update hook
     try {
@@ -3000,6 +2963,7 @@ class Scene extends SceneCore {
     // Reset per-frame input state (after update so devs can read it)
     Mouse._publishWheel();
     Mouse.snapshotPreviousFrame();
+    Network._endFrame();
   }
 
   /**

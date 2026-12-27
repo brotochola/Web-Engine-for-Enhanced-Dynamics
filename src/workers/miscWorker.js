@@ -406,18 +406,20 @@ class MiscWorker extends AbstractWorker {
   handleCustomMessage(data) {
     if (data.msg === 'networkChannel') {
       // The scene's state channel, in the task that brought it here.
-      if (this._net !== null) this._net.attach(data.channel, data.scene);
+      if (this._net !== null) this._net.attach(data.channel, data.scene, data.seat);
+    } else if (data.msg === 'networkGone') {
+      if (this._net !== null) this._net.detach(data.seat);
     } else if (data.msg === 'networkStats') {
-      data.port.postMessage(this._net !== null ? { ...this._net.stats } : null);
+      data.port.postMessage(this._net !== null ? this._net.report() : null);
       data.port.close();
     } else {
       super.handleCustomMessage(data);
     }
   }
 
-  /** The scene ended: its channel closes with it, on both pages. */
+  /** The scene ended: its channels close with it, on every page. */
   async releaseSceneResources() {
-    if (this._net !== null && this._net.channel !== null) this._net.channel.close();
+    if (this._net !== null) this._net.close();
     this._net = null;
   }
 

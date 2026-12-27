@@ -13,6 +13,7 @@ export { DebugFlags, DEBUG_FLAGS } from './core/debug/debugFlags.js';
 export { DebugDraw } from './core/debug/debugDraw.js';
 export { Mouse } from './core/mouse.js';
 export { Gamepad } from './core/gamepad.js';
+export { Network } from './core/network/network.js';
 export { Camera } from './core/camera.js';
 export { Time } from './core/timeScale.js';
 export { Tween } from './core/tween.js';

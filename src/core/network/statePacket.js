@@ -7,8 +7,12 @@ export const STATE_PACKET = Object.freeze({
   READY: 1,
   /** Client to host: it has every packet up to a number (ACK_BYTES). */
   ACK: 2,
+  /** Client to host: what its player has pressed and where its mouse is, where it changed (netControls.js). */
+  CONTROLS: 3,
+  /** Host to client: which of its controls the game reads, and up to which change of them it has (HEARD_BYTES). */
+  HEARD: 4,
   /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE), which record each has. With none, the host's clock: a send always has a packet. */
-  UNITS: 4,
+  UNITS: 64,
 });
 
 /** A unit's record has its direction. */
@@ -20,6 +24,8 @@ export const RECORD_FINE = 4;
 
 /** type u8, scene u8, 0 u16, the number u32. */
 export const ACK_BYTES = 8;
+/** type u8, scene u8, CONTROLS' bits u8, 0 u8, the number u32. */
+export const HEARD_BYTES = 8;
 
 /**
  * type u8, scene u8, units u16, the packet's number u32 (from 1, each packet of a scene one more: of two that speak of a

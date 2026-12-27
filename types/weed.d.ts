@@ -190,19 +190,21 @@ export interface GameEngineConfig {
    * workers load from /src/). The first visit reloads once. false never registers one.
    */
   isolationServiceWorker?: string | false;
-  /** One against one between two pages: makes game.network. */
+  /** A game of several pages, through {@link Network}. */
   network?: GameNetworkConfig;
 }
 
-/** One against one over WebRTC: one of the two pages hosts and runs the game, the other draws it. */
+/** A room over WebRTC: one of its pages hosts and runs the game, the others draw it ({@link Network}). */
 export interface GameNetworkConfig {
   /**
-   * The scenes played over the network, classes or module URLs, the same list on both pages: a client loads nothing
+   * The scenes played over the network, classes or module URLs, the same list on every page: a client loads nothing
    * else, whatever the host says.
    */
   scenes: ReadonlyArray<typeof Scene | string>;
+  /** The most who may play, the host among them (4; at most 64). */
+  maxPlayers?: number;
   /**
-   * Where the two pages find each other: 'firebase' (the default with `firebase`), 'local' (tabs of one browser, to develop
+   * Where the pages find each other: 'firebase' (the default with `firebase`), 'local' (tabs of one browser, to develop
    * and to test), or a store of one's own.
    */
   signaling?: 'firebase' | 'local' | object;
@@ -215,38 +217,80 @@ export interface GameNetworkConfig {
   log?: boolean;
 }
 
-/** game.network: the room, the other player, and the scenes both play. */
-export declare class GameNetwork {
-  readonly state: 'idle' | 'connecting' | 'hosting' | 'connected' | 'disconnected';
-  readonly isHost: boolean;
-  readonly isClient: boolean;
-  /** The room's code, as XXXX-XXXX; '' outside one. */
-  readonly code: string;
-  /** Whether the other player is there. */
+/** One who plays: one of {@link Network.players}. The same object for as long as the scene lasts, whoever sits there. */
+export interface NetworkPlayer {
+  /** 0, the host's. The lowest free one when it came, and its own until it leaves. */
+  readonly id: number;
+  /** Whether it is this page's. */
+  readonly isMe: boolean;
+  /** Whether it plays now. One that left has nothing pressed. */
   readonly connected: boolean;
-  /** The round trip to the other player in ms, smoothed; NaN with nobody there. */
-  readonly rtt: number;
-  /** Make a room and host the game; resolves with its code. From then on loadScene loads the scene on both pages. */
-  host(options?: { code?: string }): Promise<string>;
-  /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. */
-  join(code: string): Promise<void>;
-  leave(): Promise<void>;
-  /** 'error': the two pages found something in each other, as another version of the scene. Returns what stops hearing it. */
-  on(event: 'peerJoined' | 'peerLeft', listener: (peerId: string) => void): () => void;
-  on(event: 'state', listener: (state: GameNetwork['state']) => void): () => void;
-  on(event: 'error', listener: (error: Error) => void): () => void;
-  /** What went over the network since the scene started; null in a scene of one page. */
-  stats(): Promise<{ channel: Record<string, number> | null; puppets: Record<string, number> | null } | null>;
+  /** The round trip between its page and the host's, ms: 0 for the host, NaN when it is not known. */
+  readonly ping: number;
+  /**
+   * Its keyboard, used as {@link Keyboard}, on any thread: `player.keyboard.w`, `player.keyboard.isPressed('e')`. On the
+   * host, every player's; on the rest, this page's own (another's has nothing pressed).
+   */
+  readonly keyboard: typeof Keyboard;
+  /** Its mouse, used as {@link Mouse}: x and y in the world, wherever its own camera looks. */
+  readonly mouse: typeof Mouse;
+  /** Its gamepads, used as {@link Gamepad}. */
+  readonly gamepad: typeof Gamepad;
+  /** The host's: a message to this player alone, whose page hears it with {@link Network.on}. */
+  send(name: string, data?: unknown): void;
 }
 
-/** Who this page is in a scene (scene.network). A page on its own is its own host. */
-export interface SceneNetwork {
-  /** Whether the scene is played over the network. */
-  readonly active: boolean;
-  readonly isHost: boolean;
-  readonly isClient: boolean;
-  /** This page's player: 0, the host's (and a page's on its own); 1, the client's. */
-  readonly player: 0 | 1;
+/** What {@link Network.state} says: 'connected' is a client's, 'disconnected' a client's whose host is gone. */
+export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'disconnected';
+
+/**
+ * All a game says to the network, on any thread. The host's page runs the game; the entities of a class with
+ * `static networkSync` are on the others by themselves, and what each player presses is on the host. On a page alone the same
+ * calls are a game for one.
+ */
+export declare class Network {
+  /** Make a room and host it; resolves with its code. From then on loadScene loads the scene on every page. The page's. */
+  static host(options?: { code?: string }): Promise<string>;
+  /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. The page's. */
+  static join(code: string): Promise<void>;
+  /** Leave the room. The scene stays as it is. The page's. */
+  static leave(): Promise<void>;
+  static readonly state: NetworkState;
+  /** The room's code, as K7F2-Q9MX; '' outside one. */
+  static readonly code: string;
+  /** How many pages are in the room, this one among them: some may have no scene yet, so they are not in players. */
+  static readonly inRoom: number;
+  /** What went and came since the scene started; null in a scene of one page. The page's. */
+  static stats(): Promise<{ channel: Record<string, any> | null; puppets: Record<string, number> | null } | null>;
+
+  /** Whether this page runs the game: the room's host, or a page alone. */
+  static readonly isHost: boolean;
+  /** This page's player. */
+  static readonly me: NetworkPlayer;
+  /** Everyone who plays, this page's player too, by their ids. The same list every frame, until one comes or goes. */
+  static readonly players: readonly NetworkPlayer[];
+  /** The player of an id. One that left is there still, with nothing pressed, until another takes its place. */
+  static getPlayer(id: number): NetworkPlayer | undefined;
+
+  /**
+   * From this page's player to the host, whose Network.on(name) runs once, on its next frame. On the host, and on a page
+   * alone, it is to itself. From any thread.
+   * @param data numbers, strings, booleans, lists, typed arrays, entities, and plain objects of them
+   */
+  static send(name: string, data?: unknown): void;
+  /** From the host to everyone, itself too. From any thread. */
+  static broadcast(name: string, data?: unknown): void;
+  /**
+   * What to do when a message comes, `player` who sent it. In the scene, not in a worker. Returns what stops hearing it;
+   * asked for while there is a scene, it goes with the scene.
+   *
+   * 'join' and 'leave' are the host's: its own player's too, and those already there. 'state' says also that somebody
+   * came into the room or left it. 'error': the pages found something in each other, as another version of the scene.
+   */
+  static on(name: 'join' | 'leave', listener: (player: NetworkPlayer) => void): () => void;
+  static on(name: 'state', listener: (state: NetworkState, inRoom: number) => void): () => void;
+  static on(name: 'error', listener: (error: Error) => void): () => void;
+  static on(name: string, listener: (data: any, player: NetworkPlayer) => void): () => void;
 }
 
 /** Main-thread camera snapshot synced from {@link Camera} static state. */
@@ -670,10 +714,12 @@ export type SceneConfig = Record<string, unknown> & {
   lighting?: SceneLightingConfig;
   /** The renderer: the backend, the painter and pixel depth ({@link SceneRendererConfig}). */
   renderer?: SceneRendererConfig;
-  /** A scene played over the network (GameEngineConfig.network): the same on both pages. */
+  /** A scene played over the network (GameEngineConfig.network): the same on every page. */
   network?: {
     /** Sends a second (10). The client fills the frames between them. */
     sendsPerSecond?: number;
+    /** The most times a second a client says what its player pressed and where its mouse is (60); nothing changed, none. */
+    inputsPerSecond?: number;
     /** How far (px) the client may have a unit from where the host has it before it is sent again (1). */
     tolerance?: number;
     /** The most a send may take, as kbit/s (3000); a link that bears less gets less. */
@@ -2599,8 +2645,6 @@ export declare class GameEngine {
   canvas: HTMLCanvasElement | null;
   currentScene: Scene | null;
   state: number;
-  /** One against one between two pages (GameEngineConfig.network); null in a game without it. */
-  network: GameNetwork | null;
   transitionCooldown: number;
   debugEnabled: boolean;
   /** The debug overlay, once it is in (it loads with the first loadScene); null before that and with debug off. */
@@ -2937,8 +2981,6 @@ export declare class Scene {
   /** Optional scene module href. `loadScene(url)` sets this when missing. */
   static scriptUrl?: string | null;
   game: GameEngine;
-  /** Who this page is, in a scene played over the network; a page on its own is its own host. */
-  readonly network: SceneNetwork;
   loadedTextures: unknown;
   /**
    * The absolute URL of the scene module the workers import(): loadScene's URL, its `scriptUrl` option, the scene
@@ -3044,16 +3086,6 @@ export declare class Scene {
   /** Once per finished boot step (main thread): drive an HTML loading screen. Last call: 'world'. */
   onLoadProgress(done: number, total: number, stage: string): void;
   update(dtRatio: number, deltaTime: number, accumulatedTime: number, frameNumber: number): void;
-  /**
-   * An order of this page's player, as JSON: onCommand gets it on the page that runs the game, the host's in a scene played
-   * over the network. The same call on both pages, and on one alone.
-   */
-  command(order: unknown): void;
-  /**
-   * An order, on the page that runs the game, before update(). Override it. `player`: 0, the host's or the only one; 1, the
-   * other's, whose orders are whatever their page says: check them.
-   */
-  onCommand(player: number, order: any): void;
   createSharedBuffers(): void;
   preInitializeEntityTypeArrays(): void;
   /** The scene's atlas described by name, made when asked; null before it loads. */
@@ -6972,6 +7004,7 @@ export interface WeedNamespace extends WeedEnums {
   DebugDraw: typeof DebugDraw;
   Mouse: typeof Mouse;
   Gamepad: typeof Gamepad;
+  Network: typeof Network;
   Camera: typeof Camera;
   Time: typeof Time;
   Tween: typeof Tween;

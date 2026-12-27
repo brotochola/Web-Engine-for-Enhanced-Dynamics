@@ -45,6 +45,7 @@ import {
 import { Collider } from '../components/collider.js';
 import { ChildLinks } from '../core/childLinks.js';
 import { NET_ROLE } from '../core/network/netStateLayout.js';
+import { Network } from '../core/network/network.js';
 import {
   COMPOSE_LATE,
   beginCompose,
@@ -1925,6 +1926,7 @@ class LogicWorker extends AbstractWorker {
     }
 
     Mouse.snapshotPreviousFrame();
+    Network._endFrame();
   }
 
   _runTickAllTypes(dtRatio, transformActive, rbAx, rbAy, rbAa) {

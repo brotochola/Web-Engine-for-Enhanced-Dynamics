@@ -122,6 +122,7 @@ import {
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
+import { setEntityCodec } from './network/messageCodec.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
@@ -4066,6 +4067,8 @@ GameObject.prototype.config = EMPTY_CONFIG;
 // E-533: an entity's component bits for a type no registration noted (entityTypes.js).
 GameObject.prototype._componentBits = 0;
 setEntityClassLookup((entityType) => GameObject.classByType[entityType]);
+// An entity in a message goes as its index: the two pages have the same ones (network/messageCodec.js).
+setEntityCodec((v) => (v instanceof GameObject ? v.index : -1), (index) => (index < GameObject.instances.length ? GameObject._at(index) : null));
 GameObject.prototype.logicWorker = null;
 
 // The scene ends: its tables, views, types and the scene itself go with it (every static back to its load value), and

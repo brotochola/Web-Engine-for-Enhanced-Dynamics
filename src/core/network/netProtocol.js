@@ -11,10 +11,12 @@ export const NET_MSG = Object.freeze({
   PING: 1,
   /** f64 echoed time. */
   PONG: 2,
+  /** One of the game's: u8 which load of a scene, 6 of padding, and messageCodec.js's bytes. */
+  GAME: 3,
 });
 
 /** Bumped when a message or a state packet changes: two pages with different ones say so instead of playing wrong. */
-export const NET_PROTOCOL_VERSION = 2;
+export const NET_PROTOCOL_VERSION = 3;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

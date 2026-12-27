@@ -6,6 +6,7 @@ import { setSceneParams } from '../core/sceneParams.js';
 import { GameObject } from '../core/gameObject.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import Keyboard from '../core/keyboard.js';
+import { Network } from '../core/network/network.js';
 import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
 import { dropPausedPresses } from '../core/pausedInput.js';
@@ -492,6 +493,7 @@ export class AbstractWorker {
       if (resuming) dropPausedPresses();
       Keyboard.updateEdgeFlags();
       Gamepad.updateEdgeFlags();
+      Network._beginFrame(resuming);
     }
 
     // Call the worker-specific update logic
@@ -879,6 +881,10 @@ export class AbstractWorker {
     if (data.buffers?.gamepadData) {
       Gamepad.initialize(data.buffers.gamepadData);
     }
+
+    // Who plays (networkPlayers.js), and the way out of this worker's messages.
+    Network._post = (message, transfer) => self.postMessage(message, transfer);
+    Network._bind(data.buffers?.networkSeats || null);
 
     // Initialize Sun static class (directional light shared across workers)
     if (data.sunData) {

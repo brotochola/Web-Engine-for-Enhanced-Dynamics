@@ -1,7 +1,8 @@
-# One against one over WebRTC
+# Several players over WebRTC
 
-Two players, each in their own browser, in one game with thousands of units: a real-time strategy game first. One of
-the two pages is the host. It runs the whole game, and the other one draws it and sends orders. There is no game server.
+Two players or more, each in their own browser, in one game with thousands of units: a real-time strategy game first. One of
+the pages is the host. It runs the whole game, and the others draw it and send what their players press and ask for. There is
+no game server.
 
 Decided with the owner on 26 and 27 December 2026. Aim: 4 000 units on two PCs, the client at 60 frames a second, sending
 only what changed. A game with no network pays nothing.
@@ -14,18 +15,25 @@ sound connection and a demo of two cars). Stage 0 takes the October branch's con
 | | Host | Client |
 |---|---|---|
 | Physics and logic | all of it, as in any game | no physics (`physics.enabled: false`), no `tick` in the classes with `networkSync` |
-| Misc worker | compares and sends | receives |
+| Misc worker | compares and sends, for each client; hears its controls | receives; sends its player's controls |
 | logic0 | as in any game | decodes, and puts each unit where it is drawn |
-| Page | the connection, spawns, orders | the connection, spawns, orders |
+| Page | the connection, the messages | the connection, the messages |
 
 The network runs on the misc worker (under 0.06 ms a frame, median, in the 18 scenes measured for v0.24.0), in modules
 it imports only in a scene played over the network.
 
 ## What travels
 
-`control` is one data channel for the whole connection, ordered and reliable, on the page: the greeting, scene loads,
-spawns and orders, in named JSON messages. `state` is one a scene, reliable and unordered, on the misc worker: movement
-and, from stage 2, fields and deaths. Ten sends a second.
+`control` is one data channel for the whole connection, ordered and reliable, on the page: the greeting and the scene loads, in
+named JSON messages, and the game's own messages, in bytes (`messageCodec.js`: whole numbers in as few as they need, a list of
+them by their differences, an entity as its index; a selection of 500 units is 1 KB). `state` is one a scene, reliable and
+unordered, on the misc worker: movement and the controls and, from stage 2, spawns, deaths and fields. Ten sends a second.
+
+**The controls** (`netControls.js`). A client sends the words of its keyboard, mouse and gamepads that changed, 60 times a second
+at most and nothing while nothing changes, and only the kinds that the host's game reads. Every packet has all that changed
+since the last one the host said it has, so a lost packet's press comes with the next one, 16 ms later, and an old packet that
+comes late is passed over. A press is a count that went up: one made and let go between two packets is a press. On the host they
+are in shared memory, a seat for each player, read by `Keyboard`, `Mouse` and `Gamepad` themselves over that seat's table.
 
 A **movement packet** is at most 1 100 bytes, so it goes in one datagram and a lost one holds back nothing else. A send of
 more than 32 of them goes in 32 larger ones, up to 16 KB: handing one to the browser takes as long as packing 400 units.
@@ -64,8 +72,7 @@ the unit goes from the old path to the new one over that time instead of jumping
 
 ## The API: `Network`
 
-Agreed with the owner on 27 December 2026. One static class for all of it, read from any thread as `Camera` and `Mouse` are. It
-takes the place of `game.network`, `scene.network`, `scene.command` and `onCommand`, which stage 1 made and only this branch has.
+Agreed with the owner on 27 December 2026. One static class for all of it, read from any thread as `Camera` and `Mouse` are.
 What goes in it is connecting, players and messages, and nothing else.
 
 | | |
@@ -74,12 +81,14 @@ What goes in it is connecting, players and messages, and nothing else.
 | `await Network.join(code)`, `Network.leave()` | |
 | `Network.isHost` | whether this page runs the game |
 | `Network.me` | this page's player |
-| `Network.players` | everyone in the room, oneself too, to go through |
+| `Network.players` | everyone who plays, oneself too, to go through |
+| `Network.state`, `Network.code`, `Network.inRoom` | for the page's menu: how it goes, the room's code, how many pages are in |
 | `Network.getPlayer(id)` | one of them |
 | `Network.send(name, data)` | from a player to the host |
 | `Network.broadcast(name, data)` | from the host to everyone, itself too |
 | `Network.on(name, (data, player) => {})` | what to do when one comes; gives back what stops it |
-| `player.id` | 0 the host's; the same until it leaves, and nobody else's after |
+| `player.id` | 0 the host's; the lowest free one when it came, the same until it leaves (`maxPlayers`, 4) |
+| `player.connected`, `player.isMe`, `player.ping` | |
 | `player.keyboard`, `player.mouse`, `player.gamepad` | its controls, used as `Keyboard`, `Mouse` and `Gamepad` |
 | `player.send(name, data)` | from the host to that one alone: its hand of cards, its gold |
 
@@ -132,14 +141,14 @@ class Field extends Scene {
   entities there are. `send` and `broadcast` work on any thread, `on` in the scene; in a worker it is an error that says so.
 - Messages are reliable and in their order. What a player says is whatever its page says: check it.
 - Reading a control is reading shared memory, as `Mouse` does; the players and what they hold are the same objects every frame.
-  Messages are JSON, for tens a second and not for thousands.
+  A name sent 150 times in a second says so once: what changes all the time is a control or a field.
 - `scenes` is a closed list: a host cannot make a client load anything else.
 - A class with no `networkSync` does not travel: each page makes its own (scenery, the mark of a click). A component or a field
   that does not exist is an error at load, with the name it may have meant.
 - Making a synced entity on a client is an error that says what to do (stage 2; until then `create()` makes the same ones on both
   pages, whose rng has the same seed).
-- Inside, the connection stays on the page, the sending on the misc worker and the packing in C. Today's `Network` in
-  `src/core/network/network.js` is the connection and takes another name.
+- Inside, the connection stays on the page (`roomConnection.js`, `networkPage.js`), the sending on the misc worker
+  (`netWorker.js`) and the packing in C (`netState.c`).
 
 ### Tried on paper: Red Harvest for two
 
@@ -275,8 +284,8 @@ Each one ends with its test.
   `_restoreSpawn` clears the saveable classes first, and `GameObject._takeFreeIndices` walks the whole pool.
 - **3. One's own character.** `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
   frame, and with nothing in its way it is never corrected by more than the tolerance.
-- **4. Several clients.** The API is a list from stage 2; the connection takes one until here. The host keeps what it sent (49 bytes
-  a unit) and packs once for each. *Ends:* the sheep of four pages that come and go.
+- **4. Several clients.** The connection, the seats and the packing take several from stage 2: the host keeps what it sent
+  each one (33 bytes a unit) and packs once for each. *Ends:* the sheep of four pages that come and go.
 - **5. `demos/battleScene/`.** Select, move, attack, win, in the room of `demos/network/`.
   Its soldiers have no body, as Red Harvest's, so that game can go over the network later. *Ends:* a whole game between two
   PCs.
@@ -292,4 +301,5 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | Stage | Date | What |
 |---|---|---|
 | 0 | 27 Dec 2026 | The connection, tested with the pages of one machine. Not yet two PCs through Firebase. |
-| 1 | 27 Dec 2026 | Movement, and `command` (stage 2's `Network.send` takes its place) for the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
+| 1 | 27 Dec 2026 | Movement, and the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
+| 2, `Network` | 27 Dec 2026 | The class, its players and their controls, the messages, up to 64 players in a room (`tests/bench/netRoom.mjs`: four pages, 80 ms and 3 % lost: who comes, each one's keys and mouse on the host, the messages every way, who leaves, who takes its place, a room that is full). The two demos moved to it: the hands of `pushBallsScene` read their players' mice where they tick, with no message at all. |

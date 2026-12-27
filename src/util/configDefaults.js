@@ -1125,6 +1125,8 @@ export const NAVIGATION_DEFAULTS = Object.freeze({
 export const NETWORK_DEFAULTS = Object.freeze({
   /** Sends a second: the client fills the frames between them. */
   sendsPerSecond: 10,
+  /** The most times a second a client says what its player pressed and where its mouse is; when nothing changed, none. */
+  inputsPerSecond: 60,
   /** How far (px) the client may have a unit from where it is on the host before it is sent again. */
   tolerance: 1,
   /** The most a send may take, as kbit/s; a link that bears less gets less. */

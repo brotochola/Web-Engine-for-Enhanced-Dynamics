@@ -29,7 +29,8 @@ async function side(role, n) {
   const region = netStateBytes(role, n);
   const memory = new WebAssembly.Memory({ initial: Math.ceil((region + n * 44 + 8192) / 65536) + 1, maximum: 256, shared: true });
   const exports = await loadNetStateKernel(memory);
-  const views = netStateViews(memory.buffer, 64, role, n);
+  const region0 = netStateViews(memory.buffer, 64, role, n);
+  const views = role === NET_ROLE.HOST ? region0.clients[0] : region0;
   const transform = {};
   let at = 64 + region;
   for (const [name, Type] of Object.entries(role === NET_ROLE.HOST ? SOURCE : POSE)) {

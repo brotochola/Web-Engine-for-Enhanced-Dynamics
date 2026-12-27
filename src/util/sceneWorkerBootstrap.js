@@ -241,6 +241,7 @@ export function buildSceneSharedBuffers(scene) {
     typeListVersions: scene.buffers.typeListVersions || null,
     mouseData: scene.buffers.mouseData,
     gamepadData: scene.buffers.gamepadData,
+    networkSeats: scene.buffers.networkSeats,
     queryResults: scene.buffers.queryResults,
     queryVersion: scene.buffers.queryVersion,
     bodyDirtyFlags: scene.buffers.bodyDirtyFlags,

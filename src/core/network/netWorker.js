@@ -1,16 +1,20 @@
-// netWorker.js: the network on the workers, imported only by a scene played over it. The misc worker has the scene's
-// state channel: on the host it compares the units with what the client has and sends (NetSender), on the client it
-// puts what comes into a ring (NetReceiver) that logic0 reads at the start of its frame (NetPuppets).
+// netWorker.js: the network on the workers, imported only by a scene played over it. The misc worker has the state channels: the
+// host's one for each client, on which it compares the units with what that client has and sends (NetSender), and hears its
+// controls (netControls.js); a client's, whose packets go into a ring (NetReceiver) that logic0 reads at the start of its
+// frame (NetPuppets).
 
 import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
 import { POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
 import { HostClock } from './hostClock.js';
+import { ControlsSender, heardPacket, takeControls } from './netControls.js';
 import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from './netStateKernel.js';
 import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
 import { netNow } from './netProtocol.js';
 import { syncedSpans } from './netSync.js';
+import { SEAT, SEATS, Seats } from './networkPlayers.js';
 import {
-  ACK_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader,
+  ACK_BYTES, HEARD_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS,
+  readStateHeader, writeStateHeader,
 } from './statePacket.js';
 
 /** The least a send may take, however poor the link: 150 units. */
@@ -30,24 +34,30 @@ const UNIT_BYTES = 8;
 const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS];
 /** A quota that is none: every unit of the least mark goes. */
 const ALL = 0x7fffffff;
+/** 4.6 hours, in a packet's time. */
+const REBASE = 2 ** 27;
 
 /** What both sides need of an 'init' message. */
 async function netStateOf(data, scope) {
   const { config, renderQueueMemory: memory, renderQueueLayout } = data;
+  const { role, players } = config.network;
   const collect = renderQueueLayout?.collect;
-  if (!memory || !collect || !(collect.netStateByte > 0)) {
-    throw new Error('network: a scene played over the network needs entities with a sprite, and the engine block');
-  }
   const spansOf = (of) => syncedSpans(data.registeredClasses, (info) => scope[info.name], of);
   const hasBody = (info) => info.components.includes('RigidBody');
+  const spans = spansOf();
+  // A scene of messages alone may have no sprite, and then none of the block.
+  const units = Boolean(memory) && Boolean(collect) && collect.netStateByte > 0;
+  if (!units && spans.length > 0) throw new Error('network: the entities of a class with networkSync need a sprite, and the engine block');
   return {
     settings: config.network,
+    seats: new Seats(data.buffers.networkSeats),
+    buffers: data.buffers,
     world: { width: config.worldWidth, height: config.worldHeight },
-    exports: await loadNetStateKernel(memory),
+    exports: units ? await loadNetStateKernel(memory) : null,
     memory,
     collect,
-    views: netStateViews(memory.buffer, collect.netStateByte, config.network.role, collect.entities),
-    spans: spansOf(),
+    views: units ? netStateViews(memory.buffer, collect.netStateByte, role, collect.entities, players) : null,
+    spans,
     bodySpans: spansOf(hasBody),
     restSpans: spansOf((info) => !hasBody(info)),
     pose: data.posePublish,
@@ -61,7 +71,8 @@ export async function createNetChannelSide(data, scope) {
 }
 
 export async function createNetPuppets(data, scope, Transform) {
-  return new NetPuppets(await netStateOf(data, scope), Transform);
+  const net = await netStateOf(data, scope);
+  return net.views !== null ? new NetPuppets(net, Transform) : null;
 }
 
 /**
@@ -85,13 +96,6 @@ class PoseSource {
     this.interval = 0;
     /** Whether this send has a newer one than the last. */
     this.fresh = false;
-    /** The time of its poses in the newest send the client has, with every one before it. */
-    this.acked = NOTHING_ACKED;
-  }
-
-  forget() {
-    this.time = NaN;
-    this.acked = NOTHING_ACKED;
   }
 
   /**
@@ -114,143 +118,128 @@ class PoseSource {
   }
 }
 
-/** The host's: a send every period, of the units the client has wrong. */
-export class NetSender {
-  constructor({ settings, world, exports, memory, collect, views, spans, bodySpans, restSpans, pose }) {
-    this.views = views;
-    this.kernel = new HostKernel(exports, views, { world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed });
-    const capture = bindCapture(memory.buffer, collect.logicPoseHeaderByte, collect.logicPoseBytes, collect.entities);
-    this.capture = capture;
-    // The kernel reads them where they are: physics' poses too are in the engine block, in a scene with physics.
-    const physics = Boolean(pose?.sync) && pose.data[0] === memory.buffer;
-    const moved = physics ? restSpans : spans;
-    /** @type {PoseSource[]} */
-    this.sources = [];
-    if (moved.length > 0) {
-      this.sources.push(new PoseSource(moved, {
-        sync: capture.sync, ready: CAPTURE_SYNC.READY, time: CAPTURE_SYNC.TIME_0, slotOf: captureSlotOf, poses: capture.slots,
-      }));
-    }
-    if (physics && bodySpans.length > 0) {
-      const n = pose.capacity;
-      this.sources.push(new PoseSource(bodySpans, {
-        sync: new Int32Array(pose.sync), ready: POSE_SYNC.READY, time: POSE_SYNC.TIME_0, slotOf: poseSlotOf,
-        poses: pose.data.map((sab, i) => {
-          const column = (c) => new Float32Array(sab, (pose.dataByte[i] | 0) + n * 4 * c, n);
-          return { x: column(0), y: column(1), rotC: column(2), rotS: column(3) };
-        }),
-      }));
-    }
-    this.period = 1000 / settings.sendsPerSecond;
-    this.mostBytes = Math.max(LEAST_SEND_BYTES, (settings.maxKbps * 1000) / 8 / settings.sendsPerSecond);
-    /** What this send may take: it follows the link. */
-    this.room = this.mostBytes;
+/** The host's for one client: its channel, what it has, and how much its link takes. */
+class ClientLink {
+  /**
+   * @param {NetSender} host
+   * @param {number} seat its player's id
+   * @param {HostKernel | null} kernel null in a scene of no units
+   */
+  constructor(host, seat, kernel) {
+    this.host = host;
+    this.seat = seat;
+    this.kernel = kernel;
+    /** @type {RTCDataChannel | null} */
     this.channel = null;
     this.scene = 0;
-    /** The client's misc worker hears the channel. */
+    /** Its misc worker hears the channel. */
     this.heard = false;
-    this.nextAt = 0;
+    /** Whether this send goes to it. */
+    this.goes = false;
+    /** What this send may take: it follows the link. */
+    this.room = 0;
     /** The last packet's number, and of each send the client has not said it has: its last packet's, and each source's time. */
     this.number = 0;
     /** @type {{ last: number, times: number[] }[]} */
     this.unheard = [];
+    /** Of each source, the time of its poses in the newest send the client has, with every one before it. */
+    this.acked = [];
     /** The bytes a unit took in the last send, its packets' headers with them. */
     this.unitBytes = UNIT_BYTES;
-    /** The host's clock of this send's newest pose, as its packets have it, and the TIME word it counts from. */
-    this.time = 0;
-    this._zero = 0;
-    this._timeOf = (word) => (((word || poseTimeOf(netNow())) - this._zero) << 2) >> 3;
-    this._staging = new Uint8Array(PACKET_MOST_BYTES);
-    this._header = new DataView(this._staging.buffer, 0, STATE_HEADER_BYTES);
-    this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, ms: 0 };
+    /** What it was last told: the controls the game reads, and the newest change of them that is here. */
+    this.wanted = 0;
+    this.controls = 0;
+    this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0 };
   }
 
-  /** A client's state channel, in the task that brought it. */
+  /** Its state channel, in the task that brought it. */
   attach(channel, scene) {
-    if (this.channel !== null) this.channel.close();
+    this.close();
     channel.binaryType = 'arraybuffer';
     this.channel = channel;
     this.scene = scene;
     this.heard = false;
     this.number = 0;
     this.unheard.length = 0;
+    this.acked = this.host.sources.map(() => NOTHING_ACKED);
     this.unitBytes = UNIT_BYTES;
-    this.time = 0;
-    this._zero = poseTimeOf(netNow());
-    for (const source of this.sources) source.forget();
-    this.room = this.mostBytes;
-    this.kernel.forget();
+    this.wanted = 0;
+    this.controls = 0;
+    this.room = this.host.mostBytes;
+    if (this.kernel !== null) this.kernel.forget();
     channel.onmessage = (e) => {
-      if (this.channel === channel && e.data instanceof ArrayBuffer) this._hear(e.data);
+      if (this.channel === channel && e.data instanceof ArrayBuffer && e.data.byteLength > 0) this._hear(e.data);
     };
     channel.onclose = () => {
       if (this.channel === channel) this.channel = null;
     };
   }
 
+  close() {
+    if (this.channel !== null) this.channel.close();
+    this.channel = null;
+  }
+
   /** The client's word. */
   _hear(data) {
-    const type = new Uint8Array(data)[0];
+    const type = new Uint8Array(data, 0, 1)[0];
     if (type === STATE_PACKET.READY) this.heard = true;
-    if (type !== STATE_PACKET.ACK || data.byteLength !== ACK_BYTES) return;
-    const number = new DataView(data).getUint32(4, true);
-    const { unheard, sources } = this;
+    else if (type === STATE_PACKET.CONTROLS && data.byteLength >= ACK_BYTES) {
+      if (takeControls(data, this.host.seats, this.seat)) this.stats.controls++;
+    } else if (type === STATE_PACKET.ACK && data.byteLength === ACK_BYTES) this._acked(new DataView(data).getUint32(4, true));
+  }
+
+  _acked(number) {
+    const { unheard } = this;
     let k = 0;
     while (k < unheard.length && unheard[k].last <= number) k++;
     if (k === 0) return;
-    const { times } = unheard[k - 1];
-    sources.forEach((source, i) => {
-      source.acked = times[i];
-    });
+    this.acked = unheard[k - 1].times;
     unheard.splice(0, k);
   }
 
-  /** Each frame of the misc worker. */
-  frame(now) {
-    if (this.channel === null || !this.heard || now < this.nextAt) return;
-    this.nextAt = now - this.nextAt > this.period ? now + this.period : this.nextAt + this.period;
-    const start = performance.now();
-    this._send();
-    this.stats.ms += performance.now() - start;
+  /** Which of its controls the game reads, and up to which change they are here: when it does not know yet. */
+  answer(wanted, always) {
+    const { seats } = this.host;
+    const controls = seats.ints[seats.at(this.seat) + SEAT.HEARD] >>> 0;
+    if (wanted === this.wanted && (!always || controls === this.controls)) return;
+    this.wanted = wanted;
+    this.controls = controls;
+    this._give(new Uint8Array(heardPacket(this.scene, wanted, controls)));
   }
 
-  _send() {
-    const { channel, stats } = this;
-    const queued = channel.bufferedAmount;
+  /** Whether the link takes a send now, and in this.room how much of one. */
+  follow() {
+    const { stats } = this;
+    if (this.channel === null || !this.heard) return false;
+    const queued = this.channel.bufferedAmount;
+    const room = queued === 0 ? this.room * GROW : queued <= this.room ? this.room * EASE : this.room * DROP;
+    this.room = Math.min(this.host.mostBytes, Math.max(LEAST_SEND_BYTES, room));
     stats.queued = queued;
-    this._follow(queued);
     stats.room = this.room;
     // The link has a whole send to go yet: this one is left out, and the next has the newest of everything.
-    if (queued > this.room) {
-      stats.skipped++;
-      return;
-    }
-    stats.sends++;
-    // The host's clock goes on every send, with units or without.
-    if (!this._sendUnits()) this._post(0, this.time, 0, 0, 0);
-    this.unheard.push({ last: this.number, times: this.sources.map((source) => (Number.isNaN(source.time) ? NOTHING_ACKED : source.time)) });
+    if (queued <= this.room) return true;
+    stats.skipped++;
+    return false;
   }
 
-  /** A send's room, by what the link still has queued. */
-  _follow(queued) {
-    const room = queued === 0 ? this.room * GROW : queued <= this.room ? this.room * EASE : this.room * DROP;
-    this.room = Math.min(this.mostBytes, Math.max(LEAST_SEND_BYTES, room));
+  /** The units it has wrong, the furthest off first, as many as fit; `time` the host's clock, which goes with none too. */
+  send(lives, time) {
+    this.stats.sends++;
+    if (!this._sendUnits(lives)) this._post(0, time, 0, 0, 0);
+    this.unheard.push({ last: this.number, times: this.host.sources.map((source, i) => (Number.isNaN(source.time) ? this.acked[i] : source.time)) });
   }
 
-  /** Every unit that fits this send, the furthest off first. False when there was none. */
-  _sendUnits() {
-    const { kernel, sources, stats } = this;
-    const frame = Atomics.load(this.capture.sync, CAPTURE_SYNC.READY);
-    if (frame <= 0) return false;
-    const lives = this.capture.slots[captureSlotOf(frame)];
+  _sendUnits(lives) {
+    const { kernel, stats, acked } = this;
+    const { sources } = this.host;
+    if (lives === null) return false;
     let marked = 0;
-    for (const source of sources) {
-      source.fresh = source.take(this._timeOf);
-      if (!source.fresh) continue;
-      const { spans, pose, which, interval, time } = source;
-      if (time > this.time) this.time = time;
+    for (let i = 0; i < sources.length; i++) {
+      const { fresh, spans, pose, which, interval, time } = sources[i];
+      if (!fresh) continue;
       kernel.use(pose, lives, which, interval);
-      for (let k = 0; k < spans.length; k += 2) marked += kernel.measure(spans[k], spans[k + 1], time, source.acked);
+      for (let k = 0; k < spans.length; k += 2) marked += kernel.measure(spans[k], spans[k + 1], time, acked[i]);
     }
     if (marked === 0) return false;
     stats.left += marked;
@@ -284,9 +273,9 @@ export class NetSender {
     let units = Math.floor(this.room / Math.min(this.unitBytes, UNIT_BYTES));
     kernel.quota = ALL;
     if (marked <= units) return 1;
-    const { histogram } = this.views;
+    const { histogram } = kernel.views;
     histogram.fill(0);
-    for (const { fresh, spans } of this.sources) {
+    for (const { fresh, spans } of this.host.sources) {
       if (fresh) for (let k = 0; k < spans.length; k += 2) kernel.rank(spans[k], spans[k + 1]);
     }
     let least = NET_BUCKETS;
@@ -300,26 +289,152 @@ export class NetSender {
     return Math.min(PACKET_MOST_BYTES, Math.max(PACKET_BYTES, Math.ceil(bytes / PACKETS_A_SEND)));
   }
 
+  /** A packet: its header, and the `bytes` the kernel left after it. */
   _post(kind, time, count, first, bytes) {
     // A channel takes no shared memory: through a buffer of its own, which send() copies from before it returns.
+    const { staging, header } = this.host;
     const length = STATE_HEADER_BYTES + bytes;
     this.number++;
-    writeStateHeader(this._header, STATE_PACKET.UNITS + kind, this.scene, count, this.number, time, first);
-    this._staging.set(this.views.packet.subarray(STATE_HEADER_BYTES, length), STATE_HEADER_BYTES);
-    const packet = this._staging.subarray(0, length);
+    writeStateHeader(header, STATE_PACKET.UNITS + kind, this.scene, count, this.number, time, first);
+    if (bytes > 0) staging.set(this.kernel.views.packet.subarray(STATE_HEADER_BYTES, length), STATE_HEADER_BYTES);
+    if (this._give(staging.subarray(0, length))) this.stats.packets++;
+  }
+
+  _give(packet) {
     try {
       this.channel.send(packet);
     } catch {
-      return; // closing: its onclose follows
+      return false; // closing: its onclose follows
     }
-    this.stats.packets++;
     this.stats.bytes += packet.length;
+    return true;
   }
 }
 
-/** The client's, on the misc worker: what comes, into the ring. */
+/** The host's, on the misc worker: a send every period to each client, of the units that one has wrong. */
+export class NetSender {
+  constructor({ settings, seats, world, exports, memory, collect, views, spans, bodySpans, restSpans, pose }) {
+    this.seats = seats;
+    this.capture = null;
+    /** @type {PoseSource[]} */
+    this.sources = [];
+    if (views !== null) {
+      const capture = bindCapture(memory.buffer, collect.logicPoseHeaderByte, collect.logicPoseBytes, collect.entities);
+      this.capture = capture;
+      // The kernel reads them where they are: physics' poses too are in the engine block, in a scene with physics.
+      const physics = Boolean(pose?.sync) && pose.data[0] === memory.buffer;
+      const moved = physics ? restSpans : spans;
+      if (moved.length > 0) {
+        this.sources.push(new PoseSource(moved, {
+          sync: capture.sync, ready: CAPTURE_SYNC.READY, time: CAPTURE_SYNC.TIME_0, slotOf: captureSlotOf, poses: capture.slots,
+        }));
+      }
+      if (physics && bodySpans.length > 0) {
+        const n = pose.capacity;
+        this.sources.push(new PoseSource(bodySpans, {
+          sync: new Int32Array(pose.sync), ready: POSE_SYNC.READY, time: POSE_SYNC.TIME_0, slotOf: poseSlotOf,
+          poses: pose.data.map((sab, i) => {
+            const column = (c) => new Float32Array(sab, (pose.dataByte[i] | 0) + n * 4 * c, n);
+            return { x: column(0), y: column(1), rotC: column(2), rotS: column(3) };
+          }),
+        }));
+      }
+    }
+    this.period = 1000 / settings.sendsPerSecond;
+    this.mostBytes = Math.max(LEAST_SEND_BYTES, (settings.maxKbps * 1000) / 8 / settings.sendsPerSecond);
+    this.nextAt = 0;
+    /** The host's clock of this send's newest pose, as its packets have it: counted from a TIME word and what it was then. */
+    this.time = 0;
+    this._zeroWord = poseTimeOf(netNow());
+    this._zeroTime = 0;
+    this._timeOf = (word) => this._zeroTime + ((((word || poseTimeOf(netNow())) - this._zeroWord) << 2) >> 3);
+    this.staging = new Uint8Array(PACKET_MOST_BYTES);
+    this.header = new DataView(this.staging.buffer, 0, STATE_HEADER_BYTES);
+    /** By seat, from 1. */
+    this.links = Array.from({ length: seats.players - 1 }, (_, i) => new ClientLink(this, i + 1,
+      views !== null ? new HostKernel(exports, views.clients[i], { world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed }) : null));
+    this.ms = 0;
+  }
+
+  attach(channel, scene, seat) {
+    this.links[seat - 1].attach(channel, scene);
+  }
+
+  /** The player of a seat is gone. */
+  detach(seat) {
+    this.links[seat - 1].close();
+  }
+
+  close() {
+    for (const link of this.links) link.close();
+  }
+
+  /** Each frame of the misc worker. */
+  frame(now) {
+    const { links } = this;
+    const wanted = Atomics.load(this.seats.ints, SEATS.WANTED);
+    let any = false;
+    for (let i = 0; i < links.length; i++) {
+      if (links[i].channel === null || !links[i].heard) continue;
+      any = true;
+      links[i].answer(wanted, false);
+    }
+    if (!any || now < this.nextAt) return;
+    this.nextAt = now - this.nextAt > this.period ? now + this.period : this.nextAt + this.period;
+    const start = performance.now();
+    this._send(wanted);
+    this.ms += performance.now() - start;
+  }
+
+  _send(wanted) {
+    const { links } = this;
+    let any = false;
+    for (let i = 0; i < links.length; i++) {
+      links[i].goes = links[i].follow();
+      if (links[i].goes) any = true;
+    }
+    // The poses are taken when somebody is told of them: each one's velocity is from the ones before.
+    if (!any) return;
+    const lives = this._take();
+    for (let i = 0; i < links.length; i++) {
+      if (!links[i].goes) continue;
+      links[i].send(lives, this.time);
+      links[i].answer(wanted, true);
+    }
+  }
+
+  /** This send's poses. Who is alive, or null before logic's first frame. */
+  _take() {
+    if (this.capture === null) {
+      this.time = this._timeOf(0);
+      return null;
+    }
+    const frame = Atomics.load(this.capture.sync, CAPTURE_SYNC.READY);
+    if (frame <= 0) return null;
+    for (const source of this.sources) {
+      source.fresh = source.take(this._timeOf);
+      if (source.fresh && source.time > this.time) this.time = source.time;
+    }
+    // A TIME word goes round in 18 hours: what it is counted from goes on with it.
+    if (this.time - this._zeroTime > REBASE) {
+      this._zeroTime += REBASE;
+      this._zeroWord += REBASE * 2;
+    }
+    return this.capture.slots[captureSlotOf(frame)];
+  }
+
+  /** What went, of all, and to each: Network.stats(). */
+  report() {
+    const clients = this.links.filter((link) => link.stats.sends > 0).map((link) => ({ player: link.seat, ...link.stats }));
+    const all = { ms: this.ms, sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, clients };
+    for (const stats of clients) for (const key of Object.keys(this.links[0].stats)) all[key] += stats[key];
+    return all;
+  }
+}
+
+/** The client's, on the misc worker: what comes, into the ring; and its player's controls, to the host. */
 export class NetReceiver {
-  constructor({ views }) {
+  constructor({ views, seats, buffers, settings }) {
     this.views = views;
     this.channel = null;
     this.scene = 0;
@@ -328,16 +443,19 @@ export class NetReceiver {
     this.heard = new PacketsHeard();
     /** What the host was told of them. */
     this.told = 0;
+    this.controls = new ControlsSender(seats, buffers, settings.inputsPerSecond);
+    this._ack = new DataView(new ArrayBuffer(ACK_BYTES));
     this.stats = { packets: 0, bytes: 0, units: 0, refused: 0 };
   }
 
   attach(channel, scene) {
-    if (this.channel !== null) this.channel.close();
+    this.close();
     channel.binaryType = 'arraybuffer';
     this.channel = channel;
     this.scene = scene;
     this.heard = new PacketsHeard();
     this.told = 0;
+    this.controls.forget();
     channel.onmessage = (e) => this._receive(e.data);
     channel.onclose = () => {
       if (this.channel === channel) this.channel = null;
@@ -348,42 +466,62 @@ export class NetReceiver {
     else channel.onopen = ready;
   }
 
+  close() {
+    if (this.channel !== null) this.channel.close();
+    this.channel = null;
+  }
+
   _receive(data) {
-    if (!(data instanceof ArrayBuffer) || data.byteLength < STATE_HEADER_BYTES || data.byteLength > PACKET_MOST_BYTES) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < HEARD_BYTES || data.byteLength > PACKET_MOST_BYTES) {
       this.stats.refused++;
       return;
     }
-    const header = readStateHeader(new DataView(data));
-    if (header.scene !== this.scene || !KINDS.includes(header.type - STATE_PACKET.UNITS)) {
+    const view = new DataView(data);
+    if (view.getUint8(1) !== this.scene) {
       this.stats.refused++;
       return;
     }
+    if (view.getUint8(0) === STATE_PACKET.HEARD) {
+      this.controls.hear(view);
+      return;
+    }
+    if (data.byteLength < STATE_HEADER_BYTES || !KINDS.includes(view.getUint8(0) - STATE_PACKET.UNITS)) {
+      this.stats.refused++;
+      return;
+    }
+    const header = readStateHeader(view);
     const packet = new Uint8Array(data);
     this.stats.packets++;
     this.stats.bytes += packet.length;
     this.stats.units += header.count;
-    const arrival = netNow();
-    if (this.waiting.length > 0 || !ringPut(this.views, packet, arrival)) this.waiting.push({ packet, arrival });
+    if (this.views !== null) {
+      const arrival = netNow();
+      if (this.waiting.length > 0 || !ringPut(this.views, packet, arrival)) this.waiting.push({ packet, arrival });
+    }
     this.heard.hear(header.number);
   }
 
-  frame() {
+  frame(now) {
     const { waiting } = this;
     let k = 0;
     while (k < waiting.length && ringPut(this.views, waiting[k].packet, waiting[k].arrival)) k++;
     if (k > 0) waiting.splice(0, k);
+    if (this.channel === null || this.channel.readyState !== 'open') return;
+    this.controls.frame(now, this.channel, this.scene);
     if (this.heard.all > this.told) this._tell();
   }
 
   /** What came goes to logic0 in this order, before anything that comes after: the host may count on it. */
   _tell() {
-    if (this.channel === null || this.channel.readyState !== 'open') return;
     this.told = this.heard.all;
-    const ack = new DataView(new ArrayBuffer(ACK_BYTES));
-    ack.setUint8(0, STATE_PACKET.ACK);
-    ack.setUint8(1, this.scene);
-    ack.setUint32(4, this.told, true);
-    this.channel.send(ack.buffer);
+    this._ack.setUint8(0, STATE_PACKET.ACK);
+    this._ack.setUint8(1, this.scene);
+    this._ack.setUint32(4, this.told, true);
+    this.channel.send(this._ack);
+  }
+
+  report() {
+    return { ...this.stats, controls: { ...this.controls.stats } };
   }
 }
 

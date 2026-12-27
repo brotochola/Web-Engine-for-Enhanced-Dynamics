@@ -4,6 +4,8 @@
 //   ?debug, ?log   the engine's debug bar; each step of the connection in the console
 import WEED from '/src/index.js';
 
+const { Network } = WEED;
+
 const at = (path) => new URL(path, import.meta.url).href;
 const query = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -98,12 +100,8 @@ function makeGame() {
     },
   });
   window.game = game;
-  game.network.on('error', (error) => problem(error.message));
-  game.network.on('peerJoined', showWho);
-  game.network.on('peerLeft', () => {
-    showWho();
-    if (game.network.isClient) $('panel_who').textContent = 'the host left';
-  });
+  Network.on('error', (error) => problem(error.message));
+  Network.on('state', showWho);
   setInterval(showNumbers, 1000);
   return game;
 }
@@ -134,8 +132,8 @@ $('create').addEventListener('submit', (event) => {
   event.preventDefault();
   during(event.target, async () => {
     const played = chosen();
-    const { network } = makeGame();
-    await network.host();
+    makeGame();
+    await Network.host();
     enter(played);
     await game.loadScene(played.url, { params: { [played.param]: $('size').value, kbps: $('kbps').value } });
   });
@@ -144,7 +142,8 @@ $('create').addEventListener('submit', (event) => {
 $('join').addEventListener('submit', (event) => {
   event.preventDefault();
   during(event.target, async () => {
-    await makeGame().network.join($('code').value);
+    makeGame();
+    await Network.join($('code').value);
     enter(null);
   });
 });
@@ -153,9 +152,9 @@ $('join').addEventListener('submit', (event) => {
 function enter(played) {
   $('room').hidden = true;
   $('panel').hidden = false;
-  $('panel_code').textContent = game.network.code;
+  $('panel_code').textContent = Network.code;
   const link = new URL(location.pathname, location.origin);
-  link.searchParams.set('join', game.network.code);
+  link.searchParams.set('join', Network.code);
   if ($('db').value) link.searchParams.set('db', $('db').value.trim());
   $('open_other').href = link.href;
   $('copy').onclick = async () => {
@@ -170,9 +169,10 @@ function enter(played) {
 }
 
 function showWho() {
-  const { isHost, connected } = game.network;
-  $('invite').hidden = !isHost || connected;
-  $('panel_who').textContent = isHost ? (connected ? 'blue, hosting' : 'waiting for red') : 'red';
+  const hosting = Network.state === 'hosting';
+  const together = Network.inRoom > 1;
+  $('invite').hidden = !hosting || together;
+  $('panel_who').textContent = Network.state === 'disconnected' ? 'the host left' : hosting ? (together ? 'blue, hosting' : 'waiting for red') : 'red';
 }
 
 /** What the last second took, from the counts since the scene began. */
@@ -185,16 +185,17 @@ async function showNumbers() {
   if (!scene || $('panel').hidden) return;
   if (!$('controls').textContent) $('controls').textContent = GAMES.find((g) => g.url === scene.constructor.scriptUrl)?.controls ?? '';
   const now = performance.now();
-  const stats = await game.network.stats();
+  const stats = await Network.stats();
   const rows = [];
   const add = (name, value) => rows.push([name, value]);
-  if (game.network.connected) add('Round trip', `${Math.round(game.network.rtt)} ms`);
+  const ping = Math.max(...Network.players.map((player) => player.ping || 0));
+  if (Network.players.length > 1) add('Round trip', `${Math.round(ping)} ms`);
   const channel = stats?.channel;
   if (channel && last?.scene === scene) {
     const seconds = (now - last.now) / 1000;
     const since = (key) => channel[key] - last.channel[key];
     add('Traffic', `${((since('bytes') * 8) / seconds / 1e6).toFixed(2)} Mbit/s`);
-    if (game.network.isHost) {
+    if (Network.isHost) {
       const sends = since('sends');
       if (sends > 0) {
         add('Told each send', `${Math.round(since('units') / sends).toLocaleString('en')} units`);

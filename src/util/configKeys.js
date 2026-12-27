@@ -104,7 +104,7 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   },
   camera: keys(CAMERA_DEFAULTS),
   navigation: keys(NAVIGATION_DEFAULTS),
-  network: keys(NETWORK_DEFAULTS, ['role']),
+  network: keys(NETWORK_DEFAULTS, ['role', 'players']),
   debug: keys(DEBUG_DEFAULTS),
   layers: { [NAMED]: LAYER },
 });

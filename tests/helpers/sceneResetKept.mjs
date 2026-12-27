@@ -31,6 +31,11 @@ kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
 kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');
 kept('box2d/box2dSyncSlot.js', WEAK_BY_SCENE, 'asyncHeld');
 
+// The network's.
+kept('core/network/network.js', PAGE, 'Network._page', 'Network._inbox');
+kept('core/network/network.js', SCRATCH, 'Network._writer');
+kept('core/network/messageCodec.js', LOAD_BINDING, 'indexOfEntity', 'entityOfIndex');
+
 // Components.
 kept('core/component.js', BASE_DEFAULT, 'Component.sharedBuffer', 'Component.sharedBufferByte', 'Component.globalEntityCount',
   'Component.componentId');

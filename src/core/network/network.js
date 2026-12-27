@@ -1,523 +1,355 @@
-// network.js: the direct connection between two pages (WebRTC), on the page. A room code finds the other page through a
-// signaling store (roomSignaling.js), and from then on the two talk to each other alone.
-//
-// Two kinds of data channel:
-// - `control`: ordered and reliable, one for the whole connection. Named JSON messages (send, onMessage) and the pings.
-// - `state`: reliable and unordered, one a scene. This class only makes it (openState) or hands it over as it arrives
-//   (onState): the misc worker owns it (netStateWorker.js). Chrome lets a channel move to a worker only in the task that
-//   made it or brought it, so whoever takes it transfers it at once.
-//
-// What matters once connected is the connection itself. The store may go away (Firebase drops, a proxy cuts its socket)
-// and nobody leaves the game for it: the first version threw out a player whose presence in the store was gone.
+// network.js: Network, all a game says to the network, on any thread (docs/guide/MULTIPLAYER.md). Who plays and what each has
+// pressed is read from shared memory (networkPlayers.js); a message is bytes by the time it leaves this thread
+// (messageCodec.js). The room and the connection are the page's (networkPage.js), and the units go by themselves
+// (`static networkSync`, netWorker.js). On a page alone the same calls are a game for one.
 
-import {
-  NET_MSG,
-  NET_PROTOCOL_VERSION,
-  decodeJsonMessage,
-  encodeJsonMessage,
-  encodeTimeMessage,
-  formatRoomCode,
-  generateRoomCode,
-  netNow,
-  normalizeRoomCode,
-} from './netProtocol.js';
-import { RoomSignaling } from './roomSignaling.js';
-import { FirebaseStore, LocalStorageStore } from './signalingStore.js';
+import { onSceneReset } from '../../util/sceneReset.js';
+import { warnOnce } from '../../util/dxWarn.js';
+import { MessageReader, MessageWriter } from './messageCodec.js';
+import { NetworkPlayer, SEATS, Seats } from './networkPlayers.js';
 
-const DEFAULT_ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-const CONTROL = 'control';
-const STATE = 'state';
-const PING_INTERVAL_MS = 1000;
-/** The share of each new round trip in the smoothed one. */
-const RTT_SHARE = 0.25;
-const DEFAULT_JOIN_TIMEOUT_MS = 20000;
+/** Names Network.on hears of the engine: nobody sends them. */
+const ENGINE_EVENTS = ['join', 'leave', 'state', 'error'];
+/** Past this many messages of a name in a second, it is something that changes every frame. */
+const TOO_MANY = 150;
 
-/** Network.state. */
-export const NET_STATE = Object.freeze({
-  IDLE: 'idle',
-  CONNECTING: 'connecting',
-  HOSTING: 'hosting',
-  CONNECTED: 'connected',
-  DISCONNECTED: 'disconnected',
-});
-
-/** The signaling store `config.signaling` names, or the one it is. */
-function makeStore({ signaling, firebase }) {
-  if (signaling && typeof signaling === 'object') return signaling;
-  if (signaling === 'local') return new LocalStorageStore();
-  if (signaling === 'firebase' || (signaling === undefined && firebase)) return new FirebaseStore(firebase);
-  throw new Error("network.signaling: 'firebase' (with network.firebase, the project's web config), 'local' (tabs of one browser) or a store");
+function assertName(name, call) {
+  if (typeof name !== 'string' || name === '') throw new TypeError(`${call}: a message has a name, as in ${call}('build', { x, y })`);
+  if (ENGINE_EVENTS.includes(name)) throw new Error(`${call}('${name}'): that name is the engine's (${ENGINE_EVENTS.join(', ')}). Use another`);
 }
 
-function randomPeerId() {
-  let id = '';
-  for (const byte of crypto.getRandomValues(new Uint8Array(9))) id += byte.toString(16).padStart(2, '0');
-  return id;
+/** Every handler of 'join' told of each of `players` it has not met. */
+function greet(handlers, players) {
+  if (!handlers) return;
+  for (const handler of handlers) {
+    for (const player of players) {
+      if (handler.met.has(player.id)) continue;
+      handler.met.add(player.id);
+      Network._inbox._call('join', handler.fn, [player]);
+    }
+  }
 }
 
-/**
- * @typedef {object} PeerLink
- * @property {string} id
- * @property {RTCPeerConnection} pc
- * @property {RTCDataChannel | null} control
- * @property {boolean} open whether `control` is
- * @property {number} rttMs NaN before the first pong
- * @property {object[]} pendingCandidates the ICE candidates that came before the remote description
- * @property {Function[]} unsubs
- * @property {Function | null} onOpen
- */
+/** What the page does with the messages: the ones heard wait for the next frame, and go to who asked for them. */
+class Inbox {
+  constructor() {
+    /** @type {Map<string, { fn: Function, ofScene: boolean, met: Set<number> }[]>} */
+    this.handlers = new Map();
+    /** @type {{ name: string, data: unknown, player: NetworkPlayer }[]} */
+    this.waiting = [];
+    /** Whether what is asked for now goes with the scene. */
+    this.inScene = false;
+    this.reader = new MessageReader();
+  }
+
+  on(name, fn) {
+    const handler = { fn, ofScene: this.inScene, met: new Set() };
+    const all = this.handlers.get(name);
+    // A copy: one that asks for another while it is told changes nothing of the round under way.
+    this.handlers.set(name, all ? [...all, handler] : [handler]);
+    return () => {
+      const left = (this.handlers.get(name) ?? []).filter((h) => h !== handler);
+      this.handlers.set(name, left);
+    };
+  }
+
+  /** The scene ends: with it, what it asked for and what nobody took. */
+  sceneEnds() {
+    for (const [name, all] of this.handlers) {
+      const left = all.filter((h) => !h.ofScene);
+      for (const handler of left) handler.met.clear();
+      this.handlers.set(name, left);
+    }
+    this.waiting.length = 0;
+    this.inScene = false;
+  }
+
+  /** A message's bytes (its name, its data), from `player`. */
+  take(bytes, player) {
+    const { reader } = this;
+    reader.open(bytes);
+    this.waiting.push({ name: reader.string(), data: reader.value(), player });
+  }
+
+  tell(name, ...args) {
+    for (const { fn } of this.handlers.get(name) ?? []) this._call(name, fn, args);
+  }
+
+  /** What came since the last frame, in its order. */
+  deliver() {
+    if (this.waiting.length === 0) return;
+    const { waiting } = this;
+    this.waiting = [];
+    for (const { name, data, player } of waiting) {
+      const all = this.handlers.get(name);
+      if (!all || all.length === 0) {
+        warnOnce('Network', `unheard-${name}`, `a '${name}' came and nothing hears it: Network.on('${name}', (data, player) => {})`);
+        continue;
+      }
+      for (const { fn } of all) this._call(name, fn, [data, player]);
+    }
+  }
+
+  _call(name, fn, args) {
+    try {
+      fn(...args);
+    } catch (error) {
+      console.error(`WeedJS: what Network.on('${name}') runs threw:`, error);
+    }
+  }
+}
 
 export class Network {
+  /** This thread's players by their id, and those who play now. */
+  static _byId = [];
+  static _list = [];
+  static _me = null;
+  static _seats = null;
+  static _version = 0;
+  static _client = false;
+  /** The page's: its room (networkPage.js) in a game made with a `network`, and its messages. */
+  static _page = null;
+  static _inbox = new Inbox();
+  /** A worker's: to its page. Null on the page. */
+  static _post = null;
+  static _writer = new MessageWriter();
+  static _counts = new Map();
+  static _countedAt = 0;
+
+  // --- Connecting: the page's ---
+
   /**
-   * @param {object} config
-   * @param {'firebase' | 'local' | object} [config.signaling] 'firebase' (the default with config.firebase), 'local' (tabs
-   *   of one browser, through localStorage: to develop and to test), or a store (signalingStore.js has the interface)
-   * @param {object} [config.firebase] the project's web config, with its databaseURL (Realtime Database)
-   * @param {RTCIceServer[]} [config.iceServers] STUN and TURN; Google's STUN by default, none for 'local'
-   * @param {number} [config.joinTimeoutMs]
-   * @param {number} [config.maxPeers] how many may join a host
-   * @param {boolean} [config.log] each step of the connection to the console
+   * Make a room and run the game for everyone in it. Resolves with its code, for the others to join().
+   * @param {{ code?: string }} [options] a code of one's own
+   * @returns {Promise<string>} as K7F2-Q9MX
    */
-  constructor(config = {}) {
-    this.myId = randomPeerId();
-    this._store = makeStore(config);
-    this._signaling = new RoomSignaling(this._store);
-    this._iceServers = config.iceServers ?? (config.signaling === 'local' ? [] : DEFAULT_ICE_SERVERS);
-    this._joinTimeoutMs = config.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
-    this._maxPeers = Math.max(1, config.maxPeers ?? 1);
-    this._log = config.log === true;
-    // A page that closes says so: else the other one waits ten seconds and more for the link to be given up.
-    this._onPageHide = () => {
-      for (const link of this._peers.values()) link.pc.close();
-    };
-    globalThis.window?.addEventListener('pagehide', this._onPageHide);
-
-    /** @type {'host' | 'client' | null} */
-    this.role = null;
-    this.state = NET_STATE.IDLE;
-    /** The room's code, normalized; '' outside a room. */
-    this.roomCode = '';
-    this.hostId = null;
-
-    /** @type {Map<string, PeerLink>} */
-    this._peers = new Map();
-    this._unsubs = [];
-    this._pingTimer = null;
-    /** While leave() closes its own links: nobody left. */
-    this._closing = false;
-    this._listeners = { peerJoined: new Set(), peerLeft: new Set(), state: new Set() };
-    /** @type {Map<string, (peerId: string, data: any) => void>} */
-    this._handlers = new Map();
-    /**
-     * A client's: takes the host's state channel in the task that brought it. Without one the channel is closed.
-     * @type {((channel: RTCDataChannel, peerId: string) => void) | null}
-     */
-    this.onState = null;
+  static host(options) {
+    return this._room('host').host(options);
   }
 
-  // --- The room ---
-
-  get isHost() {
-    return this.role === 'host';
+  /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load here by themselves. */
+  static join(code) {
+    return this._room('join').join(code);
   }
 
-  get isClient() {
-    return this.role === 'client';
+  /** Leave the room. The scene stays as it is. */
+  static leave() {
+    return this._room('leave').leave();
   }
 
-  /** XXXX-XXXX, or '' outside a room. */
-  get displayCode() {
-    return formatRoomCode(this.roomCode);
+  /** 'alone', 'connecting', 'hosting', 'connected' (a client's) or 'disconnected' (its host is gone). */
+  static get state() {
+    return this._page !== null ? this._page.state : 'alone';
   }
 
-  /** The pages connected to this one: for a client, its host. */
-  get peerIds() {
-    const out = [];
-    for (const [id, link] of this._peers) if (link.open) out.push(id);
-    return out;
+  /** The room's code, as K7F2-Q9MX; '' outside one. */
+  static get code() {
+    return this._page !== null ? this._page.code : '';
+  }
+
+  /** How many pages are in the room, this one among them: some may have no scene yet, so they are not in players. */
+  static get inRoom() {
+    return this._page !== null ? this._page.inRoom : 1;
+  }
+
+  /** What went and came since the scene started, by player (netWorker.js); null in a scene of one page. */
+  static stats() {
+    return this._room('stats').stats();
+  }
+
+  // --- Who plays ---
+
+  /** Whether this page runs the game: the room's host, or a page alone. */
+  static get isHost() {
+    return !this._client;
+  }
+
+  /** This page's player. */
+  static get me() {
+    return this._me;
+  }
+
+  /** Everyone who plays, this page's player too, by their ids. The same list every frame, until one comes or goes. */
+  static get players() {
+    return this._list;
   }
 
   /**
-   * Make a room and host it.
-   * @param {{ code?: string }} [options] a code of one's own instead of a random one
-   * @returns {Promise<string>} the code, as XXXX-XXXX
+   * The player of an id. One that left is there still, with nothing pressed, until another takes its place.
+   * @returns {NetworkPlayer | undefined} undefined past the most there can be
    */
-  async host(options = {}) {
-    this._assertIdle();
-    const code = normalizeRoomCode(options.code || generateRoomCode());
-    if (!code) throw new Error(`network.host: "${options.code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
-    this.role = 'host';
-    this.roomCode = code;
-    this.hostId = this.myId;
-    this._setState(NET_STATE.CONNECTING);
-    try {
-      await this._signaling.enter(code, this.myId);
-      if (!(await this._signaling.claimHost(this.myId))) throw new Error(`network.host: room ${formatRoomCode(code)} has a host already`);
-    } catch (e) {
-      await this._reset();
-      throw e;
-    }
-    this._unsubs.push(
-      this._signaling.watchPresenceAdded((peerId) => {
-        if (peerId !== this.myId) this._hostConnect(peerId);
-      }),
-      this._signaling.watchPresenceRemoved((peerId) => this._presenceRemoved(peerId)),
-    );
-    this._startPings();
-    this._setState(NET_STATE.HOSTING);
-    this._debug(`hosting ${this.displayCode} as ${this.myId}`);
-    return this.displayCode;
+  static getPlayer(id) {
+    return this._byId[id];
   }
 
+  // --- Messages ---
+
   /**
-   * Join a room; resolves once the control channel to its host is open.
-   * @param {string} code as typed (case, spaces and dashes do not matter)
+   * From this page's player to the host, whose Network.on(name) runs once, on its next frame. On the host, and on a page
+   * alone, it is the same: to itself.
+   * @param {string} name
+   * @param {unknown} [data] numbers, strings, booleans, lists, typed arrays, entities, and plain objects of them
    */
-  async join(code) {
-    this._assertIdle();
-    const room = normalizeRoomCode(code);
-    if (!room) throw new Error(`network.join: "${code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
-    this.role = 'client';
-    this.roomCode = room;
-    this._setState(NET_STATE.CONNECTING);
-    try {
-      await this._signaling.enter(room, this.myId);
-      const host = await this._signaling.liveHost();
-      if (!host) throw new Error(`network.join: there is no room ${formatRoomCode(room)}, or its host left`);
-      this.hostId = host;
-      await this._clientConnect();
-    } catch (e) {
-      await this._signaling.leave(this.myId, false).catch(() => {});
-      await this._reset();
-      throw e;
-    }
-    this._startPings();
-    this._setState(NET_STATE.CONNECTED);
+  static send(name, data) {
+    assertName(name, 'Network.send');
+    this._go(name, data, 'send', 0);
   }
 
-  /** Close every connection and leave the room. The handlers stay. */
-  async leave() {
-    if (this.roomCode) await this._signaling.leave(this.myId, this.isHost).catch(() => {});
-    await this._reset();
+  /** From the host to everyone, itself too. */
+  static broadcast(name, data) {
+    assertName(name, 'Network.broadcast');
+    if (this._client) throw new Error(`Network.broadcast('${name}'): only the host's page speaks to everyone. From a client, Network.send, and the host broadcasts`);
+    this._go(name, data, 'broadcast', 0);
   }
-
-  /** leave(), and let go of the store and the handlers: the instance is done. */
-  async destroy() {
-    await this.leave();
-    globalThis.window?.removeEventListener('pagehide', this._onPageHide);
-    if (this._store.close) this._store.close();
-    for (const set of Object.values(this._listeners)) set.clear();
-    this._handlers.clear();
-    this.onState = null;
-  }
-
-  // --- Events and messages ---
 
   /**
-   * @param {'peerJoined' | 'peerLeft' | 'state'} event with the peer's id, or the new state
+   * What to do when a message comes: fn(data, player), `player` who sent it. The engine's own: 'join' and 'leave', fn(player),
+   * on the host (its own player's too, and those already there); 'state', fn(state, inRoom), also when somebody comes into
+   * the room or leaves it; 'error', fn(error). Asked for while there is a scene, it goes with the scene.
+   * @param {string} name
    * @param {Function} fn
    * @returns {() => void} stops hearing it
    */
-  on(event, fn) {
-    const set = this._listeners[event];
-    if (!set) throw new Error(`network.on: "${event}" is not an event (peerJoined, peerLeft, state)`);
-    set.add(fn);
-    return () => set.delete(fn);
+  static on(name, fn) {
+    if (this._post !== null) {
+      throw new Error(`Network.on('${name}'): in the scene (create), not in a worker: a message is obeyed once, and there may be many workers. An entity reads what the scene writes in a component`);
+    }
+    if (typeof fn !== 'function') throw new TypeError(`Network.on('${name}'): (data, player) => {}`);
+    return this._inbox.on(name, fn);
   }
 
-  /** What to do with a named message: fn(peerId, data). One a name. */
-  onMessage(name, fn) {
-    this._handlers.set(name, fn);
+  // --- The engine's ---
+
+  static _room(call) {
+    if (this._page !== null) return this._page;
+    if (this._post !== null) throw new Error(`Network.${call}: the page's, not a worker's`);
+    throw new Error(`Network.${call}: the game was made with no network: new GameEngine({ network: { scenes: [MyScene], signaling: 'local' } })`);
   }
 
-  /** A named JSON message to a peer, on the control channel. False when it is not connected. */
-  send(peerId, name, data) {
-    return this._sendTo(peerId, encodeJsonMessage(name, data));
-  }
-
-  /** send() to every peer connected. */
-  broadcast(name, data) {
-    const bytes = encodeJsonMessage(name, data);
-    for (const id of this._peers.keys()) this._sendTo(id, bytes);
-  }
-
-  /** The round trip to a peer in ms, smoothed; NaN before the first pong. */
-  rtt(peerId) {
-    const link = this._peers.get(peerId);
-    return link ? link.rttMs : NaN;
-  }
-
-  /**
-   * The host's: a state channel to a peer, or null when it is not connected. Transfer it in this same task.
-   * @param {string} peerId
-   * @returns {RTCDataChannel | null}
-   */
-  openState(peerId) {
-    const link = this._peers.get(peerId);
-    return link && link.open ? link.pc.createDataChannel(STATE, { ordered: false }) : null;
-  }
-
-  // --- The host's side of a connection ---
-
-  _hostConnect(clientId) {
-    if (this._peers.has(clientId)) return;
-    if (this._peers.size >= this._maxPeers) {
-      this._debug(`the room is full: ${clientId} is not answered`);
+  static _go(name, data, how, to) {
+    this._count(name);
+    const writer = this._writer;
+    writer.length = 0;
+    writer.string(name);
+    writer.value(data);
+    if (this._post !== null) {
+      // A worker's: its page has the connection.
+      const bytes = writer.written().slice();
+      this._post({ msg: 'networkSend', how, to, bytes }, [bytes.buffer]);
       return;
     }
-    const pc = new RTCPeerConnection({ iceServers: this._iceServers });
-    const link = this._newLink(clientId, pc);
-    this._debug(`connecting to ${clientId}`);
-    pc.onicecandidate = (e) => {
-      if (e.candidate) this._signaling.sendCandidate(clientId, 'host', e.candidate.toJSON()).catch(() => {});
-    };
-    pc.onconnectionstatechange = () => {
-      this._debug(`${clientId}: ${pc.connectionState}`);
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._dropPeer(clientId);
-    };
-    this._wireControl(link, pc.createDataChannel(CONTROL));
+    this._route(how, to, writer.written());
+  }
 
-    let pendingOfferId = null;
-    pc.onnegotiationneeded = async () => {
-      if (pc.signalingState !== 'stable') return;
-      const offerId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      pendingOfferId = offerId;
-      try {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await this._signaling.clearAnswer(clientId);
-        await this._signaling.sendOffer(clientId, {
-          type: offer.type,
-          sdp: offer.sdp,
-          offerId,
-          fromId: this.myId,
-          protocol: NET_PROTOCOL_VERSION,
-        });
-      } catch (e) {
-        console.error(`WeedJS network: the offer to ${clientId} failed:`, e);
-      }
-    };
-    link.unsubs.push(
-      this._signaling.watchAnswer(clientId, async ({ type, sdp, offerId }) => {
-        if (offerId !== pendingOfferId || pc.signalingState !== 'have-local-offer') return;
-        try {
-          await pc.setRemoteDescription({ type, sdp });
-          pendingOfferId = null;
-          this._flushCandidates(link);
-        } catch (e) {
-          console.error(`WeedJS network: the answer from ${clientId} was not taken:`, e);
+  /** The page's: a message's bytes on their way. `bytes` are the caller's again when it returns. */
+  static _route(how, to, bytes) {
+    const outside = this._page !== null && this._page.connected;
+    if (how === 'send') {
+      if (this._client) {
+        if (outside) this._page.sendToHost(bytes);
+      } else this._inbox.take(bytes.slice(), this._me);
+      return;
+    }
+    if (how === 'player') {
+      if (to === this._me.id) this._inbox.take(bytes.slice(), this._byId[0]);
+      else if (outside) this._page.sendToPlayer(to, bytes);
+      return;
+    }
+    if (outside) this._page.sendToAll(bytes);
+    this._inbox.take(bytes.slice(), this._byId[0]);
+  }
+
+  static _sendTo(player, name, data) {
+    assertName(name, 'player.send');
+    if (Network._client) throw new Error(`player.send('${name}'): the host's page speaks to one player. From a client, Network.send, to the host`);
+    Network._go(name, data, 'player', player.id);
+  }
+
+  /** A name said more often than there are frames is a control, or a field that networkSync takes: said once. */
+  static _count(name) {
+    const now = performance.now();
+    if (now - this._countedAt > 1000) {
+      this._counts.clear();
+      this._countedAt = now;
+    }
+    const n = (this._counts.get(name) ?? 0) + 1;
+    this._counts.set(name, n);
+    if (n === TOO_MANY) {
+      warnOnce('Network', `often-${name}`, `${TOO_MANY} '${name}' in a second. What changes all the time goes by itself: a player's controls (player.keyboard, player.mouse), or a component's field in networkSync`);
+    }
+  }
+
+  /** This thread's players: a scene's seats (networkPlayers.js createSeats), or null for a page of its own. */
+  static _bind(payload) {
+    this._seats = payload ? new Seats(payload) : null;
+    this._byId = [];
+    if (this._seats === null) {
+      // On a client whose scene is being made it is a client already.
+      const me = this._page !== null ? this._page.mySeat | 0 : 0;
+      this._client = me !== 0;
+      this._me = this._byId[me] = new NetworkPlayer(me, true, null, this._sendTo);
+    } else {
+      const me = Atomics.load(this._seats.ints, SEATS.ME);
+      this._client = me !== 0;
+      for (let id = 0; id < this._seats.players; id++) this._byId.push(new NetworkPlayer(id, id === me, this._seats, this._sendTo));
+      this._me = this._byId[me];
+    }
+    this._relist();
+  }
+
+  static _relist() {
+    if (this._seats !== null) this._version = Atomics.load(this._seats.ints, SEATS.VERSION);
+    this._byId.forEach((player) => player._seated());
+    // A list of its own each time: whoever goes through the last one goes through it to its end.
+    this._list = this._byId.filter((player) => player.connected);
+  }
+
+  /** The page's: a scene is about to be made, and what it asks for goes with it. */
+  static _sceneBegins() {
+    this._bind(null);
+    this._inbox.inScene = true;
+  }
+
+  static _sceneEnds() {
+    this._counts.clear();
+    this._countedAt = 0;
+    this._version = 0;
+    this._post = null;
+    this._inbox.sceneEnds();
+    if (this._page !== null) this._page._sceneEnds();
+    this._bind(null);
+  }
+
+  /** The start of this thread's frame. `resuming`: the first one after a pause. */
+  static _beginFrame(resuming = false) {
+    if (this._seats === null) return;
+    if (Atomics.load(this._seats.ints, SEATS.VERSION) !== this._version) this._relist();
+    for (let i = 0; i < this._list.length; i++) this._list[i]._beginFrame(resuming);
+  }
+
+  /** The page's, before the scene's update: who left and who came, on the host and on a page alone; then the messages. */
+  static _hear() {
+    const inbox = this._inbox;
+    if (!this._client) {
+      const gone = this._page !== null ? this._page.takeGone() : null;
+      if (gone !== null) {
+        for (const id of gone) {
+          for (const handler of inbox.handlers.get('join') ?? []) handler.met.delete(id);
+          inbox.tell('leave', this._byId[id]);
         }
-      }),
-      this._signaling.watchCandidates(clientId, 'client', (candidate) => {
-        link.pendingCandidates.push(candidate);
-        this._flushCandidates(link);
-      }),
-    );
-  }
-
-  /**
-   * A peer is gone from the store. Before it connected, its page closed; once it is connected, only the store is gone
-   * (Firebase removes the presence of whoever its socket drops), and the connection says whether the peer is.
-   */
-  _presenceRemoved(peerId) {
-    const link = this._peers.get(peerId);
-    if (link && !link.open) this._dropPeer(peerId);
-  }
-
-  // --- The client's side ---
-
-  _clientConnect() {
-    return new Promise((resolve, reject) => {
-      const pc = new RTCPeerConnection({ iceServers: this._iceServers });
-      const link = this._newLink(this.hostId, pc);
-      let settled = false;
-      const settle = (err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (err) reject(err);
-        else resolve();
-      };
-      const timer = setTimeout(
-        () => settle(new Error('network.join: no answer from the host (the room is full, or a network between the two blocks direct connections: see network.iceServers)')),
-        this._joinTimeoutMs,
-      );
-      link.onOpen = () => settle(null);
-
-      pc.onicecandidate = (e) => {
-        if (e.candidate) this._signaling.sendCandidate(this.myId, 'client', e.candidate.toJSON()).catch(() => {});
-      };
-      pc.onconnectionstatechange = () => {
-        this._debug(`host: ${pc.connectionState}`);
-        const s = pc.connectionState;
-        if (s !== 'failed' && s !== 'closed') return;
-        if (settled) this._dropPeer(this.hostId);
-        else settle(new Error(`network.join: the connection to the host ${s}`));
-      };
-      pc.ondatachannel = (e) => {
-        if (e.channel.label === CONTROL) this._wireControl(link, e.channel);
-        // In this task: later the channel can no longer move to the misc worker.
-        else if (e.channel.label === STATE && this.onState !== null) this.onState(e.channel, link.id);
-        else e.channel.close();
-      };
-
-      let lastOfferId = null;
-      link.unsubs.push(
-        this._signaling.watchCandidates(this.myId, 'host', (candidate) => {
-          link.pendingCandidates.push(candidate);
-          this._flushCandidates(link);
-        }),
-        this._signaling.watchOffer(this.myId, async ({ type, sdp, offerId, fromId, protocol }) => {
-          if (offerId && offerId === lastOfferId) return;
-          lastOfferId = offerId || null;
-          if (protocol !== NET_PROTOCOL_VERSION) {
-            settle(new Error(`network.join: the host's page has network protocol ${protocol} and this one ${NET_PROTOCOL_VERSION}: reload both`));
-            return;
-          }
-          if (fromId && fromId !== this.hostId) return; // a host that is gone
-          try {
-            await pc.setRemoteDescription({ type, sdp });
-            this._flushCandidates(link);
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await this._signaling.sendAnswer(this.myId, { type: answer.type, sdp: answer.sdp, offerId });
-          } catch (e) {
-            settle(e);
-          }
-        }),
-      );
-    });
-  }
-
-  // --- Links ---
-
-  /** @returns {PeerLink} */
-  _newLink(id, pc) {
-    const link = { id, pc, control: null, open: false, rttMs: NaN, pendingCandidates: [], unsubs: [], onOpen: null };
-    this._peers.set(id, link);
-    return link;
-  }
-
-  _wireControl(link, channel) {
-    channel.binaryType = 'arraybuffer';
-    link.control = channel;
-    channel.onmessage = (e) => this._receive(link, e.data);
-    channel.onopen = () => {
-      link.open = true;
-      this._debug(`control channel open with ${link.id}`);
-      if (link.onOpen) link.onOpen();
-      this._emit('peerJoined', link.id);
-    };
-    channel.onclose = () => {
-      if (link.open) this._dropPeer(link.id);
-    };
-  }
-
-  _sendTo(peerId, bytes) {
-    const link = this._peers.get(peerId);
-    if (!link || !link.open || link.control.readyState !== 'open') return false;
-    try {
-      link.control.send(bytes);
-      return true;
-    } catch (e) {
-      this._debug(`send to ${peerId} failed: ${e.message}`);
-      return false;
-    }
-  }
-
-  _receive(link, data) {
-    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) return;
-    const bytes = new Uint8Array(data);
-    if (bytes[0] === NET_MSG.JSON) {
-      const msg = decodeJsonMessage(bytes);
-      const fn = msg ? this._handlers.get(msg.name) : undefined;
-      if (!fn) return;
-      try {
-        fn(link.id, msg.data);
-      } catch (e) {
-        console.error(`WeedJS network: the handler of "${msg.name}" threw:`, e);
       }
-      return;
+      greet(inbox.handlers.get('join'), this._list);
     }
-    if (data.byteLength < 9) return;
-    const time = new DataView(data).getFloat64(1, true);
-    if (bytes[0] === NET_MSG.PING) {
-      this._sendTo(link.id, encodeTimeMessage(NET_MSG.PONG, time));
-    } else if (bytes[0] === NET_MSG.PONG) {
-      const sample = netNow() - time;
-      link.rttMs = Number.isNaN(link.rttMs) ? sample : link.rttMs + RTT_SHARE * (sample - link.rttMs);
-    }
+    inbox.deliver();
   }
 
-  _flushCandidates(link) {
-    if (!link.pc.remoteDescription) return;
-    while (link.pendingCandidates.length) {
-      const init = link.pendingCandidates.shift();
-      if (!init || !init.candidate) continue;
-      const c = init.sdpMLineIndex == null && init.sdpMid == null ? { ...init, sdpMLineIndex: 0 } : init;
-      link.pc.addIceCandidate(c).catch((e) => this._debug(`addIceCandidate: ${e.message}`));
-    }
-  }
-
-  _dropPeer(peerId) {
-    const link = this._peers.get(peerId);
-    if (!link) return;
-    this._peers.delete(peerId);
-    for (const unsub of link.unsubs) unsub();
-    link.pc.close();
-    // One's own leave() is no news.
-    if (this._closing) return;
-    if (this.isHost) this._signaling.clearConnection(peerId).catch(() => {});
-    if (link.open) this._emit('peerLeft', peerId);
-    if (this.isClient && peerId === this.hostId) this._setState(NET_STATE.DISCONNECTED);
-  }
-
-  _startPings() {
-    if (this._pingTimer !== null) return;
-    this._pingTimer = setInterval(() => {
-      const bytes = encodeTimeMessage(NET_MSG.PING, netNow());
-      for (const id of this._peers.keys()) this._sendTo(id, bytes);
-    }, PING_INTERVAL_MS);
-  }
-
-  async _reset() {
-    if (this._pingTimer !== null) clearInterval(this._pingTimer);
-    this._pingTimer = null;
-    for (const unsub of this._unsubs) unsub();
-    this._unsubs = [];
-    this._closing = true;
-    try {
-      for (const id of [...this._peers.keys()]) this._dropPeer(id);
-    } finally {
-      this._closing = false;
-    }
-    this.role = null;
-    this.roomCode = '';
-    this.hostId = null;
-    this._setState(NET_STATE.IDLE);
-  }
-
-  _assertIdle() {
-    if (this.role) throw new Error(`network: already ${this.isHost ? 'hosting' : 'in'} room ${this.displayCode}; leave() first`);
-  }
-
-  _setState(state) {
-    if (this.state === state) return;
-    this.state = state;
-    this._emit('state', state);
-  }
-
-  _emit(event, arg) {
-    for (const fn of [...this._listeners[event]]) {
-      try {
-        fn(arg);
-      } catch (e) {
-        console.error(`WeedJS network: a listener of "${event}" threw:`, e);
-      }
-    }
-  }
-
-  _debug(text) {
-    if (this._log) console.log(`[network] ${text}`);
+  static _endFrame() {
+    if (this._seats === null) return;
+    for (let i = 0; i < this._list.length; i++) this._list[i]._endFrame();
   }
 }
+
+Network._bind(null);
+onSceneReset(() => Network._sceneEnds());
+
+export default Network;

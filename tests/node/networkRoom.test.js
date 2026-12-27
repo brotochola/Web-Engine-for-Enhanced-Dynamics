@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { NET_MSG, ROOM_CODE_ALPHABET, decodeJsonMessage, encodeJsonMessage, formatRoomCode, generateRoomCode, normalizeRoomCode } from '../../src/core/network/netProtocol.js';
-import { NET_STATE, Network } from '../../src/core/network/network.js';
+import { NET_STATE, RoomConnection } from '../../src/core/network/roomConnection.js';
 import { decryptValue, deriveRoom, encryptValue } from '../../src/core/network/roomCrypto.js';
 import { RoomSignaling } from '../../src/core/network/roomSignaling.js';
 import { LocalStorageStore } from '../../src/core/network/signalingStore.js';
@@ -235,7 +235,7 @@ test('RoomSignaling over the local store: one host per room, a stale lock is ret
 
 test('Network rejects a bad room code before touching the network', async () => {
   const storage = new SharedFakeStorage();
-  const net = new Network({
+  const net = new RoomConnection({
     signaling: new LocalStorageStore({ storage, eventTarget: storage.tab() }),
   });
   await assert.rejects(() => net.join('nope'), /is not a room code/);
@@ -265,7 +265,7 @@ test('a room is in the store under an id derived from its code: the code is nowh
 /** A host in a room, and a peer whose link it has: `open`, its control channel's state. */
 async function hostWithPeer(open) {
   const storage = new SharedFakeStorage();
-  const net = new Network({ signaling: makeTab(storage, { t: 1000 }) });
+  const net = new RoomConnection({ signaling: makeTab(storage, { t: 1000 }) });
   await net.host({ code: 'K7F2-Q9MX' });
   const link = net._newLink('peerB', { close() {} });
   link.open = open;

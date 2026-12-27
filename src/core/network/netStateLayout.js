@@ -27,10 +27,12 @@ const I32 = Int32Array;
 const U32 = Uint32Array;
 const U8 = Uint8Array;
 
-/** What each half has once, not for each entity: [name, type, length]. */
+/** What each half has once, not for each entity: [name, type, length]; the host has some of it for each client. */
 const HOST_BLOCKS = [
-  ['table', U32, NET_HOST_SLOTS.length], ['args', F32, NET_HOST_ARGS.length], ['histogram', U32, NET_BUCKETS],
-  ['results', I32, NET_RESULTS.length], ['packet', U8, PACKET_MOST_BYTES],
+  ['args', F32, NET_HOST_ARGS.length], ['packet', U8, PACKET_MOST_BYTES],
+];
+const EACH_CLIENT_BLOCKS = [
+  ['table', U32, NET_HOST_SLOTS.length], ['histogram', U32, NET_BUCKETS], ['results', I32, NET_RESULTS.length],
 ];
 const CLIENT_BLOCKS = [
   ['table', U32, NET_CLIENT_SLOTS.length], ['args', F32, NET_CLIENT_ARGS.length],
@@ -38,9 +40,8 @@ const CLIENT_BLOCKS = [
   ['written', U32, 1], ['read', U32, 1], ['ring', U8, RING_BYTES],
 ];
 /** The host's columns: [name, type, values an entity]. Those of more than one are in blocks of four entities. */
-const HOST_COLUMNS = [
-  ['keep0', F32, 2], ['keep1', F32, 2], ['sent', F32, NET_SENT_FIELDS.length], ['mark', U8, 1],
-];
+const HOST_COLUMNS = [['keep0', F32, 2], ['keep1', F32, 2]];
+const EACH_CLIENT_COLUMNS = [['sent', F32, NET_SENT_FIELDS.length], ['mark', U8, 1]];
 /** The client's. */
 const CLIENT_COLUMNS = [
   ['synced', U8, 1], ['state', U8, 1], ['path', F32, NET_PATH_FIELDS.length], ['aRot', F32, 1], ['dRot', F32, 1],
@@ -48,36 +49,43 @@ const CLIENT_COLUMNS = [
   ['bodyVx', F32, 1], ['bodyVy', F32, 1], ['bodySpeed', F32, 1], ['bodySpin', F32, 1], ['bodySleeping', U8, 1],
 ];
 
-function lay(role, entities, at, take) {
+/** `take(name, Type, byte, length, client)`: client -1 for what is not one client's. */
+function lay(role, entities, players, at, take) {
   const host = role === NET_ROLE.HOST;
   // The kernels work on whole blocks of sixteen, past the last entity too.
   const n = Math.ceil(entities / 16) * 16;
   let end = at;
-  const put = (name, Type, length) => {
-    const byte = nextColumnByte(end);
-    if (take !== null) take(name, Type, byte, length);
-    end = byte + Type.BYTES_PER_ELEMENT * length;
+  const put = (blocks, columns, client) => {
+    for (const [name, Type, length] of [...blocks, ...columns.map(([c, T, values]) => [c, T, n * values])]) {
+      const byte = nextColumnByte(end);
+      if (take !== null) take(name, Type, byte, length, client);
+      end = byte + Type.BYTES_PER_ELEMENT * length;
+    }
   };
-  for (const [name, Type, length] of host ? HOST_BLOCKS : CLIENT_BLOCKS) put(name, Type, length);
-  for (const [name, Type, values] of host ? HOST_COLUMNS : CLIENT_COLUMNS) put(name, Type, n * values);
+  put(host ? HOST_BLOCKS : CLIENT_BLOCKS, host ? HOST_COLUMNS : CLIENT_COLUMNS, -1);
+  for (let client = 0; host && client < players - 1; client++) put(EACH_CLIENT_BLOCKS, EACH_CLIENT_COLUMNS, client);
   return end;
 }
 
-/** The region's bytes for a role (NET_ROLE), 0 without one. */
-export function netStateBytes(role, entities) {
-  return role === NET_ROLE.HOST || role === NET_ROLE.CLIENT ? nextColumnByte(lay(role, entities | 0, 0, null)) : 0;
+/** The region's bytes for a role (NET_ROLE), 0 without one; `players` the most there may be, the host among them. */
+export function netStateBytes(role, entities, players = 2) {
+  return role === NET_ROLE.HOST || role === NET_ROLE.CLIENT ? nextColumnByte(lay(role, entities | 0, players, 0, null)) : 0;
 }
 
 /**
- * The region's views at byte `at` (64-aligned) of the engine block's buffer, by name.
+ * The region's views at byte `at` (64-aligned) of the engine block's buffer, by name. The host's: clients[i] has the ones
+ * of player i + 1, with those they share.
  * @returns {Record<string, any>}
  */
-export function netStateViews(buffer, at, role, entities) {
+export function netStateViews(buffer, at, role, entities, players = 2) {
   const views = {};
-  lay(role, entities | 0, at, (name, Type, byte, length) => {
-    views[name] = new Type(buffer, byte, length);
+  /** @type {Record<string, any>[]} */
+  const clients = [];
+  lay(role, entities | 0, players, at, (name, Type, byte, length, client) => {
+    if (client < 0) views[name] = new Type(buffer, byte, length);
+    else (clients[client] ??= { ...views })[name] = new Type(buffer, byte, length);
   });
-  return views;
+  return role === NET_ROLE.HOST ? { ...views, clients } : views;
 }
 
 /** Where field `field` of entity `e` is in blocks of four entities with `fields` fields each. */

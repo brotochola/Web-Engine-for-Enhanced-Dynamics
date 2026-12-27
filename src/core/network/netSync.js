@@ -1,4 +1,4 @@
-// netSync.js: which classes the other player sees (`static networkSync`), checked when the scene loads, and what a page's
+// netSync.js: which classes the other players see (`static networkSync`), checked when the scene loads, and what a page's
 // scene is made of, so two pages know they have the same one before a unit's index means the same on both.
 
 import { nearestKey } from '../../util/configKeys.js';
@@ -70,10 +70,10 @@ const BEFORE_CLASSES = 2;
  */
 export function sceneFingerprint(scene) {
   const { worldWidth, worldHeight, entityIdWidth } = scene._rawConfig || scene.config;
-  const { tolerance, maxSpeed } = scene.config.network ?? {};
+  const { tolerance, maxSpeed, players } = scene.config.network ?? {};
   const out = [
     ['the world', `${worldWidth} x ${worldHeight}, ${entityIdWidth}-bit ids`],
-    ['config.network', `a tolerance of ${tolerance} px, a maxSpeed of ${maxSpeed} px a second`],
+    ['config.network', `a tolerance of ${tolerance} px, a maxSpeed of ${maxSpeed} px a second, ${players} players at most`],
   ];
   for (const { class: EntityClass, count, startIndex, components } of scene.registeredClasses) {
     const parts = components.map((c) => `${c.name}:${componentSchemaFingerprint(c).toString(36)}`);

@@ -42,11 +42,11 @@ function positionArgs(world, tolerance) {
   };
 }
 
-/** The host's half: what to send, and its packets. */
+/** The host's half for one client: what to send it, and its packets. */
 export class HostKernel {
   /**
    * @param {Record<string, Function>} exports loadNetStateKernel's
-   * @param {Record<string, any>} views netStateViews'
+   * @param {Record<string, any>} views of netStateViews' clients, its own
    * @param {{ world: { width: number, height: number }, tolerance: number, maxSpeed: number }} options tolerance in px,
    *   maxSpeed in px a second
    */

@@ -18,10 +18,10 @@
         debug: false,
         canvasWidth: 480,
         canvasHeight: 270,
-        network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log') },
+        network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log'), maxPlayers: Number(page.get('players')) || 2 },
       });
       const errors = [];
-      game.network.on('error', (e) => errors.push(e.message));
+      WEED.Network.on('error', (e) => errors.push(e.message));
       const air = new BroadcastChannel('net-two-pages');
 
       function captureOf(scene) {
@@ -95,8 +95,11 @@
 
       const waiting = [];
       air.onmessage = (e) => waiting.shift()?.(compare(e.data));
+      window.WEEDMouse = () => WEED.Mouse.x;
       window.net = {
         game,
+        scene: () => game.currentScene,
+        Network: WEED.Network,
         errors,
         record,
         frames: () => history.length,
@@ -122,7 +125,7 @@
           const tanks = scene.registeredClasses.find((r) => r.class.name === 'Tank');
           const velocity = balls && WEED.RigidBody.vx ? [...WEED.RigidBody.vx.slice(balls.startIndex, balls.startIndex + balls.count)] : [];
           const waits = !tanks ? [] : [...globalThis.Walk.wait.slice(tanks.startIndex, tanks.startIndex + tanks.count)];
-          return { velocity, waits, physics: scene.workers.physics !== null, isHost: scene.network.isHost, active, fps: scene.workerStats?.renderer?.fps };
+          return { velocity, waits, physics: scene.workers.physics !== null, isHost: WEED.Network.isHost, active, fps: scene.workerStats?.renderer?.fps };
         },
       };
       window.ready = true;

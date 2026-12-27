@@ -3,9 +3,10 @@
 // host sends.
 //
 // What the network asks of a scene is in four places here: `static networkSync` (which classes the other player sees),
-// `command` (what a player wants), `onCommand` (the page that runs the game obeys) and config.network (its limits).
+// Network.send (what this page's player wants), Network.on (the page that runs the game obeys) and config.network (its
+// limits).
 
-const { Scene, GameObject, SpriteRenderer, Component, Transform, Camera, Mouse, enums, params, rng } = WEED;
+const { Scene, GameObject, SpriteRenderer, Component, Transform, Camera, Mouse, Network, enums, params, rng } = WEED;
 
 const number = (name, fallback, least, most) => {
   const value = Number(params.get(name) ?? fallback);
@@ -148,6 +149,7 @@ export class TwoArmiesScene extends Scene {
     }
     Reach.spawn({ x: 0, y: 0 });
     this.pressed = null;
+    Network.on('go', (order, player) => this.obey(order, player.id));
     Camera.setFree(true);
     Camera.centerOn(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
     Camera.setZoom(Camera.minZoom);
@@ -165,7 +167,7 @@ export class TwoArmiesScene extends Scene {
       Mark.y[reach] = dragged ? fromY : 0;
       Mark.size[reach] = dragged ? GRAB : 0;
       if (!Mouse.isButton0Down) {
-        this.command(dragged ? { fromX, fromY, x, y } : { x, y });
+        Network.send('go', dragged ? { fromX, fromY, x, y } : { x, y });
         this.pressed = null;
         Mark.size[reach] = 0;
       }
@@ -173,7 +175,8 @@ export class TwoArmiesScene extends Scene {
   }
 
   /** On the page that runs the game. An order says what a player wants, never which soldiers are whose. */
-  onCommand(player, order) {
+  obey(order, player) {
+    if (player > 1) return;
     const x = Math.min(WORLD_WIDTH, Math.max(0, Number(order?.x)));
     const y = Math.min(WORLD_HEIGHT, Math.max(0, Number(order?.y)));
     if (!Number.isFinite(x + y)) return;
