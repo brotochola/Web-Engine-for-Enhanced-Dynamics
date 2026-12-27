@@ -117,8 +117,7 @@ import {
 } from '../box2d/box2dBodySync.js';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
-  blockLogicWorker,
-  ownerBlockShift,
+  unpinnedLogicWorker,
   resolveForceProcessOnLogicWorker,
 } from '../util/logicOwner.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
@@ -1159,11 +1158,10 @@ export class GameObject {
     this._logicWorkerCount = logicWorkerCount;
   }
 
-  /** The logic worker of entity `entityIndex` while nobody pins it: its block of ids'. */
+  /** The logic worker of entity `entityIndex` while nobody pins it. */
   static _unpinnedLogicWorker(entityIndex, entityType) {
     const { startIndex, poolSize } = GameObject.classByType[entityType];
-    const workers = GameObject._logicWorkerCount;
-    return blockLogicWorker(entityIndex, startIndex, ownerBlockShift(poolSize, workers), workers);
+    return unpinnedLogicWorker(entityIndex, entityType, startIndex + poolSize - 1, GameObject._logicWorkerCount);
   }
 
   /**

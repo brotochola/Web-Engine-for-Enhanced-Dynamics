@@ -7,56 +7,63 @@ import {
   logicBlockRange,
   tickBucketPhase,
   fillTickBucket,
-  ownerBlockShift,
-  blockLogicWorker,
+  unpinnedLogicWorker,
   fillLogicOwners,
 } from '../../src/util/logicOwner.js';
 
 const POOLS = [1, 2, 30, 1000, 100000];
 const WORKERS = [1, 2, 3, 4, 7];
-/** Where a pool starts: the first ids, the start of a block and inside one. */
+/** Where a pool starts: the first ids, the start of a block of 16 and inside one. */
 const STARTS = [0, 1, 37, 64, 1000];
 
-test("E-726: a type's pool goes to the logic workers by blocks of up to 64 ids, and a small one id by id", () => {
-  assert.deepEqual([1, 30, 31, 32, 64, 1000, 1024, 100000].map((pool) => 1 << ownerBlockShift(pool, 2)), [1, 1, 1, 2, 4, 32, 64, 64]);
-  assert.deepEqual([30, 1000, 100000].map((pool) => 1 << ownerBlockShift(pool, 7)), [1, 16, 64]);
-});
-
-test('E-726: every entity has one owner, and each pool is shared out even to within a block', () => {
+test('E-726: every entity has one owner; a pool goes one by one from its last id down, and past 256 by blocks of 16', () => {
+  const NOBODY = 255;
   for (const workers of WORKERS) {
     for (const pool of POOLS) {
-      const block = 1 << ownerBlockShift(pool, workers);
-      for (const start of STARTS) {
-        const where = `${pool} from ${start} with ${workers} workers`;
-        const NOBODY = 255;
-        const owners = new Uint8Array(start + pool + 3).fill(NOBODY);
-        fillLogicOwners(owners, start, pool, workers);
+      STARTS.forEach((start, type) => {
+        const where = `${pool} ids from ${start}, type ${type}, ${workers} workers`;
+        const last = start + pool - 1;
+        const owners = new Uint8Array(last + 4).fill(NOBODY);
+        fillLogicOwners(owners, type, start, pool, workers);
+        const others = owners.subarray(0, start).every((w) => w === NOBODY) && owners.subarray(last + 1).every((w) => w === NOBODY);
+        assert.ok(others, `${where}: only the pool's ids`);
+        assert.equal(owners[last], type % workers, `${where}: the first one handed out`);
+        // The first `alive` that a pool hands out, however many: as many on each worker, to within one or a block.
         const had = new Array(workers).fill(0);
-        for (let i = 0; i < owners.length; i++) {
-          if (i < start || i >= start + pool) {
-            assert.equal(owners[i], NOBODY, `${where}: id ${i} is not the pool's`);
-            continue;
-          }
-          assert.ok(owners[i] < workers, `${where}: ${i} has worker ${owners[i]}`);
-          assert.equal(owners[i], blockLogicWorker(i, start, ownerBlockShift(pool, workers), workers));
-          // Two workers never have ids of one aligned block, so none of a line-aligned column's lines is written by two.
-          if (i % block !== 0 && i > start) assert.equal(owners[i], owners[i - 1], `${where}: ${i} left its block`);
+        for (let alive = 1; alive <= pool; alive++) {
+          const i = last - alive + 1;
+          assert.equal(owners[i], unpinnedLogicWorker(i, type, last, workers));
           had[owners[i]]++;
+          // No cache line of a float column is two workers' there.
+          if (alive > 257 && i % 16 !== 15) assert.equal(owners[i], owners[i + 1], `${where}: ${i} is of another worker than its block`);
+          if (alive > 2000 && alive < pool) continue;
+          const gap = Math.max(...had) - Math.min(...had);
+          assert.ok(gap <= (alive <= 256 ? 1 : 16), `${where}, ${alive} alive: ${had}`);
         }
         assert.equal(had.reduce((sum, n) => sum + n, 0), pool);
-        assert.ok(Math.max(...had) - Math.min(...had) <= block, `${where}: ${had}, blocks of ${block}`);
-        assert.equal(owners[start], 0, "the first id is worker 0's");
-      }
+      });
     }
   }
 });
 
-test('E-726: thirty tanks and two workers are fifteen and fifteen, wherever their ids start', () => {
-  for (const start of STARTS) {
-    const owners = new Uint8Array(start + 30);
-    fillLogicOwners(owners, start, 30, 2);
-    assert.equal(owners.subarray(start).reduce((sum, worker) => sum + worker, 0), 15);
+test('E-726: ten types, each with room for a thousand and twenty alive: every worker has its share of them, or one of a type more', () => {
+  const [types, pool, alive] = [10, 1000, 20];
+  for (const workers of [2, 3]) {
+    const owners = new Uint8Array(types * pool);
+    const had = new Array(workers).fill(0);
+    for (let type = 0; type < types; type++) {
+      fillLogicOwners(owners, type, type * pool, pool, workers);
+      const last = (type + 1) * pool - 1;
+      for (let i = last; i > last - alive; i--) had[owners[i]]++;
+    }
+    assert.ok(Math.max(...had) - Math.min(...had) <= types, `${workers} workers: ${had}`);
   }
+});
+
+test('E-726: one player, one boss, one of each of ten types: they are not all one worker\'s', () => {
+  const owners = new Uint8Array(10);
+  for (let type = 0; type < 10; type++) fillLogicOwners(owners, type, type, 1, 2);
+  assert.equal(owners.reduce((sum, worker) => sum + worker, 0), 5);
 });
 
 test('resolveForceProcessOnLogicWorker ignores force when only one worker', () => {

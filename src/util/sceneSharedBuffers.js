@@ -297,7 +297,7 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   const logicWorkers = config.logic.numberOfLogicWorkers;
   if (logicWorkers > 1) {
     const owners = new Uint8Array(buffers.logicOwnerData);
-    for (const { startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, startIndex, count, logicWorkers);
+    for (const { entityType, startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, entityType, startIndex, count, logicWorkers);
   }
 
   GameObject.initializeArrays(

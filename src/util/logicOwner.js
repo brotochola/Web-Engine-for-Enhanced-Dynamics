@@ -3,53 +3,54 @@
  * any thread can tell.
  *
  * A pinned entity's is the worker it is pinned to (its class's or its spawn's forceProcessOnLogicWorker, a worker index:
- * 0 is logic0, a real worker, so "not pinned" cannot be 0). The others' comes from their index: each type's pool goes
- * to the workers by blocks of ids, in turns.
+ * 0 is logic0, a real worker, so "not pinned" cannot be 0). The others' comes from their type and index: each type's ids
+ * are dealt to the workers in turns (unpinnedLogicWorker).
  */
 
-/** Not pinned: the entity's block of ids says its worker (blockLogicWorker). */
+/** Not pinned: the entity's type and index say its worker (unpinnedLogicWorker). */
 export const FORCE_PROCESS_ON_LOGIC_WORKER_NONE = -1;
 
-/** The largest block: 64 ids. They fill the cache lines of every column, a byte one too. */
-const OWNER_BLOCK_SHIFT_MAX = 6;
-
 /**
- * The blocks of ids a type's pool goes to the logic workers by, as a power of two: up to 64 ids, so two workers that write
- * their own entities' columns do not write the same cache line, and at least eight blocks a worker, so a pool that is small
- * or nearly empty (it hands out its ids one after another, from the last down) is shared out too. Thirty tanks go id by id.
- * @param {number} poolSize
- * @param {number} logicWorkerCount
- * @returns {number} 0 to 6
+ * The first 256 ids a pool hands out go to the workers one by one. A type with few alive is often the one with long ticks:
+ * a hundred of 20 us, by blocks of 16, would leave one worker four more than the other, 80 us. One by one, an entity's
+ * writes land in lines the other worker writes too, which costs about half a microsecond of those 20 (worked out). Past
+ * 256 a block is a sixteenth of them at most, and with short ticks those lines are what costs.
  */
-export function ownerBlockShift(poolSize, logicWorkerCount) {
-  const ids = Math.floor(poolSize / (logicWorkerCount * 8));
-  return ids < 2 ? 0 : Math.min(31 - Math.clz32(ids), OWNER_BLOCK_SHIFT_MAX);
-}
+const DEALT_ONE_BY_ONE = 256;
+/** The rest go by 16, a cache line of floats. Three workers ticking at once: 5.0 and 4.7 ns an entity (by 64: 6.4, 5.2). */
+const BLOCK_SHIFT = 4;
 
 /**
- * The logic worker of an entity that is not pinned. A block starts at a multiple of its size, whatever id the pool starts
- * at: the columns' cache lines do. The pool's first block may be a short one, and is worker 0's.
+ * The logic worker of an entity that is not pinned. Its type's ids are dealt in the order the pool hands them out, from
+ * the last one down. The first ones go one by one, so the few live entities of a type, whose ticks may be long, are shared
+ * out evenly however large their pool is. The rest go by blocks that start at a multiple of their size, so two workers that
+ * move their own entities do not write the same cache line. Each type's turns begin at another worker, or one worker would
+ * have the first entity of every type.
  * @param {number} entityIndex
- * @param {number} startIndex its type's first id
- * @param {number} shift its type's ownerBlockShift
+ * @param {number} entityType
+ * @param {number} lastIndex its type's last id
  * @param {number} logicWorkerCount
  * @returns {number}
  */
-export function blockLogicWorker(entityIndex, startIndex, shift, logicWorkerCount) {
-  return ((entityIndex >> shift) - (startIndex >> shift)) % logicWorkerCount;
+export function unpinnedLogicWorker(entityIndex, entityType, lastIndex, logicWorkerCount) {
+  const before = lastIndex - entityIndex;
+  const turn = before < DEALT_ONE_BY_ONE
+    ? before
+    : DEALT_ONE_BY_ONE + ((lastIndex - DEALT_ONE_BY_ONE) >> BLOCK_SHIFT) - (entityIndex >> BLOCK_SHIFT);
+  return (turn + entityType) % logicWorkerCount;
 }
 
 /**
- * Every entity of a type's pool given to its block's worker: no pool has a pinned entity before the first spawn.
+ * Every entity of a type's pool given to its worker: no pool has a pinned entity before the first spawn.
  * @param {Uint8Array} owners a worker index an entity
+ * @param {number} entityType
  * @param {number} startIndex
  * @param {number} poolSize
  * @param {number} logicWorkerCount
  */
-export function fillLogicOwners(owners, startIndex, poolSize, logicWorkerCount) {
-  const shift = ownerBlockShift(poolSize, logicWorkerCount);
-  const end = startIndex + poolSize;
-  for (let i = startIndex; i < end; i++) owners[i] = blockLogicWorker(i, startIndex, shift, logicWorkerCount);
+export function fillLogicOwners(owners, entityType, startIndex, poolSize, logicWorkerCount) {
+  const last = startIndex + poolSize - 1;
+  for (let i = startIndex; i <= last; i++) owners[i] = unpinnedLogicWorker(i, entityType, last, logicWorkerCount);
 }
 
 /**
