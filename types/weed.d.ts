@@ -668,7 +668,6 @@ export type SceneConfig = Record<string, unknown> & {
   lighting?: SceneLightingConfig;
   /** The renderer: the backend, the painter and pixel depth ({@link SceneRendererConfig}). */
   renderer?: SceneRendererConfig;
-  /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
   /** A scene played over the network (GameEngineConfig.network): the same on both pages. */
   network?: {
     /** Sends a second (10). The client fills the frames between them. */
@@ -684,6 +683,7 @@ export type SceneConfig = Record<string, unknown> & {
     /** A correction past this (px) is a jump: the unit does not walk there (200). */
     snapDistance?: number;
   };
+  /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
   spatial?: Record<string, unknown> & {
     /**
      * When a spatial worker's frame starts. 'vsync' (default): on the vsync, with every other worker. 'logicDone':
