@@ -488,7 +488,6 @@ function moveLook(i, action, ratePerSpeed) {
 export function go(i, vx, vy) {
   RigidBody.setVelocity(i, vx, vy);
   RigidBody.addAcceleration(i, vx * DAMPING, vy * DAMPING);
-  if (vx || vy) RigidBody.sleeping[i] = 0;
 }
 
 /** go() at (wantX, wantY) on the floor (px/s; up and down the screen it covers the floor's SYN of it). */

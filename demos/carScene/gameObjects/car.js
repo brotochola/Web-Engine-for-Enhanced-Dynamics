@@ -116,7 +116,6 @@ export class Car extends GameObject {
         // Box2D sets terminal speed with driveForce; yaw settle without per-frame torque damp
         this.rigidBody.linearDamping = 1.0;
         this.rigidBody.angularDamping = 3;
-        this.rigidBody.sleeping = 0;
         this.setFixedRotation(0);
         this.spriteRenderer.inheritTransformRotation = 0;
         this.spriteRenderer.spriteRotation = 0;
@@ -178,10 +177,6 @@ export class Car extends GameObject {
                     turnInput * this.carComponent.turnTorque * steerFactor * steerDirection;
                 RigidBody.angularAccel[i] += alpha;
             }
-        }
-
-        if (forwardInput !== 0 || turnInput !== 0) {
-            RigidBody.sleeping[i] = 0;
         }
     }
 

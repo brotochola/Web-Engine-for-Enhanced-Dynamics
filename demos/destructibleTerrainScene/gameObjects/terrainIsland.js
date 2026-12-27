@@ -192,17 +192,7 @@ export class TerrainIsland extends GameObject {
     if (!cen) return;
     const local = WorldGrid.polysToLocal(worldPolys, cen.x, cen.y);
     if (!local.length) return;
-    const spawned = this.spawn({
-      x: cen.x,
-      y: cen.y,
-      isStatic: false,
-      polys: local,
-      tint,
-    });
-    if (!spawned) return;
-    const si = spawned.index;
-    if (RigidBody.vx) RigidBody.vx[si] = vx || 0;
-    if (RigidBody.vy) RigidBody.vy[si] = vy || 0;
+    this.spawn({ x: cen.x, y: cen.y, vx: vx || 0, vy: vy || 0, isStatic: false, polys: local, tint });
   }
 
   static spawnShardsFromWorld(worldPolys, tint, vx, vy) {
@@ -214,17 +204,7 @@ export class TerrainIsland extends GameObject {
       if (!cen) continue;
       const local = WorldGrid.polysToLocal([poly], cen.x, cen.y);
       if (!local.length) continue;
-      const spawned = this.spawn({
-        x: cen.x,
-        y: cen.y,
-        isStatic: false,
-        polys: local,
-        tint,
-      });
-      if (!spawned) continue;
-      const si = spawned.index;
-      if (RigidBody.vx) RigidBody.vx[si] = vx || 0;
-      if (RigidBody.vy) RigidBody.vy[si] = vy || 0;
+      this.spawn({ x: cen.x, y: cen.y, vx: vx || 0, vy: vy || 0, isStatic: false, polys: local, tint });
     }
   }
 

@@ -30,7 +30,6 @@ export class MachineWheel extends GameObject {
     this.rigidBody.linearDamping = 0.02;
     this.rigidBody.angularDamping = 0.02;
     this.rigidBody.angularVelocity = 0;
-    this.rigidBody.sleeping = 0;
 
     this.setSprite(spawnConfig.sprite || 'ball');
     const scale = (radius * 2) / BALL_TEX;
