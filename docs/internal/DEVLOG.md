@@ -6,6 +6,48 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 27 December 2026 (evening) — Two People Writing on the Same Page
+
+**The want.** I tell a soldier "take a step back" and he takes one. Not two. Not none.
+
+**What was wrong.** The game's logic and the physics run at the same time, each on its own core, and to go fast they shared one page: where
+each body is and how fast it goes. Logic writes "faster by 24" on it and also sends a note to physics, "faster by 24". Physics read the
+note, looked at the page to know how fast the body was going, and found the 24 already there. So it added them again: the kick counted
+double. Unless physics happened to write on the page in between, and then it counted once. The same game, the same kick, two strengths, and
+which one you got depended on which core was faster in that thousandth of a second.
+
+It was worse where somebody dies. His place goes at once to the next one who is born, and physics may still be finishing the dead one's
+step: it wrote where he had fallen over the place where the new one was standing.
+
+**Now physics writes on the page and never reads it.** It has its own memory of where everything is, which nobody else touches, and
+everything that is asked of a body arrives as a note, in order. One rule, and seven bugs went away with it, none of which anybody had
+reported: a car that took a third of a second to start, a turret that trembled on its tank, a platform that could be thrown off the map.
+
+**What it taught me.** I found the first one in a test that counts, not in a game: 100 000 entities that are born and die, and nine
+collisions told to somebody who was a thousand pixels away. Nine, in a minute. Nobody would ever have seen them. But a number that should be
+zero and is nine is a thread to pull, and the other six bugs were on it.
+
+**And two of my own.** The last of the seven looked like one line: give every life its own number, so that what a dead soldier still asks
+for is not done to the one who takes his place. Before writing it I asked who else reads that number. A child looks at its father's while he is
+still on his way: mine would have made orphans. And the drawing keeps a copy, so every newborn would have blinked when somebody else died.
+A test would have caught the first. For the second there was none, and now there is.
+
+**The price of asking.** Then I measured, and every birth had become dearer. For two cores to agree on a number there is a special way
+to read it, and in a browser each of those costs some twenty-five plain ones: a call to a little function, every time. I had put seven more of them
+in every birth. One is enough to line everybody up, and the rest can just look. And when a hundred die and a hundred are born in the same
+frame, physics is waited for once, not a hundred times.
+
+**A ruler with nothing on it.** I had also timed what each note costs physics, and the numbers were good. Too good: the balls in my test had
+no shape, so physics had never made them, and I had been timing letters sent to nobody. With real balls every note had become dearer. Looking
+for why, I found that physics used that special way of reading four times for each note it opened, and had for weeks. Once is enough. So now a
+note costs it half of what it did before I began. A test has to check first that the thing it measures is there.
+
+**The one who kept looking.** That same change had one more lesson. At the top of the pile of notes physics says "I have read up to here", and
+I had made it say so every time it looked, also with nothing new. On my computer nobody noticed. On the other kind of processor, ARM,
+to take your turn you read a number and write the next one, and if anybody touched that line in the meantime you start over.
+So the one who kept writing "still here" never let the others take their turn: from three million notes a second to half a million. The test
+said "no errors", and it was right. What was odd was how few notes there were. If you only came to look, do not write.
+
 ## Sunday 27 December 2026 (noon) — One Big Cloud, and the Grass Nobody Sees
 
 **The want.** A meadow with 300 000 tufts of grass, and somewhere in it one enormous thing: a cloud's shadow, a felled tree, a mural on the floor. The big

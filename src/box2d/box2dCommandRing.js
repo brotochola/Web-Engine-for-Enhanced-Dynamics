@@ -706,7 +706,8 @@ function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
   marksPassed = 0;
   var from = Atomics.load(i32, HDR_READ);
   var to = takeCommands(i32, f32, handlers, limit, bodyLives, cap, from);
-  Atomics.store(i32, HDR_READ, to);
+  // An empty ring is only looked at: READ is in the line where the writers take their counts.
+  if (to !== from) Atomics.store(i32, HDR_READ, to);
   // The marks out of it: the count is what the drain changed (a paused frame whose ring held only marks has nothing to
   // publish).
   return ((to - from) | 0) - marksPassed;
@@ -719,7 +720,6 @@ function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
  */
 function takeCommands(i32, f32, handlers, limit, bodyLives, cap, read) {
   for (;;) {
-    if ((read & 31) === 0) Atomics.store(i32, HDR_READ, read);
     var base = BOX2D_CMD_HEADER_I32 + (read & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
     if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
     var op = i32[base + 1] | 0;
@@ -890,6 +890,7 @@ function takeCommands(i32, f32, handlers, limit, bodyLives, cap, read) {
         break;
     }
     read = (read + 1) | 0;
+    if ((read & 31) === 0) Atomics.store(i32, HDR_READ, read);
   }
   return read;
 }

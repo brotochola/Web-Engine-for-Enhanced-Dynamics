@@ -75,6 +75,10 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
   layChannels), never back to back (4K aliasing at 1 024·k entities, E-691).
 - Waits between workers (Windows): never wait in sub-ms slices; bound a short wait under 1 ms; sleep long
   waits on a word every party notifies.
+- Physics takes nothing from a column it writes (a body's pose, velocity, sleep; N-744): what logic wants of a body is a
+  command.
+- An `Atomics` call costs 7 to 10 ns, a load too (a plain access 0.3): per entity, one is the barrier, read first, and the
+  rest are plain.
 - Correctness-sensitive reorders keep the output bit-identical, with a golden or parity test.
 - Resource lifetime: whatever a change creates (a texture, a render target, a listener, a cache or Map entry keyed by
   a resource) ships with its release in the same change, and a test that the release happened (for GPU memory, that
