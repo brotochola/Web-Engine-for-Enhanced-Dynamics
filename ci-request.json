@@ -1,0 +1,22 @@
+{
+  "name": "painter-crossover",
+  "jobs": [
+    {
+      "task": "script",
+      "label": "cross",
+      "machines": [
+        "linuxArm",
+        "linux",
+        "win",
+        "winArm"
+      ],
+      "vms": {
+        "linuxArm": 2,
+        "linux": 2
+      },
+      "args": {
+        "script": "tests/bench/ci/painterCrossover.mjs"
+      }
+    }
+  ]
+}
