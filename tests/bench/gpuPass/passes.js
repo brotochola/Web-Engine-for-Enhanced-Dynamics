@@ -32,7 +32,7 @@ import {
 import { lampCardStrip, lampMapFragment, lampMapVertex, lampMapWgsl } from '../../../src/render/lampShadowMap.js';
 import { pixelDepthFragment, pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl } from '../../../src/render/pixelDepth.js';
 import { FOOTPRINT_TEXELS } from '../../../src/render/frameBase.js';
-import { packMapsTable } from '../../../src/render/mapsTable.js';
+import { MAPS_HEIGHTS, MAPS_TWIN, packMapsTable } from '../../../src/render/mapsTable.js';
 import {
   LightTiles, TILE_CAM_COS, TILE_CAM_FULL_H, TILE_CAM_FULL_W, TILE_CAM_GROUND_INV_Y, TILE_CAM_SIN, TILE_CAM_X, TILE_CAM_Y,
   TILE_CAM_ZOOM, binLightTiles, layoutLightTiles, writeLightTileUniforms,
@@ -53,6 +53,26 @@ const SHADER_FILES = {
   lightWgsl: 'lightingBasic.wgsl',
 };
 
+/**
+ * The maps table of `count` textureIds whose twin page has their atlas's layout (E-496): each a frame of its own with
+ * heights, its window where the frame is, packed by the engine from what an atlas's tables would say. N-729: it throws when
+ * the packer marks fewer heights than asked: without them every column and every normal is dropped, and a pass is timed
+ * drawing nothing.
+ * @param {number} count
+ */
+export function benchMapsTable(count) {
+  const table = packMapsTable({
+    textureCount: count,
+    textureFrame: Uint32Array.from({ length: count }, (_, t) => t),
+    flags: new Uint32Array(count).fill(MAPS_TWIN | MAPS_HEIGHTS),
+    mapsAt: new Uint32Array(count * 2),
+    rect: new Uint32Array(count * 4),
+    mapsPeak: null,
+  });
+  if (table.heights !== count) throw new Error(`the bench's maps table has heights for ${table.heights} of ${count} textureIds: what packMapsTable reads has changed`);
+  return table;
+}
+
 /** The engine's shader files, as pixiWorker fetches them (line ends made LF: rendererBackend.js shaderSourceLf; includes resolved). */
 export async function loadShaders() {
   const out = {};
@@ -65,6 +85,10 @@ export async function loadShaders() {
   );
   return out;
 }
+
+/** What spriteIndexed.js declares before a card's shader: the frame's turn from the sun's view, none for rows like the bench's. */
+const NO_TURN_GLSL = 'const float weedTurnCode = 0.0;\n';
+const NO_TURN_WGSL = 'const weedTurnCode = 0.0;\n';
 
 /** The light pass's vertex shader, as pixiWorker's createLightingSystem writes it. */
 const LIGHT_VERTEX = `
@@ -90,7 +114,7 @@ export function mrtGlsl(face) {
   return `${face.slice(0, at).replace(out, 'layout(location = 0) out vec4 finalColor;\nlayout(location = 1) out vec4 weedGbuf;\n')}void weedFaceGbuf() {
 ${body}
 void main() {
-  vec4 weedTex = texture(uTexture, weedUv());
+  vec4 weedTex = texture(uTexture, vec3(weedUv(), vRepeat.z));
   finalColor = vec4(weedTex.rgb * vColor.rgb * vColor.a, weedTex.a * vColor.a);
   weedGbuf = vec4(0.0);
   if (weedTex.a * vColor.a >= 0.5) weedFaceGbuf();
@@ -98,17 +122,14 @@ void main() {
 `;
 }
 
-/** mrtGlsl's WGSL form, over faceMapWgsl's source: its face entry made a function, and the entry `mainFragMrt`. */
+/** mrtGlsl's WGSL form, over faceMapWgsl's source: its weedFace writes 0 where it discarded, and the entry `mainFragMrt`. */
 export function mrtWgsl(code) {
-  const head = '@fragment\nfn mainFragFace(in: VertexOut) -> @location(0) vec4<f32> {\n';
-  if (code.split(head).length !== 2) throw new Error('the MRT form needs faceMapWgsl\'s mainFragFace');
+  const head = 'fn weedFace(in: VertexOut) -> vec4<f32> {\n';
+  if (code.split(head).length !== 2) throw new Error('the MRT form needs faceMapWgsl\'s weedFace');
   const at = code.indexOf(head);
-  const after = code.slice(at + head.length);
-  const end = after.indexOf('\n}\n');
-  if (end < 0) throw new Error('the MRT form needs mainFragFace\'s end');
-  const body = after.slice(0, end + 3).split('discard;').join('return vec4<f32>(0.0);');
-  return `${code.slice(0, at)}fn weedFaceGbuf(in: VertexOut) -> vec4<f32> {
-${body}${after.slice(end + 3)}
+  const end = code.indexOf('\n}\n', at);
+  if (end < 0) throw new Error('the MRT form needs weedFace\'s end');
+  return `${code.slice(0, at)}${code.slice(at, end).split('discard;').join('return vec4<f32>(0.0);')}${code.slice(end)}
 struct WeedMrtOut {
   @location(0) color: vec4<f32>,
   @location(1) gbuf: vec4<f32>,
@@ -117,9 +138,9 @@ struct WeedMrtOut {
 @fragment
 fn mainFragMrt(in: VertexOut) -> WeedMrtOut {
   var o: WeedMrtOut;
-  let t = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vAtlasUV, in.vRepeat, in.vPlace), weedPage(in.vRepeat));
   o.color = vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, t.a * in.vColor.a);
-  let g = weedFaceGbuf(in);
+  let g = weedFace(in);
   o.gbuf = select(vec4<f32>(0.0), g, t.a * in.vColor.a >= 0.5);
   return o;
 }
@@ -283,9 +304,8 @@ export function buildFrame(p, sh, sc, backend) {
   const tileWords = new Float32Array(4);
   writeLightTileUniforms(lightTiles, tileGrid, tileWords);
 
-  // E-496: this bench's twin page has its atlas's layout, so its maps table reads every textureId at its atlas texel.
   const lutIds = Math.max(sc.lutSize[0] / 3 * sc.lutSize[1], sc.lutMixedSize[0] / 3 * sc.lutMixedSize[1]) | 0;
-  const mapsTable = packMapsTable(Array.from({ length: lutIds }, () => ({})), true);
+  const mapsTable = benchMapsTable(lutIds);
   const textures = {
     atlas: { kind: 'bitmap', bitmap: sc.atlas, premultiply: true, filter: 'linear', array: true },
     mapsTable: { kind: 'data', format: 'rgba32f', width: mapsTable.width, height: mapsTable.height, data: mapsTable.data },
@@ -489,8 +509,8 @@ export function buildFrame(p, sh, sc, backend) {
     label: `sun map, ${sc.sunCasters.count} cards, ${sw}x${shh} ${p.format}`,
     spec: {
       name: 'sunMap',
-      glsl: { vertex: sunMapVertex(sh.shadowVert), fragment: sh.sunMapFrag },
-      wgsl: { code: sunMapWgsl(sh.shadowWgsl), vertexEntry: 'mainVert', fragmentEntry: 'mainFragMap' },
+      glsl: { vertex: NO_TURN_GLSL + sunMapVertex(sh.shadowVert), fragment: sh.sunMapFrag },
+      wgsl: { code: NO_TURN_WGSL + sunMapWgsl(sh.shadowWgsl), vertexEntry: 'mainVert', fragmentEntry: 'mainFragMap' },
       vertex: quad,
       instances: sc.sunCasters,
       textures: spriteTextures,
