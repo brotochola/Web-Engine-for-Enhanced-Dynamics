@@ -4,7 +4,7 @@
 //
 // ?odd=1 makes this page's create() another than the other's: what the host has must win.
 
-const { Scene, GameObject, SpriteRenderer, Component, Transform, params, rng } = WEED;
+const { Scene, GameObject, SpriteRenderer, Component, SharedResource, Transform, params, rng } = WEED;
 
 const number = (name, fallback) => Number(params.get(name) ?? fallback);
 export const UNITS = number('units', 2000);
@@ -13,6 +13,17 @@ const WORLD = 4000;
 
 export class Born extends Component {
   static ARRAY_SCHEMA = { number: Int32Array, tint: Uint32Array, heading: Float32Array, left: Float32Array };
+}
+
+/** What changes in them while they live, and goes by itself. */
+export class Mood extends Component {
+  static ARRAY_SCHEMA = { hunger: Uint8Array, aim: Float32Array, own: Int32Array };
+}
+
+const COLS = 100;
+/** The ground, which they eat. */
+export class Ground extends SharedResource {
+  static networkSync = { grass: { width: COLS, tolerance: 0.05 }, eaten: true };
 }
 
 export class Quiet extends Component {
@@ -28,6 +39,8 @@ class Mayfly extends GameObject {
     this.born.tint = (tint + (name ?? '').length * 7 + (path ? path[1] : 0)) >>> 0;
     this.born.heading = heading;
     this.born.left = lives;
+    this.mood.hunger = n & 63;
+    this.mood.aim = 0;
   }
 
   tick(dtRatio, ms) {
@@ -39,18 +52,26 @@ class Mayfly extends GameObject {
       this.despawn();
       return;
     }
+    const { mood } = this;
+    mood.aim = ((mood.aim + 0.03 * dtRatio + Math.PI) % (2 * Math.PI)) - Math.PI;
+    if (rng() < 0.01) {
+      mood.hunger = Math.floor(rng() * 256);
+      const cell = Math.max(0, Math.min(COLS - 1, Math.floor(this.y / 40))) * COLS + Math.max(0, Math.min(COLS - 1, Math.floor(this.x / 40)));
+      Ground.grass[cell] = Math.max(0, Ground.grass[cell] - 0.3);
+      Ground.eaten.add(1);
+    }
     this.setPosition(this.x + Math.cos(this.born.heading) * 1.2 * dtRatio, this.y + Math.sin(this.born.heading) * 1.2 * dtRatio);
   }
 }
 
 export class Gnat extends Mayfly {
-  static components = [SpriteRenderer, Born];
-  static networkSync = true;
+  static components = [SpriteRenderer, Born, Mood];
+  static networkSync = { Mood: { hunger: true, aim: { smooth: 'angle', tolerance: 0.01 } } };
 }
 
 export class Moth extends Mayfly {
-  static components = [SpriteRenderer, Born];
-  static networkSync = true;
+  static components = [SpriteRenderer, Born, Mood];
+  static networkSync = { Mood: { hunger: true, aim: { smooth: 'angle', tolerance: 0.01 } } };
   static forceProcessOnLogicWorker = 1;
 }
 
@@ -80,10 +101,13 @@ export class LivesNetScene extends Scene {
     network: { maxKbps: number('kbps', 3000) },
   };
 
+  static sharedResources = [[Ground, { grass: { type: Float32Array, length: COLS * COLS }, eaten: { type: Int32Array, length: 1, atomic: true } }]];
+
   static entities = [[Gnat, Math.ceil(UNITS / 2)], [Moth, Math.floor(UNITS / 2)], [Switch, 1]];
 
   create() {
     Switch.spawn({ x: 0, y: 0 });
+    for (let c = 0; c < COLS * COLS; c++) Ground.grass[c] = 0.5 + 0.5 * Math.sin(c * 0.7);
     this.count = 0;
     const odd = new URLSearchParams(location.search).has('odd');
     for (let k = 0; k < UNITS / 2; k++) this.bear(odd && k % 100 === 7 ? { tint: 5 } : {});

@@ -17,6 +17,8 @@ export const STATE_PACKET = Object.freeze({
   NEW: 6,
   /** Host to client: blocks of BLOCK_UNITS places where what the client's create() made is not what is here: cleared. */
   CLEAR: 7,
+  /** Host to client: a strip's cells (netFields.js), `first` the strip and the units its runs, in the order of EXTRA. */
+  FIELD: 8,
   /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE, RECORD_YOUNG), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 64,
 });
@@ -33,7 +35,7 @@ export const RECORD_FINE = 4;
  * every one up to the number in EXTRA.
  */
 export const RECORD_YOUNG = 8;
-/** What a NEW packet and one of young units have after the header, before their units: a u32. */
+/** What a NEW packet, one of young units and one of fields have after the header, before the rest: a u32. */
 export const EXTRA_BYTES = 4;
 /** How many places a block of the client's answer to READY has (netSpawns.js blockHashes). */
 export const BLOCK_UNITS = 64;

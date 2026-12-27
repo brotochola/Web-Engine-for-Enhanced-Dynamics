@@ -268,14 +268,15 @@ export class SpawnWriter {
   }
 
   /** The most bytes entity `i` may take here. */
-  sizeOf(book, i) {
+  sizeOf(book, i, fieldBytes = 0) {
     const shape = book.shapeOf(i);
-    let bytes = 2 + 5 + book.bytesOf(i);
+    let bytes = 2 + 5 + book.bytesOf(i) + fieldBytes;
     if (!this._said.includes(shape)) for (const key of book.shapes[shape]) bytes += key.length * 3 + 5;
     return bytes;
   }
 
-  add(book, i, life) {
+  /** `fields`: its fields as they are now, after them (FieldTeller.write). */
+  add(book, i, life, fields = null) {
     const { writer, _said: said } = this;
     writer.u8(life & 255);
     writer.u8((life >> 8) & 255);
@@ -289,6 +290,7 @@ export class SpawnWriter {
       for (let k = 0; k < keys.length; k++) writer.string(keys[k]);
     }
     writer.bytes(book.valuesOf(i));
+    if (fields !== null) fields.write(writer, i);
   }
 }
 

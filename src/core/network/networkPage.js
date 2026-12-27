@@ -11,7 +11,9 @@
 import { NET_ROLE } from './netStateLayout.js';
 import { Network } from './network.js';
 import { SEATS, SEAT, Seats, createSeats } from './networkPlayers.js';
+import { warnOnce } from '../../util/dxWarn.js';
 import { toAbsoluteScriptUrl } from '../../util/sceneScript.js';
+import { SharedResource } from '../sharedResource.js';
 
 const nameOf = (scene) => (typeof scene === 'string' ? scene : scene.name);
 /** Players a room takes, its host among them: what the config says, or this many. */
@@ -291,7 +293,17 @@ export class NetworkPage {
     this._sync ??= await import('./netSync.js');
     const classes = scene.registeredClasses.map((r) => r.class);
     for (const EntityClass of classes) this._sync.networkSyncFields(EntityClass);
+    this._checkResources(scene.constructor);
     this._sync.bindNetworkTicks(classes, this._role === NET_ROLE.CLIENT);
+  }
+
+  /** Its SharedResources' networkSync; and one that has none said, since what it holds is then each page's own. */
+  _checkResources(SceneClass) {
+    for (const { class: Resource, schema, name } of SharedResource.parseRows(SceneClass.sharedResources)) {
+      this._sync.resourceSyncFields(Resource, schema);
+      if (Resource.networkSync !== undefined) continue;
+      warnOnce(name, 'network-sync', `${name} does not travel: each page has its own. What the others must see of it goes in its networkSync, as { ${Object.keys(schema)[0]}: { width: 128 } }; false says that nothing does`);
+    }
   }
 
   /** The scene's buffers are being made: its seats, or null in a scene of one page. */

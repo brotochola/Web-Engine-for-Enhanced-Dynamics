@@ -2,6 +2,9 @@
 // over a memory of its own laid out as the engine block has it, and a wire that delays, reorders and holds back. Time is the
 // test's: `step(ms)`.
 
+import { Component } from '../../src/core/component.js';
+import { GameObject } from '../../src/core/gameObject.js';
+import { SharedResource } from '../../src/core/sharedResource.js';
 import { CAPTURE_HEADER_BYTES, CAPTURE_SYNC, bindCapture, captureSlotBytes, captureSlotOf } from '../../src/util/logicCapture.js';
 import { poseTimeOf } from '../../src/util/poseSlots.js';
 import { NET_ROLE, netStateBytes } from '../../src/core/network/netStateLayout.js';
@@ -24,10 +27,20 @@ export function random(seed) {
   };
 }
 
+function partOf(name, schema, n) {
+  const Part = { [name]: class extends Component {
+    static ARRAY_SCHEMA = schema;
+  } }[name];
+  Part.initializeArrays(new SharedArrayBuffer(Part.getBufferSize(n)), n);
+  Part._createInstanceProperties();
+  return Part;
+}
+
 /** One page: its classes, its entities' columns, a captured frame, what its spawns were given. */
 class Side {
   constructor(role, me, options) {
-    const { classes, world, network, players } = options;
+    const { classes, world, network, players, resources = [], spawned = () => {} } = options;
+    this.spawned = spawned;
     let at = 0;
     this.registered = classes.map(({ name, count, components = [] }) => {
       const info = { name, startIndex: at, endIndex: at + count, components };
@@ -66,7 +79,23 @@ class Side {
       registeredClasses: this.registered,
       buffers: { networkSeats: { sab: this.seats.ints.buffer, keys: KEYS, players }, inputData: new SharedArrayBuffer(KEYS * 8), mouseData: new SharedArrayBuffer(400), gamepadData: new SharedArrayBuffer(4 * 39 * 4) },
     };
-    this.scope = Object.fromEntries(classes.map((C) => [C.name, Object.assign(class {}, { networkSync: C.networkSync ?? true })]));
+    // Each page's own classes, by the same names: here the two are in one realm.
+    const parts = (this.parts = {});
+    for (const { fields = {} } of classes) {
+      for (const [name, schema] of Object.entries(fields)) parts[name] ??= partOf(name, schema, n);
+    }
+    this.scope = Object.fromEntries(classes.map(({ name, fields = {}, networkSync = true }) => [name, { [name]: class extends GameObject {
+      static components = Object.keys(fields).map((part) => parts[part]);
+      static networkSync = networkSync;
+    } }[name]]));
+    this.data.sharedResources = resources.map(({ name, schema }) => ({ name, schema }));
+    for (const { name, schema, networkSync } of resources) {
+      const Resource = { [name]: class extends SharedResource {
+        static networkSync = networkSync;
+      } }[name];
+      Resource.initialize(new SharedArrayBuffer(SharedResource.getBufferSize(schema)), schema);
+      this.scope[name] = this[name] = Resource;
+    }
   }
 
   classOf(i) {
@@ -83,6 +112,7 @@ class Side {
     t.rotS[i] = Math.sin(t.rotation[i]);
     t.active[i] = 1;
     this.given[i] = config;
+    this.spawned(this, i, config);
     if (noted) this.recorder.record(this.classOf(i), config, i, t);
   }
 
@@ -105,7 +135,8 @@ class Side {
 
 /**
  * @param {{ mock: any }} t the test's: performance.now is the pair's clock
- * @param {{ classes: { name: string, count: number, components?: string[], networkSync?: any }[], world?: number, players?: number,
+ * @param {{ classes: { name: string, count: number, components?: string[], fields?: Record<string, object>, networkSync?: any }[],
+ *   resources?: { name: string, schema: object, networkSync?: any }[], spawned?: (side: any, i: number, config: any) => void, world?: number, players?: number,
  *   network?: object, seed?: number, late?: (rnd: () => number) => number }} options late: how long a packet takes, ms
  */
 export async function netPair(t, { world = 4000, players = 2, seed = 1, late = () => 0, ...options }) {

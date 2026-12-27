@@ -181,10 +181,21 @@ It has no control to send: selecting, the camera and the keys are each page's ow
   `broadcast` each: `networkSync = { Unit: ['health', 'order', 'target'] }`, and `clientTick` makes them from that. `broadcast` for what is
   rare and large: an air strike, a building that falls.
 
+## A component's fields (stage 2)
+
+```js
+static networkSync = { Health: ['hp', 'armor'], Turret: { aim: { smooth: 'angle', tolerance: 0.01 } } };
+```
+
+The host's misc worker compares each field with what it last told each client (`netFields.js`; 100 000 values, 0.1 ms) and sends
+the cells that differ, in runs: a health is 3 bytes. The client has them when it draws the moment they were told at, as it
+does what else happened then; a `smooth` one goes there from the one before, so a turret told ten times a second turns at
+sixty. They go in their order, and what is told of a unit waits for the unit. Those that a new unit has go with its spawn.
+
 ## SharedResources (stage 2)
 
-They do not travel today, and nothing says so: a client reads the one its own page made. Of the 36 classes in the demos, one
-class mixes four kinds of field, so what travels is said by field and there is no `true` for all of it:
+One that has no `networkSync` does not travel, and says so once. Of the 36 classes in the demos, one class mixes four kinds of
+field, so what travels is said by field and there is no `true` for all of it:
 
 | | Travels | Of the demos |
 |---|---|---|
@@ -206,13 +217,14 @@ tick() {
 }
 ```
 
-- The host's misc worker keeps what it sent, compares a piece at a time and sends the pieces that changed, newest wins. At the
-  start both have what the seed made, so nothing goes; one who joins later gets it whole.
+- It goes as a component's fields do: the cells that changed, in runs, with a share of each send's room, and what does not fit on
+  the next. At the start both have what the seed made, so nothing goes; one who joins later says a hash of each 4 096 cells
+  as its own `create()` made them, and gets what is not so any more (the host keeps a copy of what `create()` made for that).
 - `tolerance` as for units: a soil that moves a hair in every frame would go whole in every send (`Soil.ground` is 8.4 MB).
 - `width`: a grid's pieces are squares of it. `changed` works in any scene: the engine compares the grid with the last frame's,
   and a game marks nothing (`WorldGrid.dirtyRect` goes).
-- One way. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `Network.send`.
-- A scene played over the network with a SharedResource and no `networkSync` in it says so once.
+- `changed` costs about a ms for a million cells: once a frame, in one place.
+- One way, and whoever writes it on the host must not on a client: its class has `networkSync`, or it asks `Network.isHost`. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `Network.send`.
 
 ## A player's own character (stage 3)
 
@@ -294,7 +306,8 @@ Each one ends with its test.
   fine. The state channel on the misc worker. *Ends:* two PCs connected through Firebase.
 - **1. Movement.** `wasm/netState.c`; the client with no physics; the cap on a send. *Ends:* 4 000 moving units on two pages,
   the error inside the tolerance, the traffic measured.
-- **2. `Network`, and life.** The class above, with the two demos and `burningBoxesScene` moved to it. Then spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
+- **2. `Network`, and life.** The class above, with the demos moved to it (not `burningBoxesScene`: its fire is a compute layer and
+  its oil LiquidFun, and neither travels), and `demos/digTogetherScene/` for a terrain that all of them dig. Then spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
   lost packets, both pages end with the same units and the same fields. In-play spawns need a path of their own:
   `_restoreSpawn` clears the saveable classes first, and `GameObject._takeFreeIndices` walks the whole pool.
 - **3. One's own character.** `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
@@ -319,3 +332,4 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 1 | 27 Dec 2026 | Movement, and the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
 | 2, `Network` | 27 Dec 2026 | The class, its players and their controls, the messages, up to 64 players in a room (`tests/bench/netRoom.mjs`: four pages, 80 ms and 3 % lost: who comes, each one's keys and mouse on the host, the messages every way, who leaves, who takes its place, a room that is full). The two demos moved to it: the hands of `pushBallsScene` read their players' mice where they tick, with no message at all. |
 | 2, who there is | 27 Dec 2026 | Spawns, deaths, a game under way joined, and what `create()` made not told (`tests/bench/netLives.mjs`, and 150 runs of `networkLives.test.js`'s wire with late and crossed packets: every page ends with the same units, each as it was given and where it is). 3 000 births a second among 20 000 places, two clients: both have the 12 604 there are at the end. A spawn costs the host 0.2 µs. The kernel, 100 000 units in a battle: 1.26 ms a send before, 1.21 to 1.30 now. |
+| 2, fields | 27 Dec 2026 | Components' fields and SharedResources by field, `changed` (`tests/node/networkFields.test.js`: 120 runs with births, deaths, late and crossed packets end with the same fields; a hole of 437 cells of 5 bytes costs 2.25 KB; a grid that changes whole on every frame shares a link of 400 kbit/s with the units and is whole when it stops). `demos/digTogetherScene/`. |

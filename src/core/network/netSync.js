@@ -5,6 +5,7 @@ import { nearestKey } from '../../util/configKeys.js';
 import { onSceneReset } from '../../util/sceneReset.js';
 import { componentSchemaFingerprint } from '../save/entitySaveSnapshot.js';
 import { GameObject } from '../gameObject.js';
+import { SharedResource } from '../sharedResource.js';
 
 /** Whether the host's entities of this class are on the client too. */
 export function isNetworkSynced(EntityClass) {
@@ -16,10 +17,32 @@ function hint(name, names) {
   return nearest ? ` Did you mean ${nearest}?` : ` It has: ${names.join(', ')}.`;
 }
 
+const FIELD_OPTIONS = ['tolerance', 'smooth', 'width'];
+
+/**
+ * What a networkSync says of its fields, as [name, options]: a list of names, or an object of each one's options (or true).
+ * @returns {[string, { tolerance?: number, smooth?: boolean | 'angle', width?: number }][]}
+ */
+function fieldsOf(fields, at, example) {
+  if (Array.isArray(fields)) return fields.map((name) => [String(name), {}]);
+  if (typeof fields !== 'object' || fields === null) throw new TypeError(`${at}: a list of field names or their options, as ${example}`);
+  return Object.entries(fields).map(([name, options]) => {
+    if (options === true) return [name, {}];
+    if (typeof options !== 'object' || options === null) throw new TypeError(`${at}.${name}: true, or its options: { tolerance: 0.5 }`);
+    for (const key of Object.keys(options)) {
+      if (!FIELD_OPTIONS.includes(key)) throw new Error(`${at}.${name}: no option ${key}.${hint(key, FIELD_OPTIONS)}`);
+    }
+    const { tolerance = 0, smooth = false } = options;
+    if (!(tolerance >= 0)) throw new RangeError(`${at}.${name}.tolerance: a number from 0, not ${tolerance}`);
+    if (![false, true, 'angle'].includes(smooth)) throw new TypeError(`${at}.${name}.smooth: true, or 'angle' for radians that go round`);
+    return [name, options];
+  });
+}
+
 /**
  * A class's networkSync as [component class, its fields]; none for `true`. Throws on what is not a component of the
  * class, or a field of it.
- * @returns {[Function, string[]][]}
+ * @returns {[Function, { name: string, tolerance: number, smooth: boolean | 'angle' }[]][]}
  */
 export function networkSyncFields(EntityClass) {
   const sync = EntityClass.networkSync;
@@ -32,13 +55,55 @@ export function networkSyncFields(EntityClass) {
   return Object.entries(sync).map(([name, fields]) => {
     const Component = components.find((c) => c.name === name);
     if (!Component) throw new Error(`${at}: ${EntityClass.name} has no component ${name}.${hint(name, components.map((c) => c.name))}`);
-    if (!Array.isArray(fields)) throw new TypeError(`${at}.${name}: a list of field names, as { ${name}: ['hp'] }`);
-    const known = Object.keys(Component.ARRAY_SCHEMA || {});
-    for (const field of fields) {
-      if (!known.includes(field)) throw new Error(`${at}.${name}: ${name} has no field ${field}.${hint(String(field), known)}`);
-    }
-    return [Component, fields];
+    const schema = Component.ARRAY_SCHEMA || {};
+    return [Component, fieldsOf(fields, `${at}.${name}`, `{ ${name}: ['hp'] }`).map(([field, { tolerance = 0, smooth = false }]) => {
+      if (!(field in schema)) throw new Error(`${at}.${name}: ${name} has no field ${field}.${hint(field, Object.keys(schema))}`);
+      const { type, length } = Component._schemaEntry(schema[field]);
+      if (smooth && (length !== 1 || !(type === Float32Array || type === Float64Array))) {
+        throw new TypeError(`${at}.${name}.${field}.smooth: for a field that is a Float32Array or a Float64Array`);
+      }
+      return { name: field, tolerance, smooth };
+    })];
   });
+}
+
+/**
+ * A SharedResource's networkSync: its fields that go, `width` the cells of a row in one that is a grid.
+ * @param {Function} Resource
+ * @param {object} schema the scene's
+ * @returns {{ name: string, tolerance: number, width: number }[]}
+ */
+export function resourceSyncFields(Resource, schema) {
+  const sync = Resource.networkSync;
+  const at = `${Resource.name}.networkSync`;
+  if (!sync) return [];
+  if (sync === true) throw new TypeError(`${at}: which of its fields: { ${Object.keys(schema)[0]}: { width: 128 } }`);
+  return fieldsOf(sync, at, `{ ${Object.keys(schema)[0]}: { width: 128 } }`).map(([name, { tolerance = 0, smooth = false, width = 0 }]) => {
+    if (!(name in schema)) throw new Error(`${at}: ${Resource.name} has no field ${name}.${hint(name, Object.keys(schema))}`);
+    if (smooth) throw new TypeError(`${at}.${name}.smooth: a component's fields may be smooth, not a SharedResource's`);
+    if (!Number.isInteger(width) || width < 0) throw new RangeError(`${at}.${name}.width: the cells of a row, not ${width}`);
+    return { name, tolerance, width };
+  });
+}
+
+/**
+ * What travels of a scene besides where its units are, for netFields.js stripsOf: every synced class's fields and every
+ * SharedResource's.
+ * @param {{ startIndex: number, endIndex: number }[]} registered
+ * @param {(info: any) => Function} classOf
+ * @param {{ class: Function, schema: object }[]} resources
+ */
+export function syncedFields(registered, classOf, resources) {
+  const classes = registered
+    .map((info) => [info, classOf(info)])
+    .filter(([info, C]) => C && isNetworkSynced(C) && info.endIndex > info.startIndex)
+    .map(([{ startIndex, endIndex }, C]) => ({
+      startIndex, endIndex, fields: networkSyncFields(C).flatMap(([component, fields]) => fields.map((field) => ({ component, ...field }))),
+    }));
+  return {
+    classes: classes.filter((c) => c.fields.length > 0),
+    resources: resources.map(({ class: resource, schema }) => ({ resource, fields: resourceSyncFields(resource, schema) })).filter((r) => r.fields.length > 0),
+  };
 }
 
 /**
@@ -77,11 +142,17 @@ export function sceneFingerprint(scene) {
   ];
   for (const { class: EntityClass, count, startIndex, components } of scene.registeredClasses) {
     const parts = components.map((c) => `${c.name}:${componentSchemaFingerprint(c).toString(36)}`);
-    const sync = networkSyncFields(EntityClass).map(([c, fields]) => `${c.name}(${fields.join(',')})`);
+    const sync = networkSyncFields(EntityClass).map(([c, fields]) => `${c.name}(${fields.map(sayField).join(',')})`);
     out.push([EntityClass.name, `${count} from ${startIndex}; ${parts.join(' ')}; ${isNetworkSynced(EntityClass) ? `synced ${sync.join(' ')}` : 'not synced'}`]);
+  }
+  for (const { class: Resource, name, schema } of SharedResource.parseRows(scene.constructor.sharedResources)) {
+    const fields = resourceSyncFields(Resource, schema);
+    if (fields.length > 0) out.push([name, `${JSON.stringify(SharedResource.serializeSchema(schema))}; synced ${fields.map(sayField).join(',')}`]);
   }
   return out;
 }
+
+const sayField = ({ name, tolerance, smooth = false }) => `${name}${tolerance > 0 ? ` within ${tolerance}` : ''}${smooth ? ' smooth' : ''}`;
 
 /** The first thing the two pages do not have the same, said to a person; '' when there is none. */
 export function fingerprintDifference(host, client) {
@@ -89,7 +160,7 @@ export function fingerprintDifference(host, client) {
   for (let i = 0; i < Math.max(host.length, client.length); i++) {
     const a = host[i] || [];
     const b = client[i] || [];
-    if (a[0] !== b[0]) return `the host's class ${i - BEFORE_CLASSES + 1} is ${said(a[0])} and the client's ${said(b[0])}`;
+    if (a[0] !== b[0]) return `the host's class or resource ${i - BEFORE_CLASSES + 1} is ${said(a[0])} and the client's ${said(b[0])}`;
     if (a[1] !== b[1]) return `${a[0]}: the host has ${said(a[1])}; the client, ${said(b[1])}`;
   }
   return '';

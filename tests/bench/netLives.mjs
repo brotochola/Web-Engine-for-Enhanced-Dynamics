@@ -24,9 +24,11 @@ const url = `/tests/bench/netScenes/index.html?scene=livesNetScene&players=4&${p
 /** Who is alive on a page: each place's number, tint, x and y. */
 const census = (page) => page.evaluate(() => {
   const { Transform } = WEEDOf();
-  const { Born, Gnat, Moth } = net.module;
+  const { Born, Mood, Gnat, Moth } = net.module;
   const out = [];
-  for (let i = Gnat.startIndex; i < Moth.endIndex; i++) if (Transform.active[i] === 1) out.push([i, Born.number[i], Born.tint[i], Transform.x[i], Transform.y[i]]);
+  for (let i = Gnat.startIndex; i < Moth.endIndex; i++) {
+    if (Transform.active[i] === 1) out.push([i, Born.number[i], Born.tint[i], Transform.x[i], Transform.y[i], Mood.hunger[i], Mood.aim[i]]);
+  }
   return out;
 });
 const quiet = (page, on) => page.evaluate((v) => { net.module.Quiet.on[net.module.Switch.startIndex] = v; }, on ? 1 : 0);
@@ -39,9 +41,11 @@ async function same(host, page, who) {
   let missing = 0;
   let other = 0;
   let far = 0;
-  for (const [i, number, tint, x, y] of a) {
+  let felt = 0;
+  for (const [i, number, tint, x, y, hunger, aim] of a) {
     const theirs = b.get(i);
     b.delete(i);
+    if (theirs && (theirs[5] !== hunger || Math.abs(Math.sin((theirs[6] - aim) / 2)) > 0.0051)) felt++;
     if (!theirs) missing++;
     else if (theirs[1] !== number || theirs[2] !== tint) other++;
     else if ((theirs[3] - inside(x)) ** 2 + (theirs[4] - inside(y)) ** 2 > 1.5 ** 2) {
@@ -50,6 +54,11 @@ async function same(host, page, who) {
     }
   }
   check(missing + other + far + b.size === 0 && a.length > 0, `${who} has the host's ${a.length} units (${missing} missing, ${b.size} too many, ${other} another's, ${far} elsewhere)`);
+  check(felt === 0, `and their fields (${felt} not)`);
+  const ground = (p) => p.evaluate(() => [[...net.module.Ground.grass], net.module.Ground.eaten.load()]);
+  const [[grass, eaten], [theirGrass, theirEaten]] = [await ground(host), await ground(page)];
+  const worst = Math.max(...grass.map((v, c) => Math.abs(v - theirGrass[c])));
+  check(worst <= 0.0501 && eaten === theirEaten, `and its ground (${eaten} bites and ${theirEaten}, ${worst.toFixed(3)} off at most)`);
 }
 
 try {
@@ -89,7 +98,7 @@ try {
     check(channel.refused === 0 && puppets.refused === 0, `${who} refused no packet; ${puppets.born} born there and ${puppets.gone} gone`);
   }
   stats = (await host.evaluate(() => net.Network.stats())).channel;
-  for (const c of stats.clients) console.log(`     player ${c.player}: ${c.born} new, ${c.gone} gone, ${c.units} moves in ${c.sends} sends, ${(c.bytes / 1024).toFixed(0)} KB`);
+  for (const c of stats.clients) console.log(`     player ${c.player}: ${c.born} new, ${c.gone} gone, ${c.units} moves, ${(c.cells / 1024).toFixed(0)} KB of fields in ${c.sends} sends, ${(c.bytes / 1024).toFixed(0)} KB`);
   const refused = await first.page.evaluate(() => {
     const { Gnat } = net.module;
     return [Gnat.spawn({ x: 1, y: 1 }), Gnat.spawnIndex({ x: 1, y: 1 })];

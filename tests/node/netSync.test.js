@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Component, GameObject, SpriteRenderer, Transform } from '../../src/index.js';
-import { bindNetworkTicks, fingerprintDifference, networkSyncFields, sceneFingerprint, syncedSpans } from '../../src/core/network/netSync.js';
+import { bindNetworkTicks, fingerprintDifference, networkSyncFields, resourceSyncFields, sceneFingerprint, syncedSpans } from '../../src/core/network/netSync.js';
 import { HostClock } from '../../src/core/network/hostClock.js';
 import { resetEngineModules } from '../../src/util/engineModuleReset.js';
 
@@ -39,7 +39,7 @@ class Tree extends GameObject {
 test('networkSync: true, or fields that exist; a wrong name is an error with the right one', () => {
   assert.deepEqual(networkSyncFields(Tree), []);
   assert.deepEqual(networkSyncFields(Crowd), []);
-  assert.deepEqual(networkSyncFields(Soldier), [[Health, ['hp']]]);
+  assert.deepEqual(networkSyncFields(Soldier), [[Health, [{ name: 'hp', tolerance: 0, smooth: false }]]]);
   const wrong = (networkSync) => networkSyncFields(class Wrong extends Soldier {
     static networkSync = networkSync;
   });
@@ -61,6 +61,28 @@ test('the synced spans join neighbouring pools and leave the rest out', () => {
   assert.deepEqual([...syncedSpans(side, (r) => r.C, (r) => !r.body)], [0, 120]);
 });
 
+test('a field may have options, and a SharedResource says its own; what is wrong is said by its name', () => {
+  const of = (networkSync) => networkSyncFields(class Wrong extends Soldier {
+    static networkSync = networkSync;
+  });
+  assert.deepEqual(of({ Health: { hp: { tolerance: 2 } } })[0][1], [{ name: 'hp', tolerance: 2, smooth: false }]);
+  assert.throws(() => of({ Health: { hp: { tolerence: 2 } } }), /Wrong\.networkSync\.Health\.hp: no option tolerence\. Did you mean tolerance\?/);
+  assert.throws(() => of({ Health: { hp: { tolerance: -1 } } }), /tolerance: a number from 0, not -1/);
+  assert.throws(() => of({ Health: { hp: { smooth: 'yes' } } }), /smooth: true, or 'angle'/);
+  assert.throws(() => of({ Health: 'hp' }), /Wrong\.networkSync\.Health: a list of field names/);
+  class Soil {}
+  const schema = { amount: { type: Float32Array, length: 100 }, kind: Uint8Array };
+  const resource = (networkSync) => resourceSyncFields(Object.assign(Soil, { networkSync }), schema);
+  assert.deepEqual(resource(undefined), []);
+  assert.deepEqual(resource(false), []);
+  assert.deepEqual(resource({ amount: { width: 10, tolerance: 0.1 }, kind: true }), [
+    { name: 'amount', tolerance: 0.1, width: 10 }, { name: 'kind', tolerance: 0, width: 0 }]);
+  assert.throws(() => resource(true), /Soil\.networkSync: which of its fields: \{ amount/);
+  assert.throws(() => resource({ amonut: true }), /Soil has no field amonut\. Did you mean amount\?/);
+  assert.throws(() => resource({ amount: { width: 1.5 } }), /width: the cells of a row, not 1.5/);
+  assert.throws(() => resource({ amount: { smooth: true } }), /not a SharedResource's/);
+});
+
 test('two pages with another pool, another field or another class are told which', () => {
   const scene = (soldiers, last = Crowd) => {
     let startIndex = 0;
@@ -74,7 +96,7 @@ test('two pages with another pool, another field or another class are told which
   const host = sceneFingerprint(scene(100));
   assert.equal(fingerprintDifference(host, JSON.parse(JSON.stringify(sceneFingerprint(scene(100))))), '');
   assert.match(fingerprintDifference(host, sceneFingerprint(scene(200))), /^Soldier: the host has 100 from 0;.*the client, 200 from 0/);
-  assert.match(fingerprintDifference(host, sceneFingerprint(scene(100, Tree))), /the host's class 2 is Crowd and the client's Tree/);
+  assert.match(fingerprintDifference(host, sceneFingerprint(scene(100, Tree))), /the host's class or resource 2 is Crowd and the client's Tree/);
   assert.match(fingerprintDifference(host, host.slice(0, 2)), /the client's nothing/);
 });
 

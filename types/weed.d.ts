@@ -240,6 +240,17 @@ export interface NetworkPlayer {
   send(name: string, data?: unknown): void;
 }
 
+/** How a component's field travels, in a class's `networkSync`: `{ Turret: { aim: { smooth: 'angle' } } }`. */
+export interface NetworkFieldOptions {
+  /** How far (in the field's own units) the others may have it from what it is before it is sent again. 0: any change. */
+  tolerance?: number;
+  /**
+   * It goes to each new value over the time between sends, and not at once: true, or 'angle' for radians that go round. For
+   * what changes all the time and is seen, as a turret's aim. Of a Float32Array or a Float64Array.
+   */
+  smooth?: boolean | 'angle';
+}
+
 /** What {@link Network.state} says: 'connected' is a client's, 'disconnected' a client's whose host is gone. */
 export type NetworkState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'disconnected';
 
@@ -2076,6 +2087,19 @@ export declare class SharedResource {
     entries: Array<{ className?: string; scriptUrl?: string; buffer: SharedArrayBuffer; schema: Record<string, unknown> }>,
     scope?: unknown,
   ): void;
+  /**
+   * In a scene played over the network, the fields that go to the other pages, by name: `{ amount: { width: 128, tolerance: 0.02 },
+   * material: true }`. What create() makes of them is the same on every page and does not go. `width`: the cells of a row, of
+   * one that is a grid (what changed() counts by). One way, from the host. `false` says that nothing goes.
+   */
+  static networkSync?: false | string[] | Record<string, true | { width?: number; tolerance?: number }>;
+  /**
+   * Where a field has changed since this thread last asked, whoever wrote it (this thread, another, the network): for what is
+   * made from it, as a mesh or its bodies. It compares the whole field (a million cells, about a ms): once a frame, in one place.
+   * @param width the cells of a row, of one that is a grid; networkSync's when it says it
+   * @returns the cells that hold every change, the same object every time; the first time, all of it; null when none changed
+   */
+  static changed(name: string, width?: number): { x: number; y: number; width: number; height: number } | null;
 }
 
 /**
@@ -2129,11 +2153,12 @@ export declare class GameObject {
    */
   static tickInterval: number;
   /**
-   * In a scene played over the network the other player sees this class's entities: where they are and which way they turn go
-   * by themselves. `true`, or the fields of its components that go too: `{ Health: ['hp'] }`. A class without it is each
-   * page's own (scenery, the mark of a click).
+   * In a scene played over the network the other players see this class's entities: which there are, what each one's spawn was
+   * given, where they are and which way they turn go by themselves. `true`, or the fields of its components that go too:
+   * `{ Health: ['hp'], Turret: { aim: { smooth: 'angle' } } }`. A class without it is each page's own (scenery, the mark of a
+   * click).
    */
-  static networkSync?: true | Record<string, string[]>;
+  static networkSync?: true | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
   /** The classes a network client's host thinks for (the engine's). */
   static networkPuppets: Set<typeof GameObject>;
   /** False if the type has no tick override or tickInterval is 0. */
