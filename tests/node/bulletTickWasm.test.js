@@ -6,6 +6,7 @@ import {
   BARELY_GROUP, BARELY_WORLDS, BULLET_TICK_VARIANTS, barelyMet, bindBullets, bulletWorld, fillColliders,
 } from '../bench/bulletTickKernel.mjs';
 import { BulletPool } from '../../src/core/bulletPool.js';
+import { Grid } from '../../src/core/grid.js';
 import { bulletTickJs } from '../reference/bulletTickJs.mjs';
 import { readyBulletStamps } from '../reference/bulletTickStamps.mjs';
 import { ACTIVE_DESPAWNING } from '../../src/components/transform.js';
@@ -286,6 +287,29 @@ test('past the cap the hits of a frame land in the frames after it, all of them 
   assert.deepEqual(all.filter((impact) => !landed.has(impact)), [], 'no hit is lost, and each is where it was');
   const ended = js.flatMap((frame) => frame.returned);
   assert.equal(new Set(ended).size, ended.length, 'no bullet hits twice');
+});
+
+// N-734: a pool that waits for room does not pay its casts in every frame of the wait.
+test('on a full frame a bullet that waited already stays while somebody is near its step, and flies on once nobody is', async () => {
+  for (const [somebody, places] of [[1, [20, 20, 95]], [0, [20, 95, 170]]]) {
+    const size = { ...ROW, bullets: 3 };
+    const w = bulletWorld(size);
+    const v = w.views;
+    rowOf(w, [0, 0], { gap: 300 });
+    for (const i of [0, 1]) {
+      bulletAt(w, i, 75); // at the second target: each of the two takes a frame's only impact
+      v.bX[i] = 320;
+    }
+    bulletAt(w, 2, 75); // at the first, which steps out of its way after the first frame
+    const between = (k) => {
+      v.tY[0] = k === 0 ? 64 : 100;
+      Grid._gridCounts[0] = k === 0 ? 1 : somebody;
+    };
+    const { js, wasm } = await bothFlights(w, size, 3, { maxImpacts: 1, between });
+    assert.deepEqual(wasm, js);
+    assert.deepEqual(toldBy(wasm), [[[1, 390]], [[1, 390]], []]);
+    assert.deepEqual(wasm.map((frame) => new Float32Array(new Uint32Array(frame.bullets[1]).buffer)[2]), places);
+  }
 });
 
 // E-725: a bullet with `pierce` goes through as many as that before the one that stops it, each once.

@@ -40,7 +40,10 @@ export class BulletComponent extends Component {
     despawnAsked: Uint8Array,
     /** The collision layers it hits, a bit each (its preset's `hits`): it flies through a collider of any other. */
     hits: Uint32Array,
-    /** How many it can still go through, in the low byte (its preset's `pierce`), and 0x100 once it has gone through one. */
+    /**
+     * How many it can still go through, in the low byte (its preset's `pierce`), 0x100 once it has gone through one, and
+     * 0x200 while it waits to hit (maxImpactsPerFrame), whatever its `pierce`.
+     */
     pierce: Uint16Array,
     /** Whom it has gone through, for the kernel (wasm/bulletTick.c gone_t): the last seven, and a bit for each before them. */
     through: { type: Uint32Array, length: 8 },

@@ -161,6 +161,20 @@ function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits, leftOut 
   return { entity, distance };
 }
 
+/** Whether a step stays in one cell with nobody in it, or outside the grid: it casts nothing (wasm/bulletTick.c quiet_step). */
+function quietStep(x, y, dirX, dirY, length) {
+  const { invCellSize, gridWidth: cols, gridHeight: rows } = Grid;
+  const cx = Math.floor(x * invCellSize);
+  const cy = Math.floor(y * invCellSize);
+  if (cx !== Math.floor((x + dirX * length) * invCellSize) || cy !== Math.floor((y + dirY * length) * invCellSize)) return false;
+  return !(cx >= 0 && cx < cols && cy >= 0 && cy < rows) || Grid._gridCounts[(cy * cols + cx) * Grid.cellByteSize] === 0;
+}
+
+/** What `pierce` holds: how many are left, whether it has gone through somebody, whether it waits for the room of an impact. */
+const PIERCE_LEFT = 0xff;
+const PIERCED = 0x100;
+const WAITS = 0x200;
+
 /** Whom a bullet remembers: an entity in one of its lives (the id's 20 bits, the life's low 12). */
 const lifeOf = (e) => (e | (Transform.life[e] << 20)) >>> 0;
 const NOBODY = 0xffffffff;
@@ -175,13 +189,15 @@ function isWall(e) {
 
 /**
  * The step of a bullet that goes through what it hits: `tell(entity, x, y)` for each on its way, nearest first and none
- * twice, while `hasRoom()`. Leaves the bullet where the step ended, and tells whether it is still in flight.
+ * twice, while `hasRoom()`; with none left it waits there. Leaves the bullet where the step ended, and tells whether it is
+ * still in flight.
  */
 function pierceStep(i, px, py, dx, dy, length, hasRoom, tell) {
   const bc = BulletComponent;
   const memory = bc.through.subarray(i * 8, i * 8 + 8); // the last seven it went through, then a bit for those before
-  let left = bc.pierce[i] & 0xff;
-  if (bc.pierce[i] < 0x100) memory.fill(NOBODY).fill(0, 7);
+  bc.pierce[i] &= ~WAITS;
+  let left = bc.pierce[i] & PIERCE_LEFT;
+  if ((bc.pierce[i] & PIERCED) === 0) memory.fill(NOBODY).fill(0, 7);
   const now = new Set();
   const before = memory.slice(); // as the step began: every cast of it is from there
   let met = 0; // the bits of those who hold the bullet there
@@ -201,6 +217,8 @@ function pierceStep(i, px, py, dx, dy, length, hasRoom, tell) {
     if (entity < 0) {
       [toX, toY] = [px + dx, py + dy];
       held = met;
+    } else if (!hasRoom()) {
+      bc.pierce[i] |= WAITS;
     }
     if (entity < 0 || !hasRoom()) break;
     const t = Math.min(distance / length, 1);
@@ -215,7 +233,7 @@ function pierceStep(i, px, py, dx, dy, length, hasRoom, tell) {
     if (memory[6] !== NOBODY) older |= 1 << (memory[6] & 31);
     memory.copyWithin(1, 0, 6);
     memory[0] = lifeOf(entity);
-    bc.pierce[i] = left | 0x100;
+    bc.pierce[i] = left | PIERCED;
   }
   memory[7] = (before[7] & held) | older;
   bc.x[i] = toX;
@@ -241,8 +259,22 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
     const dx = bc.vx[i] * dt;
     const dy = bc.vy[i] * dt;
     const length = bc.speed[i] * dt;
+    const waits = (bc.pierce[i] & WAITS) !== 0 && bc.prevX[i] === px && bc.prevY[i] === py;
     bc.prevX[i] = px;
     bc.prevY[i] = py;
+    const tell = (entity, x, y) => writeImpact(i, entity, x, y);
+    // The frame's impacts are full: who hits waits where it is, and one that waited already is not cast again while
+    // somebody is near its step, whoever that is by now.
+    if (cap > 0 && impacts === cap) {
+      if (length <= 1e-6 || quietStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length)) {
+        bc.x[i] = px + dx;
+        bc.y[i] = py + dy;
+      } else if (!waits) {
+        pierceStep(i, px, py, dx, dy, length, () => false, tell);
+      }
+      activeData[++live] = i;
+      continue;
+    }
     const hit = length > 1e-6
       ? castStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length, bc.ownerId[i], bc.ownerLife[i], bc.hits[i])
       : null;
@@ -253,18 +285,12 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
       continue;
     }
     // A cap of 0 tells nobody of a hit, and nothing is gone through.
-    if (cap > 0 && bc.pierce[i] !== 0) {
-      const tell = (entity, x, y) => writeImpact(i, entity, x, y);
+    if (cap > 0 && (bc.pierce[i] & (PIERCE_LEFT | PIERCED)) !== 0) {
       if (pierceStep(i, px, py, dx, dy, length, () => impacts < cap, tell)) {
         activeData[++live] = i;
         continue;
       }
     } else {
-      // No room for its impact: it stays where it was, and hits a frame later.
-      if (cap > 0 && impacts === cap) {
-        activeData[++live] = i;
-        continue;
-      }
       const t = Math.min(hit.distance / length, 1);
       bc.x[i] = px + dx * t;
       bc.y[i] = py + dy * t;

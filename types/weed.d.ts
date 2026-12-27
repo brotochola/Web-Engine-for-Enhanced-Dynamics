@@ -6136,7 +6136,7 @@ export declare class BulletComponent extends Component {
   static despawnAsked: Uint8Array;
   /** The collision layers it hits, a bit each. */
   static hits: Uint32Array;
-  /** How many it can still go through, in the low byte, and 0x100 once it has gone through one. */
+  /** How many it can still go through, in the low byte, 0x100 once it has gone through one, 0x200 while it waits to hit. */
   static pierce: Uint16Array;
   /** Whom it has gone through, eight values a bullet: the tick's own. */
   static through: Uint32Array;

@@ -406,15 +406,17 @@ INLINE int is_wall(const world_t *w, uint32_t e) {
   return PTR(const uint8_t, R_STATIC)[e] || !PTR(const uint8_t, R_ACTIVE)[e];
 }
 
-/* B_PIERCE: how many the bullet can still go through, and whether it has gone through somebody. */
-enum { PIERCE_LEFT = 0xff, PIERCED = 0x100 };
+/* B_PIERCE: how many the bullet can still go through, whether it has gone through somebody, and whether it waits for the
+   room of an impact (while B_PREV is where it is: one that has moved since waits no more). */
+enum { PIERCE_LEFT = 0xff, PIERCED = 0x100, WAITS = 0x200 };
+enum { NOT_CAST = -2 };
 #define NOBODY 0xffffffffu
 
 /* The step of a bullet that goes through what it hits, from `hit`, the nearest on its way, at `distance`: an impact for each
    target, nearest first, until a wall or the one that stops it (the bullet is off, there), or nobody else is on the way (it
    flies on). With no room left for an impact it waits at the last of the step's hits, or where it was. Every cast is of the
-   whole step, so two targets at one distance are both hit, in the walk's order. Scalars only, as the module has no stack.
-   Returns the frame's impacts so far. */
+   whole step, so two targets at one distance are both hit, in the walk's order. `hit` NOT_CAST: nobody has looked who is
+   there, for any bullet of a full frame. Scalars only, as the module has no stack. Returns the frame's impacts so far. */
 static __attribute__((noinline)) int32_t pierce_step(uint32_t *t, uint32_t i, double dt, double invCellSize,
                                                      double cellSize, int32_t gridCols, int32_t gridRows,
                                                      uint32_t cellByteSize, int32_t impactWrite, int32_t impactCap,
@@ -443,7 +445,7 @@ static __attribute__((noinline)) int32_t pierce_step(uint32_t *t, uint32_t i, do
   w.cellByteSize = cellByteSize;
   const ray_t r = { px, py, rdx, rdy, len, 0, 0 };
   float *impacts = PTR(float, O_IMPACTS);
-  uint32_t state = *pierce;
+  uint32_t state = *pierce & ~WAITS;
   if (!(state & PIERCED)) {
     wasm_v128_store(through, wasm_i32x4_splat((int32_t)NOBODY));
     wasm_v128_store(through + 4, wasm_i32x4_make((int32_t)NOBODY, (int32_t)NOBODY, (int32_t)NOBODY, 0));
@@ -458,10 +460,15 @@ static __attribute__((noinline)) int32_t pierce_step(uint32_t *t, uint32_t i, do
   double toY = py;
   /* The first is the common cast's, which leaves nobody out: it stands unless the bullet has gone through that one, or its
      despawn has begun since: its life has moved by then, and it would pass for the next in its slot. */
-  int again = gone_through(&gone, (uint32_t)hit, target_key(&w, (uint32_t)hit), distance) || w.tActive[hit] != 1;
+  int again = hit == NOT_CAST || gone_through(&gone, (uint32_t)hit, target_key(&w, (uint32_t)hit), distance) ||
+              w.tActive[hit] != 1;
   for (;;) {
     if (again) hit = cast(&w, &r, (int32_t)owner, ownerLife, &distance, 1, wideIds, 0, 1, &gone);
-    if (hit < 0 || impactWrite >= impactCap) break;
+    if (hit < 0) break;
+    if (impactWrite >= impactCap) {
+      state |= WAITS;
+      break;
+    }
     again = 1;
     const double tt = js_min(distance / len, 1);
     toX = px + dx * tt;
@@ -493,7 +500,8 @@ static __attribute__((noinline)) int32_t pierce_step(uint32_t *t, uint32_t i, do
    reciprocals once per ray; stamps: skip an entity a ray already tested (Ray._rayGenStamp); quiet: a quiet step
    (quiet_step) casts nothing, without the ray's divisions (WS-3; the stamping variants keep their ray count). Every variant
    writes the same bytes. Returns where it stopped: count, or a bullet that goes through what it hits, with its hit in
-   RESULTS, for tick to go on with (the call in here took the loop's registers: 4 to 16 % of every bullet's time). */
+   RESULTS, for tick to go on with (the call in here took the loop's registers: 4 to 16 % of every bullet's time); or the
+   slot after the impact that filled the frame, whose rest is full_frame's. */
 INLINE uint32_t walk(uint32_t *t, uint32_t i, uint32_t count, double dt, double invCellSize, double cellSize,
                      int32_t gridCols, int32_t gridRows, uint32_t cellByteSize, const int hoist, const int stamps,
                      const int wideIds, const int wideSlots, const int quiet) {
@@ -561,11 +569,11 @@ INLINE uint32_t walk(uint32_t *t, uint32_t i, uint32_t count, double dt, double 
     if (hit < 0) {
       x[i] = (float)(px + dx);
       y[i] = (float)(py + dy);
-    } else if (impactCap > 0 && PTR(const uint16_t, B_PIERCE)[i]) {
+    } else if (impactCap > 0 && (PTR(const uint16_t, B_PIERCE)[i] & (PIERCE_LEFT | PIERCED))) {
       res[4] = hit;
       *(double *)(res + 6) = distance;
       break;
-    } else if (impactWrite < impactCap || impactCap <= 0) {
+    } else {
       const double tt = js_min(distance / len, 1);
       const float hitX = (float)(px + dx * tt);
       const float hitY = (float)(py + dy * tt);
@@ -578,9 +586,12 @@ INLINE uint32_t walk(uint32_t *t, uint32_t i, uint32_t count, double dt, double 
       y[i] = hitY;
       active[i] = 0;
       returned[back++] = i;
+      if (impactCap > 0 && impactWrite == impactCap) {
+        i++;
+        break;
+      }
       continue;
     }
-    /* It flies on, or it hit with no room left for its impact: that one has not moved, and hits a frame later. */
     if (wideSlots) activeOut32[activeWrite++] = i;
     else activeOut16[activeWrite++] = (uint16_t)i;
   }
@@ -590,6 +601,44 @@ INLINE uint32_t walk(uint32_t *t, uint32_t i, uint32_t count, double dt, double 
   return i;
 }
 
+/* The rest of the pool, from slot i, once the frame's impacts are full: who hits waits where it is, and hits a frame later.
+   One that waited already is not cast again while somebody is near its step, whoever that is by now: a volley past the cap
+   would pay its casts in every frame of its wait. */
+static __attribute__((noinline)) void full_frame(uint32_t *t, uint32_t i, uint32_t count, double dt, double invCellSize,
+                                                 double cellSize, int32_t gridCols, int32_t gridRows,
+                                                 uint32_t cellByteSize, int32_t wideIds, int32_t wideSlots) {
+  const uint8_t *active = PTR(const uint8_t, B_ACTIVE);
+  float *x = PTR(float, B_X);
+  float *y = PTR(float, B_Y);
+  float *prevX = PTR(float, B_PREV_X);
+  float *prevY = PTR(float, B_PREV_Y);
+  const uint16_t *pierce = PTR(const uint16_t, B_PIERCE);
+  int32_t *res = PTR(int32_t, RESULTS);
+  world_t w = { 0 }; /* the grid alone, for quiet_step */
+  w.grid = PTR(const uint8_t, G_GRID);
+  w.invCellSize = invCellSize;
+  w.gridCols = gridCols;
+  w.gridRows = gridRows;
+  w.cellByteSize = cellByteSize;
+  for (; i < count; i++) {
+    if (!active[i]) continue;
+    const int waited = (pierce[i] & WAITS) && prevX[i] == x[i] && prevY[i] == y[i];
+    const double px = x[i];
+    const double py = y[i];
+    const double len = (double)PTR(const float, B_SPEED)[i] * dt;
+    prevX[i] = (float)px;
+    prevY[i] = (float)py;
+    if (!(len > 1e-6) || quiet_step(&w, px, py, PTR(const float, B_ROT_C)[i], PTR(const float, B_ROT_S)[i], len)) {
+      x[i] = (float)(px + (double)PTR(const float, B_VX)[i] * dt);
+      y[i] = (float)(py + (double)PTR(const float, B_VY)[i] * dt);
+    } else if (!waited) {
+      pierce_step(t, i, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, res[1], res[2], NOT_CAST, 0, wideIds);
+    }
+    if (wideSlots) PTR(uint32_t, O_ACTIVE)[res[0]++] = i;
+    else PTR(uint16_t, O_ACTIVE)[res[0]++] = (uint16_t)i;
+  }
+}
+
 /* The pool's first `count` slots, by `walk`, one of the forms below. */
 typedef uint32_t walk_t(uint32_t *t, uint32_t i, uint32_t count, double dt, double invCellSize, double cellSize,
                         int32_t gridCols, int32_t gridRows, uint32_t cellByteSize);
@@ -597,12 +646,19 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
                  int32_t gridRows, uint32_t cellByteSize, walk_t *const walk, const int wideIds, const int wideSlots) {
   uint32_t *t = (uint32_t *)(uintptr_t)table;
   int32_t *res = PTR(int32_t, RESULTS);
-  for (uint32_t i = 0; (i = walk(t, i, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize)) < count; i++) {
-    res[1] = pierce_step(t, i, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, res[1], res[2], res[4],
-                         *(double *)(res + 6), wideIds);
-    if (!PTR(const uint8_t, B_ACTIVE)[i]) PTR(uint32_t, O_RETURNED)[res[3]++] = i;
-    else if (wideSlots) PTR(uint32_t, O_ACTIVE)[res[0]++] = i;
-    else PTR(uint16_t, O_ACTIVE)[res[0]++] = (uint16_t)i;
+  uint32_t i = 0;
+  while ((i = walk(t, i, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize)) < count) {
+    if (res[1] != res[2]) {
+      res[1] = pierce_step(t, i, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, res[1], res[2], res[4],
+                           *(double *)(res + 6), wideIds);
+      if (!PTR(const uint8_t, B_ACTIVE)[i]) PTR(uint32_t, O_RETURNED)[res[3]++] = i;
+      else if (wideSlots) PTR(uint32_t, O_ACTIVE)[res[0]++] = i;
+      else PTR(uint16_t, O_ACTIVE)[res[0]++] = (uint16_t)i;
+      i++;
+      if (res[1] != res[2]) continue;
+    }
+    full_frame(t, i, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, wideIds, wideSlots);
+    return;
   }
 }
 
