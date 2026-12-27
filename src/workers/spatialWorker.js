@@ -271,18 +271,20 @@ class SpatialWorker extends AbstractWorker {
     // E-199: per entity, its type's neighbour-aggregate config (0: none; an empty array when no type asks), read where
     // a row is cleared, so its aggregates' counts go to 0 with it.
     this._aggClassOf = new Uint8Array(0);
-    /** E-724: the types whose nearest have a reach of their own (nearestSearch.js); null when none asks. */
+    /** E-724: the nearest of the entities whose list was cut (nearestSearch.js); null when no type asks for a nearest. */
     this._nearest = null;
-    /** What its frame reads, the same object each time. */
+    /** How many this frame's publish left to it. */
+    this._cutNearest = 0;
+    /** What it reads, the same object each time. */
     this._nearestWorld = {
-      owned: new Uint16Array(0),
-      ownedCount: 0,
       classOf: new Uint8Array(0),
       active: new Uint8Array(0),
       colliderActive: new Uint8Array(0),
+      spriteActive: new Uint8Array(0),
       life: new Uint16Array(0),
       poses: new Float32Array(0),
-      interval: 1,
+      range: new Float32Array(0),
+      refreshPose: (e) => this._poseNow(e),
     };
     /** E-199: RigidBody's velocities for the cohesion average: AGG_VELOCITY_* (pending until box2dReady binds them). */
     this._aggVelocityState = AGG_VELOCITY_PENDING;
@@ -599,7 +601,7 @@ class SpatialWorker extends AbstractWorker {
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
     const aggregates = data.gridMetadata.aggregates;
-    this._nearest = aggregates && aggregates.classes.some((c) => c.nearReach > 0)
+    this._nearest = aggregates && aggregates.nearestSlots > 0
       ? new NearestSearch(aggregates, this.globalEntityCount, Grid.gridWidth * Grid.cellSize, Grid.gridHeight * Grid.cellSize)
       : null;
     this._aggVelocityState = wasmPub.velocity ? AGG_VELOCITY_PENDING : AGG_VELOCITY_UNAVAILABLE;
@@ -832,7 +834,7 @@ class SpatialWorker extends AbstractWorker {
     // that code then deopted at its first property read every frame something was published, never replaced (Predator:
     // 391 times in 8 s).
     this._flushWasmPublish();
-    if (this._nearest !== null) this._searchNearest();
+    if (this._cutNearest !== 0) this._searchCutNearest();
     if (detail) {
       this.neighborSearchTimeThisFrame = performance.now() - startTime;
     }
@@ -1008,6 +1010,7 @@ class SpatialWorker extends AbstractWorker {
     this._resetFrameCounters();
     this._findNeighbors();
     this._flushWasmPublish();
+    if (this._cutNearest !== 0) this._searchCutNearest();
   }
 
   /**
@@ -2450,7 +2453,11 @@ class SpatialWorker extends AbstractWorker {
         stampFrame,
         g.truncatedByte,
       );
-      this._neighborCapHits += this._finishRebuiltRows(rebuilds, poseGen);
+      const cut = this._finishRebuiltRows(rebuilds, poseGen);
+      this._neighborCapHits += cut;
+      if (cut !== 0 && this._nearest !== null) {
+        this._cutNearest = this._nearest.take(g.rebuild, rebuilds, this._neighborCandidateTruncated, this._aggClassOf);
+      }
     }
   }
 
@@ -2666,6 +2673,34 @@ class SpatialWorker extends AbstractWorker {
     return capped;
   }
 
+  /** E-724: the nearest rows the publish left alone, those of the entities whose list was cut (nearestSearch.js). */
+  _searchCutNearest() {
+    this._cutNearest = 0;
+    const world = this._nearestWorld;
+    world.classOf = this._aggClassOf;
+    world.active = Transform.active;
+    world.colliderActive = Collider.active;
+    world.spriteActive = SpriteRenderer.active;
+    world.life = this._slotLife;
+    world.poses = this.entityPosData;
+    world.range = this._wasmPub.range;
+    this._nearest.run(world, NeighborAggregates);
+  }
+
+  /** The pose of an entity new in its slot, for that search: _poseSpawned's, or without a collider its place, a point. */
+  _poseNow(e) {
+    if (Collider.active[e] !== 0) {
+      this._poseSpawned(e);
+      return;
+    }
+    const poses = this.entityPosData;
+    const at = e * 4;
+    poses[at] = Transform.x[e] + Collider.offsetX[e];
+    poses[at + 1] = Transform.y[e] + Collider.offsetY[e];
+    poses[at + 2] = 0;
+    this._poseChanged = true;
+  }
+
   /** The WASM publish of every entity queued this frame (the search ends here). */
   _flushWasmPublish() {
     if (this._wasmPub && this._wasmPub.queued) {
@@ -2762,22 +2797,7 @@ class SpatialWorker extends AbstractWorker {
     const A = NeighborAggregates;
     if (A.separationCount.length !== 0) A.separationCount[entityA] = 0;
     if (A.cohesionCount.length !== 0) A.cohesionCount[entityA] = 0;
-    // With a reach of its own the nearest row is not the list's (E-724): it stands without one.
-    if (A.nearestCount.length !== 0 && (this._nearest === null || !this._nearest.has(classOf[entityA]))) A.nearestCount[entityA] = 0;
-  }
-
-  /** E-724: the nearest rows of the owned entities whose type gave them a reach (nearestSearch.js). */
-  _searchNearest() {
-    const world = this._nearestWorld;
-    world.owned = this._ownedEntityList;
-    world.ownedCount = this._ownedEntityCount;
-    world.classOf = this._aggClassOf;
-    world.active = Transform.active;
-    world.colliderActive = Collider.active;
-    world.life = this._slotLife;
-    world.poses = this.entityPosData;
-    world.interval = this._neighborTickInterval;
-    this._nearest.run(world, NeighborAggregates);
+    if (A.nearestCount.length !== 0) A.nearestCount[entityA] = 0;
   }
 
   /**

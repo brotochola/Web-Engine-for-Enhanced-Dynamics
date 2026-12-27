@@ -219,35 +219,7 @@ and only neighbours of that type count; without it, every neighbour):
 |-----|---------|--------------------------|
 | `separation` | `radius` (px, default the whole list), `floor` (px, default 0), `falloff` (`'none'` or `'linear'`), `ofType` | `separationX/Y`: the sum over the neighbours within `radius` of (entity − neighbour) / max(d², floor²), times 1 − d²/radius² with `'linear'`; `separationCount` |
 | `cohesion` | `minDistance` (px, default 0), `velocity` (needs physics), `ofType` | `centroidX/Y` of the neighbours at `minDistance` or more, `cohesionCount`; with `velocity`, their average RigidBody velocity `averageVelocityX/Y` |
-| `nearest` | `count` (1 to 16, default 1), `ofType`, `reach` (px, default the neighbour list: see below) | `nearestCount`, and from `nearestOffset(i)` the entity indices `nearestIndex` and squared distances `nearestDistanceSq`, nearest first |
-
-**The nearest farther than the list goes.** `nearest` looks through the entity's neighbour list. To find the nearest enemy
-180 px away, that list has to hold everybody within 180 px, friends and enemies: in a crowd, hundreds of ids an entity, and a
-`spatial.maxNeighbors` as large. Give it a `reach` and it does not use the list:
-
-```js
-class BlueSoldier extends GameObject {
-  static components = [Collider, SpriteRenderer];
-  static get neighborAggregates() {
-    return {
-      separation: { radius: 15, falloff: 'linear', ofType: BlueSoldier }, // its list: who it touches
-      nearest: { ofType: RedSoldier, reach: 180 }, // apart: the nearest enemy within 180 px, centre to centre
-    };
-  }
-
-  onSpawned() {
-    this.collider.visualRange = 15;
-  }
-}
-```
-
-The spatial worker sorts the `ofType` type alone into squares, and each entity opens its own square, then the ring round it,
-until no farther one can hold a nearer one. The answer is exact, over every living entity of the type with a collider. It is
-read the same way (`nearestCount`, `nearestIndex`, `nearestDistanceSq`), refreshed every `spatial.neighborTickInterval` frames
-as the lists are, needs no `visualRange`, and `maxNeighbors` does not cut it. Name the type: without `ofType` it searches
-everybody. 20 000 soldiers in two crowds face to face, each looking 180 px with a refresh every 8 frames, over the same scene
-with nobody looking (2 cores, one spatial worker, ms a frame): **+0.8 to +1.2 with a `reach`**, +26 with the list
-([nearestEnemyStressScene](../../tests/bench/stressScenes/nearestEnemyStressScene.js)).
+| `nearest` | `count` (1 to 16, default 1), `ofType` | `nearestCount`, and from `nearestOffset(i)` the entity indices `nearestIndex` and squared distances `nearestDistanceSq`, nearest first |
 
 **What they are, exactly.**
 
@@ -257,9 +229,13 @@ with nobody looking (2 cores, one spatial worker, ms a frame): **+0.8 to +1.2 wi
   its aggregates) can stand for several frames. Where freshness matters, use the aggregate to pick and read the few
   entities it names now (a shark chases its nearest fish's `Transform.x`, not where the fish was).
 - A neighbour within 1 px has no direction and pushes nothing (it still counts for cohesion and nearest).
-- Ties in `nearest` keep the list's order. `nearestSlots` is the largest `count` of the scene's types; slots past an
-  entity's `nearestCount` hold old values. With a `reach`, of several at one distance any may come first.
-- A row cleared (the entity lost its visualRange) takes its counts to 0, but the nearest's with a `reach`, which stand. An entity spawned this frame has its first
+- `nearest` does not depend on `spatial.maxNeighbors`. When more are in the entity's `visualRange` than its list holds, the
+  list is cut, and the spatial worker looks for the nearest apart: through every entity of the type, square by square outwards,
+  never past the `visualRange`. So in a crowd a soldier among 600 friends finds its enemy with a list of 128. The separation and
+  the cohesion sum the list as it is: keep `maxNeighbors` over what their radius holds.
+- Ties in `nearest` keep the list's order (none in particular when the list was cut). `nearestSlots` is the largest `count` of the scene's types; slots past an
+  entity's `nearestCount` hold old values.
+- A row cleared (the entity lost its visualRange) takes its counts to 0. An entity spawned this frame has its first
   aggregates with its first list.
 - An output no type of the scene asks for is an empty array; a scene where no type asks runs the plain publish.
 

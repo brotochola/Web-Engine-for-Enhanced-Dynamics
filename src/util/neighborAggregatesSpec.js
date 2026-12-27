@@ -38,8 +38,8 @@ export const AGG_F_VELOCITY = 4;
 export const AGG_F_NEAREST = 8;
 /** The most nearest slots a type may ask for (nearest.count). */
 const NEAREST_MAX = 16;
-/** The class byte holds a config index: at most this many types with aggregates. */
-const MAX_TYPES = 255;
+/** The class byte holds a config index: at most this many configs, one a type with aggregates and one more if it asks for a nearest. */
+const MAX_CONFIGS = 255;
 /** "Any type": a range that holds every entity index. */
 const ANY_LO = 0;
 const ANY_SPAN = 0xffffffff;
@@ -47,7 +47,7 @@ const ANY_SPAN = 0xffffffff;
 const KEYS = ['separation', 'cohesion', 'nearest'];
 const SEPARATION_KEYS = ['radius', 'floor', 'falloff', 'ofType'];
 const COHESION_KEYS = ['minDistance', 'velocity', 'ofType'];
-const NEAREST_KEYS = ['count', 'ofType', 'reach'];
+const NEAREST_KEYS = ['count', 'ofType'];
 
 function fail(className, text) {
   throw new Error(`WeedJS: ${className}.neighborAggregates: ${text}`);
@@ -103,7 +103,6 @@ function resolveOne(reg, cfg, byClass, physics) {
   let coh = [ANY_LO, 0];
   let near = [ANY_LO, 0];
   let nearK = 0;
-  let nearReach = 0;
   if (cfg.separation !== undefined) {
     const s = cfg.separation;
     checkKeys(className, 'separation', s, SEPARATION_KEYS);
@@ -137,17 +136,11 @@ function resolveOne(reg, cfg, byClass, physics) {
     checkKeys(className, 'nearest', n, NEAREST_KEYS);
     const count = n.count === undefined ? 1 : n.count;
     if (!Number.isInteger(count) || count < 1 || count > NEAREST_MAX) fail(className, `nearest.count must be a whole number from 1 to ${NEAREST_MAX}`);
-    // E-724: with a reach they are searched apart (src/workers/nearestSearch.js), and the publish leaves the row alone.
-    if (n.reach === undefined) {
-      flags |= AGG_F_NEAREST;
-    } else {
-      nearReach = distanceOption(className, 'nearest.reach', n.reach, 0);
-      if (!(nearReach > 0)) fail(className, 'nearest.reach must be over 0');
-    }
+    flags |= AGG_F_NEAREST;
     nearK = count;
     near = typeRange(className, 'nearest', n.ofType, byClass);
   }
-  if (flags === 0 && nearReach === 0) return null;
+  if (flags === 0) return null;
   return {
     name: className,
     startIndex: reg.startIndex | 0,
@@ -164,7 +157,7 @@ function resolveOne(reg, cfg, byClass, physics) {
     nearLo: near[0],
     nearSpan: near[1],
     nearK,
-    nearReach,
+    cutConfig: 0,
   };
 }
 
@@ -185,7 +178,13 @@ export function resolveNeighborAggregates(registeredClasses, { physics = true } 
     if (resolved) classes.push(resolved);
   }
   if (classes.length === 0) return null;
-  if (classes.length > MAX_TYPES) throw new Error(`WeedJS: neighborAggregates: ${classes.length} entity types ask for them, at most ${MAX_TYPES} can`);
+  // E-724: a type that asks for the nearest has a second config, the same without it, for its entities whose list was cut: their
+  // nearest are searched apart (src/workers/nearestSearch.js), and the publish leaves that row alone.
+  let configs = classes.length;
+  for (const c of classes) if ((c.flags & AGG_F_NEAREST) !== 0) c.cutConfig = ++configs;
+  if (configs > MAX_CONFIGS) {
+    throw new Error(`WeedJS: neighborAggregates: ${classes.length} entity types ask for them (${configs - classes.length} for a nearest, which counts twice), at most ${MAX_CONFIGS} can`);
+  }
   let nearestSlots = 0;
   for (const c of classes) if (c.nearK > nearestSlots) nearestSlots = c.nearK;
   return {
@@ -197,9 +196,29 @@ export function resolveNeighborAggregates(registeredClasses, { physics = true } 
   };
 }
 
-/** The table region's bytes: the header, then a config for each type from index 1. */
+/** The table region's bytes: the header, then a config for each type from index 1, and the second ones (cutConfig) after them. */
 export function neighborAggregateTableBytes(spec) {
-  return AGG_HEADER_BYTES + (1 + spec.classes.length) * AGG_CONFIG_BYTES;
+  const configs = spec.classes.reduce((most, c) => Math.max(most, c.cutConfig), spec.classes.length);
+  return AGG_HEADER_BYTES + (1 + configs) * AGG_CONFIG_BYTES;
+}
+
+/** Config `index` of the table: type `t`'s, with `flags` as what it asks for. */
+function writeConfig(buffer, tableByte, index, t, flags) {
+  const at = tableByte + AGG_HEADER_BYTES + index * AGG_CONFIG_BYTES;
+  const d = new Float64Array(buffer, at, 4);
+  d[0] = t.sepR2;
+  d[1] = t.sepFloor2;
+  d[2] = t.sepFalloff;
+  d[3] = t.cohMin2;
+  const u = new Uint32Array(buffer, at + 32, 8);
+  u[0] = flags;
+  u[1] = t.sepLo;
+  u[2] = t.sepSpan;
+  u[3] = t.cohLo;
+  u[4] = t.cohSpan;
+  u[5] = t.nearLo;
+  u[6] = t.nearSpan;
+  u[7] = t.nearK;
 }
 
 /**
@@ -230,21 +249,8 @@ export function writeNeighborAggregateTable(buffer, layout) {
   classOf.fill(0);
   for (let c = 0; c < layout.classes.length; c++) {
     const t = layout.classes[c];
-    const at = layout.tableByte + AGG_HEADER_BYTES + (c + 1) * AGG_CONFIG_BYTES;
-    const d = new Float64Array(buffer, at, 4);
-    d[0] = t.sepR2;
-    d[1] = t.sepFloor2;
-    d[2] = t.sepFalloff;
-    d[3] = t.cohMin2;
-    const u = new Uint32Array(buffer, at + 32, 8);
-    u[0] = t.flags;
-    u[1] = t.sepLo;
-    u[2] = t.sepSpan;
-    u[3] = t.cohLo;
-    u[4] = t.cohSpan;
-    u[5] = t.nearLo;
-    u[6] = t.nearSpan;
-    u[7] = t.nearK;
+    writeConfig(buffer, layout.tableByte, c + 1, t, t.flags);
+    if (t.cutConfig !== 0) writeConfig(buffer, layout.tableByte, t.cutConfig, t, t.flags & ~AGG_F_NEAREST);
     classOf.fill(c + 1, Math.max(0, t.startIndex), Math.min(layout.entityCount, t.endIndex));
   }
 }

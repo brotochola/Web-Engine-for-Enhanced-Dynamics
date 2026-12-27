@@ -1,9 +1,7 @@
-// nearestEnemyStressScene.js: two crowds that look for the nearest enemy in reach, and five ways to find it.
+// nearestEnemyStressScene.js: two crowds that look for the nearest enemy in reach, and four ways to find it.
 //
-//   ?aim=reach       the spatial workers search the enemy's type for each soldier (nearest.reach, E-724), whose list is only
-//                    who it touches
 //   ?aim=neighbours  each soldier's visualRange is its reach, and the spatial workers name the nearest enemy
-//                    (static neighborAggregates.nearest, ofType) from its neighbour list
+//                    (static neighborAggregates.nearest, ofType). Its list is cut at &neighbors=: some 600 are in reach
 //   ?aim=query       each soldier's list is only who it touches; its tick asks Grid.overlapCircle for the enemies in reach
 //   ?aim=rings       the same, but it reads the grid's cells itself, ring by ring, and stops at the first that has one
 //   ?aim=scouts      few scouts look (visualRange = reach, nearest of the enemy), one per SCOUT_CELL px, and the
@@ -86,7 +84,7 @@ class Soldier extends GameObject {
       if (wait[i]-- !== 0) continue;
       wait[i] = EVERY - 1;
       let best = -1;
-      if (AIM === 'neighbours' || AIM === 'reach') {
+      if (AIM === 'neighbours') {
         if (nearestCount[i] > 0) best = NeighborAggregates.nearestIndex[NeighborAggregates.nearestOffset(i)];
       } else if (AIM === 'query') best = byQuery(i, 1 - side[i]);
       else if (AIM === 'rings') best = byRings(i, 1 - side[i]);
@@ -110,7 +108,6 @@ class Red extends Soldier {
 function aggregates(own, enemy) {
   const separation = { radius: TOUCH, floor: 3, falloff: 'linear', ofType: own };
   if (AIM === 'neighbours') return { separation, nearest: { ofType: enemy, count: 1 } };
-  if (AIM === 'reach') return { separation, nearest: { ofType: enemy, count: 1, reach: REACH } };
   return { separation };
 }
 
