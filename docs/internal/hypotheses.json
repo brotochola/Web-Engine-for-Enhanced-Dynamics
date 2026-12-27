@@ -33670,6 +33670,25 @@
       "next": "Take the pack before the newest, which holds the rows of the frame drawn."
     },
     {
+      "date": "2026-12-26",
+      "refs": [],
+      "records": [
+        "R-3093"
+      ],
+      "result": "The sweep to the footprint only where the base is a render's; one-view solids match the renders'",
+      "kind": "bug",
+      "area": "lighting",
+      "status": "kept",
+      "id": "N-727",
+      "title": "shadowCaster.setHeightMap() on a sheet of one view sweeps its sun shadow to another sheet's footprint",
+      "aliases": [
+        "one view height map shadow",
+        "wrong footprint row"
+      ],
+      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest): its walls' shadows went up the screen too, as far as a farm sheet's footprint.",
+      "next": "Read the base's second float as a footprint's row only on a render's base."
+    },
+    {
       "date": "2026-12-23",
       "refs": [],
       "records": [
@@ -62638,6 +62657,18 @@
       "commits": [
         "b57b5597",
         "c7d7f520"
+      ]
+    },
+    {
+      "id": "R-3093",
+      "date": "2026-12-26",
+      "time": "21:35",
+      "timeFrom": "recorded",
+      "title": "N-727 kept: a picture of one view set to cast its height map no longer reads another sheet's footprint",
+      "verdict": "kept",
+      "text": "**kept: only a render's base names a footprint's row.** 2026-12-26, against main c0b28129.\n\n**Why.** The texture table's second base float holds two things (frameBase.js lutBaseFloats): on a render's base (the first float below 0) its footprint's row + 1, on a picture of one view its feet's radius, 3 to 8 px. The sun's columns (sunMapColumnsVertex, sunMapColumnsWgsl) took any value of 1 or more for a row. A sheet of one view casts columns when `setHeightMap()` asks for them (kind 2), so its cells were swept north to the footprint in row radius - 1, of whatever sheet has it. With fewer rows than that in the scene nothing shows, which is why no demo did.\n\n**The form.** One test, `aInstBase.x < 0.0 && aInstBase.y >= 1.0`, for the sweep and for the pads of a column without one, in both languages. The lamps' columns read no footprint.\n\n**Checked.** The WGSL runs in sunShadowMap.test.js: a one-view base beside three footprint rows lands where a render without a footprint does; before, 26 px off at the column's foot. Drawn in headless Chrome on SwiftShader, WebGL, 1280 x 720: 24 walls, the same pictures as one view and as sixteen directions; the one-view solids now match the others, and the rest (renders with footprints, one-view cards) are the same to the pixel. No GPU of the owner's, and no WebGPU picture. Not a speed claim: one comparison more a vertex. test:node 5 430 pass, test:demos 338.",
+      "commits": [
+        "7374b1d4"
       ]
     }
   ],
