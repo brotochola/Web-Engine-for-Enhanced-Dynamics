@@ -11,6 +11,9 @@ import { EXTRA_BYTES, RECORD_YOUNG, STATE_HEADER_BYTES } from './statePacket.js'
 
 const EXPORTS = ['net_measure', 'net_rank', 'net_pack', 'net_new', 'net_tell', 'net_gone', 'net_unpack', 'net_pose'];
 const INV_DT = NET_HOST_ARGS.indexOf('invDt');
+const VIEW = NET_HOST_ARGS.indexOf('viewLeft');
+const INV_TOL2 = NET_HOST_ARGS.indexOf('invTol2');
+const EVERYWHERE = 3e38;
 const FIELDS = NET_SENT_FIELDS.length;
 const [AT, KEY] = ['at', 'key'].map((field) => NET_SENT_FIELDS.indexOf(field));
 const SEQ = NET_PATH_FIELDS.indexOf('seq');
@@ -58,12 +61,14 @@ export class HostKernel {
   /**
    * @param {Record<string, Function>} exports loadNetStateKernel's
    * @param {Record<string, any>} views of netStateViews' clients, its own
-   * @param {{ world: { width: number, height: number }, tolerance: number, maxSpeed: number }} options tolerance in px,
-   *   maxSpeed in px a second
+   * @param {{ world: { width: number, height: number }, tolerance: number, outTolerance?: number, maxSpeed: number }} options
+   *   tolerance in px, outTolerance that of what the client does not look at (view), maxSpeed in px a second
    */
-  constructor(exports, views, { world, tolerance, maxSpeed }) {
+  constructor(exports, views, { world, tolerance, outTolerance = tolerance, maxSpeed }) {
     this._k = exports;
     this.views = views;
+    this._tolerance = tolerance;
+    this._outTolerance = Math.max(tolerance, outTolerance);
     this._table = views.table.byteOffset;
     this._payload = views.packet.byteOffset + STATE_HEADER_BYTES;
     this._keeps = [views.keep0.byteOffset, views.keep1.byteOffset];
@@ -73,6 +78,11 @@ export class HostKernel {
       invDt: 0,
       invTol2: 1 / (tolerance * tolerance),
       cosTol: TURN_TOLERANCE,
+      viewLeft: -EVERYWHERE,
+      viewTop: -EVERYWHERE,
+      viewRight: EVERYWHERE,
+      viewBottom: EVERYWHERE,
+      invOutTol2: 1 / this._outTolerance ** 2,
     }, views.args);
     this._sent = new Int32Array(views.sent.buffer, views.sent.byteOffset, views.sent.length);
     this._list = views.list.byteOffset;
@@ -86,6 +96,26 @@ export class HostKernel {
     for (let e = 0; e < mark.length; e++) this._sent[blockIndex(e, FIELDS, KEY)] = NOBODY;
     mark.fill(0);
     known.fill(0);
+    this.view(-EVERYWHERE, -EVERYWHERE, EVERYWHERE, EVERYWHERE);
+  }
+
+  /**
+   * What the client looks at, in the world, and its zoom: it has what is there within `tolerance` px of its screen (of the world,
+   * when it is nearer), and the rest within outTolerance.
+   */
+  view(left, top, right, bottom, zoom = 1) {
+    const { args } = this.views;
+    args[INV_TOL2] = 1 / Math.min(this._outTolerance, this._tolerance / Math.min(1, zoom)) ** 2;
+    args[VIEW] = left;
+    args[VIEW + 1] = top;
+    args[VIEW + 2] = right;
+    args[VIEW + 3] = bottom;
+  }
+
+  /** Whether that is where a place is. */
+  isInView(x, y) {
+    const { args } = this.views;
+    return x >= args[VIEW] && x <= args[VIEW + 2] && y >= args[VIEW + 1] && y <= args[VIEW + 3];
   }
 
   /** The client has unit `e` of this life as the scene's create() made it on both pages: standing at x, y, facing c, s. */

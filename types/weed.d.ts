@@ -736,8 +736,16 @@ export type SceneConfig = Record<string, unknown> & {
     sendsPerSecond?: number;
     /** The most times a second a client says what its player pressed and where its mouse is (60); nothing changed, none. */
     inputsPerSecond?: number;
-    /** How far (px) the client may have a unit from where the host has it before it is sent again (1). */
+    /**
+     * How far the client may have a unit from where the host has it before it is sent again (1): px of its screen, and of the
+     * world when it looks from nearer than zoom 1.
+     */
     tolerance?: number;
+    /**
+     * The same, px of the world, for a unit that the client's camera does not see, and the most for one that it sees from afar
+     * (8). As `tolerance` to have every unit as finely as those on the screen.
+     */
+    offScreenTolerance?: number;
     /** The most a send may take, as kbit/s (3000); a link that bears less gets less. */
     maxKbps?: number;
     /** How far behind the host the client draws, ms (100). */

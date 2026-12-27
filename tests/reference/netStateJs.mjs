@@ -21,6 +21,7 @@ const MOVES = 1;
 const TURNS = 2;
 const TURN_MARK = 5;
 const AGE_MOST = 31;
+const UNSEEN_MARKS = 8;
 
 const bits = new Uint32Array(1);
 const asFloat = new Float32Array(bits.buffer);
@@ -80,9 +81,10 @@ export function measure(h, args, from, to, now, acked) {
       const ex = f(within(h.x[i], args.originX, hiX) - f(h.sentx[i] + f(h.sentvx[i] * dt)));
       const ey = f(within(h.y[i], args.originY, hiY) - f(h.senty[i] + f(h.sentvy[i] * dt)));
       const off2 = f(f(ex * ex) + f(ey * ey));
-      const ratio = f(off2 * args.invTol2);
-      if (ratio > 1) m = bucketOf(ratio);
-      const turns = f(f(h.c[i] * h.sentc[i]) + f(h.s[i] * h.sents[i])) < args.cosTol;
+      const view = h.x[i] >= args.viewLeft && h.x[i] <= args.viewRight && h.y[i] >= args.viewTop && h.y[i] <= args.viewBottom;
+      const ratio = f(off2 * (view ? args.invTol2 : args.invOutTol2));
+      if (ratio > 1) m = Math.max(1, bucketOf(ratio) - (view ? 0 : UNSEEN_MARKS));
+      const turns = view && f(f(h.c[i] * h.sentc[i]) + f(h.s[i] * h.sents[i])) < args.cosTol;
       if (turns && m < TURN_MARK) m = TURN_MARK;
       if (m !== 0) {
         m = Math.min(m + Math.max(0, Math.min(AGE_MOST, since >> 11)), BUCKETS - 1);

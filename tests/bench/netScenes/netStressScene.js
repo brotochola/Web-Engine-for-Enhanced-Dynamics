@@ -2,7 +2,8 @@
 // for: a sprite, no collider, no neighbours, one static tickAll. ?mix= what they do: `still`; `straight`, each on its line;
 // `march`, straight, with one in fifty turning each second; `battle`, half standing and the rest with a new heading or a stop
 // about four times in ten sends, which asks for the share of units a battle of Red Harvest does; `every`, a new heading more
-// often than there are sends. ?zoom= the camera's, large by default: what is drawn is not what is measured.
+// often than there are sends. ?zoom= the camera's, large by default: what is drawn is not what is measured. ?out= the
+// tolerance of what it does not see (config.network.offScreenTolerance).
 // Both pages make the same units (the seed is the scene's) until the host tells of spawns.
 
 const { Scene, GameObject, SpriteRenderer, Component, Transform, params, rng } = WEED;
@@ -63,7 +64,7 @@ export class NetStressScene extends Scene {
     // The page runs from source, where a debug build's checks are on; a game's build has none.
     debug: { checks: number('checks', 0) === 1 },
     logic: { numberOfLogicWorkers: 1 },
-    network: { maxKbps: number('kbps', 3000), tolerance: number('tolerance', 1), sendsPerSecond: number('sends', 10) },
+    network: { maxKbps: number('kbps', 3000), tolerance: number('tolerance', 1), offScreenTolerance: number('out', 8), sendsPerSecond: number('sends', 10) },
   };
 
   static entities = [[Dot, UNITS]];

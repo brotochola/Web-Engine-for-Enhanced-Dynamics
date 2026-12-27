@@ -105,6 +105,7 @@ try {
     room: Math.round(after.channel.room),
     hostMsPerSend: round(sent.ms / (sent.sends + sent.skipped), 3),
     error: { mean: round(mean((s) => s.mean)), p95: round(mean((s) => s.p95)), p99: round(mean((s) => s.p99)), max: round(Math.max(...samples.map((s) => s.max))) },
+    seen: { units: Math.round(mean((s) => s.seen.units)), mean: round(mean((s) => s.seen.mean)), max: round(Math.max(...samples.map((s) => s.seen.max))) },
     angle: round(Math.max(...samples.map((s) => s.angle)), 1),
     behindMs: Math.round(mean((s) => s.behind)),
     samples: samples.length,

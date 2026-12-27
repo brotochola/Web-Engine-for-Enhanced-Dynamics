@@ -218,20 +218,21 @@ export class FieldTeller {
   /**
    * What the client has wrong, in packets of `size` bytes until `room` bytes are full: each to `post(strip's place, runs, bytes)`.
    * @param {(i: number) => boolean} knows whether the client was told of the unit at a place
+   * @param {(i: number) => boolean} sees and whether it looks at it: one it does not has its smooth fields when it does
    * @returns {number} the bytes of `room` that are left
    */
-  tell(room, size, knows, post) {
+  tell(room, size, knows, sees, post) {
     const { strips, writer } = this;
     for (let k = 0; k < strips.length && room > 0; k++) {
       const s = (this._turn + k) % strips.length;
-      room = this._tellStrip(s, room, size, knows, post);
+      room = this._tellStrip(s, room, size, knows, sees, post);
       if (room <= 0) this._turn = s;
     }
     writer.length = 0;
     return room;
   }
 
-  _tellStrip(s, room, size, knows, post) {
+  _tellStrip(s, room, size, knows, sees, post) {
     const { writer } = this;
     const strip = this.strips[s];
     const { span, stride, tolerance } = strip;
@@ -287,6 +288,7 @@ export class FieldTeller {
           if (tolerance > 0 && !unknown && Math.abs(now - had) <= tolerance) continue;
           // One not told of yet has its fields told with it.
           if (strip.component !== null && !knows(Math.floor(c / stride))) continue;
+          if (strip.smooth !== false && !unknown && !sees(Math.floor(c / stride))) continue;
           if (from >= 0 && c <= to + joins) to = c + 1;
           else {
             close();

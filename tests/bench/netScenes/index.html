@@ -94,7 +94,13 @@
       }
 
       const waiting = [];
-      air.onmessage = (e) => waiting.shift()?.(compare(e.data));
+      /** And those that its camera sees, by themselves. */
+      function compareSeen(got) {
+        const { left, top, right, bottom } = got.view;
+        const active = got.active.map((on, i) => (on && got.x[i] >= left && got.x[i] <= right && got.y[i] >= top && got.y[i] <= bottom ? 1 : 0));
+        return active.includes(1) ? compare({ ...got, active }) : { units: 0, mean: 0, max: 0 };
+      }
+      air.onmessage = (e) => waiting.shift()?.({ ...compare(e.data), seen: compareSeen(e.data) });
       window.WEEDMouse = () => WEED.Mouse.x;
       window.WEEDOf = () => WEED;
       window.net = {
@@ -108,7 +114,7 @@
         /** The host's: the next frame the client sends, compared. */
         heard: () => new Promise((resolve) => waiting.push(resolve)),
         /** The client's: its frame now. */
-        tell: () => air.postMessage(captureOf(game.currentScene)()),
+        tell: () => air.postMessage({ ...captureOf(game.currentScene)(), view: { ...WEED.Camera.getViewportBounds() } }),
         load: () => game.loadScene(PlayedScene),
         /** The frames and the ms of each worker since the page began (frameTotals.js). */
         totals: () => {

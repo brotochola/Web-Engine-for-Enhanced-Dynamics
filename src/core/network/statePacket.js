@@ -26,6 +26,8 @@ export const STATE_PACKET = Object.freeze({
   OWN: 9,
   /** Host to client: with the packets up to the number in EXTRA it has all that there was when it came. */
   MET: 10,
+  /** Client to host: what its camera looks at (VIEW_BYTES): of the rest it may be told less finely. */
+  VIEW: 11,
   /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE, RECORD_YOUNG), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 64,
 });
@@ -49,6 +51,8 @@ export const BLOCK_UNITS = 64;
 
 /** type u8, scene u8, 0 u16, the number u32. */
 export const ACK_BYTES = 8;
+/** type u8, scene u8, 0 u16, which of its views this is u32; its left, top, right and bottom in the world and its zoom, f32. */
+export const VIEW_BYTES = 28;
 /** type u8, scene u8, CONTROLS' bits u8, 0 u8, the number u32. */
 export const HEARD_BYTES = 8;
 

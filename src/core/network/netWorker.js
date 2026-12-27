@@ -10,6 +10,7 @@ import { ControlsSender, ControlsTaker, ControlsUsed, ControlsWatcher, controlsU
 import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from './netStateKernel.js';
 import { LIST_UNITS, NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, RING_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
 import { netNow } from './netProtocol.js';
+import { ViewTeller, heardView } from './netView.js';
 import { FieldTaker, FieldTeller, fieldHashes, stripsOf } from './netFields.js';
 import { SpawnBook, SpawnReader, SpawnWriter } from './netSpawns.js';
 import { MOST_OWN, Prediction } from './netPredict.js';
@@ -33,6 +34,15 @@ const DROP = 0.6;
 const PACKETS_A_SEND = 32;
 /** The bytes a unit takes at most, but for one far from the one before it; and what the first send counts on. */
 const UNIT_BYTES = 8;
+/**
+ * What a client was told since the scene began: how many sends, and how many the link had no room for; the packets and their
+ * bytes, of poses, of births and deaths, and of fields; the units told, and those that did not fit; what a send may take now, and
+ * what waits to go; its changes of controls that came; the units born and gone, the bytes of cells, the times its own were told.
+ */
+const NOTHING_SENT = Object.freeze({
+  sends: 0, skipped: 0, packets: 0, bytes: 0, poseBytes: 0, lifeBytes: 0, fieldBytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0,
+  born: 0, gone: 0, cells: 0, own: 0,
+});
 /** The kinds of record, a packet each. */
 const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS, RECORD_YOUNG];
 /** What logic0 takes besides the units. */
@@ -227,6 +237,9 @@ class ClientLink {
     /** Whether it was told of all that there was when it came (MET); and whether a new unit did not fit in this send. */
     this.met = false;
     this.behind = false;
+    /** The number of the last view it told of. */
+    this.view = 0;
+    this._sees = (i) => this.kernel.isInView(host.now.x[i], host.now.y[i]);
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
     /** Whether the client was told of the unit that is at a place now. */
@@ -234,7 +247,7 @@ class ClientLink {
     /** What it was last told: the controls the game reads, and the newest change of them that is here. */
     this.wanted = 0;
     this.controls = 0;
-    this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0, own: 0 };
+    this.stats = { ...NOTHING_SENT };
   }
 
   /** Its state channel, in the task that brought it. */
@@ -251,6 +264,7 @@ class ClientLink {
     this.lastNew = 0;
     this.lastTold = 0;
     this.met = false;
+    this.view = 0;
     this.fields.forget();
     this.taker.forget();
     this.wanted = 0;
@@ -279,7 +293,8 @@ class ClientLink {
     }
     else if (type === STATE_PACKET.CONTROLS && data.byteLength >= ACK_BYTES) {
       if (this.taker.take(data, poseTimeOf(netNow()))) this.stats.controls++;
-    } else if (type === STATE_PACKET.ACK && data.byteLength === ACK_BYTES) this._acked(new DataView(data).getUint32(4, true));
+    } else if (type === STATE_PACKET.VIEW && this.kernel !== null) this.view = heardView(data, this.view, this.kernel);
+    else if (type === STATE_PACKET.ACK && data.byteLength === ACK_BYTES) this._acked(new DataView(data).getUint32(4, true));
   }
 
   _acked(number) {
@@ -448,13 +463,14 @@ class ClientLink {
     if (fields.strips.length === 0) return left;
     const size = room > PACKET_BYTES * PACKETS_A_SEND ? PACKET_MOST_BYTES : PACKET_BYTES;
     const before = stats.bytes;
-    fields.tell(room, size - STATE_HEADER_BYTES - EXTRA_BYTES, this._knows, (strip, runs, bytes) => {
+    fields.tell(room, size - STATE_HEADER_BYTES - EXTRA_BYTES, this._knows, this._sees, (strip, runs, bytes) => {
       const whole = this.host.roomFor(STATE_HEADER_BYTES + EXTRA_BYTES + bytes.length);
       new DataView(whole.buffer).setUint32(STATE_HEADER_BYTES, this.lastTold, true);
       whole.set(bytes, STATE_HEADER_BYTES + EXTRA_BYTES);
       this._post(STATE_PACKET.FIELD, time, runs, strip, whole, STATE_HEADER_BYTES, EXTRA_BYTES + bytes.length);
       this.lastTold = this.number;
       stats.cells += bytes.length;
+      this.host.fieldBytes[strip] += bytes.length;
     });
     return left - (stats.bytes - before);
   }
@@ -581,6 +597,8 @@ class ClientLink {
     this.number++;
     writeStateHeader(this.host.header, type, this.scene, count, this.number, time, first);
     if (length > 0 && from !== staging) staging.set(from.subarray(at, at + length), STATE_HEADER_BYTES);
+    const kind = type >= STATE_PACKET.UNITS || type === STATE_PACKET.OWN ? 'poseBytes' : type === STATE_PACKET.FIELD ? 'fieldBytes' : 'lifeBytes';
+    this.stats[kind] += STATE_HEADER_BYTES + length;
     if (this._give(staging.subarray(0, STATE_HEADER_BYTES + length))) this.stats.packets++;
   }
 
@@ -600,6 +618,8 @@ export class NetSender {
   constructor({ settings, seats, world, exports, memory, collect, views, spans, strips, predicted, bodySpans, restSpans, pose, logicWorkers }) {
     this.seats = seats;
     this.strips = strips;
+    /** What went of each field, to everyone. */
+    this.fieldBytes = new Float64Array(strips.length);
     this.predicted = predicted;
     this.own = new Uint8Array(OWN_HEAD_BYTES + MOST_OWN * OWN_UNIT_BYTES);
     this.ownView = new DataView(this.own.buffer);
@@ -650,7 +670,9 @@ export class NetSender {
     this.spawns = new SpawnWriter();
     /** By seat, from 1. */
     this.links = Array.from({ length: seats.players - 1 }, (_, i) => new ClientLink(this, i + 1,
-      views !== null ? new HostKernel(exports, views.clients[i], { world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed }) : null));
+      views !== null ? new HostKernel(exports, views.clients[i], {
+        world, tolerance: settings.tolerance, outTolerance: settings.offScreenTolerance, maxSpeed: settings.maxSpeed,
+      }) : null));
     this.ms = 0;
   }
 
@@ -753,9 +775,9 @@ export class NetSender {
   /** What went, of all, and to each: Network.stats(). */
   report() {
     const clients = this.links.filter((link) => link.stats.sends > 0).map((link) => ({ player: link.seat, ...link.stats }));
-    const all = { ms: this.ms, sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, controls: 0, born: 0, gone: 0, cells: 0, own: 0, clients };
-    for (const stats of clients) for (const key of Object.keys(this.links[0].stats)) all[key] += stats[key];
-    return all;
+    const all = { ...NOTHING_SENT };
+    for (const stats of clients) for (const key of Object.keys(NOTHING_SENT)) all[key] += stats[key];
+    return { ms: this.ms, ...all, clients, fields: this.strips.map(({ name }, k) => ({ name, bytes: this.fieldBytes[k] })) };
   }
 }
 
@@ -781,6 +803,7 @@ export class NetReceiver {
     /** What the host was told of them. */
     this.told = 0;
     this.controls = new ControlsSender(seats, settings.inputsPerSecond);
+    this.view = new ViewTeller();
     this._ack = new DataView(new ArrayBuffer(ACK_BYTES));
     this.stats = { packets: 0, bytes: 0, units: 0, refused: 0 };
   }
@@ -795,6 +818,7 @@ export class NetReceiver {
     this.early.length = 0;
     this.greeted = false;
     this.controls.forget();
+    this.view.forget();
     channel.onmessage = (e) => this._receive(e.data);
     channel.onclose = () => {
       if (this.channel === channel) this.channel = null;
@@ -888,6 +912,7 @@ export class NetReceiver {
     if (this.channel === null || this.channel.readyState !== 'open') return;
     if (!this.greeted) this._greet();
     this.controls.frame(now, this.channel, this.scene);
+    if (this.views !== null) this.view.frame(now, this.channel, this.scene);
     if (this.heard.all > this.told) this._tell();
   }
 

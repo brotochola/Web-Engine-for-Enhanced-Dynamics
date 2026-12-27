@@ -75,6 +75,8 @@
 #define TURN_MARK 5
 #define AGE_SHIFT 11
 #define AGE_MOST 31
+/* When not all fit, one that the client does not look at waits as one this many marks less off: four times nearer. */
+#define UNSEEN_MARKS 8
 /* A unit's most bytes: its place (1, or 4), x and y, the velocity, the direction; and what a store of 8 runs past them. */
 #define UNIT_MOST 14
 #define MS 0.125f
@@ -124,6 +126,7 @@ typedef struct {
   float *sent;
   uint8_t *mark;
   v128_t loX, hiX, loY, hiY, invTol2, cosTol, now, acked, nearX, nearY, steady;
+  v128_t left, top, right, bottom, invOutTol2;
 } Measure;
 
 /* Four units: their marks, and how many have one. `lanes`: the ones that are the caller's (`all`: every one). */
@@ -152,7 +155,10 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   const v128_t ey = wasm_f32x4_sub(wasm_f32x4_pmax(m->loY, wasm_f32x4_pmin(m->hiY, y)),
                                    wasm_f32x4_add(FOUR(sent, S_Y), wasm_f32x4_mul(FOUR(sent, S_VY), dt)));
   const v128_t off2 = wasm_f32x4_add(wasm_f32x4_mul(ex, ex), wasm_f32x4_mul(ey, ey));
-  const v128_t ratio = wasm_f32x4_mul(off2, m->invTol2);
+  /* What the client does not look at is told when it is further off, and not that it turned. */
+  const v128_t view = wasm_v128_and(wasm_v128_and(wasm_f32x4_ge(x, m->left), wasm_f32x4_le(x, m->right)),
+                                    wasm_v128_and(wasm_f32x4_ge(y, m->top), wasm_f32x4_le(y, m->bottom)));
+  const v128_t ratio = wasm_f32x4_mul(off2, wasm_v128_bitselect(m->invTol2, m->invOutTol2, view));
   const v128_t far = wasm_f32x4_gt(ratio, wasm_f32x4_splat(1.0f));
   /* Most units face 0 and always did: the sines are read only where one does not. */
   const v128_t c = wasm_v128_load(m->c + e);
@@ -160,7 +166,7 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   v128_t turned = zero;
   if (!wasm_i32x4_all_true(wasm_v128_and(wasm_f32x4_eq(c, wasm_f32x4_splat(1.0f)), wasm_f32x4_eq(sc, wasm_f32x4_splat(1.0f))))) {
     const v128_t dot = wasm_f32x4_add(wasm_f32x4_mul(c, sc), wasm_f32x4_mul(wasm_v128_load(m->s + e), FOUR(sent, S_S)));
-    turned = wasm_v128_and(known, wasm_f32x4_lt(dot, m->cosTol));
+    turned = wasm_v128_and(wasm_v128_and(known, view), wasm_f32x4_lt(dot, m->cosTol));
   }
   const v128_t off = wasm_v128_and(live, wasm_v128_or(wasm_v128_not(known), wasm_v128_or(far, turned)));
   if (!wasm_v128_any_true(off)) {
@@ -171,7 +177,8 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   }
   /* How far: ratio's exponent and the bit after it, from 1. */
   v128_t rank = wasm_i32x4_sub(wasm_u32x4_shr(ratio, 22), wasm_i32x4_splat(253));
-  rank = wasm_v128_and(wasm_i32x4_min(rank, wasm_i32x4_splat(BUCKETS - 1)), far);
+  rank = wasm_i32x4_sub(wasm_i32x4_min(rank, wasm_i32x4_splat(BUCKETS - 1)), wasm_v128_andnot(wasm_i32x4_splat(UNSEEN_MARKS), view));
+  rank = wasm_v128_and(wasm_i32x4_max(rank, wasm_i32x4_splat(1)), far);
   rank = wasm_i32x4_max(rank, wasm_v128_and(turned, wasm_i32x4_splat(TURN_MARK)));
   const v128_t age = wasm_i32x4_max(zero, wasm_i32x4_min(wasm_i32x4_shr(since, AGE_SHIFT), wasm_i32x4_splat(AGE_MOST)));
   rank = wasm_i32x4_min(wasm_i32x4_add(rank, age), wasm_i32x4_splat(BUCKETS - 1));
@@ -213,7 +220,9 @@ EXPORT("net_measure") uint32_t net_measure(const uint32_t *t, uint32_t from, uin
       wasm_f32x4_splat(loY), wasm_f32x4_splat(loY + args[HA_STEP_Y] * 65535.0f),
       wasm_f32x4_splat(args[HA_INV_TOL2]), wasm_f32x4_splat(args[HA_COS_TOL]), wasm_i32x4_splat(now),
       wasm_i32x4_splat(acked), wasm_f32x4_splat(args[HA_NEAR_STEP_X] * NEAR_MOST), wasm_f32x4_splat(args[HA_NEAR_STEP_Y] * NEAR_MOST),
-      wasm_f32x4_splat(args[HA_MAX_SPEED] * STEADY)};
+      wasm_f32x4_splat(args[HA_MAX_SPEED] * STEADY),
+      wasm_f32x4_splat(args[HA_VIEW_LEFT]), wasm_f32x4_splat(args[HA_VIEW_TOP]), wasm_f32x4_splat(args[HA_VIEW_RIGHT]),
+      wasm_f32x4_splat(args[HA_VIEW_BOTTOM]), wasm_f32x4_splat(args[HA_INV_OUT_TOL2])};
   uint32_t count = 0;
   uint32_t e = from & ~3u;
   const uint32_t last = to & ~3u;

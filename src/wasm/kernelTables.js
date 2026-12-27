@@ -478,6 +478,8 @@ export const NET_HOST_ARGS = [
   'cosTol', // the cosine of the angle's tolerance
   // A near record's position: its step, the inverse, and the last one there is (netStateLayout.js positionScale).
   'nearStepX', 'nearStepY', 'invNearX', 'invNearY', 'nearMostX', 'nearMostY',
+  // What the client looks at, a rectangle of the world; and for a unit out of it, 1 over its tolerance squared.
+  'viewLeft', 'viewTop', 'viewRight', 'viewBottom', 'invOutTol2',
 ];
 /** What net_pack leaves: the units it wrote, the first one's index, the bytes, the units of the least mark it may still take. */
 export const NET_RESULTS = ['count', 'first', 'bytes', 'quota'];

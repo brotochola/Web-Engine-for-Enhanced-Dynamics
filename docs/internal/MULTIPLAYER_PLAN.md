@@ -250,6 +250,14 @@ A client would see its own character answer after the round trip and the 100 ms:
 - 64 at most for a player, those with no body. *Not done:* one with a body needs Box2D on the client's page (that one, the still
   bodies, and the others as kinematic bodies that go where the host has them). It is an error at load that says so.
 
+## What the client looks at (stage 6)
+
+- Its misc worker says what its camera sees, with room around it, when it goes past that or its zoom changes by a quarter
+  (`netView.js`, 28 bytes, ten times a second at most).
+- `tolerance` (1) is a pixel of its screen: from afar, at a zoom of 0.25, a unit is told when it is 4 px of the world off. What is
+  off the screen is told past `offScreenTolerance` (8 px), its turns not at all, and a `smooth` field when it is looked at.
+- When not everything fits, what is on the screen goes first: a unit off it waits as one four times nearer to its place.
+
 ## Measured before writing it (27 December 2026, a cloud machine with 2 cores and no GPU)
 
 - **The channel moves to a worker**, on the side that makes it and on the side that receives it, in Chrome 159. It must be
@@ -347,3 +355,4 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 4 | 27 Dec 2026 | Came with stage 2: four pages in `netRoom.mjs`, 64 seats at most. |
 | 2, late | 27 Dec 2026 | One who comes in the middle is told who went and who came since `create()`, not the whole blocks they are in, and `Network.isJoining` until it has it. |
 | 5 | 27 Dec 2026 | `demos/battleScene/`: two sides, or up to four players in two; a headquarters each that trains; the machine plays the side nobody has. Of a soldier go its place and three fields (health, what it does, at whom), and each page makes its walk, its shots and its fall from them (`clientTickAll`, `onDespawned`). Played whole between two pages, with another battle after it and a third player in the middle. 600 soldiers that fight, 0.08 Mbit/s; 12 600, 0.2 to 0.4. Not yet two PCs. |
+| 6 | 27 Dec 2026 | What the camera sees, and the debug UI's **Network** tab: the room, what goes to each player and what it is made of, which fields cost most, a client's corrections. `netTwoPages.mjs`, a battle, the camera on part of it: 20 000 units with room to spare, 2.8 Mbit/s before and 1.5 now. A link of 3 Mbit/s with 0.5 % lost, the error of what is on the screen: 40 000 units, 1.5 px before and 0.8 now; 100 000, 0.95 px on the screen, where the rest is 31 px off. The kernel, 100 000 units: 1.09 to 1.25 ms a send, as before. |

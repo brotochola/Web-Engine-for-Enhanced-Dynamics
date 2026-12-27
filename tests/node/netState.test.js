@@ -16,7 +16,7 @@ import { NET_CLIENT_ARGS, NET_HOST_ARGS, NET_PATH_FIELDS, NET_SENT_FIELDS } from
 import * as js from '../reference/netStateJs.mjs';
 
 const WORLD = { width: 6400, height: 4800 };
-const HOST = { world: WORLD, tolerance: 1, maxSpeed: 1000 };
+const HOST = { world: WORLD, tolerance: 1, outTolerance: 8, maxSpeed: 1000 };
 /** Every kind of record. */
 const KINDS = [0, RECORD_TURNS, RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, RECORD_NEAR | RECORD_FINE, RECORD_YOUNG];
 const startOf = (kind) => STATE_HEADER_BYTES + (kind === RECORD_YOUNG ? EXTRA_BYTES : 0);
@@ -177,6 +177,9 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
     u.step(100);
     pose(host, u, 100);
     const [from, to] = [k % 5, n - (k % 7)];
+    // What it looks at: all, a part, and that goes about.
+    if (k % 3 === 0) kernel.view(k * 60, k * 20, k * 60 + 2500, k * 20 + 1800, k % 2 ? 0.4 : 1.5);
+    else if (k === 40) kernel.view(-1e9, -1e9, 1e9, 1e9);
     const ref = hostOf(host);
     const args = argsOf(NET_HOST_ARGS, views);
     const acked = k < 20 ? NOTHING_ACKED : (k - 1 - (k % 3)) * 800;
@@ -337,6 +340,41 @@ test('a client that hears every send is within the tolerance of the host at each
   assert.ok(worst < 1.1, `the worst is ${worst.toFixed(3)} px`);
   assert.ok(sum / seen < 0.5, `the mean is ${(sum / seen).toFixed(3)} px`);
   assert.ok(turned < (4.5 * Math.PI) / 180, `the worst angle is ${((turned * 180) / Math.PI).toFixed(2)} degrees`);
+});
+
+test('of what it does not look at it is told what is far off, and the rest once it looks', async () => {
+  const n = 4000;
+  const host = await side(NET_ROLE.HOST, n);
+  const client = await side(NET_ROLE.CLIENT, n);
+  const u = crowd(n, random(11));
+  const worst = { seen: 0, unseen: 0, afar: 0 };
+  let units = [0, 0, 0];
+  for (let k = 1; k <= 120; k++) {
+    // It looks at the left half; from the 60th send on at all of it, from afar; and at the end, all of it from near.
+    if (k === 1) host.kernel.view(-1000, -1000, WORLD.width / 2, WORLD.height + 1000);
+    if (k === 60) host.kernel.view(-1000, -1000, WORLD.width + 1000, WORLD.height + 1000, 0.25);
+    if (k === 100) host.kernel.view(-1000, -1000, WORLD.width + 1000, WORLD.height + 1000);
+    u.step(100);
+    const packets = send(host, u, k * 800, 100, 0, n);
+    for (const p of packets) {
+      for (const [e] of p.born) client.kernel.another(e);
+      receive(client, p, k, (k - 1) * 800);
+    }
+    acknowledge(host, packets);
+    client.kernel.pose(0, n, k * 800);
+    if (k > 1) units[k < 60 ? 0 : k < 100 ? 1 : 2] += packets.reduce((sum, p) => sum + p.count, 0) / (k < 60 ? 58 : k < 100 ? 40 : 21);
+    for (let i = 0; i < n; i++) {
+      if (u.active[i] === 0) continue;
+      const d = Math.sqrt((client.transform.x[i] - u.x[i]) ** 2 + (client.transform.y[i] - u.y[i]) ** 2);
+      const what = k >= 100 || (k < 60 && u.x[i] < WORLD.width / 2) ? 'seen' : k < 60 ? 'unseen' : 'afar';
+      worst[what] = Math.max(worst[what], d);
+    }
+  }
+  units = units.map(Math.round);
+  assert.ok(worst.seen < 1.1, `${worst.seen.toFixed(2)} px where it looks`);
+  assert.ok(worst.unseen > 4 && worst.unseen < 8.1, `${worst.unseen.toFixed(2)} px where it does not`);
+  assert.ok(worst.afar > 2 && worst.afar < 4.1, `${worst.afar.toFixed(2)} px from afar, one of its screen`);
+  assert.ok(units[1] < units[2] * 0.75 && units[0] < units[2] * 0.92, `${units.join(', ')} units a send`);
 });
 
 test('a unit that stands or walks straight costs nothing, and between two sends nobody jumps', async () => {

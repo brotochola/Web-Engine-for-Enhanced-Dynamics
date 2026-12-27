@@ -1127,8 +1127,13 @@ export const NETWORK_DEFAULTS = Object.freeze({
   sendsPerSecond: 10,
   /** The most times a second a client says what its player pressed and where its mouse is; when nothing changed, none. */
   inputsPerSecond: 60,
-  /** How far (px) the client may have a unit from where it is on the host before it is sent again. */
+  /**
+   * How far the client may have a unit from where it is on the host before it is sent again: px of its screen, and of the
+   * world when it looks from nearer than zoom 1.
+   */
   tolerance: 1,
+  /** The same (px of the world) for a unit that its camera does not see, and the most for one that it sees from afar. */
+  offScreenTolerance: 8,
   /** The most a send may take, as kbit/s; a link that bears less gets less. */
   maxKbps: 3000,
   /** How far behind the host the client draws (ms): a correction is known this long before its moment. */
