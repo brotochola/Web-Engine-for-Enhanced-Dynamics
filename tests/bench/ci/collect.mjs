@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { expandRequest } from './request.mjs';
+
 const median = (v) => {
   const s = [...v].sort((x, y) => x - y);
   return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2;
@@ -266,11 +268,20 @@ function table(head, rows) {
   return [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map((c) => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |`), ''].join('\n');
 }
 
+/** The jobs that <dir>/ci-request.json asked for and that left nothing: no machine came, or one died with its results. */
+function missingJobs(dir, jobs) {
+  const request = readJson(path.join(dir, 'ci-request.json'));
+  const came = new Set(jobs.map((j) => j.id));
+  return request ? expandRequest(request).map((e) => e.id).filter((id) => !came.has(id)) : [];
+}
+
 export function summarize(dir) {
   const jobs = readJobs(dir);
   const kernels = kernelTable(jobs);
   const md = ['# CI results', '', table(['job', 'machine', 'cpu', 'threads', 'status', 'min'],
     jobs.map((j) => [j.id, j.machine?.image || j.machine?.platform, j.machine?.cpu, j.machine?.threads, j.status, j.minutes]))];
+  const missing = missingJobs(dir, jobs);
+  if (missing.length) md.push(`**Asked for, and no result came: ${missing.join(', ')}.**`, '');
   const tests = jobs.filter((j) => j.result?.kind === 'tests');
   if (tests.length) {
     md.push('## Tests', '', table(['job', 'suite', 'tests', 'pass', 'fail', 's'], tests.flatMap((j) => Object.entries(j.result.suites)
@@ -336,6 +347,8 @@ export function summarize(dir) {
 
 const dir = process.argv[2];
 if (dir && process.argv[1]?.endsWith('collect.mjs')) {
+  // The workflow's checkout holds the request; it goes with the results, for whoever reads them later.
+  if (fs.existsSync('ci-request.json')) fs.copyFileSync('ci-request.json', path.join(dir, 'ci-request.json'));
   const s = summarize(dir);
   fs.writeFileSync(path.join(dir, 'summary.json'), `${JSON.stringify({ jobs: s.jobs.map((j) => (j.result?.kind === 'sweep' ? { ...j, result: { kind: 'sweep', rows: j.result.rows.length } } : j)), kernels: s.kernels, sweep: s.sweep, sceneAb: s.sceneAb }, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, 'summary.md'), `${s.md}\n`);
