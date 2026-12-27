@@ -7,6 +7,7 @@
  *   node tests/bench/contactsMicrobench.mjs                      # shipped code
  *   node tests/bench/contactsMicrobench.mjs --output out.json
  *   node tests/bench/contactsMicrobench.mjs --no-stays           # classes without onCollisionStay (E-146)
+ *   node tests/bench/contactsMicrobench.mjs --workers 1          # the scene's logic workers (3); the kernel is the first
  *
  * Variants live here until they are decided (HOW_WE_MEASURE: kernels never
  * write src/). `base` is the shipped LogicWorker; a variant is a subclass that
@@ -144,7 +145,7 @@ export async function setupContactKernel(opts = {}) {
   const { worker, gen } = await createContactWorker({
     n,
     Ctor: make(Base),
-    totalWorkers: 3,
+    totalWorkers: opts.totalWorkers ?? 3,
     workerIndex: opts.workerIndex ?? 0,
     types: fx.arrays.entityType,
   });
@@ -200,14 +201,15 @@ async function main() {
   const args = parseArgs();
   const variant = String(args.variant || 'base');
   const stays = !args['no-stays'];
+  const totalWorkers = Number(args.workers ?? 3);
   const cases = {};
   const regimes = {};
   // contact: bodies touching in the fixture. dense: +24 px reach, the sensor /
   // crowd regime closer to the contact stay cost in the Predator trace.
   for (const [name, reach] of [['contact', 0.5], ['dense', 24]]) {
-    const k = await setupContactKernel({ variant, reach, stays });
+    const k = await setupContactKernel({ variant, reach, stays, totalWorkers });
     for (let f = 0; f < 60; f++) k.frame();
-    regimes[name] = { pairs: k.pairs, churnPerFrame: k.churn, checksum: k.checksum() };
+    regimes[name] = { pairs: k.pairs, toldHere: k.worker._pairCount, churnPerFrame: k.churn, checksum: k.checksum() };
     cases[name] = timeIt(`contact flow ${variant}${stays ? '' : ' no-stays'} ${name} (${k.pairs} pairs)`, () => k.frame(), { iterations: 20, warmup: 20 });
   }
   const report = {
@@ -217,7 +219,7 @@ async function main() {
     seed: 0xc0417ac7,
     regimes,
     checksum: (regimes.contact.checksum * 31 + regimes.dense.checksum) >>> 0,
-    note: 'Real LogicWorker instance (one of 3 workers), pairs from tests/fixtures/predator-frame.bin.',
+    note: `Real LogicWorker instance (one of ${totalWorkers} workers), pairs from tests/fixtures/predator-frame.bin.`,
     cases,
   };
   if (args.output) writeReport(String(args.output), report);
