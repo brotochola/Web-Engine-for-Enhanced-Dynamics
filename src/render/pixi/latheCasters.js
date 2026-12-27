@@ -3,9 +3,9 @@
  * columns' in the sun's map and in the lamps' floor half. Of the keyed caster rows the caster batch committed, the ones
  * whose record says LATHE go into this pass's own instances (compactLatheRows), as the keyed columns' do
  * (shadowMaps.js _keyedColumnsHost); the unit lathe (latheMesh) is their vertices. Nothing runs while no record is a
- * lathe's (CasterWayTable.lathes). Everything is made on first use; the buffers, meshes and shaders are the worker's
- * renderer's for as long as it lives, and the profiles' texture (assets.latheSource) is re-pointed when the atlas makes a
- * new one (pointLathePrograms).
+ * lathe's (CasterWayTable.lathes). Everything is made on first use but the programs, which the worker makes at start
+ * (program, N-739); the buffers, meshes and shaders are the worker's renderer's for as long as it lives, and the profiles'
+ * texture (assets.latheSource) is re-pointed when the atlas makes a new one (pointLathePrograms).
  */
 
 import { Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh } from '../../vendor/pixi.min.js';
@@ -84,6 +84,31 @@ export class PixiLatheCasters {
   }
 
   /**
+   * A light's program (0 the sun's map, 1 the lamps') over the keyed caster rows, or null when its sources did not load.
+   * N-739: the worker also makes it at start (_makeFirstUsePrograms), as sunMapKeyedProgram, wherever that light has its map:
+   * any caster may turn lathe in play (setLathe), and nothing says so before its record comes. Made with its pass, it linked
+   * in that frame, 170 ms of a first visit.
+   * @param {number} light
+   * @returns {object|null} what PIXI.Shader takes: { glProgram } or { gpuProgram }
+   */
+  program(light) {
+    const shaders = this.worker._engineShaders;
+    const lamp = light !== 0;
+    const name = lamp ? 'lamp-map-lathes' : 'sun-map-lathes';
+    if (this.worker._useWebGpu) {
+      if (!shaders?.shadowWgsl) return null;
+      const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
+      const source = lamp ? latheLampWgsl(keyed) : latheSunWgsl(keyed);
+      const options = { statics: true, lampTiles: lamp, lathe: true };
+      return { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, options) };
+    }
+    if (!shaders?.shadowVert) return null;
+    const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
+    const vertex = lamp ? latheLampVertex(keyed) : latheSunVertex(keyed);
+    return { glProgram: glProgramFrom(GlProgram, vertex, mapTexelIds(lamp ? LATHE_LAMP_FRAGMENT : LATHE_SUN_FRAGMENT), name) };
+  }
+
+  /**
    * A light's pass, made on first use: its program over the keyed rows (the cards' head, the statics, records and
    * animation by key: makeKeyedRowsShader), the map's uniforms, the caster batch's keyed geometry as its rows' layout.
    * Null where the entity batch keeps no keyed frames or the map's passes are not made yet.
@@ -93,24 +118,11 @@ export class PixiLatheCasters {
     if (this[key] !== null) return this[key];
     const worker = this.worker;
     const entities = worker.entitiesBatch;
-    const shaders = worker._engineShaders;
     const lamp = light !== 0;
     const uniforms = lamp ? worker.lampMap.uniforms : worker.shadowMaps.sunMapUniforms;
     if (!entities || !entities.keyed || !uniforms || (lamp && !worker.lampMap.tileSource)) return null;
-    const name = lamp ? 'lamp-map-lathes' : 'sun-map-lathes';
-    let program;
-    if (worker._useWebGpu) {
-      if (!shaders?.shadowWgsl) return null;
-      const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
-      const source = lamp ? latheLampWgsl(keyed) : latheSunWgsl(keyed);
-      const options = { statics: true, lampTiles: lamp, lathe: true };
-      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, options) };
-    } else {
-      if (!shaders?.shadowVert) return null;
-      const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
-      const vertex = lamp ? latheLampVertex(keyed) : latheSunVertex(keyed);
-      program = { glProgram: glProgramFrom(GlProgram, vertex, mapTexelIds(lamp ? LATHE_LAMP_FRAGMENT : LATHE_SUN_FRAGMENT), name) };
-    }
+    const program = this.program(light);
+    if (program === null) return null;
     const r = casters.resources;
     const shader = entities.makeKeyedRowsShader(program, {
       uTexture: r.uTexture,
@@ -133,7 +145,7 @@ export class PixiLatheCasters {
       rows: new Float32Array(64 * floats),
       slots: [],
       ring: 0,
-      label: name,
+      label: lamp ? 'lamp-map-lathes' : 'sun-map-lathes',
       floats,
       layout: casters.geometry(lamp),
     };

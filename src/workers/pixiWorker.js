@@ -3390,9 +3390,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         // DX-GBUF (plan §6.4): the face map and the ids map in one pass, a render target with both as colour targets.
         if (this.lighting.faceIdsRT !== null) {
           this.lighting.ensureGbufTarget();
-          batch.gbufMesh(heightScaleY, groundScaleY, maps);
-          // N-563: and their twins for a repeated texture, drawn once with them in the first frame (lighting.js).
-          batch.prepareGbufTwins();
+          // N-563: with their twins for a repeated texture, drawn once with them in the first frame (lighting.js).
+          const { pixelWidth, pixelHeight } = this.lighting.faceRT.source;
+          batch.makeGbufPrograms(heightScaleY, groundScaleY, maps, pixelWidth * pixelHeight);
         } else {
           batch.faceMesh(heightScaleY, groundScaleY, maps);
         }
@@ -3404,10 +3404,20 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     // E-411: the maps' programs over keyed caster rows (E-395), with keyed frames (the only caster rows: DX-ONEPATH 4b):
     // made on first use, they linked after the first frame (93 and 100 ms of Predator light3d's start).
     if (casters && shaders.shadowVert && shaders.sunMapFrag && batch !== null && batch.keyed) {
-      // DX-SHADOW3D: the sun's map's cards (_drawSunMap).
-      if (this._sunMapOn) this.shadowMaps.sunMapKeyedProgram();
-      // DX-SHADOW3D (F7): the lamps' map's cards (lampMap.js draw).
-      if (this._lampMapOn) this.lampMap.keyedProgram();
+      // N-739: the renders' columns, where the atlas has a frame that casts them.
+      const columns = this.assets.atlasMapsSource !== null && batch.columnTextureCount !== 0;
+      // DX-SHADOW3D: the sun's map's cards (_drawSunMap), its columns, DX-LATHE its lathes.
+      if (this._sunMapOn) {
+        this.shadowMaps.sunMapKeyedProgram();
+        if (columns) this.shadowMaps.keyedColumnsProgram('sun');
+        this.latheCasters.program(0);
+      }
+      // DX-SHADOW3D (F7): the lamps' map's (lampMap.js draw).
+      if (this._lampMapOn) {
+        this.lampMap.keyedProgram();
+        if (columns) this.shadowMaps.keyedColumnsProgram('lamp');
+        this.latheCasters.program(1);
+      }
     }
     // E-453: a MESH layer's UV meshes (_ensureMeshUvBatch: one program for every layer's batch, the first layer's name);
     // DX-SHADOW3D: a sun-projected layer's volumes in the sun's map and the lamps' (_drawVolumesInSunMap,

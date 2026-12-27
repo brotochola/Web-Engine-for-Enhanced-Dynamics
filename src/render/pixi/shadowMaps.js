@@ -705,32 +705,44 @@ export class PixiShadowMaps {
   }
 
   /**
+   * E-395: a columns pass's program (`kind` 'sun' or 'lamp'): the map's columns composed over spriteIndexed's keyed rows
+   * (statics by key) on either backend, or null when its sources did not load. N-739: the worker also makes it at start
+   * (_makeFirstUsePrograms) where the atlas has a frame that casts columns, as sunMapKeyedProgram: made with its pass, it
+   * linked in a frame of the game's start, 220 to 250 ms of a first visit.
+   * @param {'sun'|'lamp'} kind
+   * @returns {object|null} what PIXI.Shader takes: { glProgram } or { gpuProgram }
+   */
+  keyedColumnsProgram(kind) {
+    const shaders = this.worker._engineShaders;
+    const lamp = kind === 'lamp';
+    const name = lamp ? 'lamp-map-columns-keyed' : 'sun-map-columns-keyed';
+    if (this.worker._useWebGpu) {
+      if (!shaders?.shadowWgsl) return null;
+      const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
+      const source = lamp ? lampMapColumnsWgsl(keyed) : sunMapColumnsWgsl(keyed, SUN_MAP_COLUMNS);
+      return { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, { maps: true, lampTiles: lamp, statics: true }) };
+    }
+    if (!shaders?.shadowVert || !shaders?.sunMapFrag) return null;
+    const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
+    const vertex = lamp ? lampMapColumnsVertex(keyed) : sunMapColumnsVertex(keyed, SUN_MAP_COLUMNS);
+    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, mapTexelIds(lamp ? lampMapFragment(shaders.sunMapFrag) : shaders.sunMapFrag), name) };
+  }
+
+  /**
    * E-395: a columns pass over keyed caster rows (`kind` 'sun': the sun's map, 'lamp': the lamps' map), made on first use
-   * and kept: the columns programs composed over spriteIndexed's keyed rows (statics by key) on either backend, the map's
-   * uniform groups, its columns' grid and state, and the caster batch's keyed geometry as the rows' layout. Null where the
-   * entity batch keeps no keyed frames or the map's passes are not made yet.
+   * and kept: its program (keyedColumnsProgram), the map's uniform groups, its columns' grid and state, and the caster
+   * batch's keyed geometry as the rows' layout. Null where the entity batch keeps no keyed frames or the map's passes are
+   * not made yet.
    */
   _keyedColumnsFor(kind, batch) {
     const key = kind === 'sun' ? 'sunMapKeyedColumns' : 'lampMapKeyedColumns';
     if (this[key] !== null) return this[key];
     const grid = kind === 'sun' ? this.sunMapColumnGrid : this.worker.lampMap.columnGrid;
     const entities = this.worker.entitiesBatch;
-    const shaders = this.worker._engineShaders;
     if (!grid || !entities || !entities.keyed) return null;
     const lamp = kind === 'lamp';
-    const name = lamp ? 'lamp-map-columns-keyed' : 'sun-map-columns-keyed';
-    let program;
-    if (this.worker._useWebGpu) {
-      if (!shaders?.shadowWgsl) return null;
-      const keyed = spriteIndexedWgsl(shaders.shadowWgsl, { shadow: true, casterRows: true, light: lamp });
-      const source = lamp ? lampMapColumnsWgsl(keyed) : sunMapColumnsWgsl(keyed, SUN_MAP_COLUMNS);
-      program = { gpuProgram: sunShadowGpuProgram(GpuProgram, mapTexelIds(source), lamp ? 'mainFragLamp' : 'mainFragMap', name, { maps: true, lampTiles: lamp, statics: true }) };
-    } else {
-      if (!shaders?.shadowVert || !shaders?.sunMapFrag) return null;
-      const keyed = spriteIndexedVertex(shaders.shadowVert, { shadow: true, casterRows: true, light: lamp });
-      const vertex = lamp ? lampMapColumnsVertex(keyed) : sunMapColumnsVertex(keyed, SUN_MAP_COLUMNS);
-      program = { glProgram: glProgramFrom(PIXI.GlProgram, vertex, mapTexelIds(lamp ? lampMapFragment(shaders.sunMapFrag) : shaders.sunMapFrag), name) };
-    }
+    const program = this.keyedColumnsProgram(kind);
+    if (program === null) return null;
     const r = batch.resources;
     const resources = (uniforms) => ({
       uTexture: r.uTexture,
@@ -760,7 +772,7 @@ export class PixiShadowMaps {
       scratchBlocks: new Float32Array(0),
       slots: [],
       ring: 0,
-      label: name,
+      label: `${kind}-map-columns-keyed`,
       floats,
       layout: batch.geometry(lamp),
     };

@@ -58,8 +58,9 @@ async function glRenderer() {
 test("a lit scene's maps, volumes and UV meshes: their programs made at init, and the passes' first calls get them", async () => {
   const px = await glRenderer();
   px.gpuCasterBatch = { mesh: {} };
-  // The maps draw keyed caster rows, which the entity batch's keyed frames give.
-  px.entitiesBatch = { keyed: true };
+  // The maps draw keyed caster rows, which the entity batch's keyed frames give; no frame of the atlas casts columns.
+  px.entitiesBatch = { keyed: true, columnTextureCount: 0 };
+  px.assets.atlasMapsSource = {};
   px._sunMapOn = true;
   px._lampMapOn = true;
   px._lampCacheOn = true;
@@ -71,14 +72,16 @@ test("a lit scene's maps, volumes and UV meshes: their programs made at init, an
   const made = programsMadeBy(() => px._makeFirstUsePrograms());
   const names = made.map(nameOf).sort();
   assert.deepEqual(names, [
-    'lamp-map-keyed', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
-    'mesh-uv-6', 'sun-map-keyed', 'sun-map-volumes',
+    'lamp-map-keyed', 'lamp-map-lathes', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
+    'mesh-uv-6', 'sun-map-keyed', 'sun-map-lathes', 'sun-map-volumes',
   ]);
 
   // The passes, on their first draw, make their programs by the same calls: each gets the one made at init.
   const later = programsMadeBy(() => {
     assert.ok(made.includes(px.lampMap.keyedProgram().glProgram), "the lamps' cards");
     assert.ok(made.includes(px.shadowMaps.sunMapKeyedProgram().glProgram), "the sun's map");
+    assert.ok(made.includes(px.latheCasters.program(0).glProgram), "the sun's lathes");
+    assert.ok(made.includes(px.latheCasters.program(1).glProgram), "the lamps' lathes");
     assert.ok(made.includes(px.shadowMaps.sunMapVolumeProgram().glProgram), "the sun map's volumes");
     assert.ok(made.includes(px.lampMap.cacheCopyProgram().glProgram), "the lamps' cache copy");
     assert.ok(made.includes(meshUvFillProgram(false, px._engineShaders, 'mesh-uv-9').glProgram), 'any layer\'s UV mesh');
@@ -89,6 +92,24 @@ test("a lit scene's maps, volumes and UV meshes: their programs made at init, an
   px.lampMap.makeVolumePrograms();
   assert.equal(px.lampMap.volumeProgram.glProgram, volumes);
   assert.ok(made.includes(volumes));
+});
+
+// N-739: these two linked in the first frames of Hold the Barn and Cops & Crops, 220 to 250 ms each of a first visit.
+test("an atlas with a frame that casts columns: each map's columns program is made at init, and its pass's first draw gets it", async () => {
+  const px = await glRenderer();
+  px.gpuCasterBatch = { mesh: {} };
+  px.entitiesBatch = { keyed: true, columnTextureCount: 3 };
+  px._sunMapOn = true;
+  px._lampMapOn = true;
+  const names = () => programsMadeBy(() => px._makeFirstUsePrograms()).map(nameOf).filter((name) => name.includes('columns'));
+  px.assets.atlasMapsSource = null;
+  assert.deepEqual(names(), [], 'no sheet has maps: no pass draws columns');
+  px.assets.atlasMapsSource = {};
+  assert.deepEqual(names(), ['sun-map-columns-keyed', 'lamp-map-columns-keyed']);
+  px._sunMapOn = false;
+  assert.deepEqual(names(), [], 'the lamps\' made already, the sun\'s not asked');
+  const later = programsMadeBy(() => ['sun', 'lamp'].forEach((kind) => assert.ok(px.shadowMaps.keyedColumnsProgram(kind).glProgram)));
+  assert.equal(later.length, 0, 'no program made after init');
 });
 
 test('without the maps or a UV mesh, no program is made for them', async () => {
