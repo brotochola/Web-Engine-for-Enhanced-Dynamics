@@ -33816,22 +33816,42 @@
       "date": "2026-12-26",
       "refs": [],
       "records": [
-        "R-3093"
+        "R-3093",
+        "R-3094"
       ],
-      "result": "20 000 soldiers in two crowds, 180 px of reach, a refresh every 8 frames (2 cores, no drawing): spatial +0.8 to +1.2 ms a frame, against +26 with a neighbour list that long; every frame, about +2.",
-      "kind": "feature",
+      "result": "A cut list has its nearest searched apart within the visualRange: soldiers with an enemy in range told there is none, 71 % -> 0 (kernel, default cap); Red Harvest 6.3 % -> 0 at its cap of 900 and 79 % -> 0 at 128, spatial 5.56 -> 6.19 ms a worker at 900 and 5.39 at 128.",
+      "kind": "bug",
       "area": "spatial",
       "status": "kept",
       "id": "E-724",
-      "title": "To find the nearest of a type far away an entity needs a neighbour list of everybody on the way: neighborAggregates.nearest with a reach of its own, searched over that type alone",
+      "title": "neighborAggregates.nearest says \"nobody\" in a crowd: the neighbour list it looks in is cut at spatial.maxNeighbors, full of friends",
       "aliases": [
-        "nearest.reach",
         "nearest enemy",
-        "shared nearest",
+        "cut list",
+        "maxNeighbors nearest",
+        "nearest.reach",
         "scouts"
       ],
-      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), which goes round it with an invisible entity every 80 px whose list its soldiers share.",
-      "next": "The war demo's scouts can go once this is in main. In WebAssembly it would cost less than half (a C prototype: 0.8 ms where the JavaScript takes 1.7): not built, for the machine it was written on has not the pinned toolchain."
+      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest), first as a `reach` of its own in nearest (R-3093); the owner wanted one distance, the visualRange, and the same API made right.",
+      "next": "Red Harvest can lower its maxNeighbors from 900 to 128 (branch demo/war-rts). The search in WebAssembly would take about half (a C prototype of the first version: 0.8 ms where the JavaScript took 1.7)."
+    },
+    {
+      "id": "N-727",
+      "kind": "bug",
+      "area": "spatial",
+      "status": "open",
+      "date": "2026-12-26",
+      "title": "A neighbour list misses a few neighbours on the diagonal when the visualRange is close to a whole number of cells",
+      "aliases": [
+        "diagonal neighbours",
+        "circle pattern corners",
+        "missing neighbour"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-26 from E-724 (the nearest of a cut list), whose test held the lists to looking at everybody. generateSymmetricalCirclePattern (src/util/utils.js) keeps the cells within cellRadius cells of the CENTRE of the home cell; an entity near a corner of its cell reaches past them. The real SpatialWorker, 3 000 entities, no skin: visualRange 250 on cells of 128 px misses 0.27 % of the neighbours (4.7 % of the entities miss one, the nearest at 220 px); 120 on 64, 0.10 %; 60 on 32, 0.07 %; 150 on 128, 100 on 64 and 180 on 32, none.",
+      "next": "Keep the cells that a circle of the search range round any point of the home cell touches (the closest points of the two cells), and count what the extra cells cost the gather in Predator (150 and 250 px on 128)."
     }
   ],
   "records": [
@@ -62671,6 +62691,18 @@
       "text": "nearestEnemyStressScene, 2 cloud cores, one spatial worker, 480 frames a run, no drawing. Spatial ms a frame, 20 000 soldiers, reach 180, neighborTickInterval 8:\n\n- nobody looks: 2.74\n- nearest from a list as long as the reach (maxNeighbors 1 024): 28.3 and 29.6 (two runs)\n- nearest.reach: 3.91 and 3.52 (two runs)\n- a scout an 80 px square, whose list its soldiers share (the war demo's way; 64 px here): 4.36\n\nEvery frame (interval 1): 5.90 with nobody looking, 7.41 with a reach. 60 000 soldiers at interval 8: 8.69 and 9.31. Who has one in reach finds one 97 % of the time at interval 8 and 100 % at 1 and 2: what is missed is what moved into reach since the last look; the picks are at most 1.6 px farther than the nearest, for the same reason.\n\nExact by construction: squares of a third of the reach, rings opened until none can hold a nearer one. nearestSearch.test.js holds it to looking at everybody. One run of most sides, so the gain is the order of magnitude, not the digit; it was not measured on the owner's PC.",
       "commits": [
         "aa9dec2"
+      ]
+    },
+    {
+      "id": "R-3094",
+      "date": "2026-12-26",
+      "time": "21:45",
+      "timeFrom": "recorded",
+      "title": "The nearest of a type, right when the neighbour list was cut; no reach",
+      "verdict": "kept",
+      "text": "The nearest of a type, right when the neighbour list was cut at maxNeighbors; the API as it was (no `reach`). Ryzen 7 4800H, on AC, headless Chrome, --src, main against e21ca643.\n\nWho is named, held to looking at everybody (of those with an enemy in range, the share told there is none):\n\n- the real SpatialWorker in Node, 20 000 in two crowds, visualRange 180, cap 128: 71.3 % -> 0.0 %\n- nearestEnemyStressScene, ?aim=neighbours&neighbors=128&interval=8: 79, 80 and 82 % -> 1, 0 and 1 %\n- Red Harvest (branch demo/war-rts), 20 000 soldiers in battle, 2 500 to 7 050 looks a run, one run each: its scouts at its cap of 900, 6.3 % -> 0.0 % (94 % of the lists it reads are cut); at 128, 79.0 % -> 0.0 %; each soldier its own nearest at 128, 84.5 % -> 0.0 %\n\nSpatial, ms a frame a worker:\n\n- Red Harvest, 4 runs a side, 60 fps in all: scouts at 900, 5.57 5.54 5.49 5.62 -> 6.27 6.09 6.18 6.22; the new engine at 128, 5.53 5.23 5.48 5.32; without scouts at 128, 6.62 6.54 6.50 6.64\n- nearestEnemyStressScene, 3 runs a side: 5.40 5.50 5.23 -> 6.08 6.08 5.98; with the 1 024 that made it nearly right before, 31.4 (one run)\n- the kernel, every frame: 21.7 -> 22.3, and 90 with 1 024; every 8 frames 3.8 -> 4.5, and 14.4\n- where no list is cut or nobody asks: Predator (crowd 1.5, 3 runs) 6.77 6.61 6.25 -> 6.83 6.36 6.30; Boids (4) 4.92 4.84 4.77 4.82 -> 4.81 4.82 4.80 4.87; Tower Defense, wave 25 (3) 0.91 1.00 0.90 -> 0.94 0.79 0.84\n\nAn entity spawned in a dead one's slot is alive before its pose is written: the first version found it where the dead one lay, for a whole refresh interval (4 to 9 of 40); the search now gives it its own first (nearestSearch.test.js, which fails without it).",
+      "commits": [
+        "e21ca643"
       ]
     }
   ],
