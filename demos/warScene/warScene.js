@@ -83,8 +83,8 @@ export class WarScene extends Scene {
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // No bodies: a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
     physics: { enabled: false },
-    // In a crowd a list holds only the 128 round a soldier, enough to keep apart; the nearest enemies are right all the same. The
-    // lists stand for some frames, longer in the greatest armies.
+    // A soldier's list holds only who pushes it (soldier.js, `list: false`), so 128 are plenty. The lists, and the enemies named,
+    // stand for some frames, longer in the greatest armies.
     spatial: {
       cellSize: 32, maxNeighbors: 128, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
     },

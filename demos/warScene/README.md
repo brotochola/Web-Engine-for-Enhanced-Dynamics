@@ -75,27 +75,29 @@ it looks for, and its `Collider.visualRange`, a little more than its weapon's re
 ```js
 static get neighborAggregates() {
   return {
+    list: false,
     separation: { radius: 15, floor: 3, falloff: 'linear', ofType: BlueSoldier },
-    nearest: { ofType: RedSoldier, count: 16 },
+    nearest: { ofType: RedSoldier, count: 8 },
   };
 }
 ```
 
-`aim.js` reads the 16 from `NeighborAggregates.nearestIndex` and takes one of the nearest, not always the first, so that a rank
-spreads its fire. The tanks and the towers, which are few, ask `Grid.overlapCircle`.
+`aim.js` reads the 8 from `NeighborAggregates.nearestIndex` and takes one of the nearest, not always the first, so that a rank
+spreads its fire. The tanks and the towers, which are few, ask `Grid.overlapCircle`. Nothing here reads a soldier's list of
+neighbours, and `list: false` says so: the engine gathers no more of them than push it, and looks for the enemies apart.
 
-In a crowd the 128 of a neighbour list are all friends; the engine then looks for the enemies apart. Before it did, the game had
-a way of its own: invisible scouts, one on each 80 px, with lists of 900, whose nearest the soldiers round them shared. On the
-owner's laptop (Ryzen 7 4800H), battles in which nobody dies, 26 December 2026, ms a frame of each worker:
+Before it did, the game had a way of its own: invisible scouts, one on each 80 px, with lists of 900, whose nearest the soldiers
+round them shared. On the owner's laptop (Ryzen 7 4800H), battles in which nobody dies, 27 December 2026, two rounds, ms a frame
+of each worker, 60 frames a second in all:
 
 | | Spatial (2) | Logic (3) | With an enemy in reach, told there is none |
 |---|---|---|---|
-| 20 000 soldiers, scouts | 5.8 | 6.1 | 6.5 % |
-| **20 000, each its own nearest** | **6.4** | **6.2** | **0 %** |
-| 100 000, scouts | 17 | 22 | |
-| **100 000, each its own nearest** | **29** | **26** | |
+| 20 000 soldiers, scouts | 5.5, 5.8 | 5.2, 5.4 | 12 % |
+| **20 000, each its own nearest** | **4.4, 4.3** | **5.1, 5.0** | **0 %** |
+| 100 000, scouts | 16.5, 16.4 | 17.5, 20.7 | 0.2 % |
+| **100 000, each its own nearest** | **16.8, 17.2** | **18.2, 18.9** | **0 %** |
 
-With 100 000 the picture stays at 60 frames a second, but the lists, and so the targets, come half as often.
+Without `list: false` the 100 000 take 28.5: the ranks behind the front, who see nobody, each gather a list as far as they see.
 [nearestEnemyStressScene](../../tests/bench/stressScenes/nearestEnemyStressScene.js) has the other ways that were tried.
 
 ## How many, and how large
@@ -130,8 +132,8 @@ picture (one run of each):
 | 60 000 | 58 → 60 | 13.0 → 6.7 | 21 → 39 | 47.7 → 23.4 |
 | 100 000 | 56 → 60 | 14.3 → 7.7 | 20 → 39 | 50.3 → 23.3 |
 
-With 100 000, each of the 2 spatial workers took 14.2 ms near and 16.6 far, still with the scouts (above, what they take now), and
-each of the 3 logic workers 9.7 and 12.9.
+With 100 000, each of the 2 spatial workers took 14.2 ms near and 16.6 far, still with the scouts, and each of the 3
+logic workers 9.7 and 12.9.
 
 From near the crowd is no trouble; from far the renderer was what ended first, with each soldier in its generator's pieces
 (head, chest, legs, gun: six to a dozen quads). Then `tools/flatten_lpc.py` made each frame one picture, and only the loose

@@ -93,7 +93,7 @@ const WARY = 215;
 /** How far each kind sees, px: a little farther than it shoots, and whoever has nothing to shoot with, as far as it is wary. */
 const SEES = SOLDIERS.map(({ weapon }) => (weapon ? weapon.range + SIGHT_PAST_REACH : WARY));
 /** How many of the enemies nearest to it the engine names to each: more than one, so that a rank spreads its fire (aim.js). */
-const NAMED = 16;
+const NAMED = 8;
 /** With more than ROOM touching it a walker slows down, as people do in a crowd. */
 const ROOM = 9;
 const FULL = 18;
@@ -1116,9 +1116,10 @@ function layDown(i) {
 
 /**
  * What the engine finds for each soldier: which way its own push it (what is solid is the navigation's), and the enemies nearest
- * to it within its visualRange.
+ * to it within its visualRange. No code here reads its list of neighbours, so the engine need not make one as long as its sight.
  */
 const finds = (own, enemy) => ({
+  list: false,
   separation: { radius: APART, floor: 3, falloff: 'linear', ofType: own },
   nearest: { ofType: enemy, count: NAMED },
 });
