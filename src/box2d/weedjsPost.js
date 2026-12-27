@@ -706,11 +706,11 @@ export function createWeedjsPost(Module) {
 
   /**
    * DX-KINEMATIC, before the step: each kinematic child's velocity, the one that takes it to where its parent will be
-   * after the frame's steps (T seconds): a body parent's pose moved on by its velocity (exact for a kinematic parent;
-   * a dynamic one's forces this step are not foreseen, and the next frame starts from where the child got to), a
-   * body-less parent's pose as logic left it this frame, a child parent's where it is driven or composed to (it comes
-   * first in the list). A kinematic body's mass center is its origin, so (target - position) / T is Box2D's own
-   * b2Body_SetTargetTransform. A teleport of an ancestor's body this frame (its SET_TRANSFORM), or T of 0 (a paused
+   * after the frame's steps (T seconds): a body parent's pose moved on by its velocity, both Box2D's (N-749; exact for a
+   * kinematic parent; a dynamic one's forces this step are not foreseen, and the next frame starts from where the child
+   * got to), a body-less parent's pose as logic left it this frame, a child parent's where it is driven or composed to
+   * (it comes first in the list). A kinematic body's mass center is its origin, so (target - position) / T is Box2D's
+   * own b2Body_SetTargetTransform. A teleport of an ancestor's body this frame (its SET_TRANSFORM), or T of 0 (a paused
    * frame), places the child there instead, still. A velocity that is the one Box2D holds is not sent again.
    */
   function driveKinematicChildren(T) {
@@ -729,9 +729,8 @@ export function createWeedjsPost(Module) {
     const y = views.y;
     const rotC = views.rotC;
     const rotS = views.rotS;
-    const vx = views.vx;
-    const vy = views.vy;
-    const w = views.angularVelocity;
+    const now = bodyNow;
+    const readBody = Module._body_read_state;
     const fixed = views.fixedRotation || null;
     const bodies = hasBody;
     const teleported = pendingTeleportBits;
@@ -769,13 +768,14 @@ export function createWeedjsPost(Module) {
         ps = pose[pa + 3];
         if (jump[pe] !== 0) jumped = 1;
       } else if (bodies !== null && p < bodies.length && bodies[p] !== 0) {
-        const by = still ? 0 : w[p] * T;
+        readBody(p);
+        const by = still ? 0 : now[6] * T;
         const bc = Math.cos(by);
         const bs = Math.sin(by);
-        px = x[p] + (still ? 0 : vx[p] * T);
-        py = y[p] + (still ? 0 : vy[p] * T);
-        pc = rotC[p] * bc - rotS[p] * bs;
-        ps = rotS[p] * bc + rotC[p] * bs;
+        px = now[0] + (still ? 0 : now[4] * T);
+        py = now[1] + (still ? 0 : now[5] * T);
+        pc = now[2] * bc - now[3] * bs;
+        ps = now[3] * bc + now[2] * bs;
         if (teleported !== null && teleported[p] !== 0) jumped = 1;
       } else {
         px = x[p];
@@ -814,14 +814,15 @@ export function createWeedjsPost(Module) {
         markTeleportMoved(c);
         continue;
       }
-      const nvx = (tx - x[c]) * invT;
-      const nvy = (ty - y[c]) * invT;
-      if (vx[c] !== Math.fround(nvx) || vy[c] !== Math.fround(nvy)) bodySetLinearVelocityFn(c, nvx, nvy);
+      readBody(c);
+      const nvx = (tx - now[0]) * invT;
+      const nvy = (ty - now[1]) * invT;
+      if (now[4] !== Math.fround(nvx) || now[5] !== Math.fround(nvy)) bodySetLinearVelocityFn(c, nvx, nvy);
       if (fixed !== null && fixed[c] !== 0) continue;
-      const cc = rotC[c];
-      const cs = rotS[c];
+      const cc = now[2];
+      const cs = now[3];
       const nw = Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT;
-      if (w[c] !== Math.fround(nw)) bodySetAngularVelocityFn(c, nw);
+      if (now[6] !== Math.fround(nw)) bodySetAngularVelocityFn(c, nw);
     }
   }
 
@@ -1733,7 +1734,8 @@ export function createWeedjsPost(Module) {
   /**
    * Before the step: each target's body gets the velocity that takes it there by the end of the frame's steps (T
    * seconds): (target - position) / T, which is Box2D's b2Body_SetTargetTransform (a kinematic body's mass center is
-   * its origin), and the turn to the target's rotation / T. T of 0 (a paused frame): placed there, and done.
+   * its origin), and the turn to the target's rotation / T, both from where Box2D has it (N-749). T of 0 (a paused
+   * frame): placed there, and done.
    */
   function driveKinematicTargets(T) {
     const n = kinematicTargetCount;
@@ -1741,10 +1743,7 @@ export function createWeedjsPost(Module) {
     const list = kinematicTargets;
     const pose = kinematicTargetPose;
     const bodies = hasBody;
-    const x = views.x;
-    const y = views.y;
-    const rotC = views.rotC;
-    const rotS = views.rotS;
+    const now = bodyNow;
     const fixed = views.fixedRotation || null;
     if (!(T > 0)) {
       for (let k = 0; k < n; k++) {
@@ -1763,10 +1762,11 @@ export function createWeedjsPost(Module) {
       const e = list[k];
       if (bodies[e] === 0) continue;
       const at = e * 4;
-      bodySetLinearVelocityFn(e, (pose[at] - x[e]) * invT, (pose[at + 1] - y[e]) * invT);
+      Module._body_read_state(e);
+      bodySetLinearVelocityFn(e, (pose[at] - now[0]) * invT, (pose[at + 1] - now[1]) * invT);
       if (fixed !== null && fixed[e] !== 0) continue;
-      const cc = rotC[e];
-      const cs = rotS[e];
+      const cc = now[2];
+      const cs = now[3];
       const tc = pose[at + 2];
       const ts = pose[at + 3];
       bodySetAngularVelocityFn(e, Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT);
