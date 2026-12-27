@@ -1,10 +1,11 @@
 // roomSignaling.js: the room's protocol over a store (signalingStore.js: Firebase, or localStorage between tabs):
 // presence, who hosts, and the encrypted SDP and ICE two pages need to connect to each other. Once they are connected
-// the room is only needed for the next player to find it.
+// the room is only needed for the next player to find it. When its host goes, all of it does. A database's rules for this:
+// demos/network/firebase.rules.json.
 //
 // The tree ({id} is derived from the code, roomCrypto.js; every SDP and ICE value is { iv, ct }, encrypted with the
 // room's key):
-//   rooms/{id}/meta                                     { created, lastUse, protocol }
+//   rooms/{id}/meta                                     { created, protocol }, the host's
 //   rooms/{id}/host                                     the host's peerId (the lock)
 //   rooms/{id}/presence/{peerId}                        { joinedAt }
 //   rooms/{id}/connections/{clientId}/offer             host to client
@@ -39,15 +40,6 @@ export class RoomSignaling {
     this.key = key;
     await this.store.set(this._room(`presence/${peerId}`), { joinedAt: Date.now() });
     await this.store.removeOnDisconnect(this._room(`presence/${peerId}`));
-    const now = Date.now();
-    const meta = await this.store.get(this._room('meta'));
-    if (!meta)
-      await this.store.set(this._room('meta'), {
-        created: now,
-        lastUse: now,
-        protocol: NET_PROTOCOL_VERSION,
-      });
-    else await this.store.update(this._room('meta'), { lastUse: now });
   }
 
   /**
@@ -73,8 +65,8 @@ export class RoomSignaling {
       committed = tx.committed;
     }
     if (committed) {
-      await this.store.removeOnDisconnect(this._room('host'));
-      await this.store.removeOnDisconnect(this._room('connections'));
+      await this.store.set(this._room('meta'), { created: Date.now(), protocol: NET_PROTOCOL_VERSION });
+      for (const part of ['host', 'connections', 'meta']) await this.store.removeOnDisconnect(this._room(part));
     }
     return committed;
   }
@@ -94,7 +86,8 @@ export class RoomSignaling {
     if (isHost) {
       removals.push(
         this.store.remove(this._room('host')),
-        this.store.remove(this._room('connections'))
+        this.store.remove(this._room('connections')),
+        this.store.remove(this._room('meta'))
       );
     } else {
       removals.push(this.store.remove(this._room(`connections/${peerId}`)));
