@@ -54,6 +54,11 @@ test('the synced spans join neighbouring pools and leave the rest out', () => {
   const at = (C, startIndex, count) => ({ C, startIndex, endIndex: startIndex + count });
   const registered = [at(Tree, 0, 10), at(Soldier, 10, 5), at(Crowd, 15, 5), at(Tree, 20, 1), at(Captain, 21, 4), at(Crowd, 25, 0)];
   assert.deepEqual([...syncedSpans(registered, (r) => r.C)], [10, 20, 21, 25]);
+  // A crowd, its tanks and its balls side by side: the balls alone have bodies, and are not the crowd's span's.
+  const side = [[0, 100], [100, 120], [120, 200]].map(([startIndex, endIndex], i) => ({ C: Soldier, startIndex, endIndex, body: i === 2 }));
+  assert.deepEqual([...syncedSpans(side, (r) => r.C)], [0, 200]);
+  assert.deepEqual([...syncedSpans(side, (r) => r.C, (r) => r.body)], [120, 200]);
+  assert.deepEqual([...syncedSpans(side, (r) => r.C, (r) => !r.body)], [0, 120]);
 });
 
 test('two pages with another pool, another field or another class are told which', () => {

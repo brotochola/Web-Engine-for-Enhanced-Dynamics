@@ -45,13 +45,14 @@ export function networkSyncFields(EntityClass) {
  * The index spans of the synced classes among `registered` ({ name, startIndex, endIndex }), neighbours as one.
  * @param {{ startIndex: number, endIndex: number }[]} registered
  * @param {(info: any) => Function} classOf
+ * @param {(info: any) => boolean} [of] only the classes it says yes to: a span has one kind of them
  * @returns {Int32Array} [first, end) pairs
  */
-export function syncedSpans(registered, classOf) {
+export function syncedSpans(registered, classOf, of = () => true) {
   const spans = [];
   for (const info of registered) {
     const EntityClass = classOf(info);
-    if (!EntityClass || !isNetworkSynced(EntityClass) || info.endIndex <= info.startIndex) continue;
+    if (!EntityClass || !isNetworkSynced(EntityClass) || info.endIndex <= info.startIndex || !of(info)) continue;
     if (spans.length > 0 && spans[spans.length - 1] === info.startIndex) spans[spans.length - 1] = info.endIndex;
     else spans.push(info.startIndex, info.endIndex);
   }

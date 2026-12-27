@@ -34,6 +34,8 @@ async function netStateOf(data, scope) {
   if (!memory || !collect || !(collect.netStateByte > 0)) {
     throw new Error('network: a scene played over the network needs entities with a sprite, and the engine block');
   }
+  const spansOf = (of) => syncedSpans(data.registeredClasses, (info) => scope[info.name], of);
+  const hasBody = (info) => info.components.includes('RigidBody');
   return {
     settings: config.network,
     world: { width: config.worldWidth, height: config.worldHeight },
@@ -41,9 +43,10 @@ async function netStateOf(data, scope) {
     memory,
     collect,
     views: netStateViews(memory.buffer, collect.netStateByte, config.network.role, collect.entities),
-    spans: syncedSpans(data.registeredClasses, (info) => scope[info.name]),
+    spans: spansOf(),
+    bodySpans: spansOf(hasBody),
+    restSpans: spansOf((info) => !hasBody(info)),
     pose: data.posePublish,
-    bodies: (first) => data.registeredClasses.some((c) => first >= c.startIndex && first < c.endIndex && c.components.includes('RigidBody')),
   };
 }
 
@@ -104,23 +107,16 @@ class PoseSource {
   }
 }
 
-/** The spans of `spans` that are bodies', or that are not, as one array each. */
-function splitBodies(spans, isBody) {
-  const bodies = [];
-  const rest = [];
-  for (let k = 0; k < spans.length; k += 2) (isBody(spans[k]) ? bodies : rest).push(spans[k], spans[k + 1]);
-  return [Int32Array.from(rest), Int32Array.from(bodies)];
-}
-
 /** The host's: a send every period, of the units the client has wrong. */
 export class NetSender {
-  constructor({ settings, world, exports, memory, collect, views, spans, pose, bodies }) {
+  constructor({ settings, world, exports, memory, collect, views, spans, bodySpans, restSpans, pose }) {
     this.views = views;
     this.kernel = new HostKernel(exports, views, { world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed });
     const capture = bindCapture(memory.buffer, collect.logicPoseHeaderByte, collect.logicPoseBytes, collect.entities);
     this.capture = capture;
     // The kernel reads them where they are: physics' poses too are in the engine block, in a scene with physics.
-    const [moved, bodied] = pose?.sync && pose.data[0] === memory.buffer ? splitBodies(spans, bodies) : [spans, new Int32Array(0)];
+    const physics = Boolean(pose?.sync) && pose.data[0] === memory.buffer;
+    const moved = physics ? restSpans : spans;
     /** @type {PoseSource[]} */
     this.sources = [];
     if (moved.length > 0) {
@@ -128,9 +124,9 @@ export class NetSender {
         sync: capture.sync, ready: CAPTURE_SYNC.READY, time: CAPTURE_SYNC.TIME_0, slotOf: captureSlotOf, poses: capture.slots,
       }));
     }
-    if (bodied.length > 0) {
+    if (physics && bodySpans.length > 0) {
       const n = pose.capacity;
-      this.sources.push(new PoseSource(bodied, {
+      this.sources.push(new PoseSource(bodySpans, {
         sync: new Int32Array(pose.sync), ready: POSE_SYNC.READY, time: POSE_SYNC.TIME_0, slotOf: poseSlotOf,
         poses: pose.data.map((sab, i) => {
           const column = (c) => new Float32Array(sab, (pose.dataByte[i] | 0) + n * 4 * c, n);
@@ -341,11 +337,12 @@ export class NetReceiver {
 
 /** The client's, on logic0: each unit where the host had it a moment ago. */
 export class NetPuppets {
-  constructor({ settings, world, exports, memory, views, spans, bodies: isBody }, Transform) {
-    const bodies = spans.some((first, k) => k % 2 === 0 && isBody(first));
+  constructor({ settings, world, exports, memory, views, spans, bodySpans }, Transform) {
     this.views = views;
     this.spans = spans;
-    this.kernel = new ClientKernel(exports, views, Transform, { world, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies });
+    this.kernel = new ClientKernel(exports, views, Transform, {
+      world, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies: bodySpans.length > 0,
+    });
     this.clock = new HostClock(settings.delayMs);
     this.memory = new DataView(memory.buffer);
     /** What a packet's units go on from: the time of this frame, null until one asks. */
