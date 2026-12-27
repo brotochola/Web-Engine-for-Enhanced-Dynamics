@@ -34057,6 +34057,25 @@
       "result": "",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. pixiWorker widens the view by DecorationPool.maxReach(), the largest decoration of the pool, for every decoration; the word only goes up.",
       "next": "Count gathered against in view in Cops & Crops, Hold the Barn and the Buenos Aires game first: under 20 % more, close it."
+    },
+    {
+      "id": "E-729",
+      "kind": "hypothesis",
+      "area": "preRender",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A draw queue whose rows name the entity: poses at the entity's place, pre-render writes only the ids in painter order (prototype)",
+      "aliases": [
+        "queue by entity",
+        "poses by entity",
+        "persist with a moving camera",
+        "moving camera full emit"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27: the owner asked for the prototype and its numbers (left out of the plan of the architecture review of 2026-12-26). A queue row is a place in the painter's order, so one sprite that enters or leaves the view renumbers the rows after it and the persist path (E-115 to E-117) finds nothing in its place: a moving camera takes the full emit each frame. bunnyMarkRoam with 480 000 bunnies: pre-render 12.65 ms, about 80 % of it the emit and the collect (R-2947). A loose scalar loop that culls 600 000 and writes the visible ids took 2.5 ms in Node (no order, alone: a lower bound, not a result).",
+      "next": "Branch proto/queue-by-entity, plain sprites only, WebGL first: a row is an entity id, its pose and statics are read at the entity's place, pre-render writes the ids in painter order and marks what moved. bunnyMarkRoam at 100 000, 300 000 and 480 000, ySort 0 and 1, still camera, still=0.9, most movers off screen: pre-render, renderer, bytes uploaded, GPU time on both GPUs, the same picture. It answers one question: is the real change worth a plan."
     }
   ],
   "records": [
