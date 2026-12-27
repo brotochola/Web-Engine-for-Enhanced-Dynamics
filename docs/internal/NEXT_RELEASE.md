@@ -5,6 +5,21 @@ empties it.
 
 In the next release (since v0.24.0):
 
+- **`nearest` finds the enemy in a crowd, whatever `spatial.maxNeighbors` is** (E-724). `static neighborAggregates`'
+  `nearest: { ofType: Enemy }` looked in the entity's neighbour list, which holds `maxNeighbors` ids (128 by default): in a crowd
+  friends filled it, and the answer was "nobody" with an enemy in sight. 20 000 soldiers in two crowds with 180 px of
+  `visualRange`: 71 % of those with an enemy in range were told there was none. Now a list that was cut has its nearest searched
+  apart, over the whole `visualRange` and never past it. A scene whose lists were cut pays for the search (Red Harvest, 20 000
+  soldiers: spatial 5.6 → 6.2 ms a worker) and may lower a `maxNeighbors` it had raised for this (900 → 128 there: 5.4 ms);
+  the others cost as before.
+- **`list: false` in `static neighborAggregates`** (E-724), new and optional: no code reads this type's neighbour list
+  (`Grid.getNeighbor`, `neighborCount`), only `NeighborAggregates`. The spatial workers then gather no more than the `separation`
+  sums, whatever the `visualRange`, and look for the `nearest` apart, as far as the `visualRange`. In a crowd the lists are most of
+  the cost: Red Harvest with 100 000 soldiers, spatial 28.5 → 17 ms a worker. It saves nothing with a `cohesion`, or with a
+  `separation` that has no `radius`; an entity whose light casts shadows from walls keeps its list.
+- **Red Harvest asks the engine who is near** (E-724). Each soldier declares its `nearest` and its `visualRange`; the invisible
+  scouts that did it for the soldiers round them are gone, and `spatial.maxNeighbors` is 128. Nobody with an enemy in range is told
+  there is none (6 to 12 % were, with 20 000). In battle, spatial ms a worker: 20 000 soldiers, 5.6 → 4.3; 100 000, 16.5 → 17.0.
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
   again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start
