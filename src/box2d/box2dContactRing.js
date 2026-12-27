@@ -5,7 +5,11 @@
 // N-484: WRITE, the cursors and the sequences are Int32 counts that wrap past 2^31 - 1 (about 140 hours at Predator's
 // 4 200 events a second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the
 // wrap, and every comparison of two counts goes through | 0.
+// N-732: a producer that never waits can come round to a record while a consumer reads it, and its fields would be of
+// two events. It counts a record in WRITE before it changes the slot (a fence between), and a consumer reads WRITE again
+// after the fields (a fence before): more than a lap on is an overrun, and the record is not delivered.
 
+import { memoryFence } from '../util/memoryFence.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 var BOX2D_CONTACT_KIND = Object.freeze({
@@ -66,6 +70,7 @@ function publishContactEvent(kind, entityA, entityB, genA, genB) {
   if (!ringI32) return false;
   var cap = capacity;
   var write = Atomics.add(ringI32, HDR_WRITE, 1);
+  memoryFence();
   var base = BOX2D_CONTACT_HEADER_I32 + (write & (cap - 1)) * BOX2D_CONTACT_STRIDE_I32;
   ringI32[base + 1] = kind | 0;
   ringI32[base + 2] = entityA | 0;
@@ -77,8 +82,20 @@ function publishContactEvent(kind, entityA, entityB, genA, genB) {
 }
 
 /**
+ * The producer is more than a lap ahead: what the consumer had left is gone, its cursor jumps to `write` and the loss is
+ * counted. `delivered`: the events it got first (it was lapped in mid drain).
+ */
+function overrunAt(i32, write, delivered) {
+  Atomics.add(i32, HDR_OVERFLOW, 1);
+  _drainResult.nextCursor = write;
+  _drainResult.count = delivered;
+  _drainResult.overrun = true;
+  return _drainResult;
+}
+
+/**
  * Drain from consumerCursor (monotonic). Returns { nextCursor, count, overrun }.
- * onEvent(kind, a, b, genA, genB) called in order when records available.
+ * onEvent(kind, a, b, genA, genB) called in order when records available, each of one whole event (N-732).
  */
 function drainContactRing(i32, consumerCursor, onEvent) {
   if (!i32 || !onEvent) {
@@ -96,24 +113,20 @@ function drainContactRing(i32, consumerCursor, onEvent) {
   }
   var write = Atomics.load(i32, HDR_WRITE);
   var read = consumerCursor | 0;
-  if (((write - read) | 0) > cap) {
-    Atomics.add(i32, HDR_OVERFLOW, 1);
-    _drainResult.nextCursor = write;
-    _drainResult.count = 0;
-    _drainResult.overrun = true;
-    return _drainResult;
-  }
+  if (((write - read) | 0) > cap) return overrunAt(i32, write, 0);
   var n = 0;
   while (((write - read) | 0) > 0) {
     var base = BOX2D_CONTACT_HEADER_I32 + (read & (cap - 1)) * BOX2D_CONTACT_STRIDE_I32;
     if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
-    onEvent(
-      i32[base + 1] | 0,
-      i32[base + 2] | 0,
-      i32[base + 3] | 0,
-      i32[base + 4] | 0,
-      i32[base + 5] | 0,
-    );
+    var kind = i32[base + 1] | 0;
+    var entityA = i32[base + 2] | 0;
+    var entityB = i32[base + 3] | 0;
+    var genA = i32[base + 4] | 0;
+    var genB = i32[base + 5] | 0;
+    memoryFence();
+    var now = Atomics.load(i32, HDR_WRITE);
+    if (((now - read) | 0) > cap) return overrunAt(i32, now, n);
+    onEvent(kind, entityA, entityB, genA, genB);
     read = (read + 1) | 0;
     n++;
   }

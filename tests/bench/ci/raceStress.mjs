@@ -28,6 +28,12 @@ import { bindMovedBodies, copyMovedBodies, createMovedBodiesSab, publishMovedBod
   from '../../../src/box2d/box2dMovedBodies.js';
 import { bindCommandRing, createCommandRingSab, drainCommandRing, enqueueSetVelocity }
   from '../../../src/box2d/box2dCommandRing.js';
+import { bindContactHitRing, createContactHitRingSab, drainContactHitRing, publishContactHit }
+  from '../../../src/box2d/box2dContactHitRing.js';
+import { bindContactRing, createContactRingSab, drainContactRing, publishContactEvent }
+  from '../../../src/box2d/box2dContactRing.js';
+import { bindJointBreakRing, createJointBreakRingSab, drainJointBreakRing, publishJointBreak }
+  from '../../../src/box2d/box2dJointBreakRing.js';
 import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSlot, stampStep }
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
@@ -526,6 +532,30 @@ export const CASES = {
       return { reads: accepted, accepted, bad };
     },
   },
+  contactRing: eventRing(
+    () => createContactRingSab(256),
+    bindContactRing,
+    (v) => publishContactEvent(v, v, v, v, v),
+    (i32, f32, cursor, take) => drainContactRing(i32, cursor, (kind, a, b, genA, genB) => {
+      take(kind, a === kind && b === kind && genA === kind && genB === kind);
+    }),
+  ),
+  contactHitRing: eventRing(
+    () => createContactHitRingSab(256),
+    bindContactHitRing,
+    (v) => publishContactHit(v, v, v, v, v, v, v, v, v),
+    (i32, f32, cursor, take) => drainContactHitRing(i32, f32, cursor, (a, b, genA, genB, px, py, nx, ny, speed) => {
+      take(a, b === a && genA === a && genB === a && px === a && py === a && nx === a && ny === a && speed === a);
+    }),
+  ),
+  jointBreakRing: eventRing(
+    () => createJointBreakRingSab(64),
+    bindJointBreakRing,
+    (v) => publishJointBreak(v, v, v, v, v, v),
+    (i32, f32, cursor, take) => drainJointBreakRing(i32, cursor, (joint, a, b, genA, genB, revision) => {
+      take(joint, a === joint && b === joint && genA === joint && genB === joint && revision === joint);
+    }),
+  ),
   navRing: {
     kind: 'engine',
     writers: 1,
@@ -645,6 +675,52 @@ function wholeParity(dst, n) {
   const parity = dst[0] & 1;
   for (let i = 0; i < n; i++) if (dst[i] !== i * 2 + parity) return false;
   return true;
+}
+
+/**
+ * N-732: one of physics' event rings (contacts, hits, joint breaks): one producer that never waits for its readers, each
+ * with a cursor of its own. Every field of event v holds v, so one handed on with the fields of two shows, and so does one
+ * handed on out of its order. The reader takes about as long over an event as the producer: it is lapped in mid drain
+ * all the time, which is where a slot changes under it.
+ */
+function eventRing(create, bind, publish, drain) {
+  const VALUES = 0xfffff; // whole in a float32
+  return {
+    kind: 'engine',
+    writers: 1,
+    setup: () => ({ sab: create() }),
+    write({ sab }, stop) {
+      bind(sab);
+      return loop(stop, (k) => {
+        publish(k & VALUES);
+        pause(20);
+      });
+    },
+    read({ sab }, until) {
+      const i32 = new Int32Array(sab);
+      const f32 = new Float32Array(sab);
+      let cursor = 0;
+      let at = 0;
+      let accepted = 0;
+      let bad = 0;
+      let laps = 0;
+      const take = (value, whole) => {
+        accepted++;
+        if (!whole || value !== (at & VALUES)) bad++;
+        at = (at + 1) | 0;
+        pause(20 + (accepted & 63));
+      };
+      while (performance.now() < until) {
+        for (let i = 0; i < 64; i++) {
+          at = cursor;
+          const r = drain(i32, f32, cursor, take);
+          cursor = r.nextCursor;
+          if (r.overrun) laps++;
+        }
+      }
+      return { reads: accepted, accepted, bad, laps };
+    },
+  };
 }
 
 /** The engine's seqlock shape (odd mark, plain data, even mark; read: mark, plain data, mark) over SEQ_F64 doubles. */

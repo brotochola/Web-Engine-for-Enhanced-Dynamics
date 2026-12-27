@@ -2,7 +2,10 @@
 // Record (f32 dual-view on i32 seq/ids): seq, entityA, entityB, genA, genB, px, py, nx, ny, speed
 // N-484: WRITE, the cursors and the sequences are Int32 counts that wrap past 2^31 - 1. The capacity is a power of two,
 // so the slot (count & (cap - 1)) stays in order across the wrap, and every comparison of two counts goes through | 0.
+// N-732: WRITE counts a record before its slot changes, and a consumer reads WRITE again after the fields it took: a
+// record the producer came round to meanwhile is an overrun, never delivered (box2dContactRing.js has the whole rule).
 
+import { memoryFence } from '../util/memoryFence.js';
 import { onSceneReset } from '../util/sceneReset.js';
 
 var BOX2D_HIT_HEADER_I32 = 4;
@@ -57,6 +60,7 @@ function publishContactHit(entityA, entityB, genA, genB, px, py, nx, ny, speed) 
   if (!ringI32 || !ringF32) return false;
   var cap = capacity;
   var write = Atomics.add(ringI32, HDR_WRITE, 1);
+  memoryFence();
   var base = BOX2D_HIT_HEADER_I32 + (write & (cap - 1)) * BOX2D_HIT_STRIDE_I32;
   ringI32[base + 1] = entityA | 0;
   ringI32[base + 2] = entityB | 0;
@@ -69,6 +73,18 @@ function publishContactHit(entityA, entityB, genA, genB, px, py, nx, ny, speed) 
   ringF32[base + 9] = speed;
   Atomics.store(ringI32, base, write + 1);
   return true;
+}
+
+/**
+ * The producer is more than a lap ahead: the consumer's cursor jumps to `write` after `delivered` hits. The impacts lost
+ * are counted, as in the contact ring: without it they vanish and the debug panel cannot show that anything was lost.
+ */
+function overrunAt(i32, write, delivered) {
+  Atomics.add(i32, HDR_OVERFLOW, 1);
+  _drainResult.nextCursor = write;
+  _drainResult.count = delivered;
+  _drainResult.overrun = true;
+  return _drainResult;
 }
 
 function drainContactHitRing(i32, f32, consumerCursor, onHit) {
@@ -87,31 +103,24 @@ function drainContactHitRing(i32, f32, consumerCursor, onHit) {
   }
   var write = Atomics.load(i32, HDR_WRITE) | 0;
   var read = consumerCursor | 0;
-  if (((write - read) | 0) > cap) {
-    // Match the contact ring: an overrun drops events, so it has to be
-    // visible. Without this bump, impacts vanish with no telemetry and the
-    // debug panel cannot show that anything was lost.
-    Atomics.add(i32, HDR_OVERFLOW, 1);
-    _drainResult.nextCursor = write;
-    _drainResult.count = 0;
-    _drainResult.overrun = true;
-    return _drainResult;
-  }
+  if (((write - read) | 0) > cap) return overrunAt(i32, write, 0);
   var n = 0;
   while (((write - read) | 0) > 0) {
     var base = BOX2D_HIT_HEADER_I32 + (read & (cap - 1)) * BOX2D_HIT_STRIDE_I32;
     if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
-    onHit(
-      i32[base + 1] | 0,
-      i32[base + 2] | 0,
-      i32[base + 3] | 0,
-      i32[base + 4] | 0,
-      f32[base + 5],
-      f32[base + 6],
-      f32[base + 7],
-      f32[base + 8],
-      f32[base + 9],
-    );
+    var entityA = i32[base + 1] | 0;
+    var entityB = i32[base + 2] | 0;
+    var genA = i32[base + 3] | 0;
+    var genB = i32[base + 4] | 0;
+    var px = f32[base + 5];
+    var py = f32[base + 6];
+    var nx = f32[base + 7];
+    var ny = f32[base + 8];
+    var speed = f32[base + 9];
+    memoryFence();
+    var now = Atomics.load(i32, HDR_WRITE);
+    if (((now - read) | 0) > cap) return overrunAt(i32, now, n);
+    onHit(entityA, entityB, genA, genB, px, py, nx, ny, speed);
     read = (read + 1) | 0;
     n++;
   }
