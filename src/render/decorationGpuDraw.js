@@ -118,6 +118,7 @@ export class DecorationGpuDraw {
     const changed = copy.changed;
     this.marksVersion++;
     const seen = this._fileMarks(changed, n);
+    this.runs.takeRanks(this._writeRun, DECO_RUN_COUNT_SHIFT);
     if ((seen & ~this._layerBits) !== 0) this._makeLayers(seen);
     const layers = this.layers;
     for (let l = 0; l < MAX_LAYERS; l++) {
@@ -127,15 +128,15 @@ export class DecorationGpuDraw {
     if (this._owedAll) return;
     const owed = this._owed;
     const list = this._owedList;
-    let c = this._owedCount;
+    // Counted in the loop, with nothing after it: a call may go over every slot, and V8 would leave the code it makes of the
+    // loop there at the first line after it that had not run yet, in every frame from then on (N-735).
     for (let k = 0; k < n; k++) {
       const i = changed[k];
       if (owed[i] === 0) {
         owed[i] = 1;
-        list[c++] = i;
+        list[this._owedCount++] = i;
       }
     }
-    this._owedCount = c;
   }
 
   /** The slots whose alpha or tint alone changed since the last frame (DecorationMarks.takeTints): owed their tint word. */
@@ -161,6 +162,7 @@ export class DecorationGpuDraw {
     const all = this._allSlots();
     this.runs.clear();
     const seen = this._fileMarks(all, this.slots);
+    this.runs.takeRanks(this._writeRun, DECO_RUN_COUNT_SHIFT);
     this.attachedVersion++;
     if ((seen & ~this._layerBits) !== 0) this._makeLayers(seen);
     for (let l = 0; l < MAX_LAYERS; l++) {
@@ -181,8 +183,8 @@ export class DecorationGpuDraw {
 
   /**
    * Slots `list[0..n)`: each one's layers from its column, and its run from its copy row (the parent its attach texel
-   * names, at its rel); then the places in each run that changed into the copy (the RUN words pixel depth's painter step
-   * counts from). Returns the layer bits the live ones hold.
+   * names, at its rel). Returns the layer bits the live ones hold. The caller then puts the places in the runs that changed
+   * into the copy (takeRanks: the RUN words pixel depth's painter step counts from): nothing follows the loop here (N-735).
    */
   _fileMarks(list, n) {
     const D = DecorationComponent;
@@ -194,7 +196,6 @@ export class DecorationGpuDraw {
     const runs = this.runs;
     const entities = runs.entities;
     let seen = 0;
-    let moved = false;
     for (let k = 0; k < n; k++) {
       const s = list[k];
       const m = D.layerMask[s] & queueBits;
@@ -205,12 +206,10 @@ export class DecorationGpuDraw {
         parent = u[(attachAt + s) * ATTACH_TEXEL_WORDS] - 1;
         if (parent < 0 || parent >= entities) parent = NONE;
       }
-      if (parent !== NONE && maskOf[s] !== mask) moved = true;
+      if (parent !== NONE && maskOf[s] !== mask) this.attachedVersion++;
       maskOf[s] = mask;
-      if (runs.file(s, parent, D.sortOffsetY[s] * DECORATION_Y_SORT_SCALE + D.innerZ[s])) moved = true;
+      if (runs.file(s, parent, D.sortOffsetY[s] * DECORATION_Y_SORT_SCALE + D.innerZ[s])) this.attachedVersion++;
     }
-    if (moved) this.attachedVersion++;
-    runs.takeRanks(this._writeRun, DECO_RUN_COUNT_SHIFT);
     return seen;
   }
 
