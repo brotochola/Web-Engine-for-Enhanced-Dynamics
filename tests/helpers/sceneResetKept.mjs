@@ -23,9 +23,6 @@ function kept(file, reason, ...names) {
 }
 
 // Box2D's modules (both sides import them).
-for (const file of ['box2dContactHitRing.js', 'box2dContactRing.js', 'box2dJointBreakRing.js']) {
-  kept(`box2d/${file}`, SCRATCH, '_drainResult');
-}
 kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
 kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
 kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');

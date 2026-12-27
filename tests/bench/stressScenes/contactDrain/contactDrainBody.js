@@ -81,6 +81,7 @@ export class ContactDrainBodyNoStay extends GameObject {
 let staticEnters = 0;
 let staticStays = 0;
 let staticExits = 0;
+let staticHits = 0;
 
 /** ContactDrainBody with static hooks. */
 export class ContactDrainBodyStatic extends GameObject {
@@ -117,5 +118,34 @@ export class ContactDrainBodyStaticNoStay extends GameObject {
 
   static onCollisionExit() {
     staticExits++;
+  }
+}
+
+/**
+ * ?gas=1: a ball that keeps flying and bounces off everything (no damping, no friction, all its speed back), and tells its
+ * hits. Static hooks and no stay: what a frame costs is the events and their way through the rings.
+ */
+export class ContactDrainBodyGas extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer, CollisionListener];
+
+  onSpawned(opts) {
+    setUpContactDrainBody(this, opts);
+    this.collider.restitution = 1;
+    this.collider.friction = 0;
+    this.collider.enableHitEvents = 1;
+    this.rigidBody.linearDamping = 0;
+    RigidBody.setVelocity(this.index, opts.vx ?? 0, opts.vy ?? 0);
+  }
+
+  static onCollisionEnter() {
+    staticEnters++;
+  }
+
+  static onCollisionExit() {
+    staticExits++;
+  }
+
+  static onCollisionHit() {
+    staticHits++;
   }
 }

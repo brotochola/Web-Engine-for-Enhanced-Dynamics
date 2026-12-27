@@ -65,8 +65,9 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
   `tests/node/workerShape.test.js` checks running workers' shapes).
 - Hot loops: no shared helper or loop-invariant branch merged in (it cost 10–30 %); send the rare case to
   its own copied loop. Keep hot callees that take or return doubles under TurboFan's 460-byte inline limit.
-- Nothing rare after a hot loop in the same function: V8 keeps OSR code after a deopt outside its loop, so it deopts
-  at every call (E-668). The loop counts what it found; a caller with no loop does the rare work.
+- Nothing rare after a hot loop in the same function, and nothing at all if its first call may go over thousands (N-735):
+  V8 keeps OSR code after a deopt outside its loop, so it deopts at every call (E-668). The loop counts what it found; a
+  caller with no loop does the rest. A loop that only copies is `dst.set(view)`, the view made once.
 - Doubles on hot paths live in typed arrays (per-entity data, results, arguments across a call TurboFan may
   not inline), not in object fields or returned values. Use a module `const INF = Infinity`; seed a loop
   variable from a parameter with `+param`.

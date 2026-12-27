@@ -28,6 +28,12 @@ import { bindMovedBodies, copyMovedBodies, createMovedBodiesSab, publishMovedBod
   from '../../../src/box2d/box2dMovedBodies.js';
 import { bindCommandRing, createCommandRingSab, drainCommandRing, enqueueSetVelocity }
   from '../../../src/box2d/box2dCommandRing.js';
+import { bindContactHitRing, closeContactHitBatch, createContactHitRingSab, drainContactHitRing, openContactHitBatch, publishContactHit }
+  from '../../../src/box2d/box2dContactHitRing.js';
+import { bindContactRing, closeContactBatch, createContactRingSab, drainContactRing, openContactBatch, publishContactEvent }
+  from '../../../src/box2d/box2dContactRing.js';
+import { bindJointBreakRing, closeJointBreakBatch, createJointBreakRingSab, drainJointBreakRing, openJointBreakBatch, publishJointBreak }
+  from '../../../src/box2d/box2dJointBreakRing.js';
 import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSlot, stampStep }
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
@@ -42,6 +48,7 @@ import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tr
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
 import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
+import { parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(SELF), '..', '..', '..');
@@ -526,6 +533,30 @@ export const CASES = {
       return { reads: accepted, accepted, bad };
     },
   },
+  contactRing: eventRing(
+    () => createContactRingSab(256),
+    bindContactRing,
+    { open: openContactBatch, write: (v) => publishContactEvent(v, v, v, v, v), close: closeContactBatch },
+    (i32, cursor, take) => drainContactRing(i32, cursor, (kind, a, b, genA, genB) => {
+      take(kind, a === kind && b === kind && genA === kind && genB === kind);
+    }),
+  ),
+  contactHitRing: eventRing(
+    () => createContactHitRingSab(256),
+    bindContactHitRing,
+    { open: openContactHitBatch, write: (v) => publishContactHit(v, v, v, v, v, v, v, v, v), close: closeContactHitBatch },
+    (i32, cursor, take) => drainContactHitRing(i32, cursor, (a, b, genA, genB, px, py, nx, ny, speed) => {
+      take(a, b === a && genA === a && genB === a && px === a && py === a && nx === a && ny === a && speed === a);
+    }),
+  ),
+  jointBreakRing: eventRing(
+    () => createJointBreakRingSab(64),
+    bindJointBreakRing,
+    { open: openJointBreakBatch, write: (v) => publishJointBreak(v, v, v, v, v, v), close: closeJointBreakBatch },
+    (i32, cursor, take) => drainJointBreakRing(i32, cursor, (joint, a, b, genA, genB, revision) => {
+      take(joint, a === joint && b === joint && genA === joint && genB === joint && revision === joint);
+    }),
+  ),
   navRing: {
     kind: 'engine',
     writers: 1,
@@ -645,6 +676,59 @@ function wholeParity(dst, n) {
   const parity = dst[0] & 1;
   for (let i = 0; i < n; i++) if (dst[i] !== i * 2 + parity) return false;
   return true;
+}
+
+/**
+ * N-732: one of physics' event rings (contacts, hits, joint breaks): one producer that never waits for its readers, each
+ * with a cursor of its own. It publishes steps of 1 to 40 events. Every field of event v holds v, so one handed on with
+ * the fields of two shows, and so does one handed on out of its order. The reader takes longer over an event than the
+ * producer: it is lapped in mid drain all the time, which is where a record changes under it.
+ */
+function eventRing(create, bind, { open, write, close }, drain) {
+  const VALUES = 0xfffff; // whole in a float32
+  return {
+    kind: 'engine',
+    writers: 1,
+    setup: () => ({ sab: create() }),
+    write({ sab }, stop) {
+      bind(sab);
+      let sent = 0;
+      loop(stop, (k) => {
+        const events = 1 + ((k * 7) % 40);
+        open(events);
+        for (let i = 0; i < events; i++) {
+          write(sent & VALUES);
+          sent = (sent + 1) | 0;
+          pause(20);
+        }
+        close();
+      });
+      return sent;
+    },
+    read({ sab }, until) {
+      const i32 = new Int32Array(sab);
+      let cursor = 0;
+      let at = 0;
+      let accepted = 0;
+      let bad = 0;
+      let laps = 0;
+      const take = (value, whole) => {
+        accepted++;
+        if (!whole || value !== (at & VALUES)) bad++;
+        at = (at + 1) | 0;
+        pause(20 + (accepted & 63));
+      };
+      while (performance.now() < until) {
+        for (let i = 0; i < 64; i++) {
+          at = cursor;
+          const r = drain(i32, cursor, take);
+          cursor = r.nextCursor;
+          if (r.overrun) laps++;
+        }
+      }
+      return { reads: accepted, accepted, bad, laps };
+    },
+  };
 }
 
 /** The engine's seqlock shape (odd mark, plain data, even mark; read: mark, plain data, mark) over SEQ_F64 doubles. */
@@ -813,14 +897,10 @@ if (!isMainThread) {
   });
   parentPort.postMessage('up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {
-  const arg = (k, d) => {
-    const i = process.argv.indexOf(`--${k}`);
-    return i >= 0 ? process.argv[i + 1] : d;
-  };
-  const seconds = Number(arg('seconds', 10));
-  const rounds = Number(arg('rounds', 1));
-  const only = arg('only', null);
-  const names = Object.keys(CASES).filter((n) => !only || only.split(',').includes(n));
+  const args = parseArgs();
+  const seconds = Number(args.seconds ?? 10);
+  const rounds = Number(args.rounds ?? 1);
+  const names = pickNamed(Object.keys(CASES), args.only);
   const rows = [];
   for (let r = 0; r < rounds; r++) {
     for (const name of names) {
@@ -835,7 +915,7 @@ if (!isMainThread) {
   const idle = rows.filter((x) => x.accepted < 100).map((x) => x.name);
   const out = { arch: os.arch(), platform: os.platform(), cpu: os.cpus()[0]?.model, node: process.version, rows,
     broken: [...new Set(broken.map((x) => x.name))], idle };
-  const file = arg('output', null);
+  const file = args.output;
   if (file) {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(out, null, 1) + '\n');

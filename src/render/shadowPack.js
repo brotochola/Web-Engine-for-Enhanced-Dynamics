@@ -560,7 +560,7 @@ export class ShadowPack {
         this.maxShadowsPerEntity = 0;
         /** camera.floorScaleY as cameraFloorScaleY gives it: how tall the screen draws the floor (a cone and the sun on it). */
         this._floorScaleY = NaN;
-        /** lighting.shadowResolution (0.25 unset): the lamps' map's texels a world px, for the stamp's budget zoomed out. */
+        /** lighting.shadowResolution: the lamps' map's texels a world px, for the stamp's budget zoomed out. */
         this._shadowResolution = NaN;
         /** The LightEmitter query (the lighting worker's [LightEmitter]), null until a scene with a render queue binds one. */
         this._queryLightEmitter = null;

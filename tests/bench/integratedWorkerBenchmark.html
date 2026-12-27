@@ -525,6 +525,7 @@
         sampleTimer: null,
         seriesSnapshots: [],
         seriesTimer: null,
+        windowBeganAt: 0,
       };
       if (config.seriesMs > 0 && reader.totalsWindow) {
         session.seriesSnapshots.push(reader.snapshot(performance.now(), { totals: true }));
@@ -549,6 +550,9 @@
       }
       stopSampling();
       session.startSnapshot = session.reader.snapshot(performance.now(), { totals: true });
+      // The window's ends, for a trace (WINDOW_MARKS in cpuTraceLib.mjs) and for V8's logs (metadata.window, epoch ms).
+      performance.mark('weed:window-begin');
+      session.windowBeganAt = performance.timeOrigin + performance.now();
       // HOW_WE_MEASURE tool 9: the runner reads the browser's process CPU at the window's start and end (a binding it
       // exposes on Chromium; absent elsewhere). Not awaited: the read lands a few ms into the window.
       if (typeof globalThis.__weedProcessCpuMark === 'function') globalThis.__weedProcessCpuMark('begin');
@@ -567,6 +571,8 @@
       }
       stopSampling();
       stopSeries();
+      performance.mark('weed:window-end');
+      const windowEndedAt = performance.timeOrigin + performance.now();
       if (typeof globalThis.__weedProcessCpuMark === 'function') await globalThis.__weedProcessCpuMark('end');
 
       const endSnapshot = session.reader.snapshot(performance.now(), { totals: true });
@@ -579,6 +585,7 @@
         session.SceneClass,
         session.scene
       );
+      if (session.windowBeganAt) result.metadata.window = { begin: session.windowBeganAt, end: windowEndedAt };
       if (session.config.seriesMs > 0) {
         result.series = seriesFromSnapshots([...session.seriesSnapshots, endSnapshot], session.reader.totalsWindow);
       }

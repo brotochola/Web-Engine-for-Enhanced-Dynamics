@@ -4,16 +4,20 @@
 
 /**
  * @param {import('playwright').CDPSession} cdp the page's session
- * @param {(url: string) => boolean} [wants] which workers to keep (default: every one)
+ * @param {object} [o]
+ * @param {(url: string) => boolean} [o.wants] which workers to keep (default: every one)
+ * @param {(sessionId: string) => void} [o.onAttach] called for each of them as it starts
+ * @param {(sessionId: string, method: string, params: any) => void} [o.onEvent] called with each event one sends
  * @returns {Promise<{ sessions: Map<string, string>, sendTo: (sessionId: string, method: string, params?: object) => Promise<any> }>}
  *   sessions: the live workers, session id -> file name (a worker that ends leaves it); sendTo: a protocol command to one
  */
-export async function attachWorkers(cdp, wants = () => true) {
+export async function attachWorkers(cdp, { wants = () => true, onAttach = () => {}, onEvent = () => {} } = {}) {
   let nextId = 1;
   const pending = new Map();
   const sessions = new Map();
-  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
+  cdp.on('Target.receivedMessageFromTarget', ({ sessionId, message }) => {
     const m = JSON.parse(message);
+    if (m.method) return onEvent(sessionId, m.method, m.params);
     const p = m.id && pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
@@ -30,6 +34,7 @@ export async function attachWorkers(cdp, wants = () => true) {
   cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
     if (targetInfo.type === 'worker' && wants(targetInfo.url)) {
       sessions.set(sessionId, targetInfo.url.split('/').pop().split('?')[0]);
+      onAttach(sessionId);
     }
   });
   // A worker that ends answers nothing more: what was asked of it fails now instead of never.

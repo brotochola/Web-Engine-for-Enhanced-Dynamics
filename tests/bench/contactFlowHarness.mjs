@@ -8,11 +8,11 @@ import {
   BOX2D_CONTACT_KIND,
   bindContactRing,
   createContactRingSab,
-  publishContactEvent,
 } from '../../src/box2d/box2dContactRing.js';
+import { contactStep } from '../helpers/physicsEvents.mjs';
 import { coreComponentData, initWorker, loadWorker, quietly } from './workerHarness.mjs';
 
-export { BOX2D_CONTACT_KIND, publishContactEvent };
+export { BOX2D_CONTACT_KIND, contactStep };
 
 /** Records callbacks when `log` is an array; counts them otherwise. */
 export class ContactRecorder {
@@ -78,9 +78,9 @@ export async function createContactWorker(opts) {
 }
 
 export function begin(a, b, gen) {
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, gen[a], gen[b]);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, gen[a], gen[b]);
 }
 
 export function end(a, b, gen) {
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, a, b, gen[a], gen[b]);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_END, a, b, gen[a], gen[b]);
 }

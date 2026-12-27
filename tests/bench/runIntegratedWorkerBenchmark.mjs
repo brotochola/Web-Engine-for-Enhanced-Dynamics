@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatHistMs } from './frameTotalsWindow.mjs';
+import { watchOptions } from './microbenchHelpers.mjs';
 import { workerKind } from './workerKinds.mjs';
 
 // N-320: "≥127.9" at the histogram's ceiling; an A/B side whose src/ predates it prints plain numbers.
@@ -198,6 +199,10 @@ function buildChromiumLaunchArgs({
 function parseArgs(argv) {
   const parsed = Object.create(null);
   parsed._ = [];
+  // A --query given more than once keeps every pair, as microbenchHelpers.mjs's parseArgs does.
+  const put = (key, value) => {
+    parsed[key] = key === 'query' && typeof parsed.query === 'string' ? `${parsed.query}&${value}` : value;
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -211,7 +216,7 @@ function parseArgs(argv) {
 
     const eq = arg.indexOf('=');
     if (eq !== -1) {
-      parsed[arg.slice(2, eq)] = arg.slice(eq + 1);
+      put(arg.slice(2, eq), arg.slice(eq + 1));
       continue;
     }
 
@@ -224,11 +229,11 @@ function parseArgs(argv) {
       continue;
     }
 
-    parsed[key] = next;
+    put(key, next);
     i++;
   }
 
-  return parsed;
+  return watchOptions(parsed);
 }
 
 function resolveJsFlags(cliArgs, v8LogDir) {
@@ -738,7 +743,8 @@ async function main() {
         screenshots: false,
         categories: [
           ...(traceCpuOnly
-            ? ['-*', '__metadata', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires']
+            // blink.user_timing: the page's marks at the window's two ends.
+            ? ['-*', '__metadata', 'blink.user_timing', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires']
             : cliArgs.trace
               ? [
                   '-*', 'devtools.timeline', 'v8.execute',
@@ -931,13 +937,18 @@ async function main() {
       });
       await fs.writeFile(path.join(path.dirname(outputPath), 'memory_snapshot.json'), JSON.stringify(memoryUsage, null, 2), 'utf8');
       await browser.stopTracing();
-      console.log(`Trace saved to ${path.join(path.dirname(outputPath), 'engine_trace.json')}`);
+      console.log(`Trace saved to ${path.join(path.dirname(outputPath), 'engine_trace.json')}${servedRoot === repoRoot ? '' : `: read it with --root ${servedRoot}`}`);
       console.log(`Memory snapshot saved to ${path.join(path.dirname(outputPath), 'memory_snapshot.json')}`);
     }
 
     const windowState = windowWatch ? windowWatch.stop() : null;
     if (windowState && windowState.minimizedMs > 0) {
       console.warn(`WARNING: the window was minimized for about ${windowState.minimizedMs} ms during this run: these numbers are not the scene's`);
+    }
+
+    // The measured window beside V8's logs, whose times count from each worker's own start (summarizeV8Deopt.mjs).
+    if (v8LogDir && result.metadata?.window) {
+      await fs.writeFile(path.join(v8LogDir, 'window.json'), `${JSON.stringify(result.metadata.window)}\n`, 'utf8');
     }
 
     if (Number.isFinite(processCpu.begin) && Number.isFinite(processCpu.end)) {

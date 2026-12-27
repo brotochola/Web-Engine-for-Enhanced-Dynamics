@@ -3,25 +3,19 @@ import assert from 'node:assert/strict';
 import {
   createContactRingSab,
   bindContactRing,
-  publishContactEvent,
   drainContactRing,
   initialContactCursor,
   BOX2D_CONTACT_KIND,
 } from '../../src/box2d/box2dContactRing.js';
+import { contactStep } from '../helpers/physicsEvents.mjs';
 
 test('contact ring: ordered publish and drain with generations', () => {
   const sab = createContactRingSab(256);
   bindContactRing(sab);
   const i32 = new Int32Array(sab);
 
-  assert.equal(
-    publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 1, 2, 3, 4),
-    true,
-  );
-  assert.equal(
-    publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, 1, 2, 3, 4),
-    true,
-  );
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 1, 2, 3, 4);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_END, 1, 2, 3, 4);
 
   const seen = [];
   let cursor = 0;
@@ -50,7 +44,7 @@ test('contact ring: overrun jumps cursor when consumer lags past capacity', () =
   const i32 = new Int32Array(sab);
 
   for (let i = 0; i < cap + 10; i++) {
-    publishContactEvent(BOX2D_CONTACT_KIND.SENSOR_BEGIN, i, i + 1, 0, 0);
+    contactStep(BOX2D_CONTACT_KIND.SENSOR_BEGIN, i, i + 1, 0, 0);
   }
 
   const r = drainContactRing(i32, 0, () => {
@@ -66,8 +60,8 @@ test('contact ring: late bind always snaps to write head', () => {
   bindContactRing(sab);
   const i32 = new Int32Array(sab);
 
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 1, 2, 0, 0);
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 3, 4, 0, 0);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 1, 2, 0, 0);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 3, 4, 0, 0);
 
   const cursor = initialContactCursor(i32);
   assert.equal(cursor, 2);
@@ -85,7 +79,7 @@ test('contact ring: late bind snaps past overwritten backlog', () => {
   const i32 = new Int32Array(sab);
 
   for (let i = 0; i < cap + 10; i++) {
-    publishContactEvent(BOX2D_CONTACT_KIND.SENSOR_BEGIN, i, i + 1, 0, 0);
+    contactStep(BOX2D_CONTACT_KIND.SENSOR_BEGIN, i, i + 1, 0, 0);
   }
 
   const cursor = initialContactCursor(i32);
@@ -102,7 +96,7 @@ test('contact ring: two consumers with independent cursors', () => {
   bindContactRing(sab);
   const i32 = new Int32Array(sab);
 
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 10, 20, 1, 1);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, 10, 20, 1, 1);
 
   let c0 = 0;
   let c1 = 0;
@@ -117,7 +111,7 @@ test('contact ring: two consumers with independent cursors', () => {
   assert.equal(n0, 1);
   assert.equal(n1, 1);
 
-  publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, 10, 20, 1, 1);
+  contactStep(BOX2D_CONTACT_KIND.CONTACT_END, 10, 20, 1, 1);
   c0 = drainContactRing(i32, c0, () => {
     n0++;
   }).nextCursor;

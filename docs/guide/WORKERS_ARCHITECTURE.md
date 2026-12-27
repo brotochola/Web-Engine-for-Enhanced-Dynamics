@@ -284,7 +284,8 @@ publishes.
 2. Latch, once, the pose of physics' step of the refresh before (the newest published whose step began half a frame or
    more before this frame): every sprite, shadow and attached decoration of the frame is drawn from that snapshot (live
    `Transform` before physics' first publish). `preRender.interpolation: true` takes the newest and blends the last two
-   physics poses (the display then lags by up to one physics frame; it does not guess ahead).
+   physics poses (the display then lags by up to one physics frame; it does not guess ahead): with it, physics can step at
+   30 and the bodies still move at the display's rate ([PHYSICS.md](./PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
 3. Step the drawn camera (`Camera.stepDrawnCamera`: a follow eased toward the followed entity's drawn pose, by its
    smoothing on the time since the last drawn frame), publish it for every thread's getters, add the shake and write it
    beside the queue, so the renderer draws the queue with the camera it was built for.

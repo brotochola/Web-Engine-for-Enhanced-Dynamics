@@ -36,6 +36,10 @@
  * D:/perf-tools/weed-scripts/wprScene.sh DCRefillFromSystem <dir> <scene> <export> crowd=2.5, then wprPmc.mjs and
  * pmcCompare.mjs (refills per instruction by function), before and after the fix. Memory: the engine block (405 MB at
  * Predator crowd 2.5) and a Box2D instance (128 MB) are committed while it runs.
+ *
+ * What it lists are suspicions. The layouts are the engine's of today; who writes what (WRITERS) was written by hand on
+ * 2026-11-16, and its line numbers have moved. The counters were asked about its candidates (E-433 to E-443 of the
+ * register) and none was worth more than a cleanup: measure one before changing anything for it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -265,9 +269,9 @@ export const WRITERS = {
   'sab.*': { w: [c('?', 'rare', '', 'not in the writer map')], r: [] },
   // ---- The physics host's rings (physicsHost.js:663-689) ----
   'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRing.js enqueue', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRing.js drainCommandRing', 'drain: stores READ')], r: [c('physics', 'frame')] },
-  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
-  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
-  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
+  'ring.contact': { what: 'SPMC: [whole, cap, overruns, reserved] then 20-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', '5 plain stores an event; the header three times a step (src/util/eventRing.js)')], r: [c('logic', 'frame', 'src/box2d/box2dContactRing.js drainContactRing', 'each logic worker copies every record, 64 at a time')] },
+  'ring.hit': { what: 'SPMC: 16-B header then 36-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/box2d/box2dContactHitRing.js drainContactHitRing')] },
+  'ring.jointBreak': { what: 'SPMC: 16-B header then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/box2d/box2dJointBreakRing.js drainJointBreakRing')] },
   'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodies.js publishMovedBodies')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
   'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlot.js claimSync'), c('physics', 'event', 'src/box2d/box2dSyncSlot.js waitForNextRequest')], r: [] },
 };
@@ -360,12 +364,12 @@ export const LINE_CASES = [
     fix: 'a command ring per producer (as listUpdateRings and navRequestRings), or claim a line of records per CAS; WRITE and READ on separate lines',
   },
   {
-    id: 'contactRing', buffer: 'ring.contact', bytes: 'header 0..15 + 24-B records from 16',
-    words: '[0] head (Atomics.add per event, physics serial), [2] overflow; record 0 in the header line; 24-B records straddle lines; both logic workers read every record',
+    id: 'contactRing', buffer: 'ring.contact', bytes: 'header 0..15 + 20-B records from 16',
+    words: '[0] records written whole and [3] how far physics may write, stored three times a step; [2] overruns; record 0 in the header line; every logic worker copies every record',
     perFrame: () => 6,
     who: 'physics (a burst of events after the step), logic0 and logic1 (drain once a frame each)',
-    ref: 'src/box2d/box2dContactRing.js (its header, publishContactEvent); src/workers/logicWorker.js:2365; R-1104',
-    fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
+    ref: 'src/util/eventRing.js (its header, EventRingWriter, EventRingReader); R-1104, N-732',
+    fix: 'none worth it: the header moves twice a step, and the records are read a block at a time after they are whole',
   },
   {
     id: 'soundChannel', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside channel 0',
@@ -1106,6 +1110,7 @@ async function main() {
     + `${s.config.physics.numberOfPhysicsWorkers} physics threads; engine block ${L.memory ? (L.memory.buffer.byteLength / 1048576).toFixed(0) : 0} MB at byte ${L.base}`);
   if (!args.findings) printRegions(buffers, typeof args.regions === 'string' ? args.regions : null);
   console.log('\nAssumptions (--assume k=v,...): ' + Object.entries(assumptions).map(([k, v]) => `${k}=${v}`).join(', '));
+  console.log('\nSuspicions, not measurements: who writes what is a list made by hand on 2026-11-16. E-433 to E-443 hold what the counters said of them.');
   console.log('\nCandidates, ranked by estimated cache-line transfers between cores per frame (a: boundaries, b: words and handshakes, c: per-entity columns):');
   ranked.forEach((f, i) => printFinding(f, i + 1));
   console.log('\nNot counted in lines (d):');

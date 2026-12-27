@@ -16,6 +16,7 @@ import { chromium } from './benchChromium.mjs';
 import { repoRoot } from './measureLib.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 import { NO_DRAW_SOURCE } from './noDrawSource.mjs';
+import { pageFaults } from './pageFaults.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 
 const CASES = [
@@ -99,8 +100,7 @@ const cases = args.cases === undefined ? CASES : String(args.cases === true ? ''
 /** One case's counts, from a page of its own. */
 async function countCase(browser, port, query) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
+  const errors = await pageFaults(page);
   try {
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1&sprites=${sprites}&${query}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });

@@ -121,7 +121,11 @@ function revsSweep({ a, b }, { only, shard, rounds, tmp, done }) {
     if (list === null) {
       const engine = (file) => reachesEngine(pathToFileURL(path.join(sides.b, 'tests/bench', file)));
       list = kernelFiles(sides.b).filter(engine).flatMap((file) => shippedArgs(file).map((args) => ({ file, args })));
-      if (only) list = list.filter((k) => only.some((name) => k.file.startsWith(name)));
+      if (only) {
+        const nobody = only.filter((name) => !list.some((k) => k.file.startsWith(name)));
+        if (nobody.length) throw new Error(`--only: no kernel begins with ${nobody.join(', ')}`);
+        list = list.filter((k) => only.some((name) => k.file.startsWith(name)));
+      }
       if (shard) list = list.filter((_, i) => i % shard[1] === shard[0] - 1);
     }
     const again = [];

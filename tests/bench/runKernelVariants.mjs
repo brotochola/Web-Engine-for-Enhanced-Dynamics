@@ -2,8 +2,10 @@
 /**
  * Kernel A/B for a hypothesis variant that lives in the bench file.
  * Alternates processes (base, v1, …, base, v1, …) so drift lands on both
- * sides, then compares medians per case. A variant whose checksum differs
- * from base is rejected before any ops/s is read.
+ * sides, then compares medians per case. A variant wins (or loses) by 3 % or
+ * more in the median and in 9 of 10 of its rounds against base's: one process
+ * reads the same code up to 6 % apart from the next. A variant whose checksum
+ * differs from base is rejected before any ops/s is read.
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/contactsMicrobench.mjs --variants base,myvariant
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/audioSlotMicrobench.mjs --variants base,l3 --rounds 4
@@ -17,6 +19,16 @@ import path from 'node:path';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { isCli, parseArgs } from './microbenchHelpers.mjs';
 import { repoRoot, SPEED_PCT } from './measureLib.mjs';
+import { ROUNDS_CONSISTENT, roundsWinFraction } from './runKernelsVsRev.mjs';
+
+/** What a variant's rounds say against base's (operations a second, a number a round). */
+export function variantVerdict(baseOps, ops) {
+  const d = pctDelta(median(ops), median(baseOps));
+  const won = roundsWinFraction(baseOps, ops);
+  if (d >= SPEED_PCT && won >= ROUNDS_CONSISTENT) return 'WIN';
+  if (d <= -SPEED_PCT && won <= 1 - ROUNDS_CONSISTENT) return 'LOSS';
+  return 'TIE';
+}
 
 export function runKernelVariants({ script, variants, rounds = 3, outDir, extraArgs = [] }) {
   fs.mkdirSync(outDir, { recursive: true });
@@ -43,14 +55,14 @@ export function runKernelVariants({ script, variants, rounds = 3, outDir, extraA
     const row = { checksums, checksumOk: checksums.length === 1 && checksums[0] === baseChecksum, cases: {} };
     for (const c of caseNames) {
       const ops = runs[v].map((j) => j.cases[c]?.opsPerSec).filter(Number.isFinite);
+      const baseOps = runs[base].map((j) => j.cases[c]?.opsPerSec).filter(Number.isFinite);
       const med = median(ops);
-      const baseMed = median(runs[base].map((j) => j.cases[c]?.opsPerSec).filter(Number.isFinite));
-      const d = pctDelta(med, baseMed);
+      const d = pctDelta(med, median(baseOps));
       row.cases[c] = {
         opsPerSec: med,
         samples: ops,
         deltaPct: v === base ? 0 : d,
-        verdict: v === base ? 'BASE' : !row.checksumOk ? 'REJECTED (checksum)' : d >= SPEED_PCT ? 'WIN' : d <= -SPEED_PCT ? 'LOSS' : 'TIE',
+        verdict: v === base ? 'BASE' : !row.checksumOk ? 'REJECTED (checksum)' : variantVerdict(baseOps, ops),
       };
     }
     summary.variants[v] = row;
