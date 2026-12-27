@@ -5,8 +5,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
-import { Messages } from '../../src/core/messages.js';
-import { popEntity } from '../../src/util/atomicFreeList.js';
 import { tryPushSpawn } from '../../src/util/spawnCommandRing.js';
 import { Transform } from '../../src/components/transform.js';
 import { captureSavePayload, applySavePayloadToScene } from '../../src/core/save/saveGame.js';
@@ -53,8 +51,7 @@ for (const reload of [false, true]) {
     // has not read the ring when the load comes.
     Enemy.despawnAll();
     for (let k = 0; k < 2; k++) {
-      const i = popEntity(Enemy.freeListTop, Enemy.freeList, Enemy.startIndex);
-      Messages.reserveGeneration(i);
+      const i = GameObject._reserveSlot(Enemy);
       assert.ok(tryPushSpawn(Enemy.entityType, i, 5, 5, -1));
     }
     await applySavePayloadToScene(scene, payload, { allTypes: reload });

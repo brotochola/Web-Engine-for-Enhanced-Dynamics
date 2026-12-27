@@ -9,7 +9,7 @@ import {
 } from '../components/constraintBoxComponent.js';
 import { BoxPart } from './boxPart.js';
 
-const { GameObject, SpriteRenderer, Transform, Joint, RigidBody } = WEED;
+const { GameObject, SpriteRenderer, Transform, Joint } = WEED;
 
 const _partIndices = new Int32Array(4);
 
@@ -38,13 +38,10 @@ export class ConstraintBox extends GameObject {
         const stiffness = spawnConfig.stiffness
             ?? spawnConfig.constraintStiffness
             ?? CONSTRAINT_BOX_DEFAULTS.constraintStiffness;
-        const angularDamping = spawnConfig.angularDamping
-            ?? CONSTRAINT_BOX_DEFAULTS.angularDamping;
         const sprite = spawnConfig.sprite || 'box';
 
         this.constraintBoxComponent.size = size;
         this.constraintBoxComponent.constraintStiffness = stiffness;
-        this.constraintBoxComponent.angularDamping = angularDamping;
         this.constraintBoxComponent.angle = 0;
 
         // Texture is 100x100; scale so visual matches outer size
@@ -130,7 +127,7 @@ export class ConstraintBox extends GameObject {
         this.constraintBoxComponent.angle = 0;
     }
 
-    tick(dtRatio) {
+    tick() {
         const partCount = this.constraintBoxComponent.partCount;
         if (partCount < 5) return;
 
@@ -162,24 +159,6 @@ export class ConstraintBox extends GameObject {
             const s = dy * inv;
             this.setRotationCS(c, s);
             this.constraintBoxComponent.angle = Math.atan2(s, c);
-        }
-
-        // Soft-body angular damping: strip tangential velocity around centroid
-        const damp = this.constraintBoxComponent.angularDamping;
-        if (damp > 0) {
-            const t = Math.min(1, damp * dtRatio);
-            for (let i = 0; i < 5; i++) {
-                const idx = this.constraintBoxComponent[PART_KEYS[i]];
-                const rx = Transform.x[idx] - centerX;
-                const ry = Transform.y[idx] - centerY;
-                const r2 = rx * rx + ry * ry;
-                if (r2 < 1e-6) continue;
-                const vx = RigidBody.vx[idx];
-                const vy = RigidBody.vy[idx];
-                const cross = rx * vy - ry * vx;
-                RigidBody.vx[idx] = vx + (ry * cross / r2) * t;
-                RigidBody.vy[idx] = vy - (rx * cross / r2) * t;
-            }
         }
     }
 }

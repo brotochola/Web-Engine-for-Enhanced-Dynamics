@@ -61,6 +61,11 @@ function makeWorld({ maxBodies = 64, awakeReorderInterval = 30 } = {}) {
     return out;
   };
   const sleeping = (n) => new Uint8Array(memory.buffer, fn('get_sleeping_byte_offset')(), n).slice();
+  /** Where Box2D itself has the first n bodies: x, y, cos, sin, vx, vy and spin of each. */
+  const bodies = (n) => Array.from({ length: n }, (_, slot) => {
+    fn('body_read_state')(slot);
+    return [...new Float32Array(memory.buffer, fn('get_body_read_state_byte_offset')(), 7)];
+  });
   /** This step's events: [a, b] pairs, smaller slot first, sorted. */
   const pairs = (view, count) => {
     const out = [];
@@ -81,7 +86,7 @@ function makeWorld({ maxBodies = 64, awakeReorderInterval = 30 } = {}) {
       hits: hdr[EVENT_HEADER.CONTACT_HIT_COUNT],
     };
   };
-  return { world, fn, box, circle, state, sleeping, events };
+  return { world, fn, box, circle, state, sleeping, bodies, events };
 }
 
 /**
@@ -123,16 +128,15 @@ test('collide_world finds the contacts of bodies spawned touching: their begin e
 test('collide_world moves nothing: poses, velocities and the sleep paint stay as they were', () => {
   const w = makeWorld();
   const n = spawnTouching(w);
-  const spawned = w.state(n);
+  const spawned = w.bodies(n);
+  const columns = w.state(n);
   const paint = w.sleeping(n);
-  assert.ok(spawned.some((v, i) => i >= 3 * n && v !== 0), 'some bodies spawn moving');
+  assert.deepEqual([spawned[3][6], spawned[4][4]], [0.5, 2], 'some bodies spawn moving');
   w.world.collide();
+  assert.deepEqual(w.bodies(n), spawned, 'no time passed: no gravity, no push-out');
   // No export and no sleep paint: step_world paints every dynamic body asleep and its move events clear it.
-  assert.deepEqual(w.state(n), spawned);
+  assert.deepEqual(w.state(n), columns);
   assert.deepEqual(w.sleeping(n), paint);
-  // Box2D's own poses and velocities: setting a body's angular velocity to the one it has exports its whole state.
-  for (let i = 1; i <= 6; i++) w.fn('body_set_angular_velocity')(i, spawned[5 * n + i]);
-  assert.deepEqual(w.state(n), spawned, 'no time passed: no gravity, no push-out');
 });
 
 /** A pile spawned overlapping near the origin: turned boxes and circles, seeded. */

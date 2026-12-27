@@ -406,7 +406,6 @@ export function takeCar(car, footZoom, weapon = 0) {
     AutoState.drives[car] = 1;
     ConduccionState.footZoom[car] = footZoom;
     ConduccionState.weapon[car] = weapon;
-    RigidBody.sleeping[car] = 0;
     Camera.followEntity(car, CAR_FOLLOW_SMOOTH, CAR_LOOK_AHEAD_S);
     return true;
   }
@@ -442,9 +441,7 @@ export function rollToStop(index, dtRatio) {
   const sideways = vx * _heading.rightX + vy * _heading.rightY;
   RigidBody.ax[index] -= _heading.rightX * sideways * CAR_GRIP;
   RigidBody.ay[index] -= _heading.rightY * sideways * CAR_GRIP;
-  const slow = Math.pow(EMPTY_CAR_SLOW_PER_FRAME, dtRatio || 1);
-  RigidBody.vx[index] = vx * slow;
-  RigidBody.vy[index] = vy * slow;
+  RigidBody.scaleVelocity(index, Math.pow(EMPTY_CAR_SLOW_PER_FRAME, dtRatio || 1));
 }
 
 /**
@@ -460,11 +457,7 @@ export function driveCar(index, forward, turn, handbrake, dtRatio) {
   const grip = AutoState.lateralGrip[index] * (handbrake ? HANDBRAKE_GRIP_SHARE : 1);
   RigidBody.ax[index] -= _heading.rightX * sideways * grip;
   RigidBody.ay[index] -= _heading.rightY * sideways * grip;
-  if (handbrake) {
-    const slow = Math.pow(HANDBRAKE_SLOW_PER_FRAME, dtRatio || 1);
-    RigidBody.vx[index] = vx * slow;
-    RigidBody.vy[index] = vy * slow;
-  }
+  if (handbrake) RigidBody.scaleVelocity(index, Math.pow(HANDBRAKE_SLOW_PER_FRAME, dtRatio || 1));
   if (forward) {
     // No more push past its top speed (backing up, past a share of it).
     const speedAlong = vx * _heading.frontX + vy * _heading.frontY;
@@ -483,7 +476,6 @@ export function driveCar(index, forward, turn, handbrake, dtRatio) {
       RigidBody.angularAccel[index] += turn * AutoState.turnTorque[index] * steering * (speedAlong >= 0 ? 1 : -1);
     }
   }
-  if (forward || turn) RigidBody.sleeping[index] = 0;
 }
 
 /**
@@ -580,8 +572,7 @@ export class AutoJugador extends Auto {
     if (vx * vx + vy * vy >= RUN_OVER_SPEED * RUN_OVER_SPEED && BandoState.ally[other] !== 1) {
       killCivil(other, vx, vy, DEATH.PUSHED);
     } else if (firstContact) {
-      RigidBody.vx[other] += vx * PUSH_SHARE;
-      RigidBody.vy[other] += vy * PUSH_SHARE;
+      RigidBody.addVelocity(other, vx * PUSH_SHARE, vy * PUSH_SHARE);
     }
   }
 

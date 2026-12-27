@@ -399,9 +399,9 @@ export function wholeCaptures(capture) {
  * spawned during the copy is either inactive in the slot or in a span, and every entity the slot has active has its
  * pose: a reader of a held frame reads a pose only where the frame's active says so (the collect kernel's walks, the
  * halos', the lights', the parents' and the static grid's). The ring's first frames copy every column whole (the memory
- * may hold another scene's). Life moves only in Transform.endLife, which counts
- * it: the slot's copy of life is kept while no life ended since it was taken (a sixth of the bytes), and taken in the
- * ring's first frames (the memory may hold another scene's). False, nothing written, while pre-render holds that slot
+ * may hold another scene's). Life is taken in the ring's first frames, and when a life ended since the slot's copy of it
+ * was taken (Transform.endLife counts them): kept otherwise (a sixth of the bytes), without the births since
+ * (dropGoneEntities). False, nothing written, while pre-render holds that slot
  * (its frame is not drawn: the next capture takes the slot when it is free), and when `claim` (with more than one logic
  * worker: the word LINK_FRAME_CLAIM, logicFrameClaim.js) is no longer `claimed`: a worker began a frame during the copy,
  * which may hold some of its writes.
@@ -788,15 +788,16 @@ export function livesEndedSince(capture, frame, livesEnded) {
 
 /**
  * Pre-render's side, when a life ended since the held frame (livesEndedSince): the held slot's entities that are gone
- * since (no longer active, or another entity in the slot: its life moved) are not drawn: their columns there are the
+ * since (no longer active, or another entity in the slot: another life) are not drawn: their columns there are the
  * last frame's, their components the new one's. Only clears (the same slot held again is merged again). An entity a
  * setter made inactive without a despawn keeps its components: drawn as the frame captured it when no life ended.
+ * One born since the slot's copy of life was taken has there the number before its own, which is odd: hence `| 1`.
  */
 export function dropGoneEntities(slot, liveActive, liveLife) {
   const active = slot.active;
   const life = slot.life;
   const n = active.length;
   for (let i = 0; i < n; i++) {
-    if (active[i] !== 0 && (liveActive[i] === 0 || life[i] !== liveLife[i])) active[i] = 0;
+    if (active[i] !== 0 && (liveActive[i] === 0 || (life[i] | 1) !== (liveLife[i] | 1))) active[i] = 0;
   }
 }

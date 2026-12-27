@@ -658,6 +658,14 @@ export function createPhysicsApi(Module) {
         channelOffsets,
         sleepingByteOffset: getSleepingByteOffset(),
         rotationEpochByteOffset: Module._get_rotation_epoch_byte_offset(),
+        // N-744: for a slot that changes hands (columnWriters.js, rigidBody.js keepSpawnVelocity).
+        bodyLivesByteOffset: Module._get_body_lives_byte_offset(),
+        bornVelocityByteOffset: Module._get_born_velocity_byte_offset(),
+        columnWriters: {
+          byteOffset: Module._get_channel_writers_byte_offset(),
+          count: Module._get_channel_writer_count(this.worldId),
+          stride: Module._get_channel_writer_stride(),
+        },
         metaBaseIndex: metaByteOffset >> 2,
         metaStride: getMetaFloatStride(),
         stateByteOffset,

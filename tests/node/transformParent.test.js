@@ -415,7 +415,7 @@ test('a reused slot inherits nothing: no child follows the next car in its slot,
   car.despawn();
   const next = Car.spawn({ x: 900, y: 900, width: 40, height: 20 });
   assert.equal(next.index, carIndex, 'the same slot');
-  assert.equal(Transform.life[carIndex], life0 + 1, 'the despawn ended its life');
+  assert.equal(Transform.life[carIndex], life0 + 2, 'the despawn ended its life, and the next car has another');
   assert.notEqual(generation[carIndex], 0);
   moveBody(carIndex, 905, 900, 0.3);
   physics.step();
@@ -505,12 +505,7 @@ test('a parent taken from its pool on another thread (the page) and not set up y
   try {
     // The page's two spawns in one frame: the parent's index is reserved, its setup still on its way to logic0, and
     // the child (spawned by message, on another road) is set up first.
-    const take = () => {
-      const i = popFreeIndex(Car.freeListTop, Car.freeList, Car.startIndex);
-      Messages.reserveGeneration(i);
-      return i;
-    };
-    const p = take();
+    const p = GameObject._reserveSlot(Car);
     const warnings = captureWarnings(() => {
       const light = Light.spawn({ parent: p, localX: 30 });
       assert.equal(Transform.parent[light.index], p, 'linked to the parent on its way');
@@ -524,7 +519,7 @@ test('a parent taken from its pool on another thread (the page) and not set up y
     assert.deepEqual(warnings, []);
 
     // A parent whose setup gives up (its spawn undone): that life ends, and the child is an orphan.
-    const q = take();
+    const q = GameObject._reserveSlot(Car);
     const orphan = Light.spawn({ parent: q, localX: 5 }).index;
     class GiveUp extends GameObject {
       onSpawned() {

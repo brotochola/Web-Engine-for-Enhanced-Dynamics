@@ -287,7 +287,6 @@ class Perseguir extends FSMState {
     }
     const speed = PoliciaState.riot[i] === 1 ? TUNE.officerSpeed * RIOT_SLOWER : TUNE.officerSpeed;
     RigidBody.addAcceleration(i, (_way.x * speed - RigidBody.vx[i]) * OFFICER_GRIP, (_way.y * speed * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
-    RigidBody.sleeping[i] = 0;
     LpcAnimComponent.setFacing(i, Math.atan2(_way.y, _way.x));
     playAction(i, P_RUN[PoliciaState.weapon[i]]);
   }
@@ -343,7 +342,6 @@ class Irse extends FSMState {
     const dy = Transform.y[i] - Transform.y[target];
     const distance = Math.sqrt(dx * dx + dy * dy) || 1;
     RigidBody.addAcceleration(i, ((dx / distance) * OFFICER_WALK - RigidBody.vx[i]) * OFFICER_GRIP, ((dy / distance) * OFFICER_WALK * META.SYN - RigidBody.vy[i]) * OFFICER_GRIP);
-    RigidBody.sleeping[i] = 0;
     LpcAnimComponent.setFacing(i, Math.atan2(dy / META.SYN, dx));
     playAction(i, P_WALK);
   }

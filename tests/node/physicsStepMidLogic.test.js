@@ -2,9 +2,8 @@
 // physics's step on every vsync and its writes land anywhere in a step. A step reads them at its start: the body marks
 // (box2dBodySync: a spawn, a despawn), then the command ring (box2dCommandRing: a teleport, a velocity); the world step
 // then ends by writing each moving body's pose and velocity over the columns. Here logic writes at each point of a step,
-// interleaved by hand in one thread: the real spawn, despawn and setters of a real logic worker (buildSaveWorld) on the
-// physics worker as shipped (physicsHost.js and weedjsPost.js on the shipped Box2D WASM, physicsWorkerVm.mjs), its
-// columns in Box2D's memory as a scene places them. A step stops for logic's write before the first call it makes to a
+// interleaved by hand in one thread: the real spawn, despawn and setters of a real logic worker on the
+// physics worker as shipped (physicsBesideLogic.mjs). A step stops for logic's write before the first call it makes to a
 // Box2D function: the walk's first body, the drain's first velocity, the world step itself. Each write gives the step
 // its old value or its new one, whole: none is lost, and the next step takes it.
 //
@@ -15,36 +14,21 @@
 // in its columns and is drawn where the body is.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSaveWorld } from '../helpers/saveWorld.mjs';
-import { loadPhysicsWorker } from '../helpers/physicsWorkerVm.mjs';
-import { physicsInit } from '../helpers/physicsHostPayload.mjs';
+import { physicsBesideLogic } from '../helpers/physicsBesideLogic.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
-import { Transform, enqueuePoseOf } from '../../src/components/transform.js';
+import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
 import {
   bindCommandRing,
   claimCommandRun,
-  commandRingWritePosition,
   enqueueCreateParticle,
   enqueueSetLiquidFunPayload,
+  enqueueSetTransform,
 } from '../../src/box2d/box2dCommandRing.js';
 
 const N = 4;
-// box2dCommandRing.js's header: [1] the count of commands the drain has taken.
-const RING_READ = 1;
-const WORLD = { config: { logic: { numberOfLogicWorkers: 1 } } };
-/** Where logic's write lands in a step: before the step's first call to this Box2D function. */
-const HOOK_CALLS = {
-  // The walk of the body marks makes a body (a ball is a circle).
-  walk: 'create_body_circle',
-  // The command drain applies a velocity (each drain hooked here takes a velocity first).
-  drain: 'body_set_linear_velocity',
-  // Box2D steps the world, which ends by writing each moving body's pose and velocity over the columns.
-  world: 'step_world',
-};
-
 class MidStepBall extends GameObject {
   static components = [RigidBody, Collider];
   onSpawned() {
@@ -52,81 +36,8 @@ class MidStepBall extends GameObject {
   }
 }
 
-/**
- * The physics worker for `logic`'s world: Transform, RigidBody and Collider moved into Box2D's memory (what logic had
- * written in them goes along), the scene's body marks, and logic bound to the worker's box2dReady (Box2D's channels and
- * the command ring), as a scene's logic worker binds it. step() is one manual step of 1/60 s; its hooks run logic's
- * writes at a point of the step (HOOK_CALLS).
- */
-async function physicsOf(gravityY = 0) {
-  const { scene, logic } = await buildSaveWorld([{ class: MidStepBall, pool: N, live: 0 }], WORLD);
-  const n = scene.totalEntityCount;
-  const worker = loadPhysicsWorker();
-  const hooks = new Map();
-  // Every Box2D function the bridge wraps, with the hook set on it run before its first call.
-  const Module = worker.context.Module;
-  const cwrap = Module.cwrap;
-  Module.cwrap = (name, ...types) => {
-    const f = cwrap(name, ...types);
-    return (...args) => {
-      const hook = hooks.get(name);
-      if (hook) {
-        hooks.delete(name);
-        hook();
-      }
-      return f(...args);
-    };
-  };
-  const malloc = worker.fn('malloc');
-  const at = {};
-  for (const C of [Transform, RigidBody, Collider]) {
-    const bytes = C.getBufferSize(n);
-    at[C.name] = malloc(bytes);
-    new Uint8Array(worker.memory.buffer, at[C.name], bytes).set(new Uint8Array(C.sharedBuffer, C.sharedBufferByte, bytes));
-  }
-  const { bodyDirtyFlags, bodyDirtyWords, bodyGeneration, bodyGenEpoch } = scene.buffers;
-  worker.send(physicsInit(n, {
-    at,
-    buffer: worker.memory.buffer,
-    physics: { gravity: { x: 0, y: gravityY }, sleeping: false },
-    buffers: { bodyDirtyFlags, bodyDirtyWords, bodyGeneration, bodyGenEpoch },
-  }));
-  const ready = worker.posted.find((m) => m.msg === 'box2dReady');
-  assert.ok(ready, `the physics worker booted: ${JSON.stringify(worker.posted.filter((m) => m.msg === 'error'))}`);
-  logic.reportReady = () => {}; // this world has no page to load
-  logic.handleCustomMessage(ready);
-  const cmdI32 = new Int32Array(ready.commandSab);
-  const capacity = worker.fn('get_body_capacity')();
-  let poseOut = 0;
-  let callsAt = 0;
-  let stepId = 0;
-  /** The entities whose body the last step made, or destroyed. */
-  const bodies = (name) => worker.wasmCalls.slice(callsAt).filter((c) => c[0] === name).map((c) => c.at(-1));
-
-  return {
-    dirtyFlags: new Int32Array(bodyDirtyFlags),
-    /** One step, with what logic does meanwhile; returns the commands it drained. */
-    step({ walk = null, drain = null, world = null } = {}) {
-      for (const [point, hook] of Object.entries({ walk, drain, world })) if (hook) hooks.set(HOOK_CALLS[point], hook);
-      callsAt = worker.wasmCalls.length;
-      const read = Atomics.load(cmdI32, RING_READ);
-      worker.send({ msg: 'step', deltaTime: 1000 / 60, id: ++stepId });
-      assert.deepEqual(worker.posted.filter((m) => m.msg === 'error'), [], 'the step ran through');
-      assert.deepEqual([...hooks.keys()], [], "logic's writes ran");
-      return (Atomics.load(cmdI32, RING_READ) - read) | 0;
-    },
-    made: () => bodies('create_body_circle'),
-    /** Entity i's x in the pose physics publishes (publish_pose: what pre-render draws a body at). */
-    publishedX(i) {
-      if (poseOut === 0) poseOut = malloc(capacity * 16);
-      worker.fn('publish_pose')(poseOut, 0);
-      return new Float32Array(worker.memory.buffer, poseOut, capacity)[i];
-    },
-    destroyed: () => bodies('destroy_body'),
-    /** Commands claimed that no drain has taken yet. */
-    queued: () => (commandRingWritePosition(cmdI32) - Atomics.load(cmdI32, RING_READ)) | 0,
-  };
-}
+/** A world of N balls and its physics worker (physicsBesideLogic.mjs), the gravity in px/s². */
+const physicsOf = (gravityY = 0) => physicsBesideLogic(MidStepBall, { pool: N, gravityY });
 
 const spawnBall = (x, y) => GameObject._spawnAt(MidStepBall, { x, y }, -1, false);
 const ballAt = (i) => GameObject._instanceOf(MidStepBall, i);
@@ -229,7 +140,7 @@ test('a ball logic spawns while physics walks the body marks, or while the world
       },
     });
     assert.deepEqual(physics.made(), [b], 'the next step makes b');
-    assert.ok(near(wholeState(a)[0], xa + 1), "the step moved a's body, which it had at its start");
+    assert.equal(wholeState(a)[0], xa, "the step's end leaves the columns of a's slot alone: its life is over (N-744)");
     assert.deepEqual([Transform.x[c], Transform.y[c]], [300, -50], 'c stays where it spawned');
 
     physics.step();
@@ -252,13 +163,14 @@ test('set x, then the step writes its pose over the columns, then set y: the bod
     ballAt(i).setVelocity(60, 0);
     ballAt(old).setVelocity(60, 0);
     physics.step();
+    const sendWholePose = (e) => enqueueSetTransform(e, Transform.x[e], Transform.y[e], Transform.rotC[e], Transform.rotS[e]);
 
     const drained = physics.step({
       // Logic's frame: set x. `old` gets the command set x sent before R-2869: the whole pose, read back from the columns.
       world: () => {
         ballAt(i).x = 80;
         Transform.x[old] = 180;
-        enqueuePoseOf(old);
+        sendWholePose(old);
       },
     });
     assert.equal(drained, 0);
@@ -267,7 +179,7 @@ test('set x, then the step writes its pose over the columns, then set y: the bod
     // Then set y.
     ballAt(i).y = 40;
     Transform.y[old] = 40;
-    enqueuePoseOf(old);
+    sendWholePose(old);
 
     physics.step();
     const [ix, iy] = wholeState(i);
@@ -297,10 +209,10 @@ test("a body at rest that logic moves while the world steps keeps logic's write 
       // write, whose command the next step applies, and the pose it publishes is the body's.
       assert.equal(Transform.x[i], 50 + 4 * k, `frame ${k}: logic's x stays`);
       assert.ok(near(angleOf(i), 0.1 * k), `frame ${k}: and its rotation: ${angleOf(i)}`);
-      assert.equal(physics.publishedX(i), 50 + 4 * (k - 1), `frame ${k}: published at the body's x, a command behind`);
+      assert.equal(physics.drawn().x[i], 50 + 4 * (k - 1), `frame ${k}: published at the body's x, a command behind`);
     }
     physics.step();
-    assert.equal(physics.publishedX(i), 70, 'the last command applied');
+    assert.equal(physics.drawn().x[i], 70, 'the last command applied');
     assert.ok(near(angleOf(i), 0.5), `and the last rotation: ${angleOf(i)}`);
   } finally {
     bindCommandRing(null);
@@ -345,7 +257,7 @@ test("the commands physics applies write no pose over logic's columns: logic's n
     physics.step({ world: () => (drainedX = Transform.x[i]) });
     assert.equal(drainedX, 58, "the teleport's drain left logic's column alone");
     assert.equal(Transform.x[i], 58, 'so did the step, the body at rest');
-    assert.equal(physics.publishedX(i), 54, 'the body is drawn where Box2D has it');
+    assert.equal(physics.drawn().x[i], 54, 'the body is drawn where Box2D has it');
     // A velocity command and a rotation command leave the position alone too.
     ballAt(i).vx = 1;
     ballAt(i).rotation = 0.5;
@@ -354,7 +266,7 @@ test("the commands physics applies write no pose over logic's columns: logic's n
     physics.step({
       world: () => {
         drainedX = Transform.x[i];
-        published = physics.publishedX(i);
+        published = physics.drawn().x[i];
       },
     });
     assert.equal(drainedX, 62, 'nor did a velocity or a rotation command write it');

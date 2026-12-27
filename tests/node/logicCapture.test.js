@@ -228,6 +228,35 @@ test('a slot keeps its copy of life while no life ended since it was taken, afte
   assert.equal(livesEndedSince(capture, 4, 1), true);
 });
 
+test('an entity born after the slot took its copy of the lives is drawn, whoever dies meanwhile', () => {
+  const { T, capture, sources } = makeMemory();
+  Transform.links = new Int32Array(LINK_WORDS);
+  Transform.life = T.life;
+  Transform.lifeEnd = new Int32Array(N);
+  const count = () => Atomics.load(Transform.links, LINK_LIVES_ENDED);
+  T.active.fill(0);
+  for (const i of [0, 1, 2, 3]) {
+    Transform.beginLife(i);
+    T.active[i] = 1;
+  }
+  for (let k = 1; k <= CAPTURE_SLOTS; k++) writeCapture(capture, sources, ms(k * 17), clock(0), camera, null, count(), null, 0);
+  // Slot 4 is taken for the first time; no life ended, so the capture keeps the lives it has.
+  Transform.beginLife(4);
+  T.active[4] = 1;
+  writeCapture(capture, sources, ms(4 * 17), clock(0), camera, null, count(), null, 0);
+  const slot = capture.slots[0];
+  assert.notEqual(slot.life[4], T.life[4], 'its number there is the one from before');
+  // Entity 1 dies while that frame is held; entity 2 too, and another is born in its slot.
+  Transform.endLife(1);
+  T.active[1] = 0;
+  Transform.endLife(2);
+  Transform.beginLife(2);
+  assert.equal(livesEndedSince(capture, 4, count()), true);
+  dropGoneEntities(slot, T.active, T.life);
+  assert.deepEqual([...slot.active], [1, 0, 0, 1, 1]);
+  Transform.clearArrays();
+});
+
 test('the camera is copied as one set while logic is not writing it', () => {
   const { T, capture, sources } = makeMemory();
   const seq = new Int32Array(new SharedArrayBuffer(4));

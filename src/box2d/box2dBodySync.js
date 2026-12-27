@@ -5,6 +5,7 @@
 // immediately so a child spawn is not left shapeless.
 
 import { onSceneReset } from '../util/sceneReset.js';
+import { hasWaitedSinceLastEnd, waitForColumnWriters } from './columnWriters.js';
 
 export const BODY_DIRTY = Object.freeze({
   LIFECYCLE: 1,
@@ -297,6 +298,17 @@ export function bodyLifecyclePending(entityIndex) {
   if (!dirtyFlags || i < 0 || i >= dirtyFlags.length) return true;
   if (pendingFlags && i < pendingFlags.length && (pendingFlags[i] & BODY_DIRTY.LIFECYCLE) !== 0) return true;
   return (Atomics.load(dirtyFlags, i) & BODY_DIRTY.LIFECYCLE) !== 0;
+}
+
+/**
+ * N-744: a spawn takes a slot whose last entity had a body. While physics has not taken it away, a step may be writing its
+ * pose and velocity: until none is (columnWriters.js). After the slot is taken from its pool, and before the spawn writes
+ * its first column. A tick that ends many lives and then begins as many waits once.
+ * @param {number} entityIndex
+ * @param {Int32Array} links Transform.links: its count of the lives that ended
+ */
+export function waitForLastBody(entityIndex, links) {
+  if (!hasWaitedSinceLastEnd(links) && bodyLifecyclePending(entityIndex)) waitForColumnWriters(links);
 }
 
 /**

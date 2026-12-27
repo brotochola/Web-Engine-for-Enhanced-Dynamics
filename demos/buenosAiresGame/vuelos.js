@@ -45,7 +45,6 @@ export function throwCivil(index, kickX, kickY, byPlayer = true) {
   CivilState.vz[index] = LIFT_PER_KICK * kick;
   RigidBody.setLinearDamping(index, AIR_DAMPING);
   RigidBody.setVelocity(index, kickX, kickY);
-  RigidBody.sleeping[index] = 0;
   return true;
 }
 
