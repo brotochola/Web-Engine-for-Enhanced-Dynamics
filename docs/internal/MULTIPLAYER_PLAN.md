@@ -74,7 +74,7 @@ Every life of a place has its number, and the older one never wins, whatever com
 each block of 64 places (who is there, what it was given, where it began); what is the same on the host is not told. Where the
 host's own `create()` made the same (it keeps who that was) it tells only who went and who came since; any other block is cleared
 and told. So a scene costs nothing to begin, one who comes late gets what changed, and a `create()` that is not the same on both
-is mended and not refused. Until one who comes has all of that, `Network.isJoining` is true on its page: what spawns and despawns
+is mended and not refused. Until one who comes has all of that, `Network.isCatchingUp` is true on its page: what spawns and despawns
 there meanwhile did not happen now, so an `onDespawned` asks it before its smoke and its noise. From then on a synced class's `spawn` and `despawn` do nothing on
 a client, and say what to do instead.
 
@@ -85,76 +85,72 @@ host's is made of, both say which class differs.
 **Drawing.** The client draws the host as it was about 100 ms ago. A correction is then known before its moment comes, and
 the unit goes from the old path to the new one over that time instead of jumping.
 
-## The API: `Network`
+## The API: `Network`, `PlayerInput`, `tickOnAllScreens`
 
-Agreed with the owner on 27 December 2026. One static class for all of it, read from any thread as `Camera` and `Mouse` are.
-What goes in it is connecting, players and messages, and nothing else.
+Agreed with the owner on 27 December 2026, and its names chosen again the same day so that each says what it is: a player is told by
+its number, always called `playerId`. One static class for connecting, players and messages, read from any thread as `Camera` and
+`Mouse` are; a component for who drives what; a second tick for what is only seen.
 
 | | |
 |---|---|
-| `await Network.host()` | makes a room; its code, `'K7F2-Q9MX'` |
-| `await Network.join(code)`, `Network.leave()` | |
+| `await Network.createRoom({ roomCode })` | makes a room; its code, `'K7F2-Q9MX'` |
+| `await Network.joinRoom(roomCode)`, `Network.leaveRoom()` | |
 | `Network.isHost` | whether this page runs the game |
-| `Network.isJoining` | on a client, until it has all that there was when it came |
-| `Network.me` | this page's player |
-| `Network.players` | everyone who plays, oneself too, to go through |
-| `Network.state`, `Network.code`, `Network.inRoom` | for the page's menu: how it goes, the room's code, how many pages are in |
-| `Network.getPlayer(id)` | one of them |
-| `Network.send(name, data)` | from a player to the host |
-| `Network.broadcast(name, data)` | from the host to everyone, itself too |
-| `Network.on(name, (data, player) => {})` | what to do when one comes; gives back what stops it |
-| `player.id` | 0 the host's; the lowest free one when it came, the same until it leaves (`maxPlayers`, 4) |
-| `player.connected`, `player.isMe`, `player.ping` | |
-| `player.keyboard`, `player.mouse`, `player.gamepad` | its controls, used as `Keyboard`, `Mouse` and `Gamepad` |
-| `player.send(name, data)` | from the host to that one alone: its hand of cards, its gold |
+| `Network.isCatchingUp` | on a client, until it has all that there was when it came |
+| `Network.myPlayerId` | this page's player: 0 the host's; the lowest free one when it came, the same until it leaves (`maxPlayers`, 4) |
+| `Network.playerIds` | the numbers of everyone who plays, oneself too |
+| `Network.connectionState`, `roomCode`, `playerCountInRoom` | for the page's menu |
+| `Network.isPlayerConnected(playerId)`, `isPlayerAway(playerId)`, `getPlayerPing(playerId)` | |
+| `Network.getPlayerInput(playerId)` | its `keyboard`, `mouse` and `gamepad`, used as `Keyboard`, `Mouse` and `Gamepad` |
+| `Network.sendToHost(name, data)` | from a player to the host |
+| `Network.sendToAllPlayers(name, data)` | from the host to everyone, itself too |
+| `Network.sendToPlayer(playerId, name, data)` | from the host to that one alone: its hand of cards, its gold |
+| `Network.onMessage(name, (data, playerId) => {})` | what to do when one comes; gives back what stops it, as the rest of these do |
+| `Network.onPlayerJoined((playerId) => {})`, `onPlayerLeft` | |
+| `Network.onConnectionStateChanged((connectionState, playerCountInRoom) => {})`, `onError((error) => {})` | |
+| `Network.getStats()` | what the debug UI's tab shows |
 
-`Network.on` hears four names of the engine's own: `'join'` and `'leave'` (with the player), `'state'` and `'error'`.
 `static networkSync` stays on the entity's class, and the rooms' signaling and scenes in `GameEngine`'s `network`.
 
 ```js
-// Which player drives each sheep: this game's own component.
-class Control extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array };
-}
-
 class Sheep extends GameObject {
-  static components = [RigidBody, Collider, SpriteRenderer, Control];
-  static networkSync = true; // where it is and which way it turns; or { Control: ['player'] } for fields of its own too
+  static components = [SpriteRenderer, PlayerInput]; // PlayerInput: which player drives it, and what that player presses
+  static networkSync = true; // where it is and which way it turns; or { Unit: ['health'] } for fields of its own too
 
-  onSpawned({ player }) {
-    this.control.player = player;
-    if (player === Network.me.id) Camera.followEntity(this.index);
+  onSpawned({ playerId }) {
+    if (playerId === Network.myPlayerId) Camera.followEntity(this.index);
   }
 
-  tick() { // on the host
-    const { keyboard } = Network.getPlayer(this.control.player);
-    if (keyboard.d) this.addAcceleration(500, 0);
+  tick(dtRatio) { // decides: on the host, and at once on its player's page
+    if (this.playerInput.keyboard.d) this.x += 3 * dtRatio;
   }
 
-  clientTick() {} // optional, on a client: effects, animation; or static clientTickAll(list, count, dtRatio)
+  tickOnAllScreens() {} // optional, shows: on every page, after every tick; or static tickAllOnAllScreens(list, count, dtRatio)
 }
 
 class Field extends Scene {
   create() {
     this.sheep = new Map();
-    Network.on('join', (player) => this.sheep.set(player.id, Sheep.spawn({ x: 200, y: 300, player: player.id })));
-    Network.on('leave', (player) => this.sheep.get(player.id).despawn());
+    Network.onPlayerJoined((playerId) => this.sheep.set(playerId, Sheep.spawn({ playerId, x: 200, y: 300 })));
+    Network.onPlayerLeft((playerId) => this.sheep.get(playerId).despawn());
   }
 }
 ```
 
-- **The host is one of the players**, so a thing is written once: `for (const p of Network.players) if (p.keyboard.w) this.jump()`.
-  A page on its own has one player in the list, and the same code is a game for one.
-- **An entity has no owner.** Which player drives it, if any, is the game's to say in a component of its own; in most scenes
-  (`ballsScene`, `burningBoxesScene`) either of them may touch anything.
-- **`'join'` comes for everyone**, the host itself and those already there too, **and on the host alone**; so does `'leave'`. The host
-  makes the sheep and the engine makes it on the other pages.
+- **The host is one of the players**, so a thing is written once, for each of `Network.playerIds`. A page on its own has one player
+  in the list, and the same code is a game for one.
+- **An entity has no owner but the one it is given.** `PlayerInput` is for the classes that a player drives; in most scenes
+  (`ballsScene`, `burningBoxesScene`) either of them may touch anything, and those read `getPlayerInput` of each.
+- **`PlayerInput.playerId`** is a byte an entity, -1 for nobody. It travels by itself, and the host may write it: the entity is
+  then another's.
+- **`onPlayerJoined` comes for everyone**, the host itself and those already there too, **and on the host alone**; so does
+  `onPlayerLeft`. The host makes the sheep and the engine makes it on the other pages.
 - **What `spawn` is given goes with the entity**, so `onSpawned` reads the same on every page. One who comes late gets those alive.
-- **`Keyboard` and `Mouse` are always this computer's.** `player.keyboard` on the host is that player's, the mouse in the world's
+- **`Keyboard` and `Mouse` are always this computer's.** A player's keyboard on the host is that player's, the mouse in the world's
   coordinates; on a client only its own is filled. Changes go in their order, and each is there for one frame at least: a short
   press is not lost. What is typed into a text field does not go.
-- **A held thing is a control; a thing done once is a message.** A `send` is obeyed once, by the scene's `on`, however many
-  entities there are. `send` and `broadcast` work on any thread, `on` in the scene; in a worker it is an error that says so.
+- **A held thing is a control; a thing done once is a message.** A message is obeyed once, by the scene's `onMessage`, however many
+  entities there are. Any thread sends; `onMessage` is the scene's, and in a worker it is an error that says so.
 - Messages are reliable and in their order. What a player says is whatever its page says: check it.
 - Reading a control is reading shared memory, as `Mouse` does; the players and what they hold are the same objects every frame.
   A name sent 150 times in a second says so once: what changes all the time is a control or a field.
@@ -173,16 +169,16 @@ class Field extends Scene {
 It has no control to send: selecting, the camera and the keys are each page's own. It is all messages.
 
 - Each side is a `Commander`, and the machine (`rival.js`) plays by the same calls as the player. So a second player is a red
-  commander whose calls come from `Network.on`, and `rival.asleep`, which is there already, puts the machine to sleep; if that
+  commander whose calls come from `Network.onMessage`, and `rival.asleep`, which is there already, puts the machine to sleep; if that
   player leaves, it wakes up.
-- `controls.js` calls `command(units, order, x, y, aim)` in nine places: each is a `Network.send`, and the host drops the units that
+- `controls.js` calls `command(units, order, x, y, aim)` in nine places: each is a `Network.sendToHost`, and the host drops the units that
   are not that player's. An index names the same unit on both pages.
 - What the bar shows (the queue, the building under way, the powers) is in the `Commander`'s plain fields, on the host's page
-  alone, and `War.stock` has both sides' goods: the host tells each one its own with `player.send`.
-- `Fog.mine` is `Network.me.id` on each page, and never travels.
+  alone, and `War.stock` has both sides' goods: the host tells each one its own with `Network.sendToPlayer`.
+- `Fog.mine` is `Network.myPlayerId` on each page, and never travels.
 - **The work is in the effects.** Shots, blood, smoke and sounds are made in the units' `tick`, which a client does not run. Not a
-  `broadcast` each: `networkSync = { Unit: ['health', 'order', 'target'] }`, and `clientTick` makes them from that. `broadcast` for what is
-  rare and large: an air strike, a building that falls.
+  message each: `networkSync = { Unit: ['health', 'order', 'target'] }`, and `tickAllOnAllScreens` makes them from that.
+  `sendToAllPlayers` for what is rare and large: an air strike, a building that falls.
 
 ## A component's fields (stage 2)
 
@@ -227,16 +223,17 @@ tick() {
 - `width`: a grid's pieces are squares of it. `changed` works in any scene: the engine compares the grid with the last frame's,
   and a game marks nothing (`WorldGrid.dirtyRect` goes).
 - `changed` costs about a ms for a million cells: once a frame, in one place.
-- One way, and whoever writes it on the host must not on a client: its class has `networkSync`, or it asks `Network.isHost`. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `Network.send`.
+- One way, and whoever writes it on the host must not on a client: its class has `networkSync`, or it asks `Network.isHost`. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `Network.sendToHost`.
 
 ## A player's own character (stage 3)
 
-A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So
-`static networkPredict = { Control: 'player' }` on its class, the field that says which player drives each one (a proposal in
-`networkSync`'s own words: the name is not agreed yet): the ones this page's player drives move here at once (`netPredict.js`).
+A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So the
+entities with a `PlayerInput` of this page's player move here at once (`netPredict.js`), with nothing said on the class;
+`network.predictOnClient: false` in the scene's config turns it off.
 
-- The client runs that one's `tick` with its own controls at once; the rest is drawn 100 ms behind, as ever. What such a tick does
-  to what is of everybody (a spawn, the ground it digs) is the host's alone: `if (Network.isHost)`.
+- The client runs that one's `tick` with its own controls at once; the rest is drawn 100 ms behind, as ever. The host runs the same
+  `tick` for the same entity, so there what it spawns, despawns (of synced classes) and sends does nothing (`Network._predicting`):
+  one shot makes one bullet with nothing asked. What it writes of anybody else's still asks: `if (Network.isHost)`.
 - The client's logic0 gives each change of its controls a number, and keeps when it was and where its own were in the last 256
   frames, their fields too. The host says "I had read your 57 for 80 ms, and it was there"; the client compares that with where
   it had it 80 ms into its own 57, not with now, and takes the difference off over a few frames, or at once past `snapDistance`.
@@ -248,7 +245,7 @@ A client would see its own character answer after the round trip and the 100 ms:
 - A field of its own that the host tells is news when it is not what this page's own tick had made of it then: a wound is, and it is
   heard at once; its aim is not.
 - 64 at most for a player, those with no body. *Not done:* one with a body needs Box2D on the client's page (that one, the still
-  bodies, and the others as kinematic bodies that go where the host has them). It is an error at load that says so.
+  bodies, and the others as kinematic bodies that go where the host has them). It is drawn where the host has it, as the rest.
 
 ## What the client looks at (stage 6)
 
@@ -343,7 +340,7 @@ Each one ends with its test.
   its oil LiquidFun, and neither travels), and `demos/digTogetherScene/` for a terrain that all of them dig. Then spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
   lost packets, both pages end with the same units and the same fields. In-play spawns need a path of their own:
   `_restoreSpawn` clears the saveable classes first, and `GameObject._takeFreeIndices` walks the whole pool.
-- **3. One's own character.** `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
+- **3. One's own character.** `PlayerInput`, `network.predictOnClient`. *Ends:* over a link of 100 ms one's own character answers on the next
   frame, and with nothing in its way it is never corrected by more than the tolerance.
 - **4. Several clients.** The connection, the seats and the packing take several from stage 2: the host keeps what it sent
   each one (33 bytes a unit) and packs once for each. *Ends:* the sheep of four pages that come and go.
@@ -368,8 +365,9 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | 2, fields | 27 Dec 2026 | Components' fields and SharedResources by field, `changed` (`tests/node/networkFields.test.js`: 120 runs with births, deaths, late and crossed packets end with the same fields; a hole of 437 cells of 5 bytes costs 2.25 KB; a grid that changes whole on every frame shares a link of 400 kbit/s with the units and is whole when it stops). `demos/digTogetherScene/`. |
 | 3 | 27 Dec 2026 | One's own character with no body (`netPredict.js`, `tests/bench/netOwn.mjs`: a runner among pillars whose player presses keys at random, 25 s). At 100 ms with 1 % lost it answers in the frame that reads the key, where it took 11 (184 ms); it goes 0.11 px a frame from what its keys ask on average, for 3.2, is put right 31 times by 0.5 px, and ends 0.1 px from where the host has it. At 200 ms with 3 % lost, the same frame too. In a wire of 45 to 60 ms a way, a minute of turns is never over 2 px off (10 before the host held each key for as long as its page did). |
 | 4 | 27 Dec 2026 | Came with stage 2: four pages in `netRoom.mjs`, 64 seats at most. |
-| 2, late | 27 Dec 2026 | One who comes in the middle is told who went and who came since `create()`, not the whole blocks they are in, and `Network.isJoining` until it has it. |
-| 5 | 27 Dec 2026 | `demos/battleScene/`: two sides, or up to four players in two; a headquarters each that trains; the machine plays the side nobody has. Of a soldier go its place and three fields (health, what it does, at whom), and each page makes its walk, its shots and its fall from them (`clientTickAll`, `onDespawned`). Played whole between two pages, with another battle after it and a third player in the middle. 600 soldiers that fight, 0.08 Mbit/s; 12 600, 0.2 to 0.4. Not yet two PCs. |
+| 2, late | 27 Dec 2026 | One who comes in the middle is told who went and who came since `create()`, not the whole blocks they are in, and `Network.isCatchingUp` until it has it. |
+| 5 | 27 Dec 2026 | `demos/battleScene/`: two sides, or up to four players in two; a headquarters each that trains; the machine plays the side nobody has. Of a soldier go its place and three fields (health, what it does, at whom), and each page makes its walk, its shots and its fall from them (`tickAllOnAllScreens`, `onDespawned`). Played whole between two pages, with another battle after it and a third player in the middle. 600 soldiers that fight, 0.08 Mbit/s; 12 600, 0.2 to 0.4. Not yet two PCs. |
 | 6 | 27 Dec 2026 | What the camera sees, and the debug UI's **Network** tab: the room, what goes to each player and what it is made of, which fields cost most, a client's corrections. `netTwoPages.mjs`, a battle, the camera on part of it: 20 000 units with room to spare, 2.8 Mbit/s before and 1.5 now. A link of 3 Mbit/s with 0.5 % lost, the error of what is on the screen: 40 000 units, 1.5 px before and 0.8 now; 100 000, 0.95 px on the screen, where the rest is 31 px off. The kernel, 100 000 units: 1.09 to 1.25 ms a send, as before. |
 | 7 | 27 Dec 2026 | `netHidden.mjs`, two tabs of one window: the host's hidden page goes at 60 frames a second, its client's keys work there; the client's page hidden, its key is let go of, and it finds what moved when it is back; a host that pauses is waited for. `netCut.mjs`: 8 s with nothing through, back 2 s after; the way it went gone for good, back over another in 9 s, with what was said meanwhile heard once; 30 s, and the player has left, and joins again. Through a TURN server alone (node-turn on the same machine). The database's rules tried against all that a room writes with an evaluator (targaryen), not yet in a Firebase project. `docs/guide/MULTIPLAYER.md`, its first example run as it is written. |
 | All of it | 27 Dec 2026 | The limits again (`netTwoPages.mjs --scene netStressScene`, the same battle and machine as above, the camera at a zoom of 0.5 on a part of it; the error of what it sees, in px of the world). A clean link with no cap: 100 000 units 7.4 Mbit/s (14.5 before stage 6), 0.6 px; 200 000, 15 Mbit/s (34), 0.7; 300 000, 23 Mbit/s (49), 0.8, the host's logic at 51 frames a second and the client's at 59. At 30 ms with 0.5 % lost and 3 Mbit/s at most: 20 000, 1.5 Mbit/s, 0.6 px; 100 000, 2 px on the screen and 36 off it. The four games of `demos/network/` played from the built bundle. In the traces of both sides nothing of the network's is given up by V8 once it is warm. |
+| The API again | 27 Dec 2026 | Names that say what they are, `PlayerInput` for a component that each game wrote and for `networkPredict`, `tickOnAllScreens` for `clientTick`. One's own circle in `pushBallsScene` moves on its own page: 16 to 18 ms from the hand, at 0 and at 100 ms there and back (84 to 99 and 200 to 216 before). `netOwn.mjs` at 100 ms with 1 % lost: the same frame, 0.15 px from the host's at the end. d8 16.2, the engine's own files, 10 000 entities of 4 players, the median of 3: `Keyboard.d` 2.6 ns an entity, `this.playerInput.keyboard.d` 5.7, four keys 6.7, the mouse 11.3; nothing given up by V8 once warm and no collection. A `for...of` over the players in a `tick` makes an iterator an entity there: the guide says by index, the players outside. |

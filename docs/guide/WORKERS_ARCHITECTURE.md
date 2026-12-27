@@ -206,6 +206,10 @@ ids). With `tickInterval > 1` and `logic.staggeredUpdates`, the list is that fra
 and neither `tick()` nor `tickAll` runs `FSM.tickAll` this way. A type without `tick()` that lists
 `CameraInOutListener` gets its screen hooks from a pass after the ticks.
 
+**What is only seen:** `tickOnAllScreens()`, or `static tickAllOnAllScreens(list, count, dtRatio)` for a crowd, runs after every
+type's ticks, each frame whatever the `tickInterval`, on the worker that ticks the entity. In a scene played over the network it runs
+on every player's page, where `tick()` runs on the host's alone ([MULTIPLAYER.md](./MULTIPLAYER.md)).
+
 **Hooks:** each entity hook has a static form (`static onCollisionEnter(entityIndex, otherIndex)`, the class as `this`;
 `src/core/entityHooks.js` lists them). Where a type has the static form, every dispatch calls it with no instance;
 otherwise it calls the instance's method, making the instance on first use.

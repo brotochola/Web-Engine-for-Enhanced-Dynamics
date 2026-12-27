@@ -7,9 +7,14 @@ In the next release (since v0.24.0):
 
 - **Multiplayer** (branch `multiplayer`), new and optional: `new GameEngine({ network: { scenes, … } })` and the static class
   `Network`. One player's page hosts and runs the game, the others are connected to it by WebRTC. On a class, `static networkSync`
-  (its entities are on every page), `static networkPredict` (one's own answers at once), `clientTick()` and
-  `static clientTickAll()`; on a `SharedResource`, `networkSync` and `changed(field)`, which works in any scene. The guide's
+  (its entities are on every page); on a `SharedResource`, `networkSync` and `changed(field)`, which works in any scene. The guide's
   `MULTIPLAYER.md`, and `demos/network/`. A game with no `network` runs as before.
+- **`PlayerInput`**, a new component: which player drives an entity (`Sheep.spawn({ playerId })`) and what that player presses
+  (`this.playerInput.keyboard`). In a game for one the player is 0 and the keyboard this computer's. Over the network one's own answers
+  at once (`config.network.predictOnClient`).
+- **`tickOnAllScreens()`** and `static tickAllOnAllScreens(list, count, dtRatio)`, new and optional: a second tick, after every
+  `tick()`, for what is only seen or heard. In a scene played over the network it runs on every player's page. A class of a game that
+  has a method of that name already will find it called each frame.
 - **`nearest` finds the enemy in a crowd, whatever `spatial.maxNeighbors` is** (E-724). `static neighborAggregates`'
   `nearest: { ofType: Enemy }` looked in the entity's neighbour list, which holds `maxNeighbors` ids (128 by default): in a crowd
   friends filled it, and the answer was "nobody" with an enemy in sight. 20 000 soldiers in two crowds with 180 px of

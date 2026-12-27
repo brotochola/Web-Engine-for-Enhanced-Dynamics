@@ -406,7 +406,7 @@ this.adobeAnimComponent.setAsset('hero', 'idle', { anchorX: 0.454, anchorY: 0.94
   - An entity gets its list when it has a visualRange (`this.collider.visualRange > 0`): that is what a visualRange says, that its code reads its neighbours. Without one its `neighborCount` is 0. The lists exist from the game's first frame: the spatial workers build them before the start. Each list costs spatial time, so give a visualRange only to entities that read their neighbours, and keep it tight. (In a scene with walls, a light that casts gets a list too: its walls.)
   - Code that only sums its neighbours (a separation push, a flock's centre and heading, the nearest enemy) can ask the spatial workers for the sums instead: `static neighborAggregates` on the class, then one row of `NeighborAggregates` a tick instead of a read per neighbour ([Spatial hashing, "Neighbour aggregates"](./SPATIAL_HASHING.md#neighbour-aggregates)).
 
-Lifecycle hooks: `tick(dtRatio, deltaTime, accumulatedTime, frameNumber)` each frame, or `static tickAll(list, count, dtRatio)` for the whole type (see Workers), or neither for a type whose FSMs are all it runs (see State machines), and the hooks below. `isCollidingWith(other)` needs at least one entity type in the scene with `CollisionListener` (see Collision Filtering).
+Lifecycle hooks: `tick(dtRatio, deltaTime, accumulatedTime, frameNumber)` each frame, or `static tickAll(list, count, dtRatio)` for the whole type (see Workers), or neither for a type whose FSMs are all it runs (see State machines), and the hooks below. After every `tick()`, each frame, `tickOnAllScreens()` (or `static tickAllOnAllScreens(list, count, dtRatio)`): what is only seen or heard, on every player's page of a scene played over the network. `isCollidingWith(other)` needs at least one entity type in the scene with `CollisionListener` (see Collision Filtering).
 
 Each hook has two forms. The method runs on the entity's instance (`this`). The static form takes the entity's index first, runs with the class as `this`, and needs no instance. A type whose hooks are static, with no `tick()` (or with `tickAll`), makes no instance for them in the logic workers: a callback is a lookup by entity type, and each worker skips the instance it would make for every entity a hook reaches. The static form wins over a method of the same name, and a subclass inherits it as it inherits a method. Spawn still makes the instance it returns, on the thread that sets the entity up.
 
@@ -458,6 +458,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 |---|---|---|
 | Spawn | `const e = Enemy.spawn({ x, y })` (the entity, or null) | `const i = Enemy.spawnIndex({ x, y })` (its index, or -1; no instance) |
 | Each frame | `tick(dtRatio)` | `static tickAll(list, count, dtRatio)` |
+| After them, what is only seen | `tickOnAllScreens(dtRatio)` | `static tickAllOnAllScreens(list, count, dtRatio)` |
 | A hook | `onGotShot(damage, x, y)` | `static onGotShot(i, damage, x, y)` |
 | A component's value | `this.x`, `this.rigidBody.vx` | `Transform.x[i]`, `RigidBody.vx[i]` |
 | Push this tick | `this.addAcceleration(ax, ay)` | `RigidBody.ax[i] += ax` |

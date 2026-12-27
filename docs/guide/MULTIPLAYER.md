@@ -1,6 +1,6 @@
 # Multiplayer
 
-Two or more pages play the same scene, connected to one another by WebRTC: there is no game server to run. One of the players **hosts**: the game runs on that page, and the others send what they press and see what happens there. A game for one becomes a game for several by saying three things: which classes the others see, which player each thing listens to, and what a player may ask for.
+Two or more pages play the same scene, connected to one another by WebRTC: there is no game server to run. One of the players **hosts**: the game runs on that page, and the others send what they press and see what happens there. A game for one becomes a game for several by saying three things: which classes the others see, which player drives each thing, and what a player may ask for.
 
 Try it: `npm run dev` and open `/demos/network/` in two tabs.
 
@@ -28,26 +28,19 @@ joinButton.onclick = () => Network.joinRoom(codeInput.value); // the host's scen
 The scene, `meadowScene.js`:
 
 ```javascript
-const { Scene, GameObject, SpriteRenderer, Component, Camera, Network } = WEED;
-
-// Which player drives each sheep: this game's own component.
-export class Control extends Component {
-  static ARRAY_SCHEMA = { player: Uint8Array };
-}
+const { Scene, GameObject, SpriteRenderer, PlayerInput, Camera, Network } = WEED;
 
 export class Sheep extends GameObject {
-  static components = [SpriteRenderer, Control];
+  static components = [SpriteRenderer, PlayerInput]; // PlayerInput: a player drives each one
   static networkSync = true; // the others see it: that it is there, where, and which way it turns
-  static networkPredict = { Control: 'player' }; // and its own player, with no delay
 
   onSpawned({ playerId }) { // on every page, with what the host's spawn was given
-    this.control.player = playerId;
     this.setSprite('_whiteCircle_64x64');
     if (playerId === Network.myPlayerId) Camera.followEntity(this.index);
   }
 
-  tick(dtRatio) { // on the host, for every sheep
-    const { keyboard } = Network.getPlayerInput(this.control.player);
+  tick(dtRatio) {
+    const { keyboard } = this.playerInput; // its player's, wherever that player is
     if (keyboard.d) this.x += 3 * dtRatio;
     if (keyboard.a) this.x -= 3 * dtRatio;
   }
@@ -91,7 +84,30 @@ One static class, read from any thread, as `Camera` and `Mouse` are.
 
 ## What each player presses
 
-`Keyboard`, `Mouse` and `Gamepad` are always this computer's. On the host, `Network.getPlayerInput(playerId).keyboard` is that player's, used in the same way: `keyboard.w`, `keyboard.isPressed(' ')`, `mouse.x` (in the world, wherever that player's camera looks), `mouse.isButton0Down`, `gamepad.leftX`. On a client only its own has anything. Only the kinds that your game reads travel, and nothing while nothing changes.
+`Keyboard`, `Mouse` and `Gamepad` are always this computer's. Another player's are used in the same way: `keyboard.w`, `keyboard.isPressed(' ')`, `mouse.x` (in the world, wherever that player's camera looks), `mouse.isButton0Down`, `gamepad.leftX`. Three questions say where to read them:
+
+| | |
+|---|---|
+| Does one player drive this entity? | the `PlayerInput` component |
+| Does any of them act on it? | `Network.getPlayerInput(playerId)`, for each of `Network.playerIds` |
+| Is it something done once? | a message: `Network.sendToHost` |
+
+**`PlayerInput`** goes in the class's components, and the spawn says whose each entity is: `Sheep.spawn({ playerId, x, y })`. In its `tick`, `this.playerInput.keyboard`, `.mouse` and `.gamepad`. A spawn with no `playerId` is nobody's (`-1`), and nothing is ever pressed for it. On the host `this.playerInput.playerId = 2` gives it to another: a car that somebody gets into.
+
+**A thing that any player acts on** goes through the players. With many entities, the players outside and the entities inside:
+
+```javascript
+static tickAll(list, count) {
+  const { playerIds } = Network;
+  for (let p = 0; p < playerIds.length; p++) {
+    const { mouse } = Network.getPlayerInput(playerIds[p]);
+    if (!mouse.isButton1Down) continue; // nobody presses: no ball is looked at
+    for (let k = 0; k < count; k++) Ball.push(list[k], mouse.x, mouse.y);
+  }
+}
+```
+
+By their places, not with `for...of`: in a `tick` that runs for each of thousands, a `for...of` makes an object for each one, every frame.
 
 **A held thing is a control; a thing done once is a message.** Where a character walks and aims: the controls, read in `tick`. "Build a barn here": a message.
 
@@ -107,6 +123,8 @@ Network.onMessage('build', ({ what, x, y }, playerId) => {
 ```
 
 Messages are reliable and in their order. They carry numbers, texts, arrays, objects, typed arrays and entities (`{ target: this.enemy }`), up to 256 KB each. A message says whatever that player's page says: check it, as above.
+
+On a client, only its own player's controls have anything: another's are the host's to know. Only the kinds that your game reads travel, and nothing while nothing changes.
 
 ## `static networkSync`
 
@@ -142,16 +160,16 @@ if (area) Layer.get('earth').updateTexture('left', Earth.left, area.x, area.y, a
 
 It goes one way. What a client writes there reaches nobody.
 
-## What a client runs
+## `tick()` decides, `tickOnAllScreens()` shows
 
-A client runs no `tick` of a class with `networkSync`, and no physics: the host thinks for them. It runs `clientTick()` instead, or `static clientTickAll(list, count, dtRatio)`, for what is only seen: the animation of a walk, the flash of a shot. **Send what happens, not what it looks like**: with a soldier's `act` and `target` on every page, each one makes its shots, their smoke and their noise.
+`tick()` (or `static tickAll`) of a class with `networkSync` runs on the host alone, and so does the physics: what happens is decided once. What is only seen or heard, a flame's flicker, smoke, the noise of a shot, goes in `tickOnAllScreens()`, or for a crowd in `static tickAllOnAllScreens(list, count, dtRatio)`. It runs on every player's page, the host's too, each frame, after every `tick()`. **Send what happens, not what it looks like**: with a soldier's `act` and `target` on every page, each one makes its shots, their smoke and their noise.
 
 ```javascript
 export class Soldier extends GameObject {
   static networkSync = { Unit: ['health', 'act', 'target'] };
 
-  static tickAll(list, count, dtRatio) { /* the war, on the host */ for (let k = 0; k < count; k++) Soldier.show(list[k]); }
-  static clientTickAll(list, count) { for (let k = 0; k < count; k++) Soldier.show(list[k]); }
+  static tickAll(list, count, dtRatio) { /* the war: who shoots whom */ }
+  static tickAllOnAllScreens(list, count, dtRatio) { /* their walk, their shots, the smoke */ }
 
   static onDespawned(i) {
     if (Network.isCatchingUp) return; // who fell before this page came
@@ -160,21 +178,16 @@ export class Soldier extends GameObject {
 }
 ```
 
-The classes with no `networkSync` tick on every page, and so does the scene's `update`. Ask `Network.isHost` before what is of everybody.
+It is of any class and any scene: in a game for one it is a second `tick()`, after the first. The classes with no `networkSync` tick on every page, and so does the scene's `update`: ask `Network.isHost` there before what is of everybody.
 
 ## One's own character
 
-What a client sees is the host a moment ago: 100 ms, and what the packets take. That is right for orders and for the others' characters. One's own would answer late, so a class says which field has whose each one is:
+What a client sees is the host a moment ago: 100 ms, and what the packets take. That is right for orders and for the others' characters. One's own would answer late, so an entity with a `PlayerInput` runs its `tick()` on its player's page too, at once, with that page's controls. The host's word on where it is comes later, and what differs is taken off little by little: somebody pushed it, or a door had closed. Nothing has to be said for it; `static config = { network: { predictOnClient: false } }` in the scene turns it off.
 
-```javascript
-static networkPredict = { Control: 'player' };
-```
-
-On that player's page its `tick()` runs too, at once, with that page's controls. The host's word on where it is comes later, and what differs is taken off little by little: somebody pushed it, or a door had closed.
-
-- That `tick` now runs in two places. What it does to the rest of the world is the host's alone: `if (this.miner.digs && Network.isHost) Earth.dig(this.x, this.y)`.
-- It moves by its place (`this.x`), with no `RigidBody`: a client has no physics. The engine says so if it has one.
-- It is for the few that answer to one's keys: 64 for each player at most.
+- **What that `tick` spawns, despawns (of a class with `networkSync`) and says to the network happens once.** On the player's page those calls do nothing, since the host runs the same `tick` for the same entity: `if (mouse.isButton0Pressed) Bullet.spawn({ x: this.x, y: this.y })` makes one bullet, which every page sees. There `spawn` gives `null`.
+- **What it writes of anybody else's is the host's to do**: the ground, another's health. `if (this.miner.digs && Network.isHost) Earth.dig(this.x, this.y)`.
+- It moves by its place (`this.x`). One with a `RigidBody` is drawn where the host has it, a moment late: a client has no physics.
+- It is for the few that answer to one's keys: 64 for each player at most. An army takes orders, by messages, and needs no `PlayerInput`.
 
 ## `create()` is the same on every page
 
@@ -244,6 +257,7 @@ The defaults are for a game of thousands over a home link. `static config = { ne
 | `maxKbps` (3000) | the most for each player. A link that bears less gets less, what is on the screen first |
 | `maxSpeed` (1000) | px a second, the fastest a unit goes |
 | `snapDistance` (200) | px: a correction past it is a jump |
+| `predictOnClient` (true) | one's own character answers at once ([One's own character](#ones-own-character)) |
 | `inputsPerSecond` (60) | how often a client says what it pressed |
 
 A unit that stands or walks straight costs nothing. 600 soldiers that fight take 0.1 Mbit/s; 20 000 that turn all the time, 1.5; 100 000 fit a link of 3 Mbit/s, with those on the screen within a pixel. The host sends to each player apart: with three guests, three times that goes up from its house.
