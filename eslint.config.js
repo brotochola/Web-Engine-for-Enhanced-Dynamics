@@ -1,3 +1,5 @@
+import globals from 'globals';
+
 import weed from './scripts/eslint/plugin.js';
 
 /**
@@ -107,6 +109,21 @@ export default [
     rules: {
       'weed/no-pose-column-write': 'error',
     },
+  },
+  {
+    // A demo's scene and entities run in a browser only, and their tests do not run every method: a name whose import was
+    // lost breaks nothing until a worker reaches it. WEED and rng are the engine's own globals.
+    files: ['demos/**/*.{js,mjs}'],
+    ignores: ['demos/**/vendor/**'],
+    languageOptions: { globals: { ...globals.browser, WEED: 'readonly', rng: 'readonly' } },
+    rules: {
+      'no-undef': 'error',
+    },
+  },
+  {
+    // The demos' tests, and the tools that make their pictures and maps, run in Node.
+    files: ['demos/tests/**/*.js', 'demos/**/*.mjs'],
+    languageOptions: { globals: globals.node },
   },
   {
     // Playwright's own chromium brings a headed window to the foreground, over the owner's game in full screen.
