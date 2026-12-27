@@ -29,7 +29,8 @@ export function squadSize(p) {
 /** Pays `cost` from the money: false (and nothing paid) when it is short. */
 function pay(p, cost) {
   if (PartidaState.money[p] < cost) return false;
-  PartidaState.money[p] -= cost;
+  // An ally may be picking some up on a worker.
+  Atomics.sub(PartidaState.money, p, cost);
   return true;
 }
 

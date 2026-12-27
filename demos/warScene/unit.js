@@ -65,8 +65,9 @@ export class Unit extends Component {
     viaY: Float32Array,
     /** Whom it fights now, -1 for nobody. */
     target: Int32Array,
-    health: Float32Array,
-    full: Float32Array,
+    /** Its health now and at its best, in hundredths (hundredths, hurt, mend). */
+    health: Int32Array,
+    full: Int32Array,
     /** The push of what hurt it since its last tick, px/s, and what it was. */
     kickX: Float32Array,
     kickY: Float32Array,
@@ -82,14 +83,21 @@ export class Unit extends Component {
 const VS = Float32Array.from(VERSUS.flat());
 onKnobs(() => VS.set(VERSUS.flat()));
 
+/** `points` of health as the columns keep it. */
+export const hundredths = (points) => Math.round(points * 100);
+
 /**
  * Hurts `i` with `arm` (units.js's ARM), from any logic worker. (kickX, kickY), px/s, pushes a soldier, and throws it if it
- * dies. Two hits of the same instant on two workers may count as one.
+ * dies.
+ *
+ * Two workers may hit it in the same instant. With `health[i] -= damage` both would read the same health, and one hit would
+ * be lost; Atomics.sub reads and writes in one step, so both count. It takes whole numbers only: hence the hundredths. The
+ * push is a plain +=: nobody sees one that is lost.
  */
 export function hurt(i, damage, arm, kickX, kickY, cause) {
   if (Unit.alive[i] !== 1) return;
   const armor = Unit.armor[i];
-  Unit.health[i] -= damage * VS[arm * ARMORS + armor] * War.takes[Unit.side[i]];
+  Atomics.sub(Unit.health, i, hundredths(damage * VS[arm * ARMORS + armor] * War.takes[Unit.side[i]]));
   Unit.kickX[i] += kickX;
   Unit.kickY[i] += kickY;
   Unit.cause[i] = cause;
@@ -100,6 +108,12 @@ export function hurt(i, damage, arm, kickX, kickY, cause) {
   War.alarmX[side] = Transform.x[i];
   War.alarmY[side] = Transform.y[i];
   War.alarm.add(1, side);
+}
+
+/** Gives `i` `points` of its health back, up to its best: from any logic worker. */
+export function mend(i, points) {
+  const lacks = Unit.full[i] - Unit.health[i];
+  if (lacks > 0) Atomics.add(Unit.health, i, Math.min(lacks, hundredths(points)));
 }
 
 export const isEnemy = (i, side) => i >= 0 && Unit.alive[i] === 1 && Unit.side[i] !== side;
@@ -144,7 +158,7 @@ export function enlist(i, side, kind, armor, health, radius, rank = 0) {
   Unit.side[i] = side;
   Unit.kind[i] = kind;
   Unit.armor[i] = armor;
-  Unit.health[i] = Unit.full[i] = health;
+  Unit.health[i] = Unit.full[i] = hundredths(health);
   Unit.radius[i] = radius;
   Unit.chosen[i] = Unit.group[i] = 0;
   Unit.order[i] = ORDER.GUARD;
@@ -168,6 +182,6 @@ export function learn(i, ms) {
   if (next === undefined || fought < next.after) return false;
   Unit.rank[i]++;
   // And a little of what it had lost.
-  Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + Unit.full[i] * 0.35);
+  mend(i, (Unit.full[i] / 100) * 0.35);
   return true;
 }

@@ -21,6 +21,7 @@ import { WEAPONS, fire } from './armas.js';
 import { actionsOf } from './animacion.js';
 import { dropMoney } from './plata.js';
 import { ENEMY_DOT, addDot, showDot } from './marcas.js';
+import { WHOLE, takeHealth } from './vida.js';
 
 const {
   Collider, Component, Decal, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, ParticleEmitter, Ray, RigidBody,
@@ -98,11 +99,11 @@ export class CivilState extends Component {
     strength: Float32Array,
     stamina: Float32Array,
     looksBack: Uint8Array,
-    // Now: fear and rage (0 to 1), health (0 to 1), breath left (s), the last threat it noticed (where, when),
+    // Now: fear and rage (0 to 1), health (vida.js), breath left (s), the last threat it noticed (where, when),
     // when it next glances back (or punches).
     fear: Float32Array,
     rage: Float32Array,
-    health: Float32Array,
+    health: Int32Array,
     breath: Float32Array,
     threatX: Float32Array,
     threatY: Float32Array,
@@ -167,6 +168,12 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size, tint
 }
 
 /**
+ * Person `index` stops being one. True for one caller alone, though a blast and a bumper get there in the same instant on
+ * two logic workers: read and written in one step (compareExchange), it dies once, counts once and drops its money once.
+ */
+const stopBeingOne = (index) => Transform.active[index] === 1 && Atomics.compareExchange(PersonaState.person, index, 1, 0) === 1;
+
+/**
  * Person `index` is killed: blood, and its death starts (Civil.tick plays it and stamps the body at its end). The
  * person stops being one at once (cars, bullets and blasts leave it be) and its body stops blocking. (dirX, dirY) is the
  * way it was pushed (from the shooter, the car, the blast; px/s, or any length): it faces where the push came from and
@@ -174,8 +181,7 @@ export function stampLyingBody(character, faceUp, x, y, fallX, fallY, size, tint
  * it was already dead (two bullets, or a bullet and a bumper, in one frame).
  */
 export function killCivil(index, dirX = 0, dirY = 0, cause = DEATH.SHOT, byPlayer = true) {
-  if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
-  PersonaState.person[index] = 0;
+  if (!stopBeingOne(index)) return false;
   showDot(CivilState.dot[index], false);
   // Its last steering stops pushing it (a person that ticks every CIVIL_EVERY frames keeps its push till then).
   RigidBody.ax[index] = 0;
@@ -248,8 +254,7 @@ export const GIB_KICK = 400;
  * @returns {boolean} whether it was alive to burst
  */
 export function burstCivil(index, kickX, kickY, byPlayer = true) {
-  if (PersonaState.person[index] !== 1 || Transform.active[index] !== 1) return false;
-  PersonaState.person[index] = 0;
+  if (!stopBeingOne(index)) return false;
   if (byPlayer) killed(CivilState.officer[index] === 1);
   dropMoney(Transform.x[index], Transform.y[index], CivilState.officer[index] === 1);
   burstIntoGibs({
@@ -527,7 +532,7 @@ const PUNCH_REACH_RADIUS = 9;
 /**
  * Entity `puncher` at (x, y) punches along (ux, uy) (a unit vector on the screen): the first living person there (not the
  * puncher, not on `spare`'s side: 1 spares the player's allies and the player, 0 no one) takes `damage` of its health
- * (CivilState.health, 1 a person) and bleeds; at 0 it dies, thrown back the way of the punch. The player's or an ally's
+ * (1: all of it) and bleeds; at 0 it dies, thrown back the way of the punch. The player's or an ally's
  * punch (`byPlayer`) angers who it hits. The one hit, or -1.
  */
 export function punchAt(puncher, x, y, ux, uy, damage, byPlayer, spare = 1) {
@@ -545,9 +550,7 @@ export function punchAt(puncher, x, y, ux, uy, damage, byPlayer, spare = 1) {
     if (!(CivilState.maxSpeed[i] > 0)) continue;
     if (spare === 1 && BandoState.ally[i] === 1) continue;
     hitPerson(Transform.x[i], Transform.y[i], puncher);
-    const health = CivilState.health[i] - damage;
-    CivilState.health[i] = health;
-    if (health <= 0) {
+    if (takeHealth(CivilState.health, i, damage) <= 0) {
       killCivil(i, ux, uy, DEATH.SHOT, byPlayer);
       return i;
     }
@@ -1094,7 +1097,7 @@ export function bornAs(i, character, size) {
   CivilState.looksBack[i] = rng() < 0.45 ? 1 : 0;
   CivilState.fear[i] = 0;
   CivilState.rage[i] = 0;
-  CivilState.health[i] = 1;
+  CivilState.health[i] = WHOLE;
   CivilState.glanceMs[i] = 0;
   CivilState.threatX[i] = Transform.x[i];
   CivilState.threatY[i] = Transform.y[i];
