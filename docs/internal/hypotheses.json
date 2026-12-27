@@ -34043,7 +34043,7 @@
       "id": "E-727",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "The persist walk goes over every row when one sprite the GPU animates changes frame",
       "aliases": [
@@ -34052,8 +34052,10 @@
         "keys counter"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3112"
+      ],
+      "result": "100 000 animated sprites, the kernel 2.93 -> 1.84 ms; 200 000 in Chrome, pre-render 8.90 -> 5.80 and Pixi 3.16 -> 1.20; today's games gain nothing",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. persist_walk's clock loop counts every row whose frame moved, and one is enough for the second loop over all the rows, although a record row's frame is picked by the GPU. 100 000 animated sprites: 2.92 ms, 1.29 with the clocks stopped, 0.10 without animation (kernel, a probe).",
       "next": "A second count, the moved rows whose row must be written, decides the second loop; counts[1] stays what it is."
     },
@@ -34061,7 +34063,7 @@
       "id": "E-728",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "Each row of decoration chunks keeps its own largest reach, instead of the pool's widening the search for all",
       "aliases": [
@@ -34069,8 +34071,10 @@
         "DECORATION_MAX_REACH"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3113"
+      ],
+      "result": "Gathered a frame: Cops & Crops 5 218 -> 1 703, Hold the Barn 26 680 -> 22 404, Buenos Aires 5 990 -> 3 882, one of 2 000 px among 300 000 tufts 40 359 -> 6 481",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. pixiWorker widens the view by DecorationPool.maxReach(), the largest decoration of the pool, for every decoration; the word only goes up.",
       "next": "Count gathered against in view in Cops & Crops, Hold the Barn and the Buenos Aires game first: under 20 % more, close it."
     },
@@ -34178,12 +34182,14 @@
     {
       "date": "2026-12-27",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3111"
+      ],
+      "result": "A first visit on WebGL: Hold the Barn blocked 1 363 and 1 173 ms -> 128 and 134, from ready to its first frame 1.75 and 1.48 s -> 0.54 and 0.58; Cops & Crops' longest first frame 502 and 1 013 ms -> 231 and 174",
       "id": "N-739",
       "kind": "bug",
       "area": "renderer",
-      "status": "open",
+      "status": "kept",
       "title": "A first visit compiles three of the light's programs in its first lit frames: the G-buffer's for a crowd, the shadow maps' columns and lathes",
       "aliases": [
         "late programs",
@@ -34216,8 +34222,10 @@
     {
       "date": "2026-12-27",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3114"
+      ],
+      "result": "One program takes 0.72 s alone, 0.44 without its walks on the floor; Hold the Barn links nine of them, seven with the whole shader",
       "id": "N-741",
       "kind": "bug",
       "area": "renderer",
@@ -63330,6 +63338,61 @@
       "commits": [
         "af81c639"
       ]
+    },
+    {
+      "id": "R-3111",
+      "date": "2026-12-27",
+      "time": "11:43",
+      "timeFrom": "recorded",
+      "title": "The light's three late programs are made while the scene loads",
+      "verdict": "kept",
+      "text": "N-739 cured on WebGL: the three programs are made while the scene loads (24b591a0, branch review/late-programs, merged into main).\n\n_makeFirstUsePrograms now makes the G-buffer's single program where the batch has rows enough to be a crowd (and its twin for a repeated texture), the shadow maps' for the renders' columns where the atlas has a frame that casts them, and the lathes' wherever there is a map, since any caster may turn lathe in play. The same shaders, the same passes.\n\nA first visit (a fresh profile, so a cold shader cache; installed Chrome 159, GTX 1650, WebGL), two runs a side in the order A B B A, before -> after:\n- Hold the Barn: 1 363 and 1 173 ms blocked on links -> 128 and 134 (Pixi's own batch program); the first drawn frame 1 483 and 1 223 ms -> 306 and 311; from \"ready\" to its end 1.75 and 1.48 s -> 0.54 and 0.58; from the start of the navigation 8.86 and 8.05 s -> 7.60 and 7.45.\n- Cops & Crops: 809 and 976 ms blocked -> 143 and 135; the longest of the first frames 502 and 1 013 ms -> 231 and 174; from the start of the navigation to its end 7.34 and 7.57 s -> 7.24 and 7.26. \"Ready\" comes later here (6.60 and 6.24 s -> 6.76 and 6.79): five programs more to link beside the others.\n- To the first picture after loadScene (loadWaterfall.mjs, fresh profiles, A B B A), before | after, on main's engine and on the one with stages 4 and 5 in too: Hold the Barn, first visit 7.23 and 7.30 | 6.42 and 6.58 s, second visit 2.39 and 2.48 | 2.35 and 2.38; Cops & Crops 6.50 and 6.86 | 6.57 and 6.21, second visit 2.48 and 2.27 | 2.31 and 2.29. The browser keeps the compiled programs, so a second visit pays nothing for linking five more.\n- Predator by night uses none of the three: ready 3.98 and 3.92 -> 4.01 and 3.75 s, the same first frames.\n\nThe probe is new too (eafd2519): it says which programs are LATE (linked on the spot, or a pipeline made by a draw, after the worker said it was ready), how long each one linked ahead took, WebGPU's pipelines and its latest submit, and --demos runs the start page's scenes one after the other.\n\nWhat a first visit still compiles in its first lit frames is N-742; the particles' programs that hold the load for 2 to 3 s are N-741.",
+      "commits": [
+        "eafd2519",
+        "24b591a0"
+      ]
+    },
+    {
+      "id": "R-3112",
+      "date": "2026-12-27",
+      "time": "11:43",
+      "timeFrom": "recorded",
+      "title": "A persist frame in which only the GPU's animations moved leaves the keys alone",
+      "verdict": "kept",
+      "text": "persist_walk counted every row whose clock moved, and one was enough for a second loop over all the rows (each key against the other buffer's, a mark for\nPixi on each that differs). A sprite of a known clip has its frame picked by the GPU from its animation record: its texture in the row and in the key is\nread by nobody. Now such a row, moved in this frame or brought up to the frame it moved to in the other buffer, asks for no keys; one whose frame the CPU\ngives (a repeating sprite, a clip past the record's 15 bits), a changed static or an unseen buffer does, as before. counts[1] (what moved) is as it was.\nSplitting the count alone won nothing: the next frame the other buffer repairs those rows, and the repair flagged them too, so both had to change.\n\nThe kernel alone, 100 000 sprites, ms a frame, six pairs in one process (Node; d8 the same within 3 points): 12 frames a second 2.93 -> 1.84 (-37 %, 6 of 6);\nclocks stopped 1.31 -> 1.12 (-14 %); one moves 2.08 -> 1.13 (-46 %); half 2.92 -> 1.83 (-37 %); all 3.82 -> 2.53 (-34 %); y-sorted 3.20 -> 2.15 (-33 %);\n1 in 100 animated 1.02 -> 0.18 (-82 %); no animation 0.094 both. Frames the CPU gives (sprites that repeat): 12 a second +0.4 %, clocks stopped -3.7 %, and the\none case that is dearer, every one of them on another frame in every frame: 3.42 -> 3.56 (+4.2 %; d8 +2 to +5 %), 0.14 ms per 100 000. No game has it.\nChrome, 200 000 animated sprites (animatedSpriteStressScene, three runs a side, ms of work a frame): pre-render 8.90 -> 5.80 (-35 %), Pixi 3.16 -> 1.20 (-62 %: it packed every\nkeyed row again on each of those frames); the persist walk 8.4 -> 4.6 ms, 87 -> 78 % of pre-render. Sun Street, the only game that has such frames with animated sprites\n(eight): 0.22 -> 0.23 ms, nothing.\nOld kernel against new over 24 mixed scenes of 600 frames: every byte of both buffers, the frames, the bounds, the headers and Pixi's statics the same;\n86 334 of 96 264 marks go, all of rows the GPU draws by itself. Pictures: 0 pixels differ in 15 of 16 cases (WebGL and WebGPU); the other, tiled sprites on\nWebGL, differs in its first frame only, as the old engine does against itself (the first use of that shader in a fresh browser).\n\nWhere it helps: a persist frame, that is one in which no sprite enters or leaves the view and no setter ran. Counted in 18 demos: three have them\nwith animated sprites, Sun Street (8 sprites), the light bench (1) and floor relief (1); Predator, Little City and the .lpc games go through the full emit on every frame (LPC Crowd: 0 persist frames of 142, its\n9 828 rows all characters, none an animated sprite). So it is a gain for scenes of animated scenery and for the stress scene, not for today's games.\n\nTried and out: the clocks' loop visiting only the clocks that reached another frame (half animated -31 % more, clocks stopped -73 %), because with 1 in 100\nanimated it cost 30 % more and with every sprite moving by the CPU 13 % more (anim/changeB.patch); a reciprocal instead of the division; the repaired rows\nkept in a list; a texture flagged once a frame and the record test as one compare (anim/variantC.patch), to win that dearer case back: held directly against\nthe committed kernel in both orders it wins it (-2.7 % Node, -0.9 % d8) and loses the common ones (12 a second +1.5 | +2.4 %, clocks stopped +0.8 | +3.1 %).\n\nThe plan's optional step (no frame at all on the CPU for a record nobody reads): not worth it. What is left of a frame at 12 a second is 1.2 ms of clocks and\n0.85 ms of the plain rows' loop per 100 000; it could win 2 ms at most there (worked out, not measured), and none of the games that animate lacks a reader:\neach of them sorts by y with sprites not anchored at their foot, or casts shadows. The only scene with none is floorRelief, with one animated sprite.\n\nSeen on the way, the same before and after (heapSampleWorkers after 70 s of warm-up, bytes a frame): pre-render makes 380 to 450 in _collectVisibleEntitiesWasm and about 110 in calculateCameraBounds (Sun Street; Cops & Crops 170 to 190 and 100), Pixi's worker 170 to 270 in the lamps' readTiles and 700 in subarray (Sun Street, 170 to 190 KB a second in all). Small; not touched.\n\nGitHub, in pairs (the engine before under today's scenes; x64 2 VMs, ARM 3): animatedSpriteStressScene pre-render 4.72 -> 2.93 ms and 4.11 -> 2.40 (-38 and -40 %, every VM), Pixi 1.57 -> 0.55 and 1.53 -> 0.54 (-65 and -67 %); the roaming BunnyMark the same (+1 %). Together with E-728 and N-739, x64 and ARM, 3 and 4 VMs: predatorCrowd, littleCity, bunnyMark, decals, survivorsScene and towerDefenseScene inside their noise. The one row that leaned to one side, Little City's pre-render (0.23 -> 0.28 ms, 6 VMs of 7), is that scene's own habit: it jumps between about 0.22 and 0.35 to 0.6 ms from run to run in seven older sittings too, on either side; of what it runs only persist_walk changed, 6 us for its 350 rows. Suites 5 578 tests, 0 failures, on linux, linuxArm and win.\nHere, main against the three together (GTX 1650, Chrome): Predator, 4 pairs, every worker the same (pre-render 2.02 -> 2.03 ms, Pixi's 1.83 -> 1.87, logic 0.56 -> 0.55, the CPU of a frame 18.96 -> 18.75 ms). Pictures, 12 cases of the light scenes on both backends and both GPUs: every target of the engine identical in all; in the .lpc light lab 51 to 104 pixels of the page differ by at most 3 levels, on the HTML sliders of its panel, and as many do between two runs of the same engine.",
+      "commits": [
+        "2872404a",
+        "abd3f9eb",
+        "4b09fe18",
+        "38502c27",
+        "731cc67f"
+      ]
+    },
+    {
+      "id": "R-3113",
+      "date": "2026-12-27",
+      "time": "11:43",
+      "timeFrom": "recorded",
+      "title": "Each chunk of decorations keeps its own reach: a huge one no longer has the others gathered",
+      "verdict": "kept",
+      "text": "The view was grown by the largest reach any decoration of the pool ever had (N-141), what hangs from an entity too: in our games a tree's branches, up to\n300 px long, had every tuft that far out of the picture gathered, merged and drawn. Counted first, over 8 to 12 s of play, a frame, before -> with each row's\nown reach (what can show): Cops & Crops 5 218 -> 1 703 (1 430), Hold the Barn 26 680 -> 22 404 (21 780), the Buenos Aires game, two layers, 5 990 -> 3 882\n(2 070): 3.6, 1.23 and 2.9 times what shows, so it was built. Now each decoration's reach is a column written at spawn and by every setter that changes it\n(DecorationComponent.reach), each chunk keeps the largest of its own, and a gather grows the view row of chunks by row of chunks. What hangs from an entity\ngrows nothing (pre-render culls its parent).\n\n300 000 tufts and one of 2 000 px (decorationReachStressScene), a gather: 40 359 -> 6 481 with 5 877 showing; at zoom 2.5, 19.3 times what shows -> 1.2; none\nlost in 11 cases. The gather alone, three rounds of each side in turn, us a frame, Node | d8: the huge one in a corner 238 -> 67 | 262 -> 60; its edge in the\npicture 236 -> 64 | 257 -> 66; one of 300 px on an entity 89 -> 68 | 97 -> 61; 64 out and 64 in a frame 2 960 -> 683 | 3 141 -> 587, all in the view\n1 139 -> 403 | 1 225 -> 369. Grass alone, where nothing was to be won: 64.0 -> 66.6 (1 of 3 faster) | 69.3 -> 64.6 (3 of 3); at one gather a frame, as a game\ndoes, 55.2 to 57.0 -> 54.9 to 55.4 once warm (the first 1 000 frames 1 to 4 us dearer): a tie. Dearer: 4 096 tufts marked where they stand 446 -> 452 |\n438 -> 468 (their reach is read too, up to 7 ns each), a still view with nothing marked 0.3 -> 0.6, all 300 000 filed at once 66.7 -> 68.2 | 68.5 -> 69.3 ms.\nChrome: Pixi's worker in the stress scene 0.83 -> 0.44 ms a frame (three runs a side: 0.74 to 0.90, 0.40 to 0.47), its gather 0.36 -> 0.15, and the old gather\nleft its optimized code 183 times in 8 s: 0. In Cops & Crops the gather and the merge of its list take 0.18 -> 0.07 ms (four runs, new, old, old, new); the\nwhole step, 1.8 to 3.1 ms from one run to the next on either engine, is too loose to show it. BunnyMark and the .lpc crowd read the same. Nothing allocates more.\nPictures: 0 pixels differ (12 cases of 6 frames, WebGL and WebGPU, on the GTX 1650 and on the Radeon). 61 planted faults, each caught by a test. Memory: 4 bytes a decoration in the shared block, 4 in Pixi's worker.\n\nOn the way: (1) a shear was left out of the reach, so a tall decoration that leans (skewX, or the sway of swaySkew) was cut at the screen's edge with its top\nin the picture: counted now. (2) N-735: takeMarks and _fileMarks left their optimized code 20 to 25 and 4 to 9 times in 900 frames: 0. (3) the merge of a row's\nchunks without a branch, 25.4 -> 13.7 ns a slot with seven chunks (Node; d8 26.5 -> 13.7), 9.3 -> 5.2 with two.\nTried and out: the reach worked out in Pixi's worker at each mark (2.4 times dearer for 4 096 marks in place), hence the column. A sum of both places read\nfor the merge, or one place counted (15 to 16 ns), against the mask that was kept (13.7).\nLeft: Buenos Aires still gathers 1.9 times what shows: its chunks reach 52 to 58 px, and what stands that near its picture is mostly specks (an 8 x 8 picture)\nthat reach 10. A test with each one's own reach inside the loop is about a tie on paper (one more read a slot tested); not built.\n\nGitHub, in pairs: decorationReachStressScene, Pixi's worker 0.67 -> 0.41 ms on x64 and 0.51 -> 0.28 on ARM (-37 and -46 %, every VM of 7); survivorsScene and towerDefenseScene the same (their loads are small there).\n\nSeen, not touched: takeFrom (decorationMarks.js) leaves its optimized code 17 times in 8 s of the Buenos Aires game, before and after.",
+      "commits": [
+        "ed5f36da",
+        "66c01a55",
+        "37707ccc",
+        "4d745d4e",
+        "7ed38535",
+        "b10aef3c"
+      ]
+    },
+    {
+      "id": "R-3114",
+      "date": "2026-12-27",
+      "time": "11:43",
+      "timeFrom": "recorded",
+      "title": "Which piece of the particles' shader D3D takes long with",
+      "verdict": "answered",
+      "text": "What a first visit waits for is not one slow program: it is one slow shader compiled again for each program that uses it.\n\nA throwaway probe (the installed Chrome 159, GTX 1650, D3D11, an empty cache, each program linked alone, two rounds in mirrored order) took one construct at a time out of gpuParticle.vert.glsl. The program as it is: 724 and 711 ms. Without the walk on the floor for the streak's tail 605 and 600; without any walk 444 and 445; without the Newton steps 677 and 677; with them written out 749 and 737; one flight and no loop over the bounces 661 and 649; that loop up to a constant with a break 785 and 767; without the easings 586 and 349 (two readings that far apart decide nothing).\n\nSo the suspicion filed with this row (a loop inside a loop, twice) explains 0.28 s of 0.72, and no loop is the culprit by itself: it is the amount of code.\n\nIn Hold the Barn's load (programLinkProbe.mjs, WebGL) 38 programs are linked at once, the browser compiles them on its threads, and all are done 3.1 s later. Nine are the particles', seven of them with this whole vertex shader (gore solid, soft and unshaded, blastFire soft and unshaded, glow, the landing stamps), and those seven are done between 2.8 and 3.1 s. None of the nine is drawn in the first ten seconds. ANGLE compiles the vertex shader again for each program.\n\nWhat could be proposed, cheapest first: (1) \"ready\" does not wait for a program nobody has something to draw with yet, and a layer draws from the frame its program is done; (2) one walk on the floor that gives the particle and its tail; (3) fewer programs, with what differs between them moved to a uniform. Outside the architecture review's plan: for the owner to decide."
     }
   ],
   "leads": [
