@@ -200,6 +200,33 @@ Box2D's memory changes during the solver's substeps, so nothing draws from it di
 
 The published pose is the one Box2D applied, not what logic wrote into the columns: a teleport (`this.x = …`) shows once physics has moved the body there, never a step early. A body moved by `this.x = this.x + …` every tick reads back what logic wrote. A body physics moves (by velocity or a contact) that logic also writes is written by both: the last to write wins.
 
+#### Physics at 30 steps a second, drawn at 60
+
+A scene whose time goes into physics can step it half as often and still move smoothly on the screen: pre-render draws
+each body between physics' last two steps.
+
+```javascript
+static config = {
+  physics: { fixedFps: 30 }, // a step every 33 ms, whatever the display's rate
+  preRender: { interpolation: true }, // each drawn frame blends the last two steps
+};
+```
+
+The Predator demo at `?crowd=4` took 11 to 15 % less CPU time a drawn frame, every thread added up, and 24 to 29 % less
+with `logic.fixedFps: 30` and `spatial.fixedFps: 30` as well. What changes in a scene:
+
+- **Stacks and joints are softer**: the solver's sub-steps are twice as long. `physics.subStepCount: 8` (the default is 4)
+  makes them as short as at 60; the solver then costs what it cost at 60 and the saving left is the collision detection's.
+- **A body is drawn up to one step behind the simulation**, 33 ms instead of 17.
+- **With logic at 30 too**, `tick` runs half as often, with a `dtRatio` of 2, and an entity without a body moves on the
+  screen 30 times a second: the blend is between physics' poses, and nothing blends a `Transform` that logic writes. Leave
+  logic at the display's rate when such entities are in view. Bullets and particles keep their own rate (the misc
+  worker's).
+- **Pushes on bodies need no change**: an acceleration or a force holds until the body's next tick, and an impulse happens
+  once. A force on water does: `LiquidFun.applyForce` is for the next step, so at 60 ticks and 30 steps a second two of
+  them land in one step that lasts twice as long, and the push doubles. World gravity and `LiquidFun.setRadialGravity`
+  act on every step and stay right.
+
 #### The camera follows the drawn pose
 
 A follow (`Camera.follow`, `Camera.followEntity`) is eased once a drawn frame, toward the followed entity's drawn pose
