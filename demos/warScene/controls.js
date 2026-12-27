@@ -21,6 +21,7 @@ import { WORLD_H, WORLD_W } from './params.js';
 import { Fog, shown } from './fog.js';
 import { ARMY } from './soldier.js';
 import { choose } from './marks.js';
+import { VIEW } from './tuning.js';
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, FIRST_VEHICLE, FOOD, OIL, VEHICLES, WORKER } from './units.js';
 import { Wheels, seated } from './vehicle.js';
@@ -34,12 +35,6 @@ export const carries = (i) => (VEHICLES[Unit.kind[i] - FIRST_VEHICLE]?.seats ?? 
 const CLICK_PX = 6;
 const DOUBLE_MS = 320;
 const EDGE_PX = 12;
-/** The view's pace, px of page a second, and how fast it gets there. */
-const PAN = 1150;
-const EASE = 13;
-const ZOOM_EASE = 14;
-export const MOST_ZOOM = 2.6;
-export const LEAST_ZOOM = 0.34;
 
 const CURSORS = (() => {
   const svg = (inside, x, y, or) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-linejoin="round">${inside}</svg>`)}") ${x} ${y}, ${or}`;
@@ -56,6 +51,11 @@ const CURSORS = (() => {
     sky: svg(`${cross('#ffd23a')}<circle cx="16" cy="16" r="2.4" fill="#ffd23a"/>`, 16, 16, 'crosshair'),
   };
 })();
+
+/** Whether an event is over the field, and over nothing of the page's. */
+export const onField = (event) => !event.target.closest?.('.rh-side, .rh button, .rh-screen, .debug-ui-header, .rh-chosen, .rh-debug');
+/** Whether somebody is writing in a box of the page. */
+const writes = ({ target }) => target.matches?.('input:not([type=range]), textarea, select');
 
 export class Controls {
   /** `game`: the scene: { head, hud, holding, running() }. */
@@ -116,12 +116,12 @@ export class Controls {
 
   zoomTo(zoom, px = Camera.canvasWidth / 2, py = Camera.canvasHeight / 2) {
     const at = this.under(px, py);
-    this.want.zoom = Math.min(MOST_ZOOM, Math.max(this.leastZoom, zoom));
+    this.want.zoom = Math.min(VIEW.nearest, Math.max(this.leastZoom, zoom));
     this.anchor = { wx: at.x, wy: at.y, px, py };
   }
 
   get leastZoom() {
-    return Math.max(LEAST_ZOOM, Camera.canvasWidth / WORLD_W, Camera.canvasHeight / WORLD_H);
+    return Math.max(VIEW.farthest, Camera.canvasWidth / WORLD_W, Camera.canvasHeight / WORLD_H);
   }
 
   /** Inside the world. */
@@ -139,7 +139,8 @@ export class Controls {
     let dx = (keys.has('arrowright') ? 1 : 0) - (keys.has('arrowleft') ? 1 : 0);
     let dy = (keys.has('arrowdown') ? 1 : 0) - (keys.has('arrowup') ? 1 : 0);
     if (pointer.inside && !this.game.hud.open_ && document.hasFocus() && this.touches.size === 0 && pointer.type !== 'touch') {
-      if (pointer.x < EDGE_PX) dx = -1;
+      // Not from the debug panel, which is by that edge.
+      if (pointer.x < EDGE_PX && pointer.on) dx = -1;
       else if (pointer.x > innerWidth - EDGE_PX) dx = 1;
       if (pointer.y < EDGE_PX) dy = -1;
       else if (pointer.y > innerHeight - EDGE_PX) dy = 1;
@@ -147,7 +148,7 @@ export class Controls {
     const lean = Math.min(1, 9 * s);
     this.speedX += (dx - this.speedX) * lean;
     this.speedY += (dy - this.speedY) * lean;
-    const pace = (PAN * s) / view.zoom;
+    const pace = (VIEW.pan * s) / view.zoom;
     if (Math.abs(this.speedX) > 0.01 || Math.abs(this.speedY) > 0.01) {
       want.x += this.speedX * pace;
       want.y += this.speedY * pace;
@@ -155,7 +156,7 @@ export class Controls {
       pointer.moved = true;
     }
     const zooms = Math.abs(want.zoom / view.zoom - 1) > 0.0008;
-    view.zoom = zooms ? view.zoom * (want.zoom / view.zoom) ** Math.min(1, ZOOM_EASE * s) : want.zoom;
+    view.zoom = zooms ? view.zoom * (want.zoom / view.zoom) ** Math.min(1, VIEW.zoomEase * s) : want.zoom;
     if (this.anchor) {
       // What was under the pointer stays there.
       want.x = this.anchor.wx - (this.anchor.px - Camera.canvasWidth / 2) / view.zoom;
@@ -166,7 +167,7 @@ export class Controls {
       if (!zooms) this.anchor = null;
     } else {
       this.keep(want);
-      const ease = Math.min(1, EASE * s);
+      const ease = Math.min(1, VIEW.ease * s);
       view.x += (want.x - view.x) * ease;
       view.y += (want.y - view.y) * ease;
       this.keep(view);
@@ -517,7 +518,7 @@ export class Controls {
     pointer.moved = false;
     const at = this.under(pointer.x, pointer.y);
     const { side } = game.head;
-    if (game.holding?.power >= 0) this.cursor('sky');
+    if (game.holding?.power >= 0 || game.debug.tool !== '') this.cursor('sky');
     else if (game.wallInHand >= 0) this.cursor('take');
     else if (this.mode === 'hunt') this.cursor('hunt');
     else {
@@ -549,7 +550,6 @@ export class Controls {
     const { pointer, touches, keys, game } = this;
     /** The hand has a wall in it: a drag draws a line of it. */
     const walls = () => game.wallInHand >= 0;
-    const onField = (event) => !event.target.closest?.('.rh-side, .rh button, .rh-screen, .debug-ui-header, .rh-chosen');
     let from = null;
     let pan = null;
     let spread = 0;
@@ -687,6 +687,7 @@ export class Controls {
     };
     const key = (event) => {
       const name = event.key.toLowerCase();
+      if (writes(event) && name !== 'f2') return;
       if (name.startsWith('arrow')) {
         keys.add(name);
         event.preventDefault();

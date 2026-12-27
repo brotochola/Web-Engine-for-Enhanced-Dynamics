@@ -13,6 +13,8 @@ import {
   BLUE as SPARK_BLUE, DRIP, GLOW, JET, JET_CORE, JET_LIGHT, LEAST_BLOOD, ROCKET_FLAME, ROCKET_SMOKE, bleed, drawBeam,
 } from '../survivorsScene/effects.js';
 import { FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, SIDE_MASK } from './params.js';
+import { onKnobs } from './knobs.js';
+import { GUNS } from './tuning.js';
 import { CAUSE, Unit, hurt } from './unit.js';
 import { ARM, ARMOR, SOLDIERS, VEHICLES, VERSUS } from './units.js';
 
@@ -27,19 +29,26 @@ const CHEST = 15;
 
 // ---- bullets ----
 
-const BULLET_SPEED = 1700; // px/s
 /** Px it flies past its gun's reach. */
 const PAST = 50;
 const LOOK = { texture: '_tracer', layer: GLOW, streakMs: 48, scale: 0.8, alpha: 0.85 };
 /** Each gun's bullet, by its weapon as its rank has it. */
 const bullets = new Map();
-for (const { weapon } of [...SOLDIERS, ...VEHICLES, ...BUILDINGS]) {
-  if (weapon?.arm !== ARM.GUN) continue;
-  for (const one of weapon.ranks ?? [weapon]) {
-    const lifespan = ((one.range + PAST) / BULLET_SPEED) * 1000;
-    bullets.set(one, BulletPool.define({ ...LOOK, damage: one.damage, lifespan, speedFactor: { min: 0.94, max: 1.06 } }));
+/** By damage and lifespan, so that a number turned back and forth (knobs.js) makes no new ones. */
+const made = new Map();
+function loadGuns() {
+  for (const { weapon } of [...SOLDIERS, ...VEHICLES, ...BUILDINGS]) {
+    if (weapon?.arm !== ARM.GUN) continue;
+    for (const one of weapon.ranks ?? [weapon]) {
+      const lifespan = ((one.range + PAST) / GUNS.bullet) * 1000;
+      const as = `${one.damage}|${lifespan}`;
+      if (!made.has(as)) made.set(as, BulletPool.define({ ...LOOK, damage: one.damage, lifespan, speedFactor: { min: 0.94, max: 1.06 } }));
+      bullets.set(one, made.get(as));
+    }
   }
 }
+loadGuns();
+onKnobs(loadGuns);
 export const MUZZLE = Flash.define({ lifespan: 36, color: 0xffaa30, radius: 120, glow: 0 });
 const MUZZLE_FIRE = ParticleEmitter.define({
   texture: 'smoke', layer: GLOW, spread: 0.3, speed: { min: 20, max: 90 }, gravity: 0, lifespan: { min: 40, max: 90 },
@@ -80,7 +89,7 @@ export function shoot(x, y, z, shooter, target, weapon, spread) {
   const angle = Math.atan2(Transform.y[target] - y, Transform.x[target] - x) + (rng() - rng()) * spread;
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  BulletPool.spawnPreset(bullets.get(weapon), x, y, z, c * BULLET_SPEED, s * BULLET_SPEED, shooter);
+  BulletPool.spawnPreset(bullets.get(weapon), x, y, z, c * GUNS.bullet, s * GUNS.bullet, shooter);
   if (!watched(x, y, 120)) return;
   const share = crowdShare();
   if (rng() < share) Flash.spawnPreset(MUZZLE, x, y, z);
@@ -158,7 +167,6 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
 // ---- what flies ----
 
 export const SHOT = Object.freeze({ SHELL: 0, ROCKET: 1, GRENADE: 2, MISSILE: 3, BOMB: 4 });
-const SPEED = [980, 430, 0, 0, 0];
 const GRAVITY = 700;
 
 export class ShotState extends Component {
@@ -272,7 +280,7 @@ export function fireStraight(kind, x, y, height, target, toX, toY, weapon, side)
   const dx = toX - x;
   const dy = toY - y;
   const d = Math.sqrt(dx * dx + dy * dy) || 1;
-  const speed = SPEED[kind];
+  const speed = kind === SHOT.ROCKET ? GUNS.rocket : GUNS.shell;
   Shot.spawn({
     kind, x, y, height, target, side, arm: weapon.arm, toX, toY, ms: Math.max(30, (d / speed) * 1000),
     vx: (dx / d) * speed, vy: (dy / d) * speed, damage: weapon.damage, area: weapon.area,

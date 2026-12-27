@@ -14,6 +14,8 @@
 //   ?bias=<b>          how soft the small copies (mip levels) things are drawn from when far: 0 the GPU's own, -1 the sharpest
 //   ?fog=0             no fog of war (a battle has none)
 //   ?zoom=<z>          how near a battle is looked at as it starts
+//   ?knobs=<key>:<n>,… numbers of the game turned (knobs.js): the debug panel's "Copy link"
+//   ?panel=1           the debug panel, open (debug.js; F2 opens it any time)
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
 import { GRASS, numberParam } from '../survivorsScene/params.js';
@@ -54,6 +56,8 @@ export const PURSE = Math.round(numberParam('purse', -1, -1, 3));
 export const SPEED = numberParam('speed', 1, 0.1, 4);
 export const START_HOUR = numberParam('hour', 10, 0, 24);
 export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
+export const KNOBS_TEXT = param('knobs') ?? '';
+export const PANEL = param('panel') === '1';
 export const ZOOM = numberParam('zoom', 0, 0, 2.6);
 export const MIP_BIAS = numberParam('bias', -0.5, -2, 1);
 /** ?fog=0: everything is seen. */

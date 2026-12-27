@@ -20,6 +20,7 @@ engine's debug bar.
 | Find | F the whole army, I the next idle worker, Space the last alarm, Home the base |
 | The view | the edges, the arrows, the middle button or the map; the wheel zooms to the pointer |
 | Pace | + and -, Esc or P to pause |
+| The debug panel | F2, or Menu |
 
 By touch: a tap selects or sends, a drag moves the view, a held finger draws a box, two zoom.
 
@@ -66,6 +67,28 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   truce and a few more each three minutes, throws no bombs, and hits half as hard. *Normal*: the same, larger, after five
   minutes. In *Hard*, *Super hard* and *Mega hard* it trains all it can and sends them all. In the campaign the level changes how
   many of them there are, the player's purse and the clock.
+
+## The debug panel
+
+F2, the pause menu or `?panel=1` opens it, in any mode and while the war goes on (`debug.js`).
+
+- **Units:** pick a picture and click on the field: soldiers, tanks, buildings, walls (drag them), gates or a bomb, of either
+  side; how many, whether they stay, attack or hold, their rank and their health. *Kill* and *Take away* take a click or a drag
+  too. What is selected can be healed, halved, promoted, killed or taken away. Under the pictures, the numbers of the one that
+  is picked: health, speed, reach, damage, price and what its weapon does to each skin.
+- **War:** the clock stands still or goes at any speed, nobody wins, the fog; which side one plays; everything free or at once;
+  goods; how much damage each side takes; the field cleared.
+- **Rival:** asleep, attacking now, its truce, its level and each number of the level.
+- **Numbers:** the crowd, the tanks, the work, the bullets, the ranks, the gore and the view.
+- **Light:** the hour, and the sun's shadows.
+
+A number that was turned is yellow, and a click on its name puts it back. *Copy link* gives the page with every one that was
+turned (`?knobs=rifle.speed:80,crowd.push:500`), and *Copy list* the same as text, to be written into the tables.
+
+Each logic worker has its own copy of the tables, so the page writes what is turned into shared memory (`knobs.js`) and each
+worker brings its own up to date at its next frame. A new knob is a line there: what it is called, where the number lives and
+how far its slider goes. In a battle of 20 000 the two logic workers take 5.56 ms a frame together, and took 5.51 with the numbers as
+constants (six pairs, 2 cores, 27 December 2026): the same.
 
 ## Who is near: the neighbours do it
 
@@ -154,7 +177,7 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 `?mode=base`, `?mode=battle` or `?mission=bridge` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
 and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `?truce=5` minutes · `?purse=0` to `3` ·
 `?bot=1` the machine plays both sides · `?rich=1` · `?speed=2` · `?hour=21` · `?day=12` minutes a day · `?seed=7` ·
-`?grass=26000` · `?shadows=0` · `?fog=0` · `?backend=webgpu`. They are read in `params.js`.
+`?grass=26000` · `?shadows=0` · `?fog=0` · `?panel=1` the debug panel · `?knobs=rifle.speed:80` numbers turned · `?backend=webgpu`. They are read in `params.js`.
 
 ## Where things are
 
@@ -171,6 +194,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `walls.js` | the walls and the gates |
 | `controls.js`, `hud.js` | the player's hands, and the page's side, in HTML |
 | `marks.js` | the rings, the health bars, the goals, the orders' marks and what is about to be built, as sprites |
+| `tuning.js`, `knobs.js`, `debug.js` | the numbers that are nobody's in particular; every number that can be turned; the debug panel |
 | `river.js`, `fog.js` | the water and its crossings; who sees what |
 | `missions.js` | the campaign, as data, and what runs a mission |
 | `index.html`, `play.js` | the game's own page |
@@ -178,7 +202,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `bench.js` | how many this machine bears |
 
 `demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, the river, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the
-formations and the files.
+formations, the debug panel's numbers and the files.
 
 ## Art and sound
 

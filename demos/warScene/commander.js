@@ -4,6 +4,7 @@
 
 import { Building, BaseState } from './base.js';
 import { BUILDINGS, POWERS, building } from './buildings.js';
+import { onKnobs } from './knobs.js';
 import { clearLand, inTheWay } from './map.js';
 import { COLUMNS, Gates, freeNear, isFree } from './nav.js';
 import { wetAt } from './river.js';
@@ -34,6 +35,7 @@ export const TRAINED = [
   ...SOLDIERS.map((s, k) => ({ ...s, line: k === WORKER ? 'hq' : 'barracks' })),
   ...VEHICLES.map((v) => ({ ...v, squad: 1, line: 'factory' })),
 ];
+onKnobs(() => [...SOLDIERS, ...VEHICLES].forEach(({ train, squad = 1 }, k) => Object.assign(TRAINED[k], { train, squad })));
 
 const _spot = [0, 0];
 /** What was put a moment ago, by either side. */
@@ -46,6 +48,9 @@ export class Commander {
     this.side = side;
     /** How fast its people build and train, and how much of the price they pay: the rival's handicap or favour. */
     this.pace = 1;
+    /** The debug panel's (debug.js): nothing is paid nor needed; and how many times as fast again. */
+    this.free = false;
+    this.quick = 1;
     this.reset();
   }
 
@@ -103,16 +108,17 @@ export class Commander {
   }
 
   canPay(cost) {
-    return cost.every((n, good) => this.stock(good) >= n);
+    return this.free || cost.every((n, good) => this.stock(good) >= n);
   }
 
   pay(cost, back = false) {
+    if (this.free) return;
     cost.forEach((n, good) => n > 0 && War.stock.add(back ? n : -n, this.side * GOODS.length + good));
   }
 
   /** The names of what has to stand before `needs`, and does not. */
   lacks(needs) {
-    const keys = needs === undefined ? [] : Array.isArray(needs) ? needs : [needs];
+    const keys = needs === undefined || this.free ? [] : Array.isArray(needs) ? needs : [needs];
     return keys.filter((key) => !this.has(key)).map((key) => BUILDINGS[building(key)].name);
   }
 
@@ -235,7 +241,7 @@ export class Commander {
   update(ms) {
     const came = [];
     this.look();
-    const slow = (this.dark ? DARK : 1) / this.pace;
+    const slow = (this.dark ? DARK : 1) / (this.pace * this.quick);
     for (const i of this.works.keys()) if (!this.bases.some((base) => base.i === i)) this.drop(i);
     for (const base of this.bases) {
       if (!base.up || !(base.key in this.lines)) continue;
@@ -496,13 +502,18 @@ export class Commander {
   strike(k, x, y) {
     if (this.loads[k] !== 0) return false;
     this.loads[k] = POWERS[k].load * 1000;
+    this.call(k, x, y);
+    return true;
+  }
+
+  /** Power `k` comes down on (x, y), ready or not. */
+  call(k, x, y) {
     const slot = War.asked.load() % ORDERS;
     War.askKind[slot] = k;
     War.askSide[slot] = this.side;
     War.askX[slot] = x;
     War.askY[slot] = y;
     War.asked.add(1);
-    return true;
   }
 }
 
