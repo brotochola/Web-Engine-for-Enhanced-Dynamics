@@ -5,11 +5,13 @@ empties it.
 
 In the next release (since v0.24.0):
 
-- **The nearest enemy, however far, without a list of everybody on the way** (E-724). `static neighborAggregates` takes a
-  `reach` in `nearest`: `nearest: { ofType: Enemy, reach: 180 }`. The spatial workers then search that type alone, square by
-  square, and not the entity's neighbour list, so no `visualRange` and no `spatial.maxNeighbors` has to cover it. 20 000
-  soldiers that each look 180 px, a refresh every 8 frames: about +1 ms of the spatial worker's frame, where a list that long
-  costs +26. Without `reach`, `nearest` is as before.
+- **`nearest` finds the enemy in a crowd, whatever `spatial.maxNeighbors` is** (E-724). `static neighborAggregates`'
+  `nearest: { ofType: Enemy }` looked in the entity's neighbour list, which holds `maxNeighbors` ids (128 by default): in a crowd
+  friends filled it, and the answer was "nobody" with an enemy in sight. 20 000 soldiers in two crowds with 180 px of
+  `visualRange`: 71 % of those with an enemy in range were told there was none. Now a list that was cut has its nearest searched
+  apart, over the whole `visualRange` and never past it. A scene whose lists were cut pays for the search (Red Harvest, 20 000
+  soldiers: spatial 5.6 → 6.2 ms a worker) and may lower a `maxNeighbors` it had raised for this (900 → 128 there: 5.4 ms);
+  the others cost as before. No API change.
 - **Shadows follow their owners when the renderer is slower than the logic** (N-726). With `lighting.updateInterval: 1`
   (the default) and a GPU that could not draw every frame, the shadow maps were drawn in the first frames and never
   again, or on some frames only: whoever walked left the shadow behind. At a longer interval a camera jump could start
