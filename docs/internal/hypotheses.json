@@ -33673,7 +33673,7 @@
       "date": "2026-12-26",
       "refs": [],
       "records": [
-        "R-3093"
+        "R-3094"
       ],
       "result": "The sweep to the footprint only where the base is a render's; one-view solids match the renders'",
       "kind": "bug",
@@ -62660,7 +62660,7 @@
       ]
     },
     {
-      "id": "R-3093",
+      "id": "R-3094",
       "date": "2026-12-26",
       "time": "21:35",
       "timeFrom": "recorded",
