@@ -1,7 +1,7 @@
 /** fixedOwnerStressScene's drivers: one of each on every logic worker (pinned), so each load comes from all of them. */
-import { ARENA, BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, MARGIN, PINS, QUERIES, SWAPS, VETERANS, VETERANS_FROM, WORLD } from './knobs.js';
-import { PLAY, T, Tally, addTotal, setWorker } from './tally.js';
-import { Fighter, Walk, Walker } from './crowd.js';
+import { BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, PINS, QUERIES, SWAPS, VETERANS, VETERANS_FROM, WORLD } from './knobs.js';
+import { PLAY, T, Tally, addTotal, beginFrame } from './tally.js';
+import { Fighter, Walk, Walker, inArena } from './crowd.js';
 
 const { GameObject, Transform, BulletPool, Query, rng } = WEED;
 
@@ -9,7 +9,6 @@ const BULLET_SPEED = 1500;
 /** A worker's part of a load of `n` a frame. */
 const share = (n) => Math.ceil(n / LOGIC);
 const aVeteran = () => Fighter.startIndex + VETERANS_FROM + Math.floor(rng() * VETERANS);
-export const inArena = () => MARGIN + 20 + rng() * (ARENA - 40);
 const inWorld = () => rng() * WORLD;
 
 /** Its ticks are its worker's frames; it ticks before the others and tells this thread which worker it is. */
@@ -19,7 +18,7 @@ export class Clock extends GameObject {
   }
 
   tick() {
-    setWorker(this.worker);
+    beginFrame(this.worker);
     addTotal(T.FRAMES, 1);
     if (Tally.phase[0] === PLAY) addTotal(T.PLAYED, 1);
   }

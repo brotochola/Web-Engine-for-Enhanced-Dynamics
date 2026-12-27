@@ -3,7 +3,7 @@
  * many workers run one entity's code, and the page adds them up. `busy` and `mark` are the other way round on purpose:
  * one cell a fighter for every worker, where two of its hooks at the same moment show.
  */
-import { COINS, FIGHTER_POOL, LOGIC, WALKER_POOL, WORK } from './knobs.js';
+import { COINS, FIGHTER_POOL, LOGIC, REMINT, WALKER_POOL, WORK } from './knobs.js';
 
 const { SharedResource } = WEED;
 
@@ -28,15 +28,22 @@ export const T = {
   BOSS_HITS: 11,
   PLAYED: 12, // the frames of FRAMES in PLAY
   HIT_BALANCE: 13,
-  STRANGERS: 14, // contacts told to a fighter that was nowhere near
+  STRANGERS: 14, // contacts told to a fighter that cannot have been there
+  FAR_CONTACTS: 15, // contacts told to a fighter that is FAR from the other by now
 };
+
+/** Of each worker's first FAR_ROWS far contacts, the numbers that say whether the two can have touched (crowd.js). */
+export const FAR_ROWS = 16;
+export const FAR_NUMBERS = { APART: 0, MOST: 1, SINCE_FRAME: 2, AGE: 3, SPEEDS: 4 };
+export const FAR_COLUMNS = 8;
 
 /** Tally.phase: in REST nothing new is born, killed, fired, sent or moved, so what is under way lands. */
 export const PLAY = 0;
 export const REST = 1;
 
-/** The most fighters that touch one coin before it is gone, of those recorded. */
-export const COIN_HEARD = 4;
+/** Of each coin's slot, how many takers and how many fighters that touched it are recorded: with ?remint=1, of all its lives. */
+export const COIN_TAKERS = REMINT ? 256 : 1;
+export const COIN_HEARD = REMINT ? 512 : 4;
 
 export class Tally extends SharedResource {
   static schema = {
@@ -52,18 +59,27 @@ export class Tally extends SharedResource {
     mark: { type: Int32Array, length: Math.max(1, FIGHTER_POOL) },
     /** Hits every fighter's tick gives one boss: [0] with a plain -=, [16] with Atomics.sub. */
     boss: { type: Int32Array, length: 32 },
-    /** Of each coin: the fighter its own hook named (index + 1), and the fighters whose hook named it. */
-    taker: { type: Int32Array, length: Math.max(1, COINS) },
+    /** When each fighter was born, in ms (any thread's: whole ms since 1970, the low 32 bits). */
+    bornAt: { type: Int32Array, length: Math.max(1, FIGHTER_POOL) },
+    farContacts: { type: Float32Array, length: LOGIC * FAR_ROWS * FAR_COLUMNS },
+    /** Of each coin: the fighters its own hook named (index + 1), and the fighters whose hook named it. */
+    taker: { type: Int32Array, length: Math.max(1, COINS * COIN_TAKERS) },
+    takerCount: { type: Int32Array, length: Math.max(1, COINS) },
     heard: { type: Int32Array, length: Math.max(1, COINS * COIN_HEARD) },
     heardCount: { type: Int32Array, length: Math.max(1, COINS) },
   };
 }
 
-/** This thread's logic worker, as its Clock tells it every frame (0 before the first one). */
+/** This thread's logic worker, as its Clock tells it every frame (0 before the first one), and when that frame's ticks began. */
 export let here = 0;
-export function setWorker(worker) {
+export let framedAt = 0;
+export function beginFrame(worker) {
   here = worker;
+  framedAt = performance.now();
 }
+
+/** The clock that every thread reads the same, for bornAt. */
+export const wholeMs = () => (performance.timeOrigin + performance.now()) | 0;
 
 export function addTotal(which, amount) {
   Tally.totals[here * TOTALS + which] += amount;

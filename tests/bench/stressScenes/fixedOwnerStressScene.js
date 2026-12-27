@@ -14,6 +14,7 @@
  *   ?bullets=2000     shots a frame, each from inside a fighter
  *   ?messages=4000    letters (sendFast) a frame, to fighters
  *   ?coins=4000       coins, each of which ends itself when a fighter touches it (they are made again for each count)
+ *   ?remint=0         1: a coin that is taken is born again at once, in the same slot, somewhere else
  *   ?queries=1        times a frame each worker walks the walkers' list and a query's, before its ticks and after them
  *   ?stay=0           1: the fighters have onCollisionStay too
  *   ?work=0           steps of arithmetic inside every hook of a fighter, for two at once to have time to meet
@@ -25,9 +26,11 @@
  * Primary: logic STEP_MS (the lists, the ticks, the callbacks). Load: ENTITIES_PROCESSED.
  */
 import * as K from './fixedOwner/knobs.js';
-import { COIN_HEARD, HOOK, HOOKS, PLAY, REST, T, TOTALS, Tally } from './fixedOwner/tally.js';
-import { Coin, Fighter, Walk, Walker, Wall } from './fixedOwner/crowd.js';
-import { Churner, Clock, EarlyReader, Gunner, LateReader, Postman, inArena } from './fixedOwner/drivers.js';
+import {
+  COIN_HEARD, COIN_TAKERS, FAR_COLUMNS, FAR_NUMBERS, FAR_ROWS, HOOK, HOOKS, PLAY, REST, T, TOTALS, Tally,
+} from './fixedOwner/tally.js';
+import { Coin, Fighter, Walk, Walker, Wall, inArena } from './fixedOwner/crowd.js';
+import { Churner, Clock, EarlyReader, Gunner, LateReader, Postman } from './fixedOwner/drivers.js';
 
 const { Scene, Camera, Transform } = WEED;
 
@@ -38,8 +41,8 @@ const DRIVERS = [Clock, EarlyReader, Churner, Gunner, Postman, LateReader];
 export const stressSceneConfig = {
   requested: {
     logic: K.LOGIC, walkers: K.WALKERS, mode: K.TICK ? 'tick' : 'tickAll', churn: K.CHURN, pins: K.PINS, fighters: K.FIGHTERS,
-    deaths: K.GHOST_DEATHS, swaps: K.SWAPS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS, queries: K.QUERIES,
-    stay: K.STAY, work: K.WORK,
+    deaths: K.GHOST_DEATHS, swaps: K.SWAPS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS, remint: K.REMINT,
+    queries: K.QUERIES, stay: K.STAY, work: K.WORK,
   },
 };
 
@@ -116,7 +119,8 @@ export class FixedOwnerStressScene extends Scene {
   /** What the workers counted over `ms` of play, from a moment of rest to another. */
   async count(ms) {
     await this._rest();
-    for (const name of Object.keys(Tally.schema)) Tally[name].fill(0); // the phase too: PLAY
+    // The phase too: PLAY. Not when each was born: those alive go on living.
+    for (const name of Object.keys(Tally.schema)) if (name !== 'bornAt') Tally[name].fill(0);
     this.mintCoins();
     this.resume();
     await wait(ms);
@@ -197,13 +201,18 @@ export class FixedOwnerStressScene extends Scene {
     let coinsUnheard = 0;
     let takersGone = 0;
     for (let c = 0; c < K.COINS; c++) {
-      if (Tally.taker[c] === 0) continue;
-      coinsTaken++;
-      const heard = Tally.heard.subarray(c * COIN_HEARD, c * COIN_HEARD + Math.min(COIN_HEARD, Tally.heardCount[c]));
-      if (heard.includes(Tally.taker[c]) || Tally.heardCount[c] > COIN_HEARD) continue;
-      // With several workers a ghost may die between the coin's hook and its own, each on its worker: the dead hear nothing.
-      if (K.LOGIC > 1 && Tally.taker[c] - 1 < Fighter.startIndex + K.VETERANS_FROM) takersGone++;
-      else coinsUnheard++;
+      coinsTaken += Tally.takerCount[c];
+      if (Tally.heardCount[c] > COIN_HEARD) continue;
+      const heard = [...Tally.heard.subarray(c * COIN_HEARD, c * COIN_HEARD + Tally.heardCount[c])];
+      const takers = Tally.taker.subarray(c * COIN_TAKERS, c * COIN_TAKERS + Math.min(COIN_TAKERS, Tally.takerCount[c]));
+      for (const taker of takers) {
+        // Each life of the coin has one taker, whose own hook named it once: that one is spoken for.
+        const at = heard.indexOf(taker);
+        if (at >= 0) heard[at] = 0;
+        // With several workers a ghost may die between the coin's hook and its own, each on its worker: the dead hear nothing.
+        else if (K.LOGIC > 1 && taker - 1 < Fighter.startIndex + K.VETERANS_FROM) takersGone++;
+        else coinsUnheard++;
+      }
     }
     const allCalls = calls.reduce((a, b) => a + b, 0);
     Object.assign(wrong, {
@@ -237,7 +246,21 @@ export class FixedOwnerStressScene extends Scene {
         letters: perFrame(calls[HOOK.LETTER]),
       },
       boss: { hits, lostPlain: hits + Tally.boss[0], lostAtomic: hits + Tally.boss[16] },
+      far: { contacts: total(T.FAR_CONTACTS), first: this._farContacts() },
     };
+  }
+
+  /** The first far contacts of each worker: px apart, the most they can have gone, ms since its last frame and since the ghost was born. */
+  _farContacts() {
+    const rows = [];
+    for (let w = 0; w < K.LOGIC; w++) {
+      for (let r = 0; r < Math.min(FAR_ROWS, Tally.totals[w * TOTALS + T.FAR_CONTACTS]); r++) {
+        const row = Tally.farContacts.subarray((w * FAR_ROWS + r) * FAR_COLUMNS);
+        const at = (which) => Math.round(row[FAR_NUMBERS[which]]);
+        rows.push({ worker: w, apart: at('APART'), most: at('MOST'), sinceFrame: at('SINCE_FRAME'), age: at('AGE'), speeds: at('SPEEDS') });
+      }
+    }
+    return rows;
   }
 }
 

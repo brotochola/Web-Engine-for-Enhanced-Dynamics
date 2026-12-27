@@ -31,7 +31,7 @@ const MEANS = {
   oneSidedEnters: 'the sum of the onCollisionEnter told to one fighter of the two (0: none)',
   oneSidedExits: 'the sum of the onCollisionExit told to one fighter of the two (0: none)',
   oneSidedHits: 'the sum of the onCollisionHit told to one fighter of the two (0: none)',
-  strangers: 'contacts told to a fighter that was nowhere near: born in the slot of the one that touched',
+  strangers: 'contacts told to a fighter that cannot have been there: born in the slot of the one that touched',
   coinsUnheard: 'coins taken whose taker was not told',
   tornLists: 'lists out of order',
   movedLists: 'lists that changed inside a frame',
@@ -87,6 +87,10 @@ async function main() {
             (r.errors.length ? `; page errors: ${r.errors.slice(0, 2).join(' | ')}` : ''),
         );
         for (const [name, n] of off) console.log(`      ${n} ${name}: ${MEANS[name]}`);
+        if (r.far.contacts > 0) {
+          console.log(`      ${r.far.contacts} contacts told when the two were far apart already (px apart, the most they can have gone; ms since the worker's last frame, since the ghost was born):`);
+          for (const f of r.far.first) console.log(`        worker ${f.worker}: ${f.apart} of ${f.most} px; ${f.sinceFrame} ms, ${f.age} ms`);
+        }
       }
     }
   });
