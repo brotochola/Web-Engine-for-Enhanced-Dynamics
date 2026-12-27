@@ -6,6 +6,85 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 27 December 2026 — The Rulers Were Bent
+
+**The want.** I have some thirty tools that say what the engine does: which function eats the time, who makes garbage, what V8 throws
+away, what the GPU is asked for. Every decision about speed rests on them. Did anybody ever check that they tell the truth?
+
+**The experiment (N-737).** A scene whose answers are known before anybody looks. A function that takes 2 ms a frame, no more and no
+less. One that makes 2 000 objects of 28 bytes. One that V8 has to throw away every 60 frames. A worker that only waits. A leak put
+there on purpose. Then each tool is asked what it saw.
+
+**What they said.** The worst ones did not fail: they agreed. The audit that finds kernels timed in slow code looked for the word
+TURBOFAN in V8's log. Since Node 24 V8 writes TURBOFAN_JS. It found nothing, so it said "ok" to all 154, for weeks. The reader of
+TurboFan's traces threw away each function that indexes an array, which are the ones that matter, because Chrome 159 puts a character
+in the file that JSON does not allow. A worker that only sleeps read "1 893 ms busy". Ask for a scene with its name misspelt, and the
+tool ran nothing and said that all was well.
+
+**The one that flattered me.** Chrome's trace holds line numbers, no text. To tell waiting from work, my reader opened the source at that
+line, always today's. When I compared an older engine with the new one, the older one's lines had moved, so its waiting read as work: the
+new engine had "saved" 0.14 ms a frame, on twelve machines out of twelve. It had saved nothing. Now each trace is read in the source it
+was made with, and a source that does not match says so.
+
+**The deaf ones.** Six checks open a scene and fail if there is an error in the console. The engine draws from a worker. When the GPU
+refuses something to a worker, Chrome writes it in that worker's own log, which the library that drives the browser does not show. So a
+frame that was never drawn passed. Now they listen there too, and I ran the 54 demos again, a little afraid. With WebGL 52 of them
+draw without a complaint, and the other two ask for WebGPU and say so. With WebGPU 47 draw and the GPU refuses them nothing; the
+other seven have shaders for WebGL alone, and they say that too. All that came out was a warning, in fourteen demos: the shadows'
+programs are handed a table that they never read. It costs nothing. Nobody had seen it.
+
+**The one I tripped over.** I wrote `--help` to remember an option. The tool did not know that word, said nothing, opened a browser and
+measured for real, next to another measurement. So a `--pairs` misspelt had always measured something else than I asked. Now `--help`
+helps, and a tool says at the end which of my words it never read.
+
+**What I learnt.** A tool that breaks and says so is a small problem. A tool that breaks and goes on answering is the one that costs
+months, because its silence looks just like good news. The check stays: four minutes, after each new Chrome, and it asks each tool about
+work whose cost I already know. If the ruler says 9 of something I know to be 10, I want to hear it from the ruler.
+
+## Sunday 27 December 2026 — Small Bugs That Only Show When Everything Moves at Once
+
+**The want.** I asked for a brutal review of the whole engine. Drawing, memory, garbage and the bundle came out well. What came out
+badly was small, and always the same story: two threads, or two moments, that touch one thing. These are the first ones, one
+commit each.
+
+**A decoration that died twice (N-730).** Two blasts reach the same tuft of grass, each on its own logic thread. Both read "it is
+alive", both kill it, and the pool gets its place back twice. From then on it gives that place to two tufts, for the rest of the
+scene. Entities never had it, because an entity is claimed in one atomic step: whoever turns the 1 into a 0 owns the death, and
+the other is told no. Decorations are claimed that way now. The test sets two real threads loose on 4 096 of them: before, every
+round broke the pool.
+
+**A shadow in front of its lamp (N-731).** The light was drawn where the lamp was in this frame, and its shadows were cast from
+where the lamp already was in the next one. Standing lamps never told anybody. I filmed one that runs past a row of posts: every
+shadow lay beside its post, 40 px off, with floor between the two. Now each starts at the foot of its post.
+
+**One event made of two (N-732).** Physics writes contacts, hits and broken joints on a ring, and never waits for anybody: when it
+comes round, it writes over what logic did not read in time. If logic was reading that very record, it got half of one event and
+half of another. It happened 2 times in 55 million, which is the worst kind of number: nobody will ever reproduce it, and it is not
+zero. The first fix announced each event before writing it, and it was right, and it cost: 22 ns an event became 30. So the
+announcement went from the event to the step: "I am going to write up to 3 000 from here", the 3 000 with plain writes, "done".
+And the reader copies 64 at a time and asks once whether physics came near. 3 ns to write one, where the broken version took 22.
+
+**The machine that tells the truth.** The race test has a control case with no protection at all, there only to show that the
+test can see a break. On my PC it never breaks: x86 keeps the writes in order by itself, so a wrong protocol looks perfect. On one
+of GitHub's ARM machines it broke 271 million times in three seconds, and the three rings none in 54 million. Every phone is an ARM.
+The races run there every night now, and so does a scene drawn with WebGPU.
+
+**What I learnt.** The price was never in moving five numbers. It was in the atomic operation, which V8 still makes as a call, once
+for each event. A protocol that says less often what it is doing is not only cheaper: it turned out shorter too, three copies of the
+same ring became one file.
+
+**The loop that never saw its own end (N-735).** The traces had one more. The first step of a big scene moves 8 000 bodies. V8 sees
+a loop that goes round 8 000 times and compiles it right there, with the function still in its first call. What comes after the loop
+has never run, so the compiled code has a hole at the end: it falls in, goes back to the slow version, and V8 keeps the code with the
+hole for the next step. 107 times in 8 seconds in one run and none in the next: it depends on when the compiler finishes. That one had
+been there for months, and the ring I had written that same morning had the same shape. The cure is almost silly: the loop goes alone
+in its function.
+
+**The rest.** The liquid in two demos poured blocks every frame because they compared seconds with milliseconds. A sound with its
+name misspelt was silent in every sense: now it says what it thinks you meant. The memory report charged the bullets for somebody
+else's memory. And the guide says at last how to step the physics at 30 and see 60, which the engine could already do and nobody
+could find.
+
 ## Saturday 26 December 2026 (night) — In a Crowd, the Enemy You Could Not See
 
 **The want.** A soldier among thousands asks for one thing: who is the nearest enemy. The engine has had an answer since

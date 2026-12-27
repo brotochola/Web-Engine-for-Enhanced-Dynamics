@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { pickNamed } from './microbenchHelpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUNNER = path.join(ROOT, 'tests/bench/runIntegratedWorkerBenchmark.mjs');
@@ -162,8 +163,7 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   const log = flag('log', null);
   const jobs = Number(flag('jobs', 1));
-  const only = (flag('only', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const pick = (scenes) => (only.length ? scenes.filter((s) => only.includes(s.label)) : scenes);
+  const picked = pickNamed(SCENES, flag('only', ''), (s) => s.label);
   const verifyFrom = flag('verify', null);
   // Saved after every row, so a stopped survey keeps what it measured.
   const save = (file, extra) => (rows) =>
@@ -172,7 +172,7 @@ async function main() {
   if (verifyFrom) {
     const summary = JSON.parse(fs.readFileSync(verifyFrom, 'utf8'));
     const tasks = [];
-    for (const scene of pick(SCENES)) {
+    for (const scene of picked) {
       const surveyed = summary.rows.find((r) => r.label === scene.label && r.recommendedMB);
       if (surveyed) tasks.push(async () => ({ ...(await runOne(scene, surveyed.recommendedMB, outDir, log)), expect: 'ok' }));
     }
@@ -195,7 +195,7 @@ async function main() {
 
   const mb = Number(flag('mb', 512));
   const file = `summary-${mb}mb.json`;
-  await pool(pick(SCENES).map((scene) => () => runOne(scene, mb, outDir, log)), jobs, save(file, { mb }));
+  await pool(picked.map((scene) => () => runOne(scene, mb, outDir, log)), jobs, save(file, { mb }));
   console.log(`summary: ${path.join(outDir, file)}`);
 }
 

@@ -125,7 +125,6 @@ test("contacts and hits that begin in an earlier step of the frame are given out
   try {
     const ring = new Int32Array(w.ready.contactSab);
     const hitI32 = new Int32Array(w.ready.hitSab);
-    const hitF32 = new Float32Array(w.ready.hitSab);
     let cursor = 0;
     let hitCursor = 0;
     // What a logic worker reads of the frame: the pairs that began touching, and the pairs that hit.
@@ -135,7 +134,7 @@ test("contacts and hits that begin in an earlier step of the frame are given out
         if (kind === BOX2D_CONTACT_KIND.CONTACT_BEGIN) begun.push([Math.min(a, b), Math.max(a, b)]);
       }).nextCursor;
       const hit = [];
-      hitCursor = drainContactHitRing(hitI32, hitF32, hitCursor, (a, b) => hit.push([Math.min(a, b), Math.max(a, b)])).nextCursor;
+      hitCursor = drainContactHitRing(hitI32, hitCursor, (a, b) => hit.push([Math.min(a, b), Math.max(a, b)])).nextCursor;
       return { begun, hit };
     };
     // A ball 1 px into a static one, at 600 px/s toward it: it hits it in the first 25 ms step of the frame and rests

@@ -12,6 +12,7 @@ import { chromium } from '../benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng } from '../../helpers/visualPngCompare.mjs';
+import { pageFaults } from '../pageFaults.mjs';
 import { ensureCheckArt } from './makeCheckArt.mjs';
 
 export const repoRoot = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -153,11 +154,7 @@ export function decodePng(buf) {
  */
 export async function captureStill({ browser, server }, { scene, sceneExport, query, waitMs, save = null, drawn = null, ceilingMs = 15000 }) {
   const page = await browser.newPage({ viewport: VIEWPORT });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     const params = new URLSearchParams('src=1');
     for (const [k, v] of Object.entries(query)) params.set(k, String(v));

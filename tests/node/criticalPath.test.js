@@ -53,6 +53,7 @@ test('a step longer than a frame belongs to the frame it started in, and the wor
   const spatial = s.workers.find((w) => w.worker === 'spatial0');
   assert.equal(spatial.gates, 1);
   assert.equal(spatial.skipped, 1);
+  assert.equal(spatial.unseen, 0);
   assert.equal(spatial.overBudget, 1);
   assert.equal(s.framesOverBudget, 1);
   assert.ok(Math.abs(s.criticalP99Ms - 25) < 1e-6);
@@ -89,4 +90,35 @@ test('a worker whose start comes up to 3 ms before main\'s (main\'s frame landin
   assert.equal(misc.gates, 0);
   assert.equal(s.framesOverBudget, 0);
   assert.ok(misc.finishP99Ms < 0, 'the misc worker ends before main\'s frame starts');
+});
+
+test('a step shorter than the clock can read is a step: the worker ran in every frame', () => {
+  const samples = [];
+  for (let f = 0; f < 4; f++) {
+    samples.push(sample(f, [
+      { name: 'physics', gen: f + 1, start: at(f, 0), end: at(f, 9) },
+      { name: 'misc', gen: f + 1, start: at(f, 0.1), end: at(f, f % 2 === 0 ? 0.1 : 0.105) },
+    ]));
+  }
+  const misc = criticalPathSummary(samples).workers.find((w) => w.worker === 'misc');
+  assert.equal(misc.ran, 4);
+  assert.equal(misc.skipped, 0);
+  assert.equal(misc.unseen, 0);
+});
+
+test('a step written over before main read it is not seen, and no skipped frame', () => {
+  // main reads the slots at the start of its frame. At frame 2 it comes late: spatial has begun that frame's step already,
+  // and frame 1's is gone from its slot.
+  const step = (f) => ({ name: 'spatial0', gen: f + 1, start: at(f, 0), end: at(f, 2) });
+  const physics = (f) => ({ name: 'physics', gen: f + 1, start: at(f, 0), end: at(f, 9) });
+  const samples = [
+    sample(0, [physics(0), step(0)]),
+    sample(1, [physics(1), step(0)]),
+    sample(2, [physics(2), step(2)]),
+    sample(3, [physics(3), step(3)]),
+  ];
+  const spatial = criticalPathSummary(samples).workers.find((w) => w.worker === 'spatial0');
+  assert.equal(spatial.ran, 3);
+  assert.equal(spatial.skipped, 0, 'its step of frame 0 had ended when frame 1 began');
+  assert.equal(spatial.unseen, 1);
 });

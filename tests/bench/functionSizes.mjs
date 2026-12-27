@@ -8,8 +8,11 @@
  *
  * Compiles every module under src/ (vendor and debug apart) without running it: 6 s a side, no browser. Prints the
  * functions that crossed the limit, either way; --all also those that are new and over it. A function that holds the
- * hot loop itself may be any size: what matters is what runs once per entity and is called from it. Node's V8 is not
- * Chrome's: a length may differ by a few bytes (summarizeV8Code.mjs reads Chrome's own, and what it did inline).
+ * hot loop itself may be any size: what matters is what runs once per entity and is called from it.
+ *
+ * Node's V8 is not Chrome's: of 85 functions a scene ran, 52 had the length Chrome 159 logs, and the rest were longer here
+ * (V8 13.6), up to 12 % (_rebuildMovedRows, 5 798 against 5 200). So one that passed the limit by less than that is an `OUT?`:
+ * Chrome may still inline it (profileSceneSweep.mjs --pass code says what it did).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -19,8 +22,12 @@ import { fileURLToPath } from 'node:url';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 
+import { parseArgs } from './microbenchHelpers.mjs';
+
 /** TurboFan's --max-inlined-bytecode-size. */
 export const INLINE_LIMIT = 460;
+/** How much longer than Chrome's a function's bytecode may be here. */
+const LONGER_THAN_CHROME = 1.12;
 const SELF = fileURLToPath(import.meta.url);
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const FILE_MARK = '__FILE_';
@@ -105,25 +112,28 @@ function sizesOfRevision(rev) {
   }
 }
 
-function main(args) {
-  const value = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
-  const rev = value('--vs', null);
-  if (rev === null) throw new Error('functionSizes: --vs <revision> is the one to compare with');
-  const limit = Number(value('--limit', INLINE_LIMIT));
+function main() {
+  const args = parseArgs();
+  if (args.vs === undefined) throw new Error('functionSizes: --vs <revision> is the one to compare with');
+  const rev = String(args.vs);
+  const limit = Number(args.limit ?? INLINE_LIMIT);
   const before = sizesOfRevision(rev);
-  const after = functionSizes(path.join(path.resolve(value('--root', REPO)), 'src'));
+  const after = functionSizes(path.join(path.resolve(args.root ?? REPO), 'src'));
   const crossed = [];
   const fresh = [];
   for (const [key, size] of after) {
     const old = before.get(key);
     if (old === undefined) {
       if (size > limit) fresh.push(`  ${key}  ${size}`);
-    } else if (old <= limit !== size <= limit) crossed.push(`  ${size > limit ? 'OUT' : 'in '}  ${key}  ${old} -> ${size}`);
+    } else if (old <= limit !== size <= limit) {
+      const word = size <= limit ? 'in  ' : size <= limit * LONGER_THAN_CHROME ? 'OUT?' : 'OUT ';
+      crossed.push(`  ${word}  ${key}  ${old} -> ${size}`);
+    }
   }
   console.log(`${after.size} functions; across ${limit} bytes since ${rev} (OUT: no longer inlined):`);
   console.log(crossed.sort().join('\n') || '  none');
-  if (args.includes('--all')) console.log(`new and over ${limit}:\n${fresh.sort().join('\n') || '  none'}`);
+  if (args.all) console.log(`new and over ${limit}:\n${fresh.sort().join('\n') || '  none'}`);
 }
 
 if (process.argv[2] === '--child') compileAll(JSON.parse(readFileSync(0, 'utf8')));
-else if (process.argv[1] === SELF) main(process.argv.slice(2));
+else if (process.argv[1] === SELF) main();

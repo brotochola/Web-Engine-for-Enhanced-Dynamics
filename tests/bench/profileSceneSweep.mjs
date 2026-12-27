@@ -4,8 +4,8 @@
  *
  *   cpu    one headed CPU trace per scene (source, detailed stats off), a warm-up, then a window
  *          summarized per thread by summarizeChromeCpuTrace.mjs (self time, GC ms)
- *   deopt  the same run with V8's deopt and IC logs, summarized by summarizeV8Deopt.mjs: deopts in
- *          steady state ranked by count × that function's self ms, megamorphic ICs
+ *   deopt  the same run with V8's deopt and IC logs, summarized by summarizeV8Deopt.mjs: the places left in the
+ *          measured window, the most repeated first, with their function's self ms; megamorphic ICs
  *   heap   a sampling heap profile of every worker the page starts, the Box2D worker (box2dWasm.js)
  *          included (heapSampleWorkers.mjs): KB/s
  *          allocated per worker and the sites that allocate it
@@ -16,7 +16,7 @@
  *
  * For each scene, <out>/<name>/ gets the cpu pass's stress.json, cpu-summary.json, hot-lines.md and
  * summary.txt, <out>/<name>/deopt/deopt.json, <out>/<name>/heap/heap.json and <out>/<name>/code/code.json
- * (run the cpu pass first: the code pass ranks by it). N-246: the code pass and the inventory read the cpu pass's files
+ * (run the cpu pass first: the code and deopt passes read it). N-246: they and the inventory read the cpu pass's files
  * (<dir>/results.json, <dir>/<name>/cpu-summary.json) from --cpu-from <dir>, by default --out: a pass run into its
  * own folder names the cpu pass's with --cpu-from, and says so when it finds none. <out>/inventory.md then
  * lists, per scene, every busy worker's ms/s, GC ms/s and hottest engine functions (src/ and the
@@ -26,8 +26,10 @@
  *   node tests/bench/profileSceneSweep.mjs [--pass cpu|deopt|heap|code|boot] [--set demos|stress|all]
  *        [--only name,name] [--warmup-ms 6000] [--duration-ms 8000] [--out tests/results/wasm-q1b]
  *        [--inventory-only] [--keep-traces] [--browser firefox] [--dist] [--query k=v&k=v] [--cpu-from <dir>]
- *        [--channel chrome|chromium]
+ *        [--channel chrome|chromium] [--headless] [--game]
  *
+ * --only takes any scene, those no sweep runs too (NOT_SWEPT). --headless: Chromium without a window, nothing drawn (a
+ * machine without a screen or a GPU). --game: the code pass counts the scene's own functions with the engine's.
  * --query goes to every scene of the run, after its own SCENE_ARGS (with --only, one scene's knob: Predator's crowd=2.5).
  * --channel goes to the runner of the cpu, deopt and code passes: chrome (its default, the installed Chrome) draws on the
  * GTX 1650 here, chromium (Playwright's) on the Radeon iGPU.
@@ -42,29 +44,24 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isCli, parseArgs } from './microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
 
-/** Demo scenes: every demos/<dir>/ with a scene class. */
-export const DEMOS = [
-  'adobeAnimateScene/adobeAnimateScene.js', 'badPiggiesScene/badPiggiesScene.js', 'ballsScene/ballsScene.js',
-  'bichosScene/bichosScene.js', 'blastforgeScene/blastforgeScene.js', 'boidsScene/boidsScene.js',
-  'box2dQueryAabbScene/box2dQueryAabbScene.js', 'buenosAiresScene/buenosAiresScene.js',
-  'bunnyMarkScene/bunnyMarkScene.js', 'burningBoxesScene/burningBoxesScene.js', 'carScene/carScene.js',
-  'constraintBoxScene/constraintBoxScene.js', 'constraintsTestScene/constraintsTestScene.js',
-  'customWorkerScene/customWorkerScene.js', 'destructibleTerrainScene/destructibleTerrainScene.js',
-  'floorReliefScene/floorReliefScene.js', 'gearChainScene/gearChainScene.js', 'gpuGalaxyScene/gpuGalaxyScene.js',
-  'headlightsScene/headlightsScene.js', 'landingScene/landingScene.js', 'lightBenchScene/lightBenchScene.js',
-  'liquidFunDemoScene/liquidFunDemoScene.js', 'liquidFunQueryScene/liquidFunQueryScene.js',
-  'littleCity/littleCityScene.js', 'lpcBlastScene/lpcBlastScene.js', 'mamushkaDigScene/mamushkaDigScene.js',
-  'meshGalleryScene/meshGalleryScene.js', 'orientedBoxScene/orientedBoxScene.js',
-  'parentTreeScene/parentTreeScene.js', 'particleLabScene/particleLabScene.js',
-  'planetPhysicsScene/planetPhysicsScene.js', 'planetScene/planetScene.js',
-  'platformerGameScene/platformerGameScene.js', 'predatorScene/predatorScene.js',
-  'proceduralTreeScene/proceduralTreeScene.js', 'sunStreetScene/sunStreetScene.js', 'uChainScene/uChainScene.js',
-  'waterAndBoxesScene/waterAndBoxesScene.js', 'weldBreakScene/weldBreakScene.js',
-  'zenithalParticleTestScene/zenithalParticleTestScene.js',
-].map((p) => `/demos/${p}`);
+/** A scene class a module exports. */
+const SCENE_CLASS = /export\s+class\s+(\w*Scene\w*)\s+extends\b/;
+
+/** Every module in `dir` that exports a scene class, as a path from the repository's root. */
+function scenesIn(dir) {
+  return fs.readdirSync(path.join(repoRoot, dir))
+    .filter((f) => f.endsWith('.js') && SCENE_CLASS.test(fs.readFileSync(path.join(repoRoot, dir, f), 'utf8')))
+    .map((f) => `${dir}/${f}`);
+}
+
+/** Demo scenes: every module of a folder of demos/ with a scene class, read from the disk, so a new demo is in every sweep. */
+export const DEMOS = fs.readdirSync(path.join(repoRoot, 'demos'), { withFileTypes: true })
+  .filter((d) => d.isDirectory()).flatMap((d) => scenesIn(`/demos/${d.name}`));
+
+const stressPath = (n) => `/tests/bench/stressScenes/${n}.js`;
 
 /** Stress scenes: Q1's own and W8b's 70 000 entities, then the engine processes Q1 did not profile (its gap list). */
 export const STRESS = [
@@ -89,7 +86,35 @@ export const STRESS = [
   'lpcCrowdScene',
   // Children under bodies (DX-PARENT): logic's walk, pre-render's children passes (WS-7).
   'parentStressScene',
-].map((n) => `/tests/bench/stressScenes/${n}.js`);
+  // Searches, messages, queries and ticks: the nearest enemy, A*, circles over decorations, rays, tick buckets.
+  'nearestEnemyStressScene', 'astarStressScene', 'decoQueryCircleStressScene', 'rayVsBox2dStressScene',
+  'messageStormScene', 'queryChurnScene', 'tickBucketChurnScene', 'minimalTickScene', 'screenEdgeStressScene',
+  // The spatial grid's and the moved bodies' own loads.
+  'slowMoversStressScene', 'movedBodiesStillScene', 'compoundFixtureSpatialScene', 'compoundGeometryDirtyScene',
+  // What the renderer draws besides sprites: custom layers, full-screen passes, meshes, halos, decorations, soft smoke.
+  'customLayerStressScene', 'screenPassStressScene', 'meshFillMovingScene', 'meshUploadStressScene', 'sunMeshStressScene',
+  'glowStressScene', 'particleLightsStressScene', 'decoFixedStressScene', 'decoSkewStressScene', 'smokeCrowdScene',
+].map(stressPath);
+
+/** The stress scenes no sweep runs, by why. ciScenes.test.js asks for every scene to be here or in STRESS. */
+export const NOT_SWEPT = {
+  'a picture or a film to look at': [
+    'adobePieceCaptureScene', 'casterRimScene', 'decalCaptureScene', 'decalCapWalkScene', 'depthPairScene', 'faceLightScene',
+    'flippedTreesSunScene', 'flyerCaptureScene', 'gpuYSortProbeScene', 'houseLightScene', 'keyedStaticsProbeScene',
+    'landingDecalsScene', 'lpcDeathScene', 'meshBodyMotionScene', 'meshLayerOrderScene', 'parentFollowScene',
+    'pieceSpriteScene', 'roofDecorationScene', 'snapSeamScene', 'sortedFacesScene', 'unshadedParticleDepthScene',
+    'volumeReceiveScene', 'wallShadowScene', 'ySortOverlayScene',
+  ].map(stressPath),
+  'a check with its own runner': [
+    'bootFailureScene', 'colliderRotationScene', 'inputsTogetherScene', 'sunOverrideScene', 'toolTruthScene',
+  ].map(stressPath),
+  'the load of a scene in STRESS, at another size or setting': [
+    'ballsEntityIdWidth32Scene', 'bunnyMarkEntityIdWidth32Scene', 'bunnyMarkFpsHuntScene', 'bunnyMarkN1HuntScene',
+    'contactDrainHuntScene', 'meshFillLookPanScene', 'meshFillMixedScene', 'meshFillPanScene', 'meshFillStaticScene',
+    'minimalTickAllScene', 'minimalTickIntervalScene', 'minimalTickWorkersScene', 'stationarySpatial30kScene',
+    'stationarySpatial32Scene', 'stationarySpatialHuntScene', 'stationarySpatialScene',
+  ].map(stressPath),
+};
 
 /** Runner flags a scene needs to show its load. */
 const SCENE_ARGS = {
@@ -122,7 +147,7 @@ export function sceneExport(file) {
   const pinned = SCENE_EXPORTS[path.basename(file, '.js')];
   if (pinned) return pinned;
   const src = fs.readFileSync(path.join(repoRoot, file), 'utf8');
-  const m = src.match(/export\s+class\s+(\w*Scene\w*)\s+extends\b/);
+  const m = src.match(SCENE_CLASS);
   if (!m) throw new Error(`${file}: no exported scene class`);
   return m[1];
 }
@@ -145,7 +170,7 @@ function failed(run) {
 function runScene(file, dir, opts, extra = [], { traceCpu = true } = {}) {
   const name = sceneName(file);
   const run = spawn([
-    bench('runIntegratedWorkerBenchmark.mjs'), '--src', '--headed', ...(traceCpu ? ['--trace-cpu'] : []), '--no-collect-detailed-stats',
+    bench('runIntegratedWorkerBenchmark.mjs'), '--src', opts.headless ? '--no-draw' : '--headed', ...(traceCpu ? ['--trace-cpu'] : []), '--no-collect-detailed-stats',
     '--scene', file, '--scene-export', sceneExport(file), '--warmup-ms', String(opts.warmupMs),
     '--duration-ms', String(opts.durationMs), '--output', path.join(dir, 'stress.json'),
     ...(opts.channel ? ['--channel', opts.channel] : []), ...sceneArgs(name, opts), ...extra,
@@ -158,7 +183,7 @@ function cpuPass(file, dir, opts) {
   const run = runScene(file, dir, opts);
   const trace = path.join(dir, 'engine_trace.json');
   if (run.status !== 0 || !fs.existsSync(trace)) return failed(run);
-  const sum = spawn([bench('summarizeChromeCpuTrace.mjs'), trace, '--from-ms', String(opts.warmupMs)], opts);
+  const sum = spawn([bench('summarizeChromeCpuTrace.mjs'), trace, '--warmup-ms', String(opts.warmupMs)], opts);
   fs.writeFileSync(path.join(dir, 'summary.txt'), sum.stdout || sum.stderr || '');
   // The trace is large and the summary holds what the inventory reads.
   if (!opts.keepTraces) fs.rmSync(trace, { force: true });
@@ -169,21 +194,15 @@ function deoptPass(file, dir, opts) {
   const logs = path.join(dir, 'v8');
   fs.rmSync(logs, { recursive: true, force: true });
   const run = runScene(file, dir, opts, ['--js-flags', '--log-deopt --log-ic', '--v8-log-dir', logs], { traceCpu: false });
-  const trace = path.join(dir, 'engine_trace.json');
   if (run.status !== 0 || !fs.existsSync(logs)) return failed(run);
-  // N-405: steady is the measure window, the last durationMs of each log (a page that loads for longer than the warm-up
-  // put its start-up deopts in a window cut from each isolate's start).
-  const sum = spawn([bench('summarizeV8Deopt.mjs'), logs, '--warmup-ms', String(opts.warmupMs), '--tail-ms', String(opts.durationMs),
-    ...(fs.existsSync(trace) ? ['--trace', trace] : [])], opts);
+  const cpu = cpuSummaryFor(dir, opts, 'ranks the deopts');
+  const sum = spawn([bench('summarizeV8Deopt.mjs'), logs, ...(cpu ? ['--cpu', cpu] : [])], opts);
   fs.writeFileSync(path.join(dir, 'deopt.txt'), sum.stdout || sum.stderr || '');
   const summary = path.join(logs, 'summary.json');
   if (sum.status !== 0 || !fs.existsSync(summary)) return 'summary failed';
   fs.copyFileSync(summary, path.join(dir, 'deopt.json'));
   // The logs run to hundreds of MB.
-  if (!opts.keepTraces) {
-    fs.rmSync(logs, { recursive: true, force: true });
-    fs.rmSync(trace, { force: true });
-  }
+  if (!opts.keepTraces) fs.rmSync(logs, { recursive: true, force: true });
   return '';
 }
 
@@ -196,6 +215,14 @@ export function cpuPassPaths(cpuFrom, name) {
   return { index: path.join(cpuFrom, 'results.json'), summary: name ? path.join(cpuFrom, name, 'cpu-summary.json') : null };
 }
 
+/** The cpu pass's summary of the scene whose other pass writes to `dir`, or '' with a warning. */
+function cpuSummaryFor(dir, opts, does) {
+  const cpu = cpuPassPaths(opts.cpuFrom || path.dirname(path.dirname(dir)), path.basename(path.dirname(dir))).summary;
+  if (fs.existsSync(cpu)) return cpu;
+  console.warn(`[sweep]   no cpu summary at ${cpu}: nothing ${does} (run the cpu pass, or --cpu-from its --out)`);
+  return '';
+}
+
 /** Like the deopt pass, the code log stops once the CPU profiler starts: no trace here, the cpu pass's summary ranks. */
 function codePass(file, dir, opts) {
   const logs = path.join(dir, 'v8');
@@ -204,11 +231,10 @@ function codePass(file, dir, opts) {
   fs.rmSync(bytecode, { recursive: true, force: true });
   const run = runScene(file, dir, opts, ['--js-flags', '--log-code --log-code-disassemble', '--v8-log-dir', logs], { traceCpu: false });
   if (run.status !== 0 || !fs.existsSync(logs)) return failed(run);
-  const cpu = cpuPassPaths(opts.cpuFrom || path.dirname(path.dirname(dir)), path.basename(path.dirname(dir))).summary;
-  if (!fs.existsSync(cpu)) console.warn(`[sweep]   no cpu summary at ${cpu}: nothing ranks the code (run the cpu pass, or --cpu-from its --out)`);
+  const cpu = cpuSummaryFor(dir, opts, 'ranks the code');
   const sum = spawn([
     bench('summarizeV8Code.mjs'), logs, '--output', path.join(dir, 'code.json'), '--dump', bytecode,
-    ...(fs.existsSync(cpu) ? ['--cpu', cpu] : []),
+    ...(cpu ? ['--cpu', cpu] : []), ...(opts.game ? ['--game'] : []),
   ], opts);
   fs.writeFileSync(path.join(dir, 'code.md'), sum.stdout || sum.stderr || '');
   if (sum.status !== 0) return 'summary failed';
@@ -222,7 +248,7 @@ function heapPass(file, dir, opts) {
   const run = spawn([
     bench('heapSampleWorkers.mjs'), '--scene', file, '--scene-export', sceneExport(file), '--workers', 'Worker,box2d',
     '--warmup-ms', String(opts.warmupMs), '--sample-ms', String(opts.durationMs), '--output', path.join(dir, 'heap.json'),
-    ...sceneArgs(name, opts),
+    ...(opts.channel ? ['--channel', opts.channel] : []), ...sceneArgs(name, opts),
   ], opts);
   fs.writeFileSync(path.join(dir, 'run.log'), `${run.stdout || ''}\n${run.stderr || ''}`);
   return run.status === 0 && fs.existsSync(path.join(dir, 'heap.json')) ? '' : failed(run);
@@ -308,7 +334,8 @@ export function codeRows(report, { top = 3 } = {}) {
       kind: k.kind,
       calls: k.calls.filter((c) => !c.maybeBuiltin && c.file.startsWith('/src/')).slice(0, top)
         .map((c) => `\`${short(c.caller)}\` → \`${c.callee}\` L${c.line} (${c.reason})`),
-      stuck: k.stuck.filter((s) => s.selfMs != null).slice(0, top).map((s) => `\`${short(s.key)}\` ${s.top} ${s.bytecode} B`),
+      stuck: k.stuck.filter((s) => s.selfMs != null).slice(0, top)
+        .map((s) => `\`${short(s.key)}\` ${s.inside.length > 0 ? `inside \`${s.inside.map(short).join('`, `')}\` (Maglev)` : s.top} ${s.bytecode} B`),
       reopt: k.reopt.filter((r) => r.compiles >= 3).slice(0, top).map((r) => `\`${short(r.key)}\` ×${r.compiles}`),
     }))
     .filter((k) => k.calls.length || k.stuck.length || k.reopt.length);
@@ -346,7 +373,7 @@ export function writeInventory(out, results, cpuFrom = out) {
     const deopt = readJson(path.join(out, r.name, 'deopt', 'deopt.json'));
     if (deopt) {
       const { deopts, mega } = deoptRows(deopt);
-      lines.push(`Steady-state engine deopts: ${deopts.length ? deopts.map((d) => `${d.pair.replace(/\S*\/src\//, '')} ×${d.steadyCount}`).join('; ') : 'none'}.`);
+      lines.push(`Steady-state engine deopts: ${deopts.length ? deopts.map((d) => `${d.pair.replace(/\S*\/src\//, '')} ×${d.steadyCount}`).join('; ') : 'none 10 times or more'}.`);
       lines.push(`Megamorphic engine ICs: ${mega.length ? mega.map(([k, n]) => `${k.replace(/\S*\/src\//, '')} ×${n}`).join('; ') : 'none'}.`, '');
     }
     const heap = readJson(path.join(out, r.name, 'heap', 'heap.json'));
@@ -377,10 +404,7 @@ function main() {
   const pass = String(args.pass || 'cpu');
   if (!PASSES.includes(pass)) throw new Error(`unknown pass ${pass}`);
   let files = set === 'demos' ? DEMOS : set === 'stress' ? STRESS : [...DEMOS, ...STRESS];
-  if (args.only) {
-    const only = new Set(String(args.only).split(',').map((s) => s.trim()));
-    files = files.filter((f) => only.has(sceneName(f)));
-  }
+  if (args.only) files = pickNamed([...DEMOS, ...STRESS, ...Object.values(NOT_SWEPT).flat()], args.only, sceneName);
   const opts = {
     pass,
     out: path.resolve(repoRoot, String(args.out || 'tests/results/wasm-q1b')),
@@ -390,7 +414,10 @@ function main() {
     timeoutMs: Number(args['timeout-ms'] ?? 180000),
     keepTraces: Boolean(args['keep-traces']),
     browser: args.browser ? String(args.browser) : '',
-    channel: args.channel ? String(args.channel) : '',
+    // --headless: Playwright's Chromium, no window, nothing drawn.
+    headless: Boolean(args.headless),
+    channel: args.channel ? String(args.channel) : args.headless ? 'chromium' : '',
+    game: Boolean(args.game),
     dist: Boolean(args.dist),
     cpuFrom: '',
   };

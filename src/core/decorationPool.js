@@ -353,19 +353,25 @@ export class DecorationPool extends SharedAtomicPool {
     console.warn(`WeedJS: ${what}: ${why}.`);
   }
 
+  // An entity's attachment row is written under the active list's lock: two threads may despawn two decorations of one
+  // parent at once (a house's windows), or one of them the parent itself.
+
   static pushAttached(entityIdx, decoIdx) {
     const countArr = this._attachedDecorationCount;
     const idxArr = this._attachedDecorationIndices;
     const maxA = this._maxAttachedPerEntity;
     if (!countArr || !idxArr || maxA <= 0) return false;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return false;
+    this._lockActiveList();
     const c = countArr[entityIdx];
-    if (c >= maxA) return false;
-    idxArr[entityIdx * maxA + c] = decoIdx;
-    countArr[entityIdx] = c + 1;
+    if (c < maxA) {
+      idxArr[entityIdx * maxA + c] = decoIdx;
+      countArr[entityIdx] = c + 1;
+    }
+    this._unlockActiveList();
     // DX-GPUDECO: a new parent.
     if (c === 0) this._countParentsChange();
-    return true;
+    return c < maxA;
   }
 
   static removeAttached(entityIdx, decoIdx) {
@@ -375,17 +381,18 @@ export class DecorationPool extends SharedAtomicPool {
     if (!countArr || !idxArr || maxA <= 0) return;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
     const row = entityIdx * maxA;
-    let c = countArr[entityIdx];
-    for (let k = 0; k < c; k++) {
-      if (idxArr[row + k] === decoIdx) {
-        idxArr[row + k] = idxArr[row + c - 1];
-        idxArr[row + c - 1] = 0;
-        countArr[entityIdx] = c - 1;
-        // DX-GPUDECO: a parent no more.
-        if (c === 1) this._countParentsChange();
-        return;
-      }
+    this._lockActiveList();
+    const c = countArr[entityIdx];
+    let k = 0;
+    while (k < c && idxArr[row + k] !== decoIdx) k++;
+    if (k < c) {
+      idxArr[row + k] = idxArr[row + c - 1];
+      idxArr[row + c - 1] = 0;
+      countArr[entityIdx] = c - 1;
     }
+    this._unlockActiveList();
+    // DX-GPUDECO: a parent no more.
+    if (k < c && c === 1) this._countParentsChange();
   }
 
   /**
@@ -398,42 +405,48 @@ export class DecorationPool extends SharedAtomicPool {
     const maxA = this._maxAttachedPerEntity;
     if (!countArr || !idxArr || maxA <= 0) return;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
+    if (countArr[entityIdx] === 0) return;
+    // The whole row at once (a byte counts it: it fits in one chunk).
     const row = entityIdx * maxA;
+    this._lockActiveList();
     const n = countArr[entityIdx];
-    if (n === 0) return;
+    for (let k = 0; k < n; k++) {
+      batchSlots[k] = idxArr[row + k];
+      idxArr[row + k] = 0;
+    }
     countArr[entityIdx] = 0;
+    this._unlockActiveList();
+    if (n === 0) return;
     // DX-GPUDECO: a parent no more.
     this._countParentsChange();
     // E-650 step 3: they leave as one batch (each lock once), in the order the one-by-one despawns took.
+    const parentOf = DecorationComponent.parentEntityIndex;
     let got = 0;
     for (let k = 0; k < n; k++) {
-      const d = idxArr[row + k];
-      idxArr[row + k] = 0;
-      DecorationComponent.parentEntityIndex[d] = decorationNoParent();
-      if (this._retire(d)) {
-        batchSlots[got] = d;
-        batchAttached[got] = 1;
-        if (++got === BATCH_CHUNK) {
-          this._unlistMany(batchSlots, batchAttached, got);
-          got = 0;
-        }
-      }
+      const d = batchSlots[k];
+      // One that another thread despawned since is not this entity's any more: its slot may be a new decoration's.
+      if (parentOf[d] !== entityIdx || !this._retire(d)) continue;
+      parentOf[d] = decorationNoParent();
+      batchSlots[got] = d;
+      batchAttached[got] = 1;
+      got++;
     }
     if (got > 0) this._unlistMany(batchSlots, batchAttached, got);
   }
 
   /**
-   * E-650 step 3: the first half of a despawn, outside the locks: whether slot `index` is live, and if so it is no longer
-   * (inactive, off screen, its facade gone). The caller then takes it out of the grid and the list (_unlistMany).
+   * E-650 step 3: the first half of a despawn, outside the locks: whether slot `index` was live and this call ended it
+   * (inactive, off screen, its facade gone). One atomic step, as an entity's despawn (GameObject._despawnAt): of two
+   * threads that despawn one decoration, one takes it and the other gets false. So it comes before anything else of the
+   * slot is written; the caller then takes it out of its parent's row, the grid and the list (_unlist, _unlistMany).
    * @param {number} index
    * @returns {boolean}
    */
   static _retire(index) {
     if (!this.initialized || !this.freeList || !this.freeListTop) return false;
-    if (index < 0 || index >= this.maxCount) return false;
-    if (DecorationComponent.active[index] === 0) return false;
+    if (!(index >= 0 && index < this.maxCount)) return false;
+    if (Atomics.compareExchange(DecorationComponent.active, index, 1, 0) !== 1) return false;
     evictDecorationFacade(index);
-    DecorationComponent.active[index] = 0;
     DecorationMarks.mark(index);
     return true;
   }
@@ -496,26 +509,12 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * Core despawn: inactive + compact list + free list. Does not touch attachment table.
+   * _unlistMany for one _retire'd slot. Does not touch the attachment table.
    * @param {number} index
-   * @param {boolean} [wasAttached] - it had a parent (the caller cleared it): one fewer attached in the list (E-334)
-   * @returns {boolean}
+   * @param {boolean} wasAttached - it had a parent (the caller cleared it): one fewer attached in the list (E-334)
    */
-  static _despawnDecorationCore(index, wasAttached = false) {
-    if (!this.initialized || !this.freeList || !this.freeListTop) {
-      return false;
-    }
-    if (index < 0 || index >= this.maxCount) {
-      return false;
-    }
-    if (DecorationComponent.active[index] === 0) {
-      return false;
-    }
+  static _unlist(index, wasAttached) {
     DecorationSpatial.remove(index);
-    evictDecorationFacade(index);
-    DecorationComponent.active[index] = 0;
-    DecorationMarks.mark(index);
-
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -525,7 +524,6 @@ export class DecorationPool extends SharedAtomicPool {
       }
     }
     this.returnToPool(index);
-    return true;
   }
 
   /**
@@ -916,7 +914,7 @@ export class DecorationPool extends SharedAtomicPool {
    * Despawn a decoration by index
    *
    * @param {number} index - The decoration index to despawn
-   * @returns {boolean} - True if despawned, false if invalid index or already inactive
+   * @returns {boolean} - True if despawned, false if invalid index, already inactive or despawned by another thread
    */
   static despawn(index) {
     if (!this.initialized || !this.freeList || !this.freeListTop) {
@@ -924,14 +922,12 @@ export class DecorationPool extends SharedAtomicPool {
       return false;
     }
 
-    if (index < 0 || index >= this.maxCount) {
+    if (!(index >= 0 && index < this.maxCount)) {
       console.warn(`DecorationPool.despawn(): Invalid index ${index}`);
       return false;
     }
 
-    if (DecorationComponent.active[index] === 0) {
-      return false; // Already inactive
-    }
+    if (!this._retire(index)) return false;
 
     const p = DecorationComponent.parentEntityIndex[index];
     const wasAttached = p !== decorationNoParent();
@@ -939,8 +935,8 @@ export class DecorationPool extends SharedAtomicPool {
       this.removeAttached(p, index);
     }
     DecorationComponent.parentEntityIndex[index] = decorationNoParent();
-
-    return this._despawnDecorationCore(index, wasAttached);
+    this._unlist(index, wasAttached);
+    return true;
   }
 
   /**
@@ -965,12 +961,11 @@ export class DecorationPool extends SharedAtomicPool {
     let done = 0;
     for (let k = 0; k < n; k++) {
       const index = ids[k];
-      if (!(index >= 0 && index < this.maxCount) || DecorationComponent.active[index] === 0) continue;
+      if (!this._retire(index)) continue;
       const p = parentOf[index];
       const wasAttached = p !== noParent;
       if (wasAttached) this.removeAttached(p, index);
       parentOf[index] = noParent;
-      this._retire(index);
       slots[got] = index;
       attached[got] = wasAttached ? 1 : 0;
       if (++got === BATCH_CHUNK) {

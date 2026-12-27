@@ -169,6 +169,20 @@ test('a worker on a different epoch breaks the clock', () => {
   assert.ok(out.broken.includes('physics'));
 });
 
+test('a scene without physics has a verdict, which names physics as absent', () => {
+  const samples = Array.from({ length: 40 }, (_, i) => sampleAt(i, REQUIRED_STARTS.filter((s) => s.name !== 'physics')));
+  const out = summarizePhase(samples);
+  assert.equal(out.verdict, 'wake-together');
+  assert.deepEqual(out.absent, ['physics']);
+});
+
+test('a step under the clock\'s grain, which reads 0 long, is not torn', () => {
+  const samples = Array.from({ length: 40 }, (_, i) => sampleAt(i, REQUIRED_STARTS.map((s) => (s.name === 'misc' ? { ...s, dur: 0 } : s))));
+  const out = summarizePhase(samples);
+  assert.equal(out.verdict, 'wake-together');
+  assert.equal(out.tornRate, 0);
+});
+
 test('a stamp left from the previous frame is not a phase offset', () => {
   const samples = Array.from({ length: 40 }, (_, i) => {
     const base = sampleAt(i, REQUIRED_STARTS.filter((s) => s.name !== 'misc'));
@@ -180,6 +194,15 @@ test('a stamp left from the previous frame is not a phase offset', () => {
     });
     return base;
   });
+  const out = summarizePhase(samples);
+  assert.equal(out.verdict, 'wake-together');
+  assert.ok(out.spreadMs <= 2);
+});
+
+test('a quick worker that woke before main, its slot at the next frame\'s step already, is no offset', () => {
+  // main reads the slots as its frame starts; spatial woke 0.1 ms before it and has done that frame's step.
+  const samples = Array.from({ length: 40 }, (_, i) =>
+    sampleAt(i, REQUIRED_STARTS.map((s) => (s.name === 'spatial0' ? { ...s, at: 16.67 - 0.1, dur: 0.04 } : s))));
   const out = summarizePhase(samples);
   assert.equal(out.verdict, 'wake-together');
   assert.ok(out.spreadMs <= 2);

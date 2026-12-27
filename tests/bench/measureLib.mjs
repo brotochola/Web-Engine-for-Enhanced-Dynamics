@@ -14,6 +14,7 @@ import { workerKind } from './workerKinds.mjs';
 import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS, STEP_MS_FLOOR } from './benchmarkDefaults.mjs';
 import { BOOT_FAILURE_EXIT } from './bootWatch.mjs';
 import { median, pctDelta, writeJson } from './featureTournamentLib.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 export const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -442,7 +443,8 @@ export function runKernelScript(scriptRel, outPath, root = repoRoot, extraArgs =
   return JSON.parse(fs.readFileSync(outPath, 'utf8'));
 }
 
-export function parseMeasureArgs(argv, extras = {}) {
+/** `ownOptions`: the caller's own, which it reads itself. */
+export function parseMeasureArgs(argv, extras = {}, ownOptions = []) {
   const out = {
     runs: 5,
     stressRuns: 2,
@@ -493,7 +495,7 @@ export function parseMeasureArgs(argv, extras = {}) {
       out.durationMs = 4000;
       out.stressWarmupMs = 4000;
       out.stressDurationMs = 4000;
-    }
+    } else if (a.startsWith('--') && !ownOptions.includes(a)) refuseOption(a);
   }
   return out;
 }

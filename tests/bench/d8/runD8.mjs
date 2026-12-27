@@ -8,7 +8,8 @@
  *        [--out dir] [--output result.json]
  *
  * --filter: the functions whose code is kept in <out>/<kernel>/asm.txt (all of it is summarized; the dump is large).
- * --release: no machine code, the kernel's own report with --output left out: d8's timing (V8 16 against Node's 12).
+ * --release: no machine code, the kernel's own report with --output left out: d8's timing (V8 16; Node 24 has 13.6).
+ * D8KIT_NATIVE=1: the engine's modules as they are, not bundled (build.mjs says what that changes).
  * Debug builds (the ones with a disassembler) exist for linux x64, mac and win x64, and for mac arm64: ARM's code comes
  * from a Mac. linux arm64 has the release build alone.
  */
@@ -46,9 +47,9 @@ async function ensureD8(release) {
     const r = await fetch(`${BUCKET}/${name}-${version}.zip`);
     if (!r.ok) throw new Error(`${name}-${version}.zip: ${r.status}`);
     fs.writeFileSync(zip, Buffer.from(await r.arrayBuffer()));
-    // bsdtar (Windows, macOS) reads zip files; Linux has unzip.
+    // bsdtar (macOS's, and Windows' own: Git Bash puts GNU's first in the PATH) reads zip files; Linux has unzip.
     if (os.platform() === 'linux') execFileSync('unzip', ['-q', '-o', zip, '-d', dir]);
-    else execFileSync('tar', ['-xf', zip, '-C', dir]);
+    else execFileSync(os.platform() === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', zip, '-C', dir]);
     fs.rmSync(zip);
     if (os.platform() !== 'win32') fs.chmodSync(exe, 0o755);
   }
@@ -88,7 +89,9 @@ async function main() {
     const flags = ['--concurrent-maglev-high-priority-threads', '--single-threaded-gc',
       ...(release ? [] : ['--no-debug-code', '--print-opt-code', '--code-comments'])];
     const t0 = performance.now();
-    const r = spawnSync(exe, [...flags, bundle], { cwd: root, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 30 });
+    const prelude = path.join(dir, 'kernel.prelude.js');
+    const files = fs.existsSync(prelude) ? [prelude, bundle] : [bundle];
+    const r = spawnSync(exe, [...flags, ...files], { cwd: root, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 30 });
     row.seconds = +((performance.now() - t0) / 1000).toFixed(1);
     row.status = r.status ?? r.signal;
     const text = r.stdout || '';

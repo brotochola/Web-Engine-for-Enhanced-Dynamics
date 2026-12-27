@@ -9,10 +9,10 @@ import { drainMessages } from '../../src/util/messageRing.js';
 import {
   createContactRingSab,
   bindContactRing,
-  publishContactEvent,
   initialContactCursor,
   BOX2D_CONTACT_KIND,
 } from '../../src/box2d/box2dContactRing.js';
+import { contactStep } from '../helpers/physicsEvents.mjs';
 
 // A class pinned to a logic worker (forceProcessOnLogicWorker) runs its tick
 // there, so a SharedResource it writes has one writer. Its collision callbacks
@@ -81,11 +81,11 @@ test('collision callbacks run each entity on its pinned worker; an unpinned pair
     w.box2dContactCursor = initialContactCursor(w.box2dContactRingI32);
     log.length = 0;
     const K = BOX2D_CONTACT_KIND;
-    publishContactEvent(K.CONTACT_BEGIN, 5, 2, 0, 0); // 2 unpinned (2 % 2 = logic0), 5 pinned to logic1
-    publishContactEvent(K.CONTACT_BEGIN, 4, 2, 0, 0); // unpinned pair: logic0 runs both
+    contactStep(K.CONTACT_BEGIN, 5, 2, 0, 0); // 2 unpinned (2 % 2 = logic0), 5 pinned to logic1
+    contactStep(K.CONTACT_BEGIN, 4, 2, 0, 0); // unpinned pair: logic0 runs both
     w._processBox2dCollisionCallbacks();
     w._processBox2dCollisionCallbacks(); // a frame of stay
-    publishContactEvent(K.CONTACT_END, 5, 2, 0, 0);
+    contactStep(K.CONTACT_END, 5, 2, 0, 0);
     w._processBox2dCollisionCallbacks();
     w._onHitRingEvent(2, 5, 0, 0, 0, 0, 1, 0, 100);
     return log.slice();

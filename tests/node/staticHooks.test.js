@@ -16,7 +16,8 @@ import { drainMessages } from '../../src/util/messageRing.js';
 import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { popFreeIndex } from '../helpers/freeList.mjs';
-import { BOX2D_CONTACT_KIND, bindContactRing, createContactRingSab, publishContactEvent } from '../../src/box2d/box2dContactRing.js';
+import { BOX2D_CONTACT_KIND, bindContactRing, createContactRingSab } from '../../src/box2d/box2dContactRing.js';
+import { contactStep } from '../helpers/physicsEvents.mjs';
 import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
 import { ENTITY_HOOKS, definesHook, staticHookOf } from '../../src/core/entityHooks.js';
 import { patchClass, shapeChange } from '../../src/core/debug/hotSwap.js';
@@ -73,8 +74,8 @@ async function setup(classes) {
   return lw;
 }
 
-const begin = (a, b) => publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, 0, 0);
-const end = (a, b) => publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, a, b, 0, 0);
+const begin = (a, b) => contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, 0, 0);
+const end = (a, b) => contactStep(BOX2D_CONTACT_KIND.CONTACT_END, a, b, 0, 0);
 const made = (lw) => lw.gameObjects.filter((o) => o !== null && o !== undefined).length;
 
 class Coin extends GameObject {
