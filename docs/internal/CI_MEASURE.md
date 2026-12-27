@@ -68,6 +68,7 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 | `sceneAb` | [`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs) | scenes of two revisions, each worker's own time, without drawing; `--set all`: every scene both have |
 | `frameProbe` | [`frameProbe.mjs`](../../tests/bench/ci/frameProbe.mjs) | how many frames each worker runs on that machine, by the way Chromium is started |
 | `bench` | `runIntegratedWorkerBenchmark.mjs` | one scene run, where the machine has a GPU |
+| `script` | any of `tests/bench` or `scripts` (`script`, its path) | whatever it prints: the end of its log is in the page. `browser`: the one it needs; `words`: its arguments without a `--key`; the rest are its own |
 
 ## measure:all, two revisions in one page
 

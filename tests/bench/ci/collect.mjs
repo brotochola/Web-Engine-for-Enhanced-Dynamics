@@ -275,6 +275,12 @@ function missingJobs(dir, jobs) {
   return request ? expandRequest(request).map((e) => e.id).filter((id) => !came.has(id)) : [];
 }
 
+/** The end of a job's log: what a script says when it is done. */
+function logTail(file, lines = 120) {
+  if (!fs.existsSync(file)) return 'no log';
+  return fs.readFileSync(file, 'utf8').trimEnd().split(/\r?\n/).slice(-lines).map((l) => l.slice(0, 300)).join('\n');
+}
+
 export function summarize(dir) {
   const jobs = readJobs(dir);
   const kernels = kernelTable(jobs);
@@ -337,6 +343,9 @@ export function summarize(dir) {
       sceneAb.rows.map((r) => [r.a?.slice(0, 8), r.b?.slice(0, 8), r.machine, r.scene, r.worker, r.n, r.aMs, r.bMs, `${r.meanPct} %`, r.limitPct, `${r.more}/${r.n}`,
         r.framesA === null ? '' : `${r.framesA} / ${r.framesB}`, [r.doubt, r.changed?.length ? 'scene changed' : null].filter(Boolean).join(', ')])));
     for (const [key, error] of Object.entries(sceneAb.failed)) md.push(`- ${key}: ${error.slice(0, 200)}`);
+  }
+  for (const j of jobs.filter((x) => x.task === 'script')) {
+    md.push(`## ${j.id}: ${j.args?.script}`, '', '```', logTail(path.join(dir, j.id, 'log.txt')), '```', '');
   }
   const sweep = sweepTable(jobs);
   if (sweep.rows.length) {
