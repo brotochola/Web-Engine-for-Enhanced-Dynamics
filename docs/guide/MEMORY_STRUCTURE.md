@@ -124,14 +124,12 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 ## 3. Active / Visible Index Lists
 
-Compact index lists so workers iterate only alive/visible entities. No scanning full pools.
+Entities have no shared list. Each thread lists the living for itself, `[count, id, id, ...]` in the scene's id width and in its own memory, by a scan of `Transform.active` over the slots of the types it wants, made again in the frame after one of them had a birth or a death (`typeListVersions`; `src/core/livingList.js`).
 
-Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Decoration and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
+Decorations and bullets have compact lists, `[count, idx0, idx1, ...]`, so workers go through the ones that are alive or visible, in their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
 
 | Buffer                         | Size                               | Writer                           | Reader                        |
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
-| `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, misc, pre_render     |
-| `perTypeActiveLists[typeName]` | `(1 + poolSize) * idBytes` each    | Logic worker 0                   | All workers                   |
 | `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | `Decoration` + misc worker       | Pre_render                    |
 | `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Misc worker                      | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
@@ -690,16 +688,9 @@ One writer per slot, so slots need no cross-writer lock. Readers use `readFrame`
 
 ---
 
-## 12. Query System Buffers
+## 12. Queries
 
-| Buffer                | Size | Layout |
-| --------------------- | ---- | ------ |
-| `queryResultsSAB`     | `numQueries * (16 + 3 * (1+N) * idBytes)` | Per query: Int32 header `[publishedSnapshot, publishedCount, publishedFrame, reserved]` + **3** snapshots of `[count, entityIndices…]`. `idBytes` is 2 or 4. `N` is the scene entity capacity (65535 at width 16, 1048575 at width 32). Triple buffering avoids torn reads when a reader lags one publish. |
-| `queryVersionSAB`     | `4` | `[activeQueryVersion: Int32]` bumped whenever logic 0 mutates active/query lists |
-
-| Writer                                                                                                   | Reader                    |
-| -------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Logic worker 0 (incremental active-query maintenance on list updates), main thread (metadata/cache init) | Main thread + all workers |
+A query has no buffer of its own. Each thread finds the types that have the asked components once, and lists their living entities for itself (section 3), a list per combination.
 
 ---
 
@@ -795,6 +786,7 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = not pinned | Logic spawn/despawn | Logic tick |
 | `logicOwnerData` | `totalEntityCount` bytes | Uint8 per entity: the logic worker that runs its code (its pin, or what its index says) | Scene init, logic spawn/despawn of a pinned one | Logic workers |
 | `liveOwnerData` | `totalEntityCount` bytes, with two or more logic workers | Uint8 per entity: that worker + 1 while it is alive, else 0 | Whoever spawns or despawns it | Logic workers (their own lists, their tick loops) |
+| `typeListVersions` | `entity types * 4` | Int32 per entity type, moved by its births and deaths (by a logic worker's once a frame) | Whoever spawns or despawns | Every thread that keeps a list of the living |
 | `entityTypeHasForcedLogicWorker` | 256 bytes | Uint8 flag per entityType; 1 while any live instance is forced | Logic spawn/despawn | Logic tick |
 | `entityTypeForcedLogicWorkerCount` | 512 bytes | Uint16 live forced count per entityType | Logic spawn/despawn | Logic (via the flag) |
 
@@ -811,8 +803,7 @@ The big picture. Who writes what, who reads what.
 | Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, the lighting worker (the walls' gather), `Ray` |
 | Position cache (`entityPosData`)              | Spatial workers                                                                              | Spatial workers                              |
 | Cell sleeping (`cellSleepingBuffer`)          | Misc worker                                                                                  | All workers                                  |
-| Active entity lists                           | Logic worker 0                                                                               | Spatial, misc, pre_render                    |
-| Per-type active lists                         | Logic worker 0                                                                               | All workers                                  |
+| Who is alive (`Transform.active`, `typeListVersions`) | The thread that spawns or despawns                                                 | Every thread, for its own lists              |
 | Active/visible decoration lists               | Misc worker + `Decoration`                                                                   | Pre_render                                   |
 | Active/visible bullet lists                   | Logic (active), misc (visible)                                                               | Pre_render                                   |
 | Box2D contact/sensor events (contact ring)    | Physics worker (after each step) | Logic workers (`CollisionListener`) |
