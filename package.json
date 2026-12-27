@@ -1,6 +1,6 @@
 {
   "name": "@weed.js/engine",
-  "version": "0.24.86",
+  "version": "0.24.88",
   "description": "A multi-threaded 2D web game engine for high-entity-count browser games",
   "type": "module",
   "main": "dist/weed.prod.bundle.min.js",
@@ -219,6 +219,7 @@
     "css-loader": "^6.10.0",
     "esbuild": "^0.27.3",
     "eslint": "^9.39.2",
+    "globals": "^14.0.0",
     "javascript-obfuscator": "^4.1.0",
     "pixi.js": "8.23.0",
     "playwright": "^1.62.1",
