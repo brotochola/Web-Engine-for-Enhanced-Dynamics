@@ -48,7 +48,7 @@ import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tr
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
 import { popU16, pushU16, resetU16 } from '../../../src/util/atomicFreeList.js';
-import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_LIVES_ENDED } from '../../../src/components/transformLayout.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
 import { parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -690,8 +690,7 @@ export const CASES = {
   slotReuseNoWait: slotReuse('variant', { wait: false }),
   slotReuseNoLives: slotReuse('variant', { lives: false }),
   slotTwoLogics: slotTwoLogics('engine'),
-  slotTwoLogicsNoWait: slotTwoLogics('variant', { wait: 'none' }),
-  slotTwoLogicsLate: slotTwoLogics('variant', { wait: 'countLast' }),
+  slotTwoLogicsNoWait: slotTwoLogics('variant', { wait: false }),
 };
 
 /** The impactRing case's numbers: whole in a float32. */
@@ -855,12 +854,11 @@ function slotReuse(kind, { lives = true, wait = true } = {}) {
  * what a thread of Box2D's does (state_export.c), the second ends lives, and the reader begins them. A body writes the
  * number of its life in its slot, and so does the spawn: any other found there is of an export that looked at the slot
  * before it changed hands and wrote after. `accepted`: the lives born where another had been.
- * `wait: 'none'`: the spawn does not wait. `wait: 'countLast'`: it takes the count with a plain read that nothing keeps
- * before its look at the words, so a life that ended after that look may be counted among those it did for.
+ * `wait: false`: the spawn does not wait.
  */
-function slotTwoLogics(kind, { wait = 'engine' } = {}) {
+function slotTwoLogics(kind, { wait = true } = {}) {
   const SLOTS = 64;
-  const PIECE = 16; // state_export.h: B2_WEED_WRITER_PIECE
+  const PIECE = 16; // several in these slots; Box2D's are of 64 bodies (state_export.h, B2_WEED_WRITER_PIECE)
   const freeList = () => ({ top: new Int32Array(new SharedArrayBuffer(8)), links: new Uint16Array(new SharedArrayBuffer(SLOTS * 2)) });
   const bind = async ({ transform }) => {
     const { Transform } = await import('../../../src/components/transform.js');
@@ -914,15 +912,6 @@ function slotTwoLogics(kind, { wait = 'engine' } = {}) {
       const { words, column, free, taken } = shared;
       bindBodySyncBuffers(null); // so physics may have any slot's last body
       bindColumnWriters(words.buffer, { byteOffset: 0, count: 1, stride: 16 });
-      let waitedAt = -1;
-      const countLast = () => {
-        const livesEnded = links[LINK_LIVES_ENDED];
-        if (livesEnded === waitedAt) return;
-        const seen = Atomics.load(words, 0);
-        if (seen & 1) while (Atomics.load(words, 0) === seen);
-        waitedAt = livesEnded;
-      };
-      const waits = { none: () => {}, countLast, engine: (i) => waitForLastBody(i, links) }[wait];
       const born = new Int32Array(8);
       let reads = 0;
       let accepted = 0;
@@ -931,7 +920,7 @@ function slotTwoLogics(kind, { wait = 'engine' } = {}) {
         let n = 0;
         for (let i = 0; n < born.length && (i = popU16(free.top, free.links)) >= 0; n++) {
           Transform.beginLife(i);
-          waits(i);
+          if (wait) waitForLastBody(i, links);
           column[i] = life[i];
           born[n] = i;
         }
