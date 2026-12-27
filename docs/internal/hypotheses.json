@@ -33670,6 +33670,26 @@
       "next": "Take the pack before the newest, which holds the rows of the frame drawn."
     },
     {
+      "date": "2026-12-26",
+      "refs": [],
+      "records": [
+        "R-3094",
+        "R-3098"
+      ],
+      "result": "The sweep to the footprint only where the base is a render's; one-view solids match the renders'",
+      "kind": "bug",
+      "area": "lighting",
+      "status": "kept",
+      "id": "N-727",
+      "title": "shadowCaster.setHeightMap() on a sheet of one view sweeps its sun shadow to another sheet's footprint",
+      "aliases": [
+        "one view height map shadow",
+        "wrong footprint row"
+      ],
+      "statusText": "Filed 2026-12-26 from the war demo (Red Harvest): its walls' shadows went up the screen too, as far as a farm sheet's footprint.",
+      "next": "Read the base's second float as a footprint's row only on a render's base."
+    },
+    {
       "date": "2026-12-23",
       "refs": [],
       "records": [
@@ -62684,6 +62704,18 @@
       ]
     },
     {
+      "id": "R-3094",
+      "date": "2026-12-26",
+      "time": "21:35",
+      "timeFrom": "recorded",
+      "title": "N-727 kept: a picture of one view set to cast its height map no longer reads another sheet's footprint",
+      "verdict": "kept",
+      "text": "**kept: only a render's base names a footprint's row.** 2026-12-26, against main c0b28129.\n\n**Why.** The texture table's second base float holds two things (frameBase.js lutBaseFloats): on a render's base (the first float below 0) its footprint's row + 1, on a picture of one view its feet's radius, 3 to 8 px. The sun's columns (sunMapColumnsVertex, sunMapColumnsWgsl) took any value of 1 or more for a row. A sheet of one view casts columns when `setHeightMap()` asks for them (kind 2), so its cells were swept north to the footprint in row radius - 1, of whatever sheet has it. With fewer rows than that in the scene nothing shows, which is why no demo did.\n\n**The form.** One test, `aInstBase.x < 0.0 && aInstBase.y >= 1.0`, for the sweep and for the pads of a column without one, in both languages. The lamps' columns read no footprint.\n\n**Checked.** The WGSL runs in sunShadowMap.test.js: a one-view base beside three footprint rows lands where a render without a footprint does; before, 26 px off at the column's foot. Drawn in headless Chrome on SwiftShader, WebGL, 1280 x 720: 24 walls, the same pictures as one view and as sixteen directions; the one-view solids now match the others, and the rest (renders with footprints, one-view cards) are the same to the pixel. No GPU of the owner's, and no WebGPU picture. Not a speed claim: one comparison more a vertex. test:node 5 430 pass, test:demos 338.",
+      "commits": [
+        "7374b1d4"
+      ]
+    },
+    {
       "id": "R-3093",
       "date": "2026-12-26",
       "time": "16:48",
@@ -62724,6 +62756,18 @@
       "title": "list: false: 100 000 soldiers without scouts, 28.5 -> 17 ms; 20 000, 5.6 with scouts -> 4.3",
       "verdict": "kept",
       "text": "`list: false` in static neighborAggregates (the type's code reads no neighbour list): the lists end at the separation's radius and every nearest is looked for apart (wasm/spatialNearest.c). Ryzen 7 4800H, on AC, headless Chrome, --src, 60 fps in all; spatial, ms a frame a worker, two alternating rounds.\n\nRed Harvest, battles in which nobody dies, main (its scouts) against each soldier its own 8 nearest:\n\n- 20 000 soldiers: 5.45 5.82 -> 4.37 4.29; logic 5.15 5.42 -> 5.05 5.02\n- 100 000: 16.47 16.44 -> 16.84 17.16; logic 17.5 20.7 -> 18.2 18.9\n\nOn the way at 100 000 (the same scouts at 16.3 to 16.5): whole lists 28.5; list: false with the search in JavaScript, all 100 000 sorted into squares every frame, 25.8; a map of where the enemy is and the grid's cells walked in SIMD, 20.2 and 20.8; the map a byte a cell instead of squares of four by four, 20.2 and 21.3; the first look at a cell copies the enemies out of it for the others, 17.9 naming 16 and 17.2 naming 8 (one run each). A look at the front met 110 enemies among 1 600 ids; three looks in four find no marked cell in reach and end there.\n\nnearestEnemyStressScene, 1 nearest within 180 px, interval 8:\n\n- 20 000: scouts 4.86 4.95, whole lists of 128 5.48 5.60, list: false 3.81 3.75\n- 60 000: 15.33 15.29, 15.22 15.43, 9.80 10.36\n- of those with an enemy in reach, 98 to 99 % find it with list: false and 97 to 99 % with whole lists: what is missed came into reach since the last look\n\nTold there is none, of the soldiers near the front with an enemy in reach: 20 000, scouts 12 % (of 5 500), own 0 (of 7 750); 100 000, scouts 4 of 1 750, own 0 of 1 750. Nobody named past its visualRange.\n\nBattles of 6 000, 25 s, two each: dead 2 576 + 2 476 and 2 483 + 2 516 with scouts, 2 649 + 2 578 and 2 465 + 2 534 without; vehicles 117, 118 and 119, 116.\n\nScenes that do not say it, main against this: Predator (crowd 1.5, 3 runs) 7.20 7.29 7.66 -> 6.58 7.22 7.87; Boids (2) 5.09 6.00 -> 5.55 5.39.\n\nOn GitHub's machines (pr74-e724, c0b28129 against 5252d8eb, no drawing, 4 VMs a kind, one spatial worker, battles in which they die), spatial, the VMs' mean: 20 000 soldiers, Linux x64 -8.0 % (4 of 4 less), ARM -6.6 % (4 of 4); 100 000, +1.0 % and -1.4 %, level. Predator at crowd 0.4 and 2.5 and Boids level, every worker within its limit but Predator's renderer at 2.5 on ARM, +2.6 % (0.04 ms, limit 2.55 %), which this does not touch. The suites pass on Linux, ARM and Windows.\n\nTried and left out: the gather's cell order past 65 536 cells (E-163), Red Harvest at 100 000 being the first scene past it: 20.5 -> 20.5 ms, the gather 6.4 -> 6.1 and the publish slower by as much. The looks in cell order, in the kernel alone: 0.87 -> 0.89 ms."
+    },
+    {
+      "id": "R-3098",
+      "date": "2026-12-27",
+      "time": "03:03",
+      "timeFrom": "recorded",
+      "title": "N-727 on both GPUs, WebGL and WebGPU, and on GitHub's machines: the shadow is right and the pass costs the same",
+      "verdict": "kept",
+      "text": "**kept: right on both GPUs and both backends, at no cost.** 2026-12-27, 86566309 against main c0b28129 (the merge of main badceafa changes no lighting, shadow or shader file).\n\n**Pictures** (compareCaptures, headed, GTX 1650 in the installed Chrome and the Radeon iGPU in Playwright's Chromium, WebGL and WebGPU). lightBenchScene, still, `carSun=heightmap`: 0 pixels differ, nor a texel of the sun, lamp and light targets, in all four. A throwaway scene, eight of the war demo's walls as a sheet of one view with setHeightMap(), beside the same eight as sixteen directions and an ambulance (twenty footprints): the one-view walls cover 29 950 texels of the sun's map on main, 21 017 here, the reference walls 22 514. The 7 % left is the reference's own footprints (walls.json), which a sheet of one view does not read. The same counts in all four.\n\n**The pass** (gpuPassAbab, sunColumns, 200 renders, half of them with a footprint, 8 pairs, B against A): GTX WebGL 0.682 -> 0.684 ms (+0.2 %, 2 of 8 faster); GTX WebGPU 0.389 -> 0.389 (0.0 %, 4 of 8, 24 samples; a first sitting of 12 samples read +3.8 % with its A side spread over 10 %, and the A/A of 24 samples reads 0.0 %); Radeon WebGL 2.935 -> 2.903 (-1.3 %, 7 of 8); Radeon WebGPU 0.832 -> 0.832 (-0.1 %, 4 of 8).\n\n**The bench was blind.** passes.js gives packMapsTable a list where it now takes an atlas: the table is empty, every column is dropped and the pass draws 0.0 % of the map. These times are with the table made by hand (12.1 % drawn), a repair that is not in this change. Earlier sunColumns numbers may be of culled vertices.\n\n**GitHub** (requests pr76-n727, pr76-webgpu-main, pr76-webgpu-pr): test:node and test:demos pass on Linux x64, Linux ARM and Windows; the 54 demos boot, the six WebGPU ones in a window. sceneAb of predator, littleCity and boids, 4 VMs x64 and 4 ARM: no worker past its limit. Predator's physics read +14 % on x64 (limit 43 %) and -7 % on ARM, its runs inside main's range; no worker but the Pixi one loads sunShadowMap.js.\n\nHere test:node (5 427 pass, 6 skipped) and test:demos (338) too. Predator's gate was not run: no worker's code changes.",
+      "commits": [
+        "7374b1d4"
+      ]
     }
   ],
   "leads": [
