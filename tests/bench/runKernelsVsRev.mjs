@@ -120,7 +120,8 @@ export function roundsWinFraction(baseRounds, hypRounds, higherBetter = true) {
   return wins / (hypRounds.length * baseRounds.length);
 }
 
-const ROUNDS_CONSISTENT = 0.9;
+/** A side wins, or loses, when this share of the comparisons says so. */
+export const ROUNDS_CONSISTENT = 0.9;
 
 export function verdictFor(feature, baseOps, hypOps, baseRounds = [baseOps], hypRounds = [hypOps]) {
   if (feature.kernel.informational) return 'INFO';
