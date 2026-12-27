@@ -211,11 +211,16 @@ test('a wake counts its own work: the time its bursts spun for the next request 
     const t = performance.now();
     while (performance.now() - t < ms);
   };
+  // Its work is about 1 ms, and more when the system takes the CPU from it meanwhile (the suite's files run in parallel): it
+  // is timed. Taken between two readings of the clock, 3 ms a time, it is in neither: so the wait is long, and the limit half.
+  let work = 0;
   const serve = () => {
     Box2dRayCast.servicePendingRayCast(() => {
-      burn(1); // its work
+      const start = performance.now();
+      burn(1);
       const spin = performance.now();
-      burn(8); // its burst spinning for a next request, as serviceBurst meters it
+      work += spin - start;
+      burn(40); // its burst spinning for a next request, as serviceBurst meters it
       WAIT_METER.ms += performance.now() - spin;
       return { hit: false };
     });
@@ -225,7 +230,7 @@ test('a wake counts its own work: the time its bursts spun for the next request 
     await tick(5);
     host.frame();
     const ms = host.stats[PHYSICS_STATS.QUERY_WAKE_MS];
-    assert.ok(ms >= 0.9 && ms < 5, `the wake counted ${ms.toFixed(2)} ms: about 1 is its work, 8 more its wait`);
+    assert.ok(ms >= work - 0.1 && ms < work + 20, `the wake counted ${ms.toFixed(2)} ms: ${work.toFixed(2)} are its work, 40 more its wait`);
   });
 });
 
