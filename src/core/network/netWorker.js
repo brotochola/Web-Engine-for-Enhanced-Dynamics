@@ -2,11 +2,11 @@
 // state channel: on the host it compares the units with what the client has and sends (NetSender), on the client it
 // puts what comes into a ring (NetReceiver) that logic0 reads at the start of its frame (NetPuppets).
 
-import { CAPTURE_SLOTS, CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
-import { POSE_SLOTS, POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
+import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
+import { POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
 import { HostClock } from './hostClock.js';
 import { ClientKernel, HostKernel, loadNetStateKernel } from './netStateKernel.js';
-import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
+import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, netStateViews, ringPut, ringTake } from './netStateLayout.js';
 import { netNow } from './netProtocol.js';
 import { syncedSpans } from './netSync.js';
 import { STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader } from './statePacket.js';
@@ -17,6 +17,13 @@ const LEAST_SEND_BYTES = 1100;
 const GROW = 1.08;
 const EASE = 0.85;
 const DROP = 0.6;
+/**
+ * A send goes in about this many packets, each a datagram's while that is enough: past it they grow, since handing one to
+ * the browser takes as long as packing four hundred units, and a link that takes so much loses little.
+ */
+const PACKETS_A_SEND = 32;
+/** The bytes a unit takes at most, but for one far from the one before it. */
+const UNIT_BYTES = 8;
 /** A quota that is none: every unit of the least mark goes. */
 const ALL = 0x7fffffff;
 
@@ -58,16 +65,19 @@ export async function createNetPuppets(data, scope, Transform) {
 class PoseSource {
   /**
    * @param {Int32Array} spans its units
-   * @param {{ sync: Int32Array, ready: number, time: number, slots: number, slotOf: (frame: number) => number,
+   * @param {{ sync: Int32Array, ready: number, time: number, slotOf: (frame: number) => number,
    *   poses: { x: Float32Array, y: Float32Array, rotC: Float32Array, rotS: Float32Array }[] }} ring
    */
   constructor(spans, ring) {
     this.spans = spans;
     this.ring = ring;
-    /** The one of HostKernel's two poses it wrote last, when that was, and how long after the one before (ms). */
+    /** This send's poses, the one of HostKernel's two keeps they go to, when they were, how long after the last (ms). */
+    this.pose = ring.poses[0];
     this.which = 0;
     this.time = NaN;
     this.interval = 0;
+    /** Whether this send has a newer one than the last. */
+    this.fresh = false;
   }
 
   forget() {
@@ -75,33 +85,18 @@ class PoseSource {
   }
 
   /**
-   * Its newest frame into the other pose. False when there is none newer than the last (the game is paused), or its writer
-   * came round to it meanwhile.
-   * @param {HostKernel} kernel
-   * @param {{ life: Int32Array, active: Uint8Array }} lives logic's newest capture
+   * Its newest frame is this send's. False when there is none newer than the last (the game is paused). What reads it is
+   * done with it long before its writer comes round to it, two frames later.
    * @param {(word: number) => number} timeOf a TIME word as a packet's time
    */
-  take(kernel, lives, timeOf) {
-    const { sync, ready, slots, slotOf, poses } = this.ring;
+  take(timeOf) {
+    const { sync, ready, slotOf, poses } = this.ring;
     const frame = Atomics.load(sync, ready);
     if (frame <= 0) return false;
     const slot = slotOf(frame);
     const time = timeOf(sync[this.ring.time + slot]);
     if (time === this.time) return false;
-    const from = poses[slot];
-    const to = kernel.pose(1 - this.which);
-    for (let k = 0; k < this.spans.length; k += 2) {
-      const a = this.spans[k];
-      const b = this.spans[k + 1];
-      to.x.set(from.x.subarray(a, b), a);
-      to.y.set(from.y.subarray(a, b), a);
-      to.c.set(from.rotC.subarray(a, b), a);
-      to.s.set(from.rotS.subarray(a, b), a);
-      to.life.set(lives.life.subarray(a, b), a);
-      to.active.set(lives.active.subarray(a, b), a);
-    }
-    // The ring's slots are written in turn: this one again after the frame `slots` - 1 past it is out.
-    if (Atomics.load(sync, ready) - frame >= slots - 1) return false;
+    this.pose = poses[slot];
     this.which = 1 - this.which;
     this.interval = Number.isNaN(this.time) ? 0 : (time - this.time) / TIMES_A_MS;
     this.time = time;
@@ -124,18 +119,19 @@ export class NetSender {
     this.kernel = new HostKernel(exports, views, { world, tolerance: settings.tolerance, maxSpeed: settings.maxSpeed });
     const capture = bindCapture(memory.buffer, collect.logicPoseHeaderByte, collect.logicPoseBytes, collect.entities);
     this.capture = capture;
-    const [moved, bodied] = pose?.sync ? splitBodies(spans, bodies) : [spans, new Int32Array(0)];
+    // The kernel reads them where they are: physics' poses too are in the engine block, in a scene with physics.
+    const [moved, bodied] = pose?.sync && pose.data[0] === memory.buffer ? splitBodies(spans, bodies) : [spans, new Int32Array(0)];
     /** @type {PoseSource[]} */
     this.sources = [];
     if (moved.length > 0) {
       this.sources.push(new PoseSource(moved, {
-        sync: capture.sync, ready: CAPTURE_SYNC.READY, time: CAPTURE_SYNC.TIME_0, slots: CAPTURE_SLOTS, slotOf: captureSlotOf, poses: capture.slots,
+        sync: capture.sync, ready: CAPTURE_SYNC.READY, time: CAPTURE_SYNC.TIME_0, slotOf: captureSlotOf, poses: capture.slots,
       }));
     }
     if (bodied.length > 0) {
       const n = pose.capacity;
       this.sources.push(new PoseSource(bodied, {
-        sync: new Int32Array(pose.sync), ready: POSE_SYNC.READY, time: POSE_SYNC.TIME_0, slots: POSE_SLOTS, slotOf: poseSlotOf,
+        sync: new Int32Array(pose.sync), ready: POSE_SYNC.READY, time: POSE_SYNC.TIME_0, slotOf: poseSlotOf,
         poses: pose.data.map((sab, i) => {
           const column = (c) => new Float32Array(sab, (pose.dataByte[i] | 0) + n * 4 * c, n);
           return { x: column(0), y: column(1), rotC: column(2), rotS: column(3) };
@@ -156,6 +152,8 @@ export class NetSender {
     this.time = 0;
     this._zero = 0;
     this._timeOf = (word) => (((word || poseTimeOf(netNow())) - this._zero) << 2) >> 3;
+    this._staging = new Uint8Array(PACKET_MOST_BYTES);
+    this._header = new DataView(this._staging.buffer, 0, STATE_HEADER_BYTES);
     this.stats = { sends: 0, skipped: 0, packets: 0, bytes: 0, units: 0, left: 0, room: 0, queued: 0, ms: 0 };
   }
 
@@ -171,9 +169,7 @@ export class NetSender {
     this._zero = poseTimeOf(netNow());
     for (const source of this.sources) source.forget();
     this.room = this.mostBytes;
-    this.views.sentKey.fill(0);
-    this.views.active0.fill(0);
-    this.views.active1.fill(0);
+    this.kernel.forget();
     channel.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer && new Uint8Array(e.data)[0] === STATE_PACKET.READY) this.heard = true;
     };
@@ -197,7 +193,6 @@ export class NetSender {
     stats.queued = queued;
     this._follow(queued);
     stats.room = this.room;
-    const taken = this._takePoses();
     // The link has a whole send to go yet: this one is left out, and the next has the newest of everything.
     if (queued > this.room) {
       stats.skipped++;
@@ -206,7 +201,7 @@ export class NetSender {
     this.send = (this.send + 1) >>> 0 || 1;
     stats.sends++;
     // The host's clock goes on every send, with units or without.
-    if (taken.length === 0 || !this._packAll(taken)) this._post(STATE_PACKET.MOVE, this.time, 0, 0, 0);
+    if (!this._sendUnits()) this._post(STATE_PACKET.MOVE, this.time, 0, 0, 0);
   }
 
   /** A send's room, by what the link still has queued. */
@@ -215,56 +210,73 @@ export class NetSender {
     this.room = Math.min(this.mostBytes, Math.max(LEAST_SEND_BYTES, room));
   }
 
-  /** The sources with a newer pose than the last send's, taken. */
-  _takePoses() {
-    const frame = Atomics.load(this.capture.sync, CAPTURE_SYNC.READY);
-    if (frame <= 0) return [];
-    const lives = this.capture.slots[captureSlotOf(frame)];
-    const taken = this.sources.filter((source) => source.take(this.kernel, lives, this._timeOf));
-    for (const source of taken) this.time = Math.max(this.time, source.time);
-    return taken;
-  }
-
   /** Every unit that fits this send, the furthest off first. False when there was none. */
-  _packAll(taken) {
-    const { kernel, stats } = this;
-    const { histogram } = this.views;
-    histogram.fill(0);
-    for (const { spans, which, interval, time } of taken) {
-      kernel.use(which, interval);
-      for (let k = 0; k < spans.length; k += 2) kernel.measure(spans[k], spans[k + 1], time);
+  _sendUnits() {
+    const { kernel, sources, stats } = this;
+    const frame = Atomics.load(this.capture.sync, CAPTURE_SYNC.READY);
+    if (frame <= 0) return false;
+    const lives = this.capture.slots[captureSlotOf(frame)];
+    let marked = 0;
+    for (const source of sources) {
+      source.fresh = source.take(this._timeOf);
+      if (!source.fresh) continue;
+      const { spans, pose, which, interval, time } = source;
+      if (time > this.time) this.time = time;
+      kernel.use(pose, lives, which, interval);
+      for (let k = 0; k < spans.length; k += 2) marked += kernel.measure(spans[k], spans[k + 1], time);
     }
-    // The least mark that goes: down from the furthest off, while they fit (8 bytes a unit at most, but for long jumps).
-    let units = Math.floor(this.room / 8);
-    let least = NET_BUCKETS;
-    while (least > 1 && histogram[least - 1] <= units) units -= histogram[--least];
-    kernel.quota = least === 1 && histogram[0] <= units ? ALL : units;
-    for (let b = 0; b < NET_BUCKETS; b++) stats.left += histogram[b];
-    let any = false;
-    for (const { spans, which, interval, time } of taken) {
-      kernel.use(which, interval);
+    if (marked === 0) return false;
+    stats.left += marked;
+    const least = this._leastMark(marked);
+    const size = this._packetBytes(marked);
+    for (const { fresh, spans, pose, which, interval, time } of sources) {
+      if (!fresh) continue;
+      kernel.use(pose, lives, which, interval);
       for (let turned = 0; turned < 2; turned++) {
         for (let k = 0; k < spans.length; k += 2) {
           const to = spans[k + 1];
           for (let at = spans[k]; at < to;) {
-            at = kernel.pack(at, to, time, least, turned);
+            at = kernel.pack(at, to, time, least, turned, size);
             const count = kernel.count;
             if (count === 0) break;
             this._post(turned === 1 ? STATE_PACKET.TURN : STATE_PACKET.MOVE, time, count, kernel.first, kernel.bytes);
             stats.units += count;
             stats.left -= count;
-            any = true;
           }
         }
       }
     }
-    return any;
+    return true;
+  }
+
+  /** The least mark that goes in this send's room, and in kernel.quota how many of it. */
+  _leastMark(marked) {
+    const { kernel } = this;
+    let units = Math.floor(this.room / UNIT_BYTES);
+    kernel.quota = ALL;
+    if (marked <= units) return 1;
+    const { histogram } = this.views;
+    histogram.fill(0);
+    for (const { fresh, spans } of this.sources) {
+      if (fresh) for (let k = 0; k < spans.length; k += 2) kernel.rank(spans[k], spans[k + 1]);
+    }
+    let least = NET_BUCKETS;
+    while (histogram[least - 1] <= units) units -= histogram[--least];
+    kernel.quota = units;
+    return least;
+  }
+
+  _packetBytes(marked) {
+    const bytes = Math.min(this.room, marked * UNIT_BYTES);
+    return Math.min(PACKET_MOST_BYTES, Math.max(PACKET_BYTES, Math.ceil(bytes / PACKETS_A_SEND)));
   }
 
   _post(type, time, count, first, bytes) {
-    // A copy: a channel takes no shared memory.
-    const packet = this.views.packet.slice(0, STATE_HEADER_BYTES + bytes);
-    writeStateHeader(new DataView(packet.buffer), type, this.scene, count, this.send, time, first);
+    // A channel takes no shared memory: through a buffer of its own, which send() copies from before it returns.
+    const length = STATE_HEADER_BYTES + bytes;
+    writeStateHeader(this._header, type, this.scene, count, this.send, time, first);
+    this._staging.set(this.views.packet.subarray(STATE_HEADER_BYTES, length), STATE_HEADER_BYTES);
+    const packet = this._staging.subarray(0, length);
     try {
       this.channel.send(packet);
     } catch {
@@ -302,7 +314,7 @@ export class NetReceiver {
   }
 
   _receive(data) {
-    if (!(data instanceof ArrayBuffer) || data.byteLength < STATE_HEADER_BYTES || data.byteLength > PACKET_BYTES) {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < STATE_HEADER_BYTES || data.byteLength > PACKET_MOST_BYTES) {
       this.stats.refused++;
       return;
     }
@@ -329,10 +341,11 @@ export class NetReceiver {
 
 /** The client's, on logic0: each unit where the host had it a moment ago. */
 export class NetPuppets {
-  constructor({ settings, world, exports, memory, views, spans }, Transform) {
+  constructor({ settings, world, exports, memory, views, spans, bodies: isBody }, Transform) {
+    const bodies = spans.some((first, k) => k % 2 === 0 && isBody(first));
     this.views = views;
     this.spans = spans;
-    this.kernel = new ClientKernel(exports, views, Transform, { world, maxSpeed: settings.maxSpeed, snap: settings.snapDistance });
+    this.kernel = new ClientKernel(exports, views, Transform, { world, maxSpeed: settings.maxSpeed, snap: settings.snapDistance, bodies });
     this.clock = new HostClock(settings.delayMs);
     this.memory = new DataView(memory.buffer);
     /** What a packet's units go on from: the time of this frame, null until one asks. */
@@ -347,7 +360,7 @@ export class NetPuppets {
   frame(local) {
     this._local = local;
     this._now = null;
-    ringTake(this.views, this._take);
+    ringTake(this.views, this.memory, this._take);
     const time = this.clock.draw(local);
     if (Number.isNaN(time)) return;
     const now = Math.round(time * TIMES_A_MS);

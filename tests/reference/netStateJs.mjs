@@ -1,6 +1,5 @@
-// wasm/netState.c in JavaScript, one unit at a time, on the same views (netStateLayout.js), with every operation rounded
-// to a float as the kernel's is. What the kernel must do to the bit (tests/node/netState.test.js), and the arithmetic to
-// read first.
+// wasm/netState.c in JavaScript, one unit at a time and a column a field, with every operation rounded to a float as the
+// kernel's is. What the kernel must do to the bit (tests/node/netState.test.js), and the arithmetic to read first.
 
 const f = Math.fround;
 const BUCKETS = 32;
@@ -8,6 +7,8 @@ const TURNED = 128;
 const PI = f(Math.PI);
 const TURN = f(2 * Math.PI);
 const SHORTEST = 480;
+const MOVES = 1;
+const TURNS = 2;
 const TURN_MARK = 5;
 const AGE_MOST = 31;
 
@@ -25,40 +26,49 @@ function bucketOf(ratio) {
   return b > BUCKETS - 2 ? BUCKETS - 1 : b + 1;
 }
 
-/** A host's columns by the names the kernel's table has, `now` and `prev` one of the two poses each. */
-export function hostSide(views, now) {
-  const p = 1 - now;
-  return {
-    ...views,
-    nowX: views[`x${now}`], nowY: views[`y${now}`], nowC: views[`c${now}`], nowS: views[`s${now}`],
-    nowLife: views[`life${now}`], nowActive: views[`active${now}`],
-    prevX: views[`x${p}`], prevY: views[`y${p}`], prevLife: views[`life${p}`], prevActive: views[`active${p}`],
-  };
+/** Blocks of four entities as a column a field: { [prefix + field]: a typed array }. */
+export function columnsOf(blocks, fields, n, whole, prefix = '') {
+  const out = {};
+  const ints = new Int32Array(blocks.buffer, blocks.byteOffset, blocks.length);
+  fields.forEach((field, f) => {
+    const column = whole.includes(field) ? new Int32Array(n) : new Float32Array(n);
+    const from = whole.includes(field) ? ints : blocks;
+    for (let e = 0; e < n; e++) column[e] = from[(e >> 2) * 4 * fields.length + f * 4 + (e & 3)];
+    out[prefix + field] = column;
+  });
+  return out;
 }
 
 /** A position as far as it is told: past an eighth of the world outside it, the edge. */
 const within = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
+/** `h`: the pose (x, y, c, s, life, active), keep (its x and y), sent (NET_SENT_FIELDS), mark. How many units have one. */
 export function measure(h, args, from, to, now) {
   const hiX = f(args.originX + f(args.stepX * 65535));
   const hiY = f(args.originY + f(args.stepY * 65535));
+  let count = 0;
   for (let i = from; i < to; i++) {
-    if (h.nowActive[i] === 0) {
-      h.mark[i] = 0;
-      h.sentKey[i] = 0;
-      continue;
-    }
+    h.mark[i] = 0;
+    // A stretch of four with nobody in it is passed over; else a dead one's place is kept too, and never read.
+    if (h.active[i] === 0) continue;
+    h.keepX[i] = h.x[i];
+    h.keepY[i] = h.y[i];
+    const seen = h.life[i] << 1;
     let m = 0;
-    if (h.sentKey[i] !== ((h.nowLife[i] << 1) | 1)) {
-      m = BUCKETS | (h.nowC[i] < args.cosTol ? TURNED : 0);
+    if (h.sentkey[i] !== (seen | 1)) {
+      m = BUCKETS | (h.c[i] < args.cosTol ? TURNED : 0);
+      if (h.sentkey[i] !== seen) {
+        h.sentkey[i] = seen;
+        h.sentat[i] = now;
+      }
     } else {
-      const since = (now - h.sentAt[i]) | 0;
+      const since = (now - h.sentat[i]) | 0;
       const dt = f(f(since) * 0.125);
-      const ex = f(within(h.nowX[i], args.originX, hiX) - f(h.sentX[i] + f(h.sentVx[i] * dt)));
-      const ey = f(within(h.nowY[i], args.originY, hiY) - f(h.sentY[i] + f(h.sentVy[i] * dt)));
+      const ex = f(within(h.x[i], args.originX, hiX) - f(h.sentx[i] + f(h.sentvx[i] * dt)));
+      const ey = f(within(h.y[i], args.originY, hiY) - f(h.senty[i] + f(h.sentvy[i] * dt)));
       const ratio = f(f(f(ex * ex) + f(ey * ey)) * args.invTol2);
       if (ratio > 1) m = bucketOf(ratio);
-      const turns = f(f(h.nowC[i] * h.sentC[i]) + f(h.nowS[i] * h.sentS[i])) < args.cosTol;
+      const turns = f(f(h.c[i] * h.sentc[i]) + f(h.s[i] * h.sents[i])) < args.cosTol;
       if (turns && m < TURN_MARK) m = TURN_MARK;
       if (m !== 0) {
         m = Math.min(m + Math.max(0, Math.min(AGE_MOST, since >> 11)), BUCKETS - 1);
@@ -66,8 +76,15 @@ export function measure(h, args, from, to, now) {
       }
     }
     h.mark[i] = m;
-    if (m !== 0) h.histogram[(m & 127) - 1]++;
+    if (m !== 0) count++;
   }
+  return count;
+}
+
+export function rank(h, from, to) {
+  const histogram = new Uint32Array(BUCKETS);
+  for (let i = from; i < to; i++) if (h.mark[i] !== 0) histogram[(h.mark[i] & 127) - 1]++;
+  return histogram;
 }
 
 function speedByte(v, invMax) {
@@ -97,7 +114,7 @@ export function pack(h, args, from, to, now, room, least, turned, quota) {
     if (m === 0 || m >> 7 !== turned) continue;
     const rank = m & 127;
     if (rank < least || (rank === least && quota <= 0)) continue;
-    if (out.length + 12 > room) break;
+    if (out.length + 14 > room) break;
     if (rank === least) quota--;
     const jump = count === 0 ? 0 : e - last;
     if (count === 0) first = e;
@@ -107,35 +124,34 @@ export function pack(h, args, from, to, now, room, least, turned, quota) {
     count++;
     let vx = 0;
     let vy = 0;
-    if (h.prevActive[e] !== 0 && h.prevLife[e] === h.nowLife[e]) {
-      vx = f(f(h.nowX[e] - h.prevX[e]) * args.invDt);
-      vy = f(f(h.nowY[e] - h.prevY[e]) * args.invDt);
+    if ((h.sentkey[e] & 1) !== 0 || h.sentat[e] !== now) {
+      vx = f(f(h.keepX[e] - h.keptX[e]) * args.invDt);
+      vy = f(f(h.keepY[e] - h.keptY[e]) * args.invDt);
       const most = f(args.maxSpeed * 2);
       if (!(f(f(vx * vx) + f(vy * vy)) <= f(most * most))) vx = vy = 0;
     }
-    const qx = placeOf(h.nowX[e], args.originX, args.invStepX);
-    const qy = placeOf(h.nowY[e], args.originY, args.invStepY);
+    const qx = placeOf(h.keepX[e], args.originX, args.invStepX);
+    const qy = placeOf(h.keepY[e], args.originY, args.invStepY);
     if (qx === 0 || qx === 65535) vx = 0;
     if (qy === 0 || qy === 65535) vy = 0;
     const qvx = speedByte(vx, invMax);
     const qvy = speedByte(vy, invMax);
     out.push(qx & 255, qx >> 8, qy & 255, qy >> 8, qvx & 255, qvy & 255);
-    h.sentX[e] = f(args.originX + f(qx * args.stepX));
-    h.sentY[e] = f(args.originY + f(qy * args.stepY));
-    h.sentVx[e] = speedOf(qvx, unit);
-    h.sentVy[e] = speedOf(qvy, unit);
-    h.sentAt[e] = now;
-    const key = (h.nowLife[e] << 1) | 1;
+    h.sentx[e] = f(args.originX + f(qx * args.stepX));
+    h.senty[e] = f(args.originY + f(qy * args.stepY));
+    h.sentvx[e] = speedOf(qvx, unit);
+    h.sentvy[e] = speedOf(qvy, unit);
+    h.sentat[e] = now;
     if (turned) {
-      const q = directionByte(h.nowC[e], h.nowS[e]);
+      const q = directionByte(h.c[e], h.s[e]);
       out.push(q);
-      h.sentC[e] = Math.cos(directionOf(q));
-      h.sentS[e] = Math.sin(directionOf(q));
-    } else if (h.sentKey[e] !== key) {
-      h.sentC[e] = 1;
-      h.sentS[e] = 0;
+      h.sentc[e] = Math.cos(directionOf(q));
+      h.sents[e] = Math.sin(directionOf(q));
+    } else if ((h.sentkey[e] & 1) === 0) {
+      h.sentc[e] = 1;
+      h.sents[e] = 0;
     }
-    h.sentKey[e] = key;
+    h.sentkey[e] |= 1;
     h.mark[e] = 0;
   }
   return { next: e, count, first, bytes: out, quota };
@@ -182,7 +198,7 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
       c.t0[e] = c.te[e] = then;
       c.aRot[e] = turned ? directionOf(bytes[u + 6]) : c.rotation[e];
       c.dRot[e] = 0;
-      if (turned) c.turning[e] = 1;
+      if (turned) c.state[e] |= TURNS;
     } else {
       const da = f(f(now - c.t0[e]) * 0.125);
       const db = f(f(now - c.tb[e]) * 0.125);
@@ -206,7 +222,6 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
       const dn = f(f(now - then) * 0.125);
       const jx = f(f(x + f(vx * dn)) - px);
       const jy = f(f(y + f(vy * dn)) - py);
-      const angle = f(c.aRot[e] + f(c.dRot[e] * w));
       const jumps = f(f(jx * jx) + f(jy * jy)) > args.snap2;
       c.ax[e] = jumps ? x : px;
       c.ay[e] = jumps ? y : py;
@@ -214,10 +229,13 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
       c.avy[e] = jumps ? vy : pvy;
       c.t0[e] = now;
       c.te[e] = jumps ? now : then - now > SHORTEST ? then : now + SHORTEST;
-      const to = turned ? directionOf(bytes[u + 6]) : halfTurn(f(c.aRot[e] + c.dRot[e]));
-      c.aRot[e] = halfTurn(angle);
-      c.dRot[e] = halfTurn(f(to - c.aRot[e]));
-      if (turned) c.turning[e] = 1;
+      if (turned || (c.state[e] & TURNS) !== 0) {
+        const angle = halfTurn(f(c.aRot[e] + f(c.dRot[e] * w)));
+        const to = turned ? directionOf(bytes[u + 6]) : halfTurn(f(c.aRot[e] + c.dRot[e]));
+        c.aRot[e] = angle;
+        c.dRot[e] = halfTurn(f(to - angle));
+        c.state[e] |= TURNS;
+      }
     }
     c.bx[e] = x;
     c.by[e] = y;
@@ -225,6 +243,7 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
     c.bvy[e] = vy;
     c.tb[e] = then;
     c.seq[e] = seq;
+    c.state[e] |= MOVES;
     c.bodyVx[e] = f(vx * 1000);
     c.bodyVy[e] = f(vy * 1000);
     c.bodySpeed[e] = f(f(Math.sqrt(f(f(vx * vx) + f(vy * vy)))) * 1000);
@@ -233,11 +252,11 @@ export function unpack(c, args, bytes, first, count, turned, seq, then, now, ent
   return taken;
 }
 
-/** @returns {number} the units moved */
+/** @returns {number} the units that move */
 export function pose(c, from, to, now) {
   let count = 0;
   for (let e = from; e < to; e++) {
-    if (c.active[e] === 0 || c.seq[e] === 0) continue;
+    if (c.active[e] === 0 || c.state[e] === 0) continue;
     const db = f(f(now - c.tb[e]) * 0.125);
     let px = f(c.bx[e] + f(c.bvx[e] * db));
     let py = f(c.by[e] + f(c.bvy[e] * db));
@@ -249,18 +268,19 @@ export function pose(c, from, to, now) {
       px = f(fx + f(f(px - fx) * w));
       py = f(fy + f(f(py - fy) * w));
     }
-    if (px !== c.x[e] || py !== c.y[e]) {
+    if ((c.state[e] & MOVES) !== 0) {
       c.x[e] = px;
       c.y[e] = py;
       c.moved[e] = 1;
       count++;
     }
-    if (c.turning[e] === 0) continue;
+    if (w >= 1 && c.bvx[e] === 0 && c.bvy[e] === 0) c.state[e] &= ~MOVES;
+    if ((c.state[e] & TURNS) === 0) continue;
     const a = halfTurn(f(c.aRot[e] + f(c.dRot[e] * w)));
     if (w >= 1) {
       c.aRot[e] = a;
       c.dRot[e] = 0;
-      c.turning[e] = 0;
+      c.state[e] &= ~TURNS;
     }
     c.rotation[e] = a;
     c.rotC[e] = Math.cos(a);

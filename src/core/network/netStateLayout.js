@@ -1,56 +1,57 @@
 // netStateLayout.js: the netState region of the engine block (wasmMemoryMap.js), which only a scene played over the
-// network has. The host's half (the misc worker's alone): the poses of the last two sends, what the client was last
-// sent, the marks. The client's: the ring of packets the misc worker puts in and logic0 takes out, and logic0's paths.
+// network has. The host's half (the misc worker's alone): what the client was last sent, where each unit was at the last two
+// sends, the marks. The client's: the ring of packets the misc worker puts in and logic0 takes out, and logic0's paths.
 // wasm/netState.c works on both. Free of engine imports, as the other layouts.
 
 import { nextColumnByte } from '../../util/schemaLayout.js';
-import { NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_RESULTS } from '../../wasm/kernelTables.js';
+import {
+  NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_PATH_FIELDS, NET_RESULTS, NET_SENT_FIELDS,
+} from '../../wasm/kernelTables.js';
 
 export const NET_ROLE = Object.freeze({ HOST: 1, CLIENT: 2 });
 
 /** The marks a unit may have (netState.c BUCKETS): the last one, a unit the client knows nothing of. */
 export const NET_BUCKETS = 32;
-/** The most a state packet takes: with SCTP's, DTLS's, UDP's and IP's headers it is one datagram on any network. */
+/** What a state packet takes on a slow link: with SCTP's, DTLS's, UDP's and IP's headers it is one datagram anywhere. */
 export const PACKET_BYTES = 1100;
-/** The client's ring: the packets it holds and what each takes there (its length and arrival first). */
-export const RING_PACKETS = 256;
+/** The most it takes: a send of many units goes in fewer, larger ones (netWorker.js _packetBytes). */
+export const PACKET_MOST_BYTES = 16384;
+/** The client's ring, a power of two; what waits in it when logic0 stops for a moment. */
+export const RING_BYTES = 1 << 20;
+/** A packet's head in the ring: its bytes (u32; RING_WRAP: the next one is at the ring's start), and when it came in (f64). */
 const RING_HEAD_BYTES = 16;
-const RING_STRIDE = RING_HEAD_BYTES + Math.ceil(PACKET_BYTES / 16) * 16;
+const RING_WRAP = 0xffffffff;
 
 const F32 = Float32Array;
 const I32 = Int32Array;
 const U32 = Uint32Array;
 const U8 = Uint8Array;
 
-/** The host's columns, one value an entity; two of each pose (this send's and the last one's, by turns). */
-const HOST_COLUMNS = [
-  ['x0', F32], ['y0', F32], ['c0', F32], ['s0', F32], ['life0', I32], ['active0', U8],
-  ['x1', F32], ['y1', F32], ['c1', F32], ['s1', F32], ['life1', I32], ['active1', U8],
-  ['sentX', F32], ['sentY', F32], ['sentVx', F32], ['sentVy', F32], ['sentC', F32], ['sentS', F32],
-  ['sentAt', I32], ['sentKey', I32], ['mark', U8],
-];
-/** The client's. */
-const CLIENT_COLUMNS = [
-  ['synced', U8],
-  ['ax', F32], ['ay', F32], ['avx', F32], ['avy', F32], ['bx', F32], ['by', F32], ['bvx', F32], ['bvy', F32],
-  ['t0', I32], ['tb', I32], ['te', I32], ['aRot', F32], ['dRot', F32], ['turning', U8], ['seq', U32],
-  // RigidBody's hot columns, which live in Box2D's memory where there is physics (box2dHotFields.js bindWeedPoseFields).
-  ['bodyVx', F32], ['bodyVy', F32], ['bodySpeed', F32], ['bodySpin', F32], ['bodySleeping', U8],
-];
-
 /** What each half has once, not for each entity: [name, type, length]. */
 const HOST_BLOCKS = [
   ['table', U32, NET_HOST_SLOTS.length], ['args', F32, NET_HOST_ARGS.length], ['histogram', U32, NET_BUCKETS],
-  ['results', I32, NET_RESULTS.length], ['packet', U8, PACKET_BYTES],
+  ['results', I32, NET_RESULTS.length], ['packet', U8, PACKET_MOST_BYTES],
 ];
 const CLIENT_BLOCKS = [
   ['table', U32, NET_CLIENT_SLOTS.length], ['args', F32, NET_CLIENT_ARGS.length],
-  // Written and read: how many packets went in and how many came out, each its one writer's.
-  ['written', I32, 1], ['read', I32, 1], ['ring', U8, RING_PACKETS * RING_STRIDE],
+  // The bytes that ever went in and that came out, mod 2^32, each its one writer's.
+  ['written', U32, 1], ['read', U32, 1], ['ring', U8, RING_BYTES],
+];
+/** The host's columns: [name, type, values an entity]. Those of more than one are in blocks of four entities. */
+const HOST_COLUMNS = [
+  ['keep0', F32, 2], ['keep1', F32, 2], ['sent', F32, NET_SENT_FIELDS.length], ['mark', U8, 1],
+];
+/** The client's. */
+const CLIENT_COLUMNS = [
+  ['synced', U8, 1], ['state', U8, 1], ['path', F32, NET_PATH_FIELDS.length], ['aRot', F32, 1], ['dRot', F32, 1],
+  // RigidBody's hot columns, which live in Box2D's memory where there is physics (box2dHotFields.js bindWeedPoseFields).
+  ['bodyVx', F32, 1], ['bodyVy', F32, 1], ['bodySpeed', F32, 1], ['bodySpin', F32, 1], ['bodySleeping', U8, 1],
 ];
 
 function lay(role, entities, at, take) {
   const host = role === NET_ROLE.HOST;
+  // The kernels work on whole blocks of sixteen, past the last entity too.
+  const n = Math.ceil(entities / 16) * 16;
   let end = at;
   const put = (name, Type, length) => {
     const byte = nextColumnByte(end);
@@ -58,7 +59,7 @@ function lay(role, entities, at, take) {
     end = byte + Type.BYTES_PER_ELEMENT * length;
   };
   for (const [name, Type, length] of host ? HOST_BLOCKS : CLIENT_BLOCKS) put(name, Type, length);
-  for (const [name, Type] of host ? HOST_COLUMNS : CLIENT_COLUMNS) put(name, Type, entities);
+  for (const [name, Type, values] of host ? HOST_COLUMNS : CLIENT_COLUMNS) put(name, Type, n * values);
   return end;
 }
 
@@ -79,6 +80,11 @@ export function netStateViews(buffer, at, role, entities) {
   return views;
 }
 
+/** Where field `field` of entity `e` is in blocks of four entities with `fields` fields each. */
+export function blockIndex(e, fields, field) {
+  return (e >> 2) * 4 * fields + field * 4 + (e & 3);
+}
+
 /**
  * How a position goes in 16 bits: over the world and an eighth of it on each side.
  * @param {number} size the world's width or height
@@ -91,37 +97,55 @@ export function positionScale(size) {
 
 // --- The client's ring: the misc worker puts packets in, logic0 takes them out ---
 
+const slotBytes = (length) => RING_HEAD_BYTES + ((length + 15) & ~15);
+
 /**
- * A packet into the ring with the time it came in (netNow). False when the ring is full: the caller keeps it.
+ * A packet into the ring with the time it came in (netNow). False when it does not fit: the caller keeps it.
  * @param {ReturnType<typeof netStateViews>} views the client's
- * @param {Uint8Array} packet at most PACKET_BYTES
+ * @param {Uint8Array} packet at most PACKET_MOST_BYTES
  * @param {number} arrival
  */
 export function ringPut(views, packet, arrival) {
-  const written = views.written[0];
-  if (((written - Atomics.load(views.read, 0)) | 0) >= RING_PACKETS) return false;
-  const slot = (written & (RING_PACKETS - 1)) * RING_STRIDE;
   const { ring } = views;
-  const head = new DataView(ring.buffer, ring.byteOffset + slot, RING_HEAD_BYTES);
-  head.setFloat64(0, arrival, true);
-  head.setUint32(8, packet.length, true);
-  ring.set(packet, slot + RING_HEAD_BYTES);
-  Atomics.store(views.written, 0, (written + 1) | 0);
+  let written = views.written[0];
+  const free = RING_BYTES - ((written - Atomics.load(views.read, 0)) >>> 0);
+  const bytes = slotBytes(packet.length);
+  const at = written & (RING_BYTES - 1);
+  // It lies in one piece: what is left at the end is passed over.
+  const skip = at + bytes > RING_BYTES ? RING_BYTES - at : 0;
+  if (skip + bytes > free) return false;
+  if (skip > 0) {
+    new U32(ring.buffer, ring.byteOffset + at, 1)[0] = RING_WRAP;
+    written = (written + skip) >>> 0;
+  }
+  const slot = ring.byteOffset + (written & (RING_BYTES - 1));
+  const head = new DataView(ring.buffer, slot, RING_HEAD_BYTES);
+  head.setUint32(0, packet.length, true);
+  head.setFloat64(8, arrival, true);
+  ring.set(packet, slot - ring.byteOffset + RING_HEAD_BYTES);
+  Atomics.store(views.written, 0, written + bytes);
   return true;
 }
 
 /**
  * The packets waiting in the ring, each to `take(byte, length, arrival)`: `byte` its place in the engine block.
  * @param {ReturnType<typeof netStateViews>} views the client's
+ * @param {DataView} memory the engine block's
  */
-export function ringTake(views, take) {
+export function ringTake(views, memory, take) {
   const written = Atomics.load(views.written, 0);
   let read = views.read[0];
-  const { ring } = views;
-  for (; read !== written; read = (read + 1) | 0) {
-    const at = ring.byteOffset + (read & (RING_PACKETS - 1)) * RING_STRIDE;
-    const head = new DataView(ring.buffer, at, RING_HEAD_BYTES);
-    take(at + RING_HEAD_BYTES, head.getUint32(8, true), head.getFloat64(0, true));
+  if (read === written) return;
+  const base = views.ring.byteOffset;
+  while (read !== written) {
+    const at = read & (RING_BYTES - 1);
+    const length = memory.getUint32(base + at, true);
+    if (length === RING_WRAP) {
+      read = (read + RING_BYTES - at) >>> 0;
+      continue;
+    }
+    take(base + at + RING_HEAD_BYTES, length, memory.getFloat64(base + at + 8, true));
+    read = (read + slotBytes(length)) >>> 0;
   }
   Atomics.store(views.read, 0, read);
 }

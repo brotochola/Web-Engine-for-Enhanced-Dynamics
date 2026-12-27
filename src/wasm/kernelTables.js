@@ -443,30 +443,31 @@ export const LPC_EVENT_SLOTS = [
 /**
  * wasm/netState.c's (docs/internal/MULTIPLAYER_PLAN.md): the host's half and the client's, a table each in the netState
  * region (src/core/network/netStateLayout.js). Byte offsets into the engine block.
+ *
+ * What a side keeps of its units is in blocks of four of them, each field's four values side by side (NET_SENT_FIELDS,
+ * NET_PATH_FIELDS): one pointer for all of it, where a column a field took more than the registers there are and a
+ * third of a loop's instructions went on loading them again.
  */
 export const NET_HOST_SLOTS = [
   'args', // f32: NET_HOST_ARGS
-  // The poses of this send and of the one before, copied from logic's capture.
-  'nowX', 'nowY', 'nowC', 'nowS', // f32
-  'nowLife', // i32
-  'nowActive', // u8
-  'prevX', 'prevY', // f32
-  'prevLife', // i32
-  'prevActive', // u8
-  // What the client was last sent, as it reads it.
-  'sentX', 'sentY', 'sentVx', 'sentVy', 'sentC', 'sentS', // f32
-  'sentAt', // i32: the host's clock, in eighths of a ms
-  'sentKey', // i32: life * 2 + 1 of the entity it was sent for; 0: nothing
+  // This send's poses, where logic's capture or physics' ring has them.
+  'x', 'y', 'c', 's', // f32
+  'life', // i32: the capture's
+  'active', // u8: the capture's
+  'keep', 'kept', // f32: x and y in blocks of four, this send's and the last one's
+  'sent', // NET_SENT_FIELDS in blocks of four: what the client was last sent, as it reads it
   'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 128 when it turned
-  'histogram', // u32: how many of each mark
+  'histogram', // u32: how many of each mark (net_rank)
   'results', // i32: NET_RESULTS
 ];
+/** A unit the client knows has key life * 2 + 1; one seen and not yet sent, life * 2, and at, the send that first saw it. */
+export const NET_SENT_FIELDS = ['x', 'y', 'vx', 'vy', 'c', 's', 'at', 'key'];
 /** The host's floats. */
 export const NET_HOST_ARGS = [
   'originX', 'originY', 'stepX', 'stepY', // a position's 0 and its step
   'invStepX', 'invStepY',
   'maxSpeed', // px a ms: a velocity's 127
-  'invDt', // 1 over the ms between the two captures
+  'invDt', // 1 over the ms between the two poses
   'invTol2', // 1 over the tolerance squared
   'cosTol', // the cosine of the angle's tolerance
 ];
@@ -476,17 +477,19 @@ export const NET_RESULTS = ['count', 'first', 'bytes', 'quota'];
 export const NET_CLIENT_SLOTS = [
   'args', // f32: NET_CLIENT_ARGS
   'synced', // u8: 1 where the entity's class has networkSync
-  // The path it was on (a, from t0) and the one it goes to (b, as sent at tb), which it reaches at te.
-  'ax', 'ay', 'avx', 'avy', 'bx', 'by', 'bvx', 'bvy', // f32
-  't0', 'tb', 'te', // i32: the host's clock, in eighths of a ms
+  'state', // u8: NET_MOVES and NET_TURNS, 0 for a unit that stands where it is drawn
+  'path', // NET_PATH_FIELDS in blocks of four
   'aRot', 'dRot', // f32: the angle at t0, and how far it turns until te
-  'turning', // u8: 1 until it is there
-  'seq', // u32: the send its data came in; 0: none
-  'bodyVx', 'bodyVy', 'bodySpeed', // f32: RigidBody's, px a second: the host's last word on each
+  'bodyVx', 'bodyVy', 'bodySpeed', // f32: RigidBody's, px a second: the host's last word on each (0: no class has a body)
   // Transform's.
   'x', 'y', 'rotation', 'rotC', 'rotS', // f32
   'active', 'moved', 'turned', // u8
 ];
+/**
+ * The path a unit goes to (b, as sent, at tb), which it reaches at te; the send it came in (seq; 0: none); and the path it
+ * was on (a, from t0), which only a unit on its way reads: the block's third cache line. Times are the host's clock.
+ */
+export const NET_PATH_FIELDS = ['bx', 'by', 'bvx', 'bvy', 'tb', 'te', 'seq', 't0', 'ax', 'ay', 'avx', 'avy'];
 /** The client's floats. */
 export const NET_CLIENT_ARGS = [
   'originX', 'originY', 'stepX', 'stepY',

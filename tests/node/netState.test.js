@@ -9,30 +9,32 @@ import { readFileSync } from 'node:fs';
 
 import { ClientKernel, HostKernel, loadNetStateKernel } from '../../src/core/network/netStateKernel.js';
 import {
-  NET_BUCKETS, NET_ROLE, PACKET_BYTES, RING_PACKETS, netStateBytes, netStateViews, ringPut, ringTake,
+  NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, RING_BYTES, netStateBytes, netStateViews, ringPut, ringTake,
 } from '../../src/core/network/netStateLayout.js';
 import { STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
-import { NET_CLIENT_ARGS, NET_HOST_ARGS } from '../../src/wasm/kernelTables.js';
+import { NET_CLIENT_ARGS, NET_HOST_ARGS, NET_PATH_FIELDS, NET_SENT_FIELDS } from '../../src/wasm/kernelTables.js';
 import * as js from '../reference/netStateJs.mjs';
 
 const WORLD = { width: 6400, height: 4800 };
 const HOST = { world: WORLD, tolerance: 1, maxSpeed: 1000 };
-const CLIENT = { world: WORLD, maxSpeed: 1000, snap: 200 };
+const CLIENT = { world: WORLD, maxSpeed: 1000, snap: 200, bodies: true };
 const POSE = { x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array, active: Uint8Array, _poseMoved: Uint8Array, _poseTurned: Uint8Array };
 
-/** One side in a memory of its own; the client's with Transform's columns after the region. */
+const SOURCE = { x: Float32Array, y: Float32Array, rotC: Float32Array, rotS: Float32Array, life: Int32Array, active: Uint8Array };
+
+/** One side in a memory of its own, with after the region the poses it reads (the host's), or Transform (the client's). */
 async function side(role, n) {
   const region = netStateBytes(role, n);
-  const memory = new WebAssembly.Memory({ initial: Math.ceil((region + n * 40 + 4096) / 65536) + 1, maximum: 256, shared: true });
+  const memory = new WebAssembly.Memory({ initial: Math.ceil((region + n * 44 + 8192) / 65536) + 1, maximum: 256, shared: true });
   const exports = await loadNetStateKernel(memory);
   const views = netStateViews(memory.buffer, 64, role, n);
-  if (role === NET_ROLE.HOST) return { views, kernel: new HostKernel(exports, views, HOST) };
   const transform = {};
   let at = 64 + region;
-  for (const [name, Type] of Object.entries(POSE)) {
+  for (const [name, Type] of Object.entries(role === NET_ROLE.HOST ? SOURCE : POSE)) {
     transform[name] = new Type(memory.buffer, at, n);
-    at = Math.ceil((at + transform[name].byteLength) / 64) * 64;
+    at = Math.ceil((at + transform[name].byteLength) / 64) * 64 + 64;
   }
+  if (role === NET_ROLE.HOST) return { views, pose: transform, keep: 0, n, kernel: new HostKernel(exports, views, HOST) };
   views.synced.fill(1);
   transform.active.fill(1);
   transform.rotC.fill(1);
@@ -41,8 +43,24 @@ async function side(role, n) {
 
 const argsOf = (names, views) => Object.fromEntries(names.map((name, i) => [name, views.args[i]]));
 const copyOf = (columns) => Object.fromEntries(Object.entries(columns).filter(([, c]) => ArrayBuffer.isView(c)).map(([name, c]) => [name, c.slice()]));
-/** The client's columns as the reference takes them: the paths and Transform's. */
-const clientOf = ({ views, transform }) => ({ ...views, ...transform, moved: transform._poseMoved, turned: transform._poseTurned });
+/** A side's state as the reference has it, a column a field. */
+const clientOf = ({ views, transform }) => ({
+  ...copyOf(views), ...copyOf(transform), moved: transform._poseMoved.slice(), turned: transform._poseTurned.slice(),
+  ...js.columnsOf(views.path, NET_PATH_FIELDS, transform.x.length, ['tb', 'te', 'seq', 't0']),
+});
+const hostOf = ({ views, pose, keep, n }) => {
+  const place = (k, prefix) => js.columnsOf(views[`keep${k}`], ['X', 'Y'], n, [], prefix);
+  return {
+    ...copyOf(pose), c: pose.rotC.slice(), s: pose.rotS.slice(), mark: views.mark.slice(),
+    ...place(keep, 'keep'), ...place(1 - keep, 'kept'), ...js.columnsOf(views.sent, NET_SENT_FIELDS, n, ['at', 'key'], 'sent'),
+  };
+};
+/** This send's pose, `ms` after the last. */
+function pose(host, u, ms) {
+  u.into(host.pose);
+  host.keep = 1 - host.keep;
+  host.kernel.use(host.pose, host.pose, host.keep, ms);
+}
 
 function random(seed) {
   let s = seed >>> 0;
@@ -86,21 +104,20 @@ function crowd(n, rnd) {
     pose.life.set(u.life);
     pose.active.set(u.active);
     for (let i = 0; i < n; i++) {
-      pose.c[i] = u.spin[i] ? Math.cos(u.a[i]) : 1;
-      pose.s[i] = u.spin[i] ? Math.sin(u.a[i]) : 0;
+      pose.rotC[i] = u.spin[i] ? Math.cos(u.a[i]) : 1;
+      pose.rotS[i] = u.spin[i] ? Math.sin(u.a[i]) : 0;
     }
   };
   return u;
 }
 
 /** A send: the crowd's pose, the marks, every packet of [from, to) (a cap: `most` units). */
-function send(host, u, time, ms, from, to, most = Infinity) {
+function send(host, u, time, ms, from, to, most = Infinity, size = PACKET_BYTES) {
   const { kernel, views } = host;
-  const next = 1 - kernel.now;
-  u.into(kernel.pose(next));
-  kernel.use(next, ms);
+  pose(host, u, ms);
   views.histogram.fill(0);
   kernel.measure(from, to, time);
+  kernel.rank(from, to);
   let least = NET_BUCKETS;
   let left = most;
   while (least > 1 && views.histogram[least - 1] < left) left -= views.histogram[--least];
@@ -108,7 +125,7 @@ function send(host, u, time, ms, from, to, most = Infinity) {
   const packets = [];
   for (const turned of [0, 1]) {
     for (let at = from; at < to;) {
-      at = kernel.pack(at, to, time, least, turned);
+      at = kernel.pack(at, to, time, least, turned, size);
       if (kernel.count === 0) break;
       const bytes = views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes);
       packets.push({ bytes, first: kernel.first, count: kernel.count, turned, time });
@@ -131,24 +148,23 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
   const { kernel, views } = host;
   for (let k = 1; k <= 60; k++) {
     u.step(100);
-    const next = 1 - kernel.now;
-    u.into(kernel.pose(next));
-    kernel.use(next, 100);
-    views.histogram.fill(0);
+    pose(host, u, 100);
     const [from, to] = [k % 5, n - (k % 7)];
-    const ref = js.hostSide(copyOf(views), kernel.now);
+    const ref = hostOf(host);
     const args = argsOf(NET_HOST_ARGS, views);
-    js.measure(ref, args, from, to, k * 800);
-    kernel.measure(from, to, k * 800);
-    assert.deepEqual(views.mark, ref.mark, `marks, send ${k}`);
-    assert.deepEqual(views.histogram, ref.histogram);
+    assert.equal(kernel.measure(from, to, k * 800), js.measure(ref, args, from, to, k * 800), `marked, send ${k}`);
+    assert.deepEqual(views.mark.slice(0, n), ref.mark.slice(0, n), `marks, send ${k}`);
+    views.histogram.fill(0);
+    kernel.rank(from, to);
+    assert.deepEqual([...views.histogram], [...js.rank(ref, from, to)]);
     const least = k % 3 === 0 ? 3 : 1;
     let quota = k % 3 === 0 ? 5 : 1e9;
     kernel.quota = quota;
+    const size = k % 4 === 0 ? 5000 : PACKET_BYTES;
     for (const turned of [0, 1]) {
       for (let at = from; at < to;) {
-        const r = js.pack(ref, args, at, to, k * 800, PACKET_BYTES - STATE_HEADER_BYTES, least, turned, quota);
-        const next = kernel.pack(at, to, k * 800, least, turned);
+        const r = js.pack(ref, args, at, to, k * 800, size - STATE_HEADER_BYTES, least, turned, quota);
+        const next = kernel.pack(at, to, k * 800, least, turned, size);
         assert.equal(next, r.next);
         assert.equal(kernel.count, r.count);
         assert.deepEqual([...views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes)], r.bytes, `packet of send ${k}`);
@@ -158,8 +174,10 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
         if (r.count === 0) break;
       }
     }
-    for (const c of ['sentX', 'sentY', 'sentVx', 'sentVy', 'sentC', 'sentS', 'sentAt', 'sentKey', 'mark']) {
-      assert.deepEqual(views[c], ref[c], `${c} after send ${k}`);
+    const got = hostOf(host);
+    // A dead one's own are nobody's.
+    for (const c of ['keepX', 'keepY', 'sentx', 'senty', 'sentvx', 'sentvy', 'sentc', 'sents', 'sentat', 'sentkey', 'mark']) {
+      for (let i = 0; i < n; i++) if (ref.active[i]) assert.equal(got[c][i], ref[c][i], `${c} of ${i} after send ${k}`);
     }
   }
 });
@@ -171,8 +189,7 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
   const client = await side(NET_ROLE.CLIENT, n);
   const u = crowd(n, rnd);
   const args = argsOf(NET_CLIENT_ARGS, client.views);
-  const ref = copyOf(clientOf(client));
-  const live = clientOf(client);
+  const ref = clientOf(client);
   const late = [];
   let now = 0;
   for (let k = 1; k <= 80; k++) {
@@ -190,9 +207,12 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
       const [from, to] = [frame % 5, n - (frame % 3)];
       const a = client.kernel.pose(from, to, now);
       assert.equal(a, js.pose(ref, from, to, now));
-      for (const c of ['x', 'y', 'rotation', 'rotC', 'rotS', 'moved', 'turned', 'aRot', 'dRot', 'turning', 'ax', 'avx', 'te', 'bodyVx', 'bodyVy', 'bodySpeed']) {
+      const live = clientOf(client);
+      for (const c of ['x', 'y', 'rotation', 'rotC', 'rotS', 'turned', 'aRot', 'dRot', 'state', 'ax', 'avy', 'te', 'bodyVx', 'bodyVy', 'bodySpeed']) {
         assert.deepEqual(live[c], ref[c], `${c}, send ${k}, frame ${frame}`);
       }
+      // The kernel marks the four of a block that has one that moved.
+      for (let i = 0; i < n; i++) assert.ok(live.moved[i] >= ref.moved[i], `${i} moved and is not marked`);
     }
   }
 });
@@ -275,7 +295,7 @@ test('a unit far outside the world is told once, at the edge, and costs nothing 
     if (k > 1) units += sent;
   }
   assert.equal(units, 0);
-  assert.ok(Math.abs(host.views.sentX[0] - WORLD.width * 1.125) < 1);
+  assert.ok(Math.abs(hostOf(host).sentx[0] - WORLD.width * 1.125) < 1);
 });
 
 test('with less room than units, the furthest off go first and none waits for good', async () => {
@@ -285,7 +305,7 @@ test('with less room than units, the furthest off go first and none waits for go
   u.active.fill(1);
   const { views } = host;
   for (let k = 1; k <= 20; k++) send(host, u, k * 800, 100, 0, n, 200);
-  assert.equal(views.sentKey.indexOf(0), -1, 'every unit was sent once in ten sends');
+  assert.ok(hostOf(host).sentkey.every((key) => (key & 1) === 1), 'every unit was sent once in ten sends');
   u.v.fill(0.1);
   // The sends in a row that each unit was off and not sent.
   const waits = new Uint16Array(n);
@@ -326,15 +346,28 @@ test('bytes that are not a packet of this scene\'s are refused', async () => {
 test('the ring gives the packets back in their order, and says when it is full', async () => {
   const { views } = await side(NET_ROLE.CLIENT, 4);
   const heap = new Uint8Array(views.ring.buffer);
-  let sent = 0;
+  const rnd = random(1);
+  const sizes = [];
   let got = 0;
-  for (let round = 0; round < 5; round++) {
-    while (ringPut(views, Uint8Array.of(sent & 255, sent >> 8, 7), sent + 0.5)) sent++;
-    assert.equal(sent - got, RING_PACKETS);
-    ringTake(views, (byte, length, arrival) => {
-      assert.deepEqual([heap[byte], heap[byte + 1], length, arrival], [got & 255, got >> 8, 3, got + 0.5]);
+  let bytes = 0;
+  for (let round = 0; round < 12; round++) {
+    let waiting = 0;
+    for (;;) {
+      const length = 3 + Math.floor(rnd() * (PACKET_MOST_BYTES - 3));
+      const packet = new Uint8Array(length).fill(sizes.length & 127);
+      packet[length - 1] = 200;
+      if (!ringPut(views, packet, sizes.length + 0.5)) break;
+      sizes.push(length);
+      waiting += length;
+    }
+    assert.ok(waiting > RING_BYTES - 3 * PACKET_MOST_BYTES, `${waiting} bytes waiting in a full ring`);
+    ringTake(views, new DataView(views.ring.buffer), (byte, length, arrival) => {
+      assert.deepEqual([length, arrival], [sizes[got], got + 0.5]);
+      assert.deepEqual([heap[byte], heap[byte + length - 2], heap[byte + length - 1]], [got & 127, got & 127, 200]);
       got++;
+      bytes += length;
     });
-    assert.equal(got, sent);
+    assert.equal(got, sizes.length);
   }
+  assert.ok(bytes > RING_BYTES * 8, 'around it more than once');
 });

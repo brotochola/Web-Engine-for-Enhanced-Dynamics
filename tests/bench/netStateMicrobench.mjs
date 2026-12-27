@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Kernel: wasm/netState.c through its clients (src/core/network/netStateKernel.js): a send on the host (the poses taken, the
+ * Kernel: wasm/netState.c through its clients (src/core/network/netStateKernel.js): a send on the host (the
  * marks, the packets) and on the client what comes of it and each frame's poses.
  *
  *   node tests/bench/netStateMicrobench.mjs [--units 100000] [--mix battle] [--cold] [--output path]
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ClientKernel, HostKernel } from '../../src/core/network/netStateKernel.js';
-import { NET_BUCKETS, NET_ROLE, netStateBytes, netStateViews } from '../../src/core/network/netStateLayout.js';
+import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, netStateBytes, netStateViews } from '../../src/core/network/netStateLayout.js';
 import { STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
 
@@ -72,13 +72,22 @@ function chill() {
 const median = (a) => Float64Array.from(a).sort()[a.length >> 1];
 
 /** The median ms of each part, and what went. */
-export function measureNetState({ units, mix, cold }) {
+export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
   const side = Math.sqrt(units) * 90;
   const world = { width: side, height: side };
   const poses = crowdPoses(units, side, mix);
   const hostBytes = netStateBytes(NET_ROLE.HOST, units);
-  const hostMemory = memoryOf(hostBytes + 64);
+  const hostMemory = memoryOf(hostBytes + units * 25 + 4096);
   const hv = netStateViews(hostMemory.buffer, 64, NET_ROLE.HOST, units);
+  // The poses as logic's capture has them, in the same memory.
+  const pose = {};
+  let end = 64 + hostBytes;
+  for (const [name, Type] of [['x', Float32Array], ['y', Float32Array], ['rotC', Float32Array], ['rotS', Float32Array], ['life', Int32Array], ['active', Uint8Array]]) {
+    pose[name] = new Type(hostMemory.buffer, end, units);
+    end = Math.ceil((end + pose[name].byteLength) / 64) * 64 + 64;
+  }
+  pose.rotC.fill(1);
+  pose.active.fill(1);
   const host = new HostKernel(kernelsOn(hostMemory), hv, { world, tolerance: 1, maxSpeed: 1000 });
   const clientBytes = netStateBytes(NET_ROLE.CLIENT, units);
   const clientMemory = memoryOf(clientBytes + units * 40 + 4096);
@@ -93,11 +102,7 @@ export function measureNetState({ units, mix, cold }) {
   transform.active.fill(1);
   const client = new ClientKernel(kernelsOn(clientMemory), cv, transform, { world, maxSpeed: 1000, snap: 200 });
   const heap = new Uint8Array(clientMemory.buffer);
-  const ones = new Uint8Array(units).fill(1);
-  const life = new Int32Array(units);
-  const cosine = new Float32Array(units).fill(1);
-  const sine = new Float32Array(units);
-  const times = { take: [], measure: [], pack: [], unpack: [], pose: [] };
+  const times = { measure: [], pack: [], unpack: [], pose: [] };
   let sent = 0;
   let bytes = 0;
   let sends = 0;
@@ -114,24 +119,15 @@ export function measureNetState({ units, mix, cold }) {
     for (let s = 0; s < SENDS; s++) {
       const p = poses[round % 2 === 0 ? s : SENDS - s];
       time += 800;
-      part('take', () => {
-        const next = 1 - host.now;
-        const to = host.pose(next);
-        to.x.set(p.x);
-        to.y.set(p.y);
-        to.c.set(cosine);
-        to.s.set(sine);
-        to.life.set(life);
-        to.active.set(ones);
-        host.use(next, 100);
-      });
-      hv.histogram.fill(0);
+      pose.x.set(p.x);
+      pose.y.set(p.y);
+      host.use(pose, pose, s & 1, 100);
       part('measure', () => host.measure(0, units, time));
       host.quota = 0x7fffffff;
       const packets = [];
       part('pack', () => {
         for (let e = 0; e < units;) {
-          e = host.pack(e, units, time, 1, 0);
+          e = host.pack(e, units, time, 1, 0, size);
           if (host.count === 0) break;
           packets.push(host.first, host.count, hv.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + host.bytes));
         }
@@ -167,8 +163,8 @@ if (isCli(import.meta.url)) {
   const cold = args.cold === true;
   const results = (args.mix ? [args.mix] : ['still', 'march', 'battle', 'every']).map((mix) => measureNetState({ units, mix, cold }));
   for (const r of results) {
-    const { take, measure, pack, unpack, pose } = r.ms;
-    console.log(`${r.mix.padEnd(6)} ${units} units${cold ? ', cold' : ''}: ${r.unitsPerSend} a send, ${r.bytesPerUnit} B each; host take ${take} + measure ${measure} + pack ${pack} = ${(take + measure + pack).toFixed(3)} ms a send; client unpack ${unpack} ms a send, pose ${pose} ms a frame`);
+    const { measure, pack, unpack, pose } = r.ms;
+    console.log(`${r.mix.padEnd(6)} ${units} units${cold ? ', cold' : ''}: ${r.unitsPerSend} a send, ${r.bytesPerUnit} B each; host measure ${measure} + pack ${pack} = ${(measure + pack).toFixed(3)} ms a send; client unpack ${unpack} ms a send, pose ${pose} ms a frame`);
   }
   if (args.output) writeReport(args.output, { results });
 }

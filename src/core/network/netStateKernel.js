@@ -3,15 +3,20 @@
 
 import { loadWasmKernel } from '../../util/wasmKernel.js';
 import { engineWasmUrl } from '../../wasm/engine.js';
-import { NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_RESULTS } from '../../wasm/kernelTables.js';
-import { PACKET_BYTES, positionScale } from './netStateLayout.js';
+import {
+  NET_CLIENT_ARGS, NET_CLIENT_SLOTS, NET_HOST_ARGS, NET_HOST_SLOTS, NET_RESULTS, NET_SENT_FIELDS,
+} from '../../wasm/kernelTables.js';
+import { blockIndex, positionScale } from './netStateLayout.js';
 import { STATE_HEADER_BYTES } from './statePacket.js';
 
-const EXPORTS = ['net_measure', 'net_pack', 'net_unpack', 'net_pose'];
+const EXPORTS = ['net_measure', 'net_rank', 'net_pack', 'net_unpack', 'net_pose'];
 const INV_DT = NET_HOST_ARGS.indexOf('invDt');
+const SLOT = Object.fromEntries(NET_HOST_SLOTS.map((name, i) => [name, i]));
 const RESULT = Object.fromEntries(NET_RESULTS.map((name, i) => [name, i]));
 /** A direction further than this from the one sent is sent: about 3 degrees, two of the 256 directions. */
 const TURN_TOLERANCE = Math.fround(Math.cos((3 * Math.PI) / 180));
+/** The key of a place nobody was seen in: no life's (NET_SENT_FIELDS). */
+const NOBODY = -2;
 
 /** @param {WebAssembly.Memory} memory the engine block's */
 export function loadNetStateKernel(memory, url = engineWasmUrl) {
@@ -42,11 +47,9 @@ export class HostKernel {
   constructor(exports, views, { world, tolerance, maxSpeed }) {
     this._k = exports;
     this.views = views;
-    /** Which of the two poses is this send's, in the table. */
-    this.now = 0;
     this._table = views.table.byteOffset;
     this._payload = views.packet.byteOffset + STATE_HEADER_BYTES;
-    this._end = views.packet.byteOffset + PACKET_BYTES;
+    this._keeps = [views.keep0.byteOffset, views.keep1.byteOffset];
     write(NET_HOST_ARGS, {
       ...positionArgs(world),
       maxSpeed: maxSpeed / 1000,
@@ -54,48 +57,58 @@ export class HostKernel {
       invTol2: 1 / (tolerance * tolerance),
       cosTol: TURN_TOLERANCE,
     }, views.args);
-    this._writeTable();
+    for (const name of ['args', 'sent', 'mark', 'histogram', 'results']) views.table[SLOT[name]] = views[name].byteOffset;
+    this.forget();
   }
 
-  _writeTable() {
-    const v = this.views;
-    const n = this.now;
-    const p = 1 - n;
-    const bytes = {
-      nowX: v[`x${n}`], nowY: v[`y${n}`], nowC: v[`c${n}`], nowS: v[`s${n}`], nowLife: v[`life${n}`], nowActive: v[`active${n}`],
-      prevX: v[`x${p}`], prevY: v[`y${p}`], prevLife: v[`life${p}`], prevActive: v[`active${p}`],
-    };
-    const table = {};
-    for (const slot of NET_HOST_SLOTS) table[slot] = (bytes[slot] ?? v[slot]).byteOffset;
-    write(NET_HOST_SLOTS, table, v.table);
-  }
-
-  /** One of the two poses' columns, to write a send's into. */
-  pose(n) {
-    const v = this.views;
-    return { x: v[`x${n}`], y: v[`y${n}`], c: v[`c${n}`], s: v[`s${n}`], life: v[`life${n}`], active: v[`active${n}`] };
-  }
-
-  /** Pose `n` is this send's and the other the one before, taken `ms` earlier (0: no velocity from it). */
-  use(n, ms) {
-    if (n !== this.now) {
-      this.now = n;
-      this._writeTable();
-    }
-    this.views.args[INV_DT] = ms > 0 ? 1 / ms : 0;
-  }
-
-  /** The marks of units [from, to) at the host's clock `time` (eighths of a ms), added to views.histogram. */
-  measure(from, to, time) {
-    this._k.net_measure(this._table, from, to, time);
+  /** The client knows nothing: another one, or its scene began again. */
+  forget() {
+    const { sent, mark } = this.views;
+    const keys = new Int32Array(sent.buffer, sent.byteOffset, sent.length);
+    const fields = NET_SENT_FIELDS.length;
+    const key = NET_SENT_FIELDS.indexOf('key');
+    for (let e = 0; e < mark.length; e++) keys[blockIndex(e, fields, key)] = NOBODY;
+    mark.fill(0);
   }
 
   /**
-   * One packet's units from [from, to) after the header in views.packet; the results in this.count, first and bytes.
+   * What the calls after it read: a source's poses (columns in this memory), which of its two keeps this send's go to,
+   * and the ms from the ones in the other (0: no velocity from them).
+   * @param {{ x: Float32Array, y: Float32Array, rotC: Float32Array, rotS: Float32Array }} pose
+   * @param {{ life: Int32Array, active: Uint8Array }} lives
+   * @param {number} keep 0 or 1
+   * @param {number} ms
+   */
+  use(pose, lives, keep, ms) {
+    const { table, args } = this.views;
+    table[SLOT.x] = pose.x.byteOffset;
+    table[SLOT.y] = pose.y.byteOffset;
+    table[SLOT.c] = pose.rotC.byteOffset;
+    table[SLOT.s] = pose.rotS.byteOffset;
+    table[SLOT.life] = lives.life.byteOffset;
+    table[SLOT.active] = lives.active.byteOffset;
+    table[SLOT.keep] = this._keeps[keep];
+    table[SLOT.kept] = this._keeps[1 - keep];
+    args[INV_DT] = ms > 0 ? 1 / ms : 0;
+  }
+
+  /** The marks of units [from, to) at the host's clock `time` (eighths of a ms). How many have one. */
+  measure(from, to, time) {
+    return this._k.net_measure(this._table, from, to, time);
+  }
+
+  /** The marks of units [from, to) counted into views.histogram. */
+  rank(from, to) {
+    this._k.net_rank(this._table, from, to);
+  }
+
+  /**
+   * One packet's units from [from, to) after the header in views.packet, of `size` bytes at most with it; the results in
+   * this.count, first and bytes.
    * @returns {number} where the next one goes on from; `to` when there is no more
    */
-  pack(from, to, time, least, turned) {
-    return this._k.net_pack(this._table, from, to, time, this._payload, this._end, least, turned);
+  pack(from, to, time, least, turned, size) {
+    return this._k.net_pack(this._table, from, to, time, this._payload, this._payload + size - STATE_HEADER_BYTES, least, turned);
   }
 
   get count() {
@@ -123,12 +136,13 @@ export class ClientKernel {
    * @param {Record<string, any>} views
    * @param {{ x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array,
    *   active: Uint8Array, _poseMoved: Uint8Array, _poseTurned: Uint8Array }} transform Transform, its columns in this memory
-   * @param {{ world: { width: number, height: number }, maxSpeed: number, snap: number }} options snap in px
+   * @param {{ world: { width: number, height: number }, maxSpeed: number, snap: number, bodies?: boolean }} options snap in
+   *   px; bodies: whether a synced class has a RigidBody, whose velocity is then the host's
    */
-  constructor(exports, views, transform, { world, maxSpeed, snap }) {
+  constructor(exports, views, transform, { world, maxSpeed, snap, bodies = false }) {
     this._k = exports;
     this.views = views;
-    this._entities = views.seq.length;
+    this._entities = transform.x.length;
     this._table = views.table.byteOffset;
     write(NET_CLIENT_ARGS, { ...positionArgs(world), maxSpeed: maxSpeed / 1000, snap2: snap * snap }, views.args);
     const columns = {
@@ -140,7 +154,7 @@ export class ClientKernel {
     for (const slot of NET_CLIENT_SLOTS) {
       const column = columns[slot];
       if (column.buffer !== views.table.buffer) throw new Error(`netState: Transform's ${slot} is not in the engine block`);
-      table[slot] = column.byteOffset;
+      table[slot] = slot.startsWith('body') && !bodies ? 0 : column.byteOffset;
     }
     write(NET_CLIENT_SLOTS, table, views.table);
   }

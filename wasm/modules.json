@@ -134,6 +134,7 @@
         "lpc_event_scan",
         "lpc_event_scan_shared",
         "net_measure",
+        "net_rank",
         "net_pack",
         "net_unpack",
         "net_pose"
@@ -608,6 +609,7 @@
       "output": "tests/fixtures/wasm/netState.wasm",
       "exports": [
         "net_measure",
+        "net_rank",
         "net_pack",
         "net_unpack",
         "net_pose"
