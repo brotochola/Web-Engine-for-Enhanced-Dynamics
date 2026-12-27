@@ -24,6 +24,12 @@ const GAMES = [
     controls: 'Hold the button: pull. The right button: push. Wheel and WASD: the view.',
     sizes: [200, 600, 1500, 3000, 6000], size: 600, unit: 'balls and boxes',
   },
+  {
+    id: 'dig', name: 'Dig Together', url: at('../digTogetherScene/digTogetherScene.js'), param: 'mine',
+    says: 'A mine that everyone digs. Only what is dug goes over the network.',
+    controls: 'WASD: walk. The mouse aims; hold its button to dig.',
+    sizes: [160, 240, 480, 960, 2000], size: 240, unit: 'cells wide',
+  },
 ];
 
 // Saved by hand here and nowhere else; a page that cannot keep it works without.

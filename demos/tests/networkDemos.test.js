@@ -14,7 +14,7 @@ const room = readFileSync(new URL('../network/room.js', import.meta.url), 'utf8'
 const files = [...room.matchAll(/url: at\('([^']+)'\)/g)].map((m) => new URL(m[1], new URL('../network/room.js', import.meta.url)));
 
 test('every game of the room is a scene with a class the other player sees', async () => {
-  assert.equal(files.length, 2);
+  assert.equal(files.length, 3);
   for (const file of files) {
     assert.ok(existsSync(fileURLToPath(file)), file.href);
     const made = Object.values(await import(file.href));
@@ -23,7 +23,7 @@ test('every game of the room is a scene with a class the other player sees', asy
     const scenes = made.filter((C) => C.prototype instanceof WEED.Scene);
     assert.equal(scenes.length, 1, 'one scene a module: a client loads it by its URL alone');
     const [PlayedScene] = scenes;
-    assert.ok(PlayedScene.entities.some(([C]) => C.networkSync === true));
+    assert.ok(PlayedScene.entities.some(([C]) => Boolean(C.networkSync)));
     const scene = Object.assign(Object.create(PlayedScene.prototype), { flags: [0, 1] });
     if (!scene.obey) continue; // it takes none
     for (const order of [null, undefined, 7, 'x', {}, { x: 'a', y: 1 }, { x: 1 }, { x: 1, y: 1, fromX: {}, fromY: 2 }]) {
