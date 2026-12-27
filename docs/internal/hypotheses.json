@@ -33896,6 +33896,167 @@
       "result": "Every pass draws on both backends again; a pass that draws nothing is an error, and a node test holds the maps table",
       "statusText": "Filed 2026-12-27 while measuring N-727: gpuPassBench printed \"inputs drawn: sunMap 0.0 %\" beside a time.",
       "next": "Nothing runs the bench's shaders between sittings: a run of its 14 passes on SwiftShader in checks.yml would name the commit that breaks one."
+    },
+    {
+      "id": "N-730",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "Two threads that despawn one decoration, or two decorations of one parent, break the pool for the rest of the scene",
+      "aliases": [
+        "decoration despawned twice",
+        "decoration double free",
+        "attachment row race"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. Decoration.despawn, despawnMany and _retire read `active` and stored 0 after: two logic workers whose blasts reach one tuft both freed its slot, and the free list then handed it to two decorations. 4 096 decorations, two threads: 40 of 40 rounds broke with despawn, 24 of 40 with despawnMany. An entity's attachment row had no lock either.",
+      "next": "One atomic claim before anything else of the slot is written, as GameObject._despawnAt; the attachment rows under the active list's lock."
+    },
+    {
+      "id": "N-731",
+      "kind": "bug",
+      "area": "lighting",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A moving lamp's shadows fall a step ahead of its light: its tile in the lamps' map stands at the live Transform",
+      "aliases": [
+        "lamp tile pose",
+        "lamp shadows ahead"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. N-687 drew each light at the pose of the queue frame drawn; LampMap.readTiles still read Transform.x, y, rotC and rotS. A lamp at 1 200 px/s: its shadows 20 px off the light that casts them (a probe on the real Pixi worker).",
+      "next": "readTiles takes _lightQueuePose where the light is listed with the frame drawn, as lighting.js does; a film to see it in motion."
+    },
+    {
+      "id": "N-732",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "The contact, hit and joint-break rings can hand on an event of two writes when physics laps a reader in the middle of its drain",
+      "aliases": [
+        "contact ring torn",
+        "ring lapped mid-drain"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. The three drains compare WRITE with their cursor once, at the start; a producer that goes round the ring during the drain writes over records whose sequence is still the old one. 2 of 55.6 M events of a 256-slot ring mixed two writes on x64.",
+      "next": "Copy the records out, fence, read WRITE again: past the capacity the drain is an overrun. A case each in raceStress.mjs."
+    },
+    {
+      "id": "N-733",
+      "kind": "bug",
+      "area": "engine",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "Small findings of the architecture review: the memory report's bullets, two demos' pour, an unknown sound's name, two fallbacks, the README's numbers, the 30/60 recipe, the nightly",
+      "aliases": [
+        "review small fixes"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. getMemoryUsageReport counts the whole engine block as BulletComponent's; badPiggies and the LiquidFun demo compare ms with seconds, so they pour every frame; SoundManager.play of an undeclared name says nothing; lightingWorkerBind's shadowResolution (0.25) and the day's minutes (1 440) are not the declared defaults (0.5, 5); the README says 250,000 bunnies and 18 kernels; physics at 30 drawn at 60 is a sentence in two pages; the races and WebGPU run on GitHub on demand only.",
+      "next": "A commit each."
+    },
+    {
+      "id": "N-734",
+      "kind": "bug",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A bullet that hits past bullet.maxImpactsPerFrame is gone without its impact",
+      "aliases": [
+        "impact cap",
+        "bullets lost",
+        "maxImpactsPerFrame"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. wasm/bulletTick.c frees the bullet whether or not its impact had room; the default is 64 whatever maxBullets is, and four places write it. bulletStormScene (cap 256, about 1 700 hits a frame) loses about 85 % of them (worked out, not counted).",
+      "next": "Past the cap the bullet stays where it was and hits a frame later; the default is a quarter of maxBullets, 64 to 4 096, from one function in impactRing.js."
+    },
+    {
+      "id": "E-725",
+      "kind": "feature",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "BulletPool.define's hits and pierce: the collision layers a bullet hits, and how many it goes through",
+      "aliases": [
+        "bullet friendly fire",
+        "bullet layers",
+        "piercing bullets",
+        "hits",
+        "pierce"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. A bullet hits everybody but its shooter, so a comrade stops it: Cops & Crops and the Buenos Aires game drop those hits in onGotShot, and the bullet is gone all the same. The kernel tests a layer mask already, one for all the bullets (-1). The owner approved both keys (2026-12-27).",
+      "next": "Two columns (the mask, the hits left), the kernel reads them per bullet; no cost over 3 % for bullets without the keys (bench:micro:bullets)."
+    },
+    {
+      "id": "E-726",
+      "kind": "refactor",
+      "area": "logic",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "A fixed logic worker per entity: its ticks, shots, contacts, joint breaks and messages on one thread, and each worker keeps its own lists",
+      "aliases": [
+        "fixed owner",
+        "owner column",
+        "uneven ticks",
+        "lost hits",
+        "private active lists"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. With two or more logic workers a type's ticks are split by rank in a shared list logic0 rewrites at each birth and death: 9 255 of 96 000 long-lived entities got 351 to 425 ticks instead of 362 (100 000 entities, 40 births and deaths a frame, 2 workers; exact with 1 or with no births). Shots go by id % workers, contacts by the lower id, messages by id: one entity's code runs on several threads at once and hits are lost (3.9 % on one target from 3 workers).",
+      "next": "An owner byte per entity (pins as now, else blocks of ids), every callback by it; each worker scans Transform.active for its own list; the other readers scan theirs; the shared lists, their ring and merge go. Closes E-657 if it holds."
+    },
+    {
+      "id": "E-727",
+      "kind": "speed",
+      "area": "pre-render",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "The persist walk goes over every row when one sprite the GPU animates changes frame",
+      "aliases": [
+        "animated sprites in pre-render",
+        "persist_walk clocks",
+        "keys counter"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. persist_walk's clock loop counts every row whose frame moved, and one is enough for the second loop over all the rows, although a record row's frame is picked by the GPU. 100 000 animated sprites: 2.92 ms, 1.29 with the clocks stopped, 0.10 without animation (kernel, a probe).",
+      "next": "A second count, the moved rows whose row must be written, decides the second loop; counts[1] stays what it is."
+    },
+    {
+      "id": "E-728",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-27",
+      "title": "Each row of decoration chunks keeps its own largest reach, instead of the pool's widening the search for all",
+      "aliases": [
+        "decoration reach per row",
+        "DECORATION_MAX_REACH"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. pixiWorker widens the view by DecorationPool.maxReach(), the largest decoration of the pool, for every decoration; the word only goes up.",
+      "next": "Count gathered against in view in Cops & Crops, Hold the Barn and the Buenos Aires game first: under 20 % more, close it."
     }
   ],
   "records": [
