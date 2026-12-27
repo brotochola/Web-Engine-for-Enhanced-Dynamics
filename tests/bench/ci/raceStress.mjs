@@ -47,7 +47,8 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
-import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
+import { popU16, pushU16, resetU16 } from '../../../src/util/atomicFreeList.js';
+import { LINK_LIST_COUNT, LINK_LIST_SEQ, LINK_LIVES_ENDED } from '../../../src/components/transformLayout.js';
 import { parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -688,6 +689,9 @@ export const CASES = {
   slotReuse: slotReuse('engine'),
   slotReuseNoWait: slotReuse('variant', { wait: false }),
   slotReuseNoLives: slotReuse('variant', { lives: false }),
+  slotTwoLogics: slotTwoLogics('engine'),
+  slotTwoLogicsNoWait: slotTwoLogics('variant', { wait: 'none' }),
+  slotTwoLogicsLate: slotTwoLogics('variant', { wait: 'countLast' }),
 };
 
 /** The impactRing case's numbers: whole in a float32. */
@@ -756,9 +760,10 @@ function eventRing(create, bind, { open, write, close }, drain) {
 /**
  * N-744: a slot that changes hands while Box2D steps. The writer is the physics worker as shipped (physicsWorkerBodies.mjs),
  * stepping as fast as it can; the reader is a logic world (saveWorld.mjs) whose entities die and are born again in their
- * slots, one after another, by the engine's own despawn and spawn. Each is born on a line of its own (its y) and moves
- * along it, so another y in its columns, in its spawn or at its end, is of the slot's last body: an export that landed over
- * its place, or a body made from one. `accepted`: the lives that had a body, whose slot was raced for as they ended.
+ * slots, by turns one after another and all at once, by the engine's own despawn and spawn. Each is born on a line of its
+ * own (its y) and moves along it, so another y in its columns, in its spawn or at its end, is of the slot's last body: an
+ * export that landed over its place, or a body made from one. `accepted`: the lives that had a body, whose slot was raced
+ * for as they ended.
  * `lives: false`: Box2D's exports do not look at a slot's life, as before N-744. `wait: false`: they do, and the spawn does
  * not wait for one that has looked and not written yet.
  */
@@ -819,18 +824,127 @@ function slotReuse(kind, { lives = true, wait = true } = {}) {
       let line = 0;
       let reads = 0;
       let accepted = 0;
+      const end = (i) => {
+        if (Transform.active[i] !== 1) return;
+        reads++;
+        if (Atomics.load(bodyLives, i) === Transform.life[i]) accepted++;
+        if (Transform.y[i] !== lines[i]) bad++;
+        Reborn.despawn(i);
+      };
+      const begin = () => {
+        line = (line & 0xffff) + 1;
+        lines[GameObject._spawnAt(Reborn, { x: 0, y: line, vx: 6000 }, -1, false)] = line;
+      };
       while (performance.now() < until) {
         for (let i = 0; i < SLOTS; i++) {
-          if (Transform.active[i] === 1) {
-            reads++;
-            if (Atomics.load(bodyLives, i) === Transform.life[i]) accepted++;
-            if (Transform.y[i] !== lines[i]) bad++;
-            Reborn.despawn(i);
-          }
-          line = (line & 0xffff) + 1;
-          lines[GameObject._spawnAt(Reborn, { x: 0, y: line, vx: 6000 }, -1, false)] = line;
+          end(i);
+          begin();
+        }
+        // Then as many born as died: the first of them waits for the exports, for all (waitForLastBody).
+        for (let i = 0; i < SLOTS; i++) end(i);
+        for (let i = 0; i < SLOTS; i++) begin();
+      }
+      return { reads, accepted, bad };
+    },
+  };
+}
+
+/**
+ * N-744: a spawn's wait for Box2D's exports (columnWriters.js) when the lives end on one logic thread and begin on another:
+ * one wait does for every life over by then, which the count that Transform.endLife moves on says. The first writer does
+ * what a thread of Box2D's does (state_export.c), the second ends lives, and the reader begins them. A body writes the
+ * number of its life in its slot, and so does the spawn: any other found there is of an export that looked at the slot
+ * before it changed hands and wrote after. `accepted`: the lives born where another had been.
+ * `wait: 'none'`: the spawn does not wait. `wait: 'countLast'`: it takes the count with a plain read that nothing keeps
+ * before its look at the words, so a life that ended after that look may be counted among those it did for.
+ */
+function slotTwoLogics(kind, { wait = 'engine' } = {}) {
+  const SLOTS = 64;
+  const PIECE = 16; // state_export.h: B2_WEED_WRITER_PIECE
+  const freeList = () => ({ top: new Int32Array(new SharedArrayBuffer(8)), links: new Uint16Array(new SharedArrayBuffer(SLOTS * 2)) });
+  const bind = async ({ transform }) => {
+    const { Transform } = await import('../../../src/components/transform.js');
+    Transform.initializeArrays(transform, SLOTS);
+    return Transform;
+  };
+  return {
+    kind,
+    writers: 2,
+    async setup() {
+      const { Transform } = await import('../../../src/components/transform.js');
+      const free = freeList();
+      resetU16(free.top, free.links, SLOTS);
+      return {
+        transform: new SharedArrayBuffer(Transform.getBufferSize(SLOTS)),
+        words: new Int32Array(new SharedArrayBuffer(64)),
+        column: new Int32Array(new SharedArrayBuffer(SLOTS * 4)),
+        free,
+        taken: freeList(),
+      };
+    },
+    prepare: bind,
+    write({ words, column, free, taken }, stop, id, Transform) {
+      if (id === 1) {
+        return loop(stop, () => {
+          const i = popU16(taken.top, taken.links);
+          if (i < 0) return;
+          Transform.endLife(i);
+          pushU16(free.top, free.links, i);
+        });
+      }
+      const { life } = Transform;
+      const bodyLives = new Int32Array(SLOTS);
+      return loop(stop, (k) => {
+        for (let i = 0; i < SLOTS; i++) bodyLives[i] = Atomics.load(life, i); // a step begins: a body for each life
+        Atomics.add(words, 0, 1);
+        for (let i = 0; i < SLOTS; i++) {
+          if (i > 0 && i % PIECE === 0) Atomics.add(words, 0, 2);
+          if ((bodyLives[i] & 1) === 0 || Atomics.load(life, i) !== bodyLives[i]) continue;
+          pause((k + i) & 31);
+          column[i] = bodyLives[i];
+        }
+        Atomics.add(words, 0, 1);
+      });
+    },
+    async read(shared, until) {
+      const { bindBodySyncBuffers, waitForLastBody } = await import('../../../src/box2d/box2dBodySync.js');
+      const { bindColumnWriters } = await import('../../../src/box2d/columnWriters.js');
+      const Transform = await bind(shared);
+      const { life, links } = Transform;
+      const { words, column, free, taken } = shared;
+      bindBodySyncBuffers(null); // so physics may have any slot's last body
+      bindColumnWriters(words.buffer, { byteOffset: 0, count: 1, stride: 16 });
+      let waitedAt = -1;
+      const countLast = () => {
+        const livesEnded = links[LINK_LIVES_ENDED];
+        if (livesEnded === waitedAt) return;
+        const seen = Atomics.load(words, 0);
+        if (seen & 1) while (Atomics.load(words, 0) === seen);
+        waitedAt = livesEnded;
+      };
+      const waits = { none: () => {}, countLast, engine: (i) => waitForLastBody(i, links) }[wait];
+      const born = new Int32Array(8);
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      while (performance.now() < until) {
+        let n = 0;
+        for (let i = 0; n < born.length && (i = popU16(free.top, free.links)) >= 0; n++) {
+          Transform.beginLife(i);
+          waits(i);
+          column[i] = life[i];
+          born[n] = i;
+        }
+        pause(300);
+        for (let k = 0; k < n; k++) {
+          const i = born[k];
+          reads++;
+          if (life[i] > 1) accepted++;
+          if (column[i] !== life[i]) bad++;
+          pushU16(taken.top, taken.links, i);
         }
       }
+      bindColumnWriters(null);
       return { reads, accepted, bad };
     },
   };
