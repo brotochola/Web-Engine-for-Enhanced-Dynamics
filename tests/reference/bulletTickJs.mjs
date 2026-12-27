@@ -110,8 +110,8 @@ function shapeDistance(e, x, y, dirX, dirY, maxDist) {
   return -1;
 }
 
-/** The first collider on a bullet's step, cell by cell: { entity (-1: none), distance }. */
-function castStep(x, y, dirX, dirY, length, shooter, shooterLife) {
+/** The first collider on a bullet's step, of the layers in `hits`, cell by cell: { entity (-1: none), distance }. */
+function castStep(x, y, dirX, dirY, length, shooter, shooterLife, hits) {
   const { invCellSize, cellSize, gridWidth: cols, gridHeight: rows } = Grid;
   const endX = Math.floor((x + dirX * length) * invCellSize);
   const endY = Math.floor((y + dirY * length) * invCellSize);
@@ -135,6 +135,7 @@ function castStep(x, y, dirX, dirY, length, shooter, shooterLife) {
         // The shooter, unless it died since: its slot may be another entity's by now.
         if (e === shooter && (Transform.life[e] & 0xffff) === shooterLife) continue;
         if (!Transform.active[e] || !Collider.active[e]) continue;
+        if ((hits & (1 << Collider.collisionLayer[e])) === 0) continue;
         const d = shapeDistance(e, x, y, dirX, dirY, distance);
         // A trigger blocks nothing: the bullet flies through it.
         if (d >= 0 && d < distance && !Collider.isTrigger[e]) {
@@ -173,7 +174,7 @@ export function bulletTickJs(dtRatio, activeData, impactHeader, impactData, maxI
     bc.prevX[i] = px;
     bc.prevY[i] = py;
     const hit = length > 1e-6
-      ? castStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length, bc.ownerId[i], bc.ownerLife[i])
+      ? castStep(px, py, bc.bulletRotC[i], bc.bulletRotS[i], length, bc.ownerId[i], bc.ownerLife[i], bc.hits[i])
       : null;
     if (hit === null || hit.entity < 0) {
       bc.x[i] = px + dx;

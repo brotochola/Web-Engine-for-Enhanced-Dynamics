@@ -1768,6 +1768,11 @@ export interface BulletPresetConfig {
   lifespan?: number;
   /** Each shot's speed times this (1 by default), or a number drawn from { min, max } per shot. */
   speedFactor?: number | { min?: number; max?: number };
+  /**
+   * The collision layers it hits (`Collider.collisionLayer`, 0 to 31): it flies through a collider of any other. Every
+   * layer by default; an empty list is none.
+   */
+  hits?: readonly number[];
   /** '_tracer' (the engine's tracer) by default; a texture or animation name, or a list (one drawn per shot). */
   texture?: string | string[];
   /** The streak's length in ms of flight: 100 by default; 0 draws the picture at its own size, facing its flight. */
@@ -6094,6 +6099,7 @@ export declare class BulletComponent extends Component {
     generation: typeof Uint32Array;
     reach: typeof Float32Array;
     despawnAsked: typeof Uint8Array;
+    hits: typeof Uint32Array;
   };
   static active: Uint8Array;
   static startX: Float32Array;
@@ -6121,6 +6127,8 @@ export declare class BulletComponent extends Component {
   static reach: Float32Array;
   /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
   static despawnAsked: Uint8Array;
+  /** The collision layers it hits, a bit each. */
+  static hits: Uint32Array;
   static bulletCount: number;
 }
 

@@ -43,6 +43,8 @@ function fill(w, seed, SIZE = SIZE_16) {
     v.bShooter[i] = (rng() * 6) | 0;
     // One shooter in four died since the shot.
     v.bOwnerLife[i] = v.tLife[v.bOwner[i]] + (rng() < 0.25 ? 1 : 0);
+    // Half hit every layer, the rest some of the colliders' eight.
+    v.bHits[i] = rng() < 0.5 ? 0xffffffff : (rng() * 256) | 0;
   }
 }
 
@@ -174,6 +176,57 @@ test('a bullet hits the colliders it barely meets as the JS hits them, in a worl
       // With `level` every collider is on its bullet's way.
       assert.ok(level ? hits === 1500 : hits > 200 && hits < 1300, `cells of ${cellSize}: ${hits} hits of 1500`);
     }
+  }
+});
+
+/** Circles in a row from x = 100 along y = 64, one for each layer given: entity k is the k-th. */
+function rowOf(w, layers, { gap = 30, radius = 10 } = {}) {
+  const v = w.views;
+  layers.forEach((layer, e) => {
+    v.tActive[e] = v.cActive[e] = 1;
+    v.tX[e] = 100 + e * gap;
+    v.tY[e] = 64;
+    v.tRotC[e] = 1;
+    v.cShape[e] = 1;
+    v.cRadius[e] = radius;
+    v.cLayer[e] = layer;
+    w.insert(e, v.tX[e], v.tY[e], radius);
+  });
+}
+
+/** Bullet i on that row, at x = 20, of nobody's, `step` px a frame along it. */
+function bulletAt(w, i, step) {
+  const v = w.views;
+  v.bActive[i] = 1;
+  v.bX[i] = 20;
+  v.bY[i] = 64;
+  v.bRotC[i] = 1;
+  v.bRotS[i] = 0;
+  v.bSpeed[i] = v.bVx[i] = step * 60;
+  v.bVy[i] = 0;
+  v.bDamage[i] = 1;
+  v.bOwner[i] = 0xffff;
+}
+
+// E-725: a bullet hits the layers of its preset's `hits`, and flies through the rest.
+test('a bullet flies through the colliders of the layers it does not hit, to the first of one it does', async () => {
+  const mask = (...layers) => layers.reduce((bits, layer) => bits | (1 << layer), 0) >>> 0;
+  const size = { bullets: 5, entities: 8, cols: 4, rows: 1, cellSize: 128, perCell: 16, impacts: 8 };
+  // Three in a row (a cell's plain loop), then six (its float32 screen): layers 2, 2 and 31, and again.
+  for (const layers of [[2, 2, 31], [2, 2, 31, 2, 2, 31]]) {
+    const w = bulletWorld(size);
+    rowOf(w, layers);
+    const hits = [0xffffffff, mask(2), mask(31), mask(5), 0];
+    hits.forEach((bits, i) => {
+      bulletAt(w, i, 200);
+      w.views.bHits[i] = bits;
+    });
+    const { js, wasm } = await bothTicks(w, size);
+    assert.deepEqual(wasm, js);
+    const landed = new Float32Array(new Uint32Array(wasm.impacts).buffer);
+    assert.deepEqual([0, 1, 2].map((k) => [landed[k * 6], landed[k * 6 + 2]]), [[0, 90], [0, 90], [2, 150]], 'who, and where');
+    assert.deepEqual(wasm.list, [2, 3, 4], 'the two that hit none of these layers fly on');
+    assert.deepEqual([w.views.bX[3], w.views.bX[4]], [220, 220], 'their whole step');
   }
 });
 

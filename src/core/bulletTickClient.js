@@ -94,6 +94,7 @@ export function writeBulletColumns(b, BulletComponent, Transform, Collider, Grid
   ok &= putColumn(t, SLOT.bOwner, bc.ownerId, true, buffer);
   ok &= putColumn(t, SLOT.bShooter, bc.shooterEntityType, true, buffer);
   ok &= putColumn(t, SLOT.bOwnerLife, bc.ownerLife, true, buffer);
+  ok &= putColumn(t, SLOT.bHits, bc.hits, true, buffer);
   const Ids = b.wideIds ? Uint32Array : Uint16Array;
   if (!(bc.ownerId instanceof Ids)) ok = 0;
   ok &= putColliderColumns(t, SLOT, buffer, Transform, Collider, ColliderFixture, ChainPoints);

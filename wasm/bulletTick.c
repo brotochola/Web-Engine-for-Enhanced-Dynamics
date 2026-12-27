@@ -3,9 +3,9 @@
    and either hits (an impact record, the bullet off and left where it hit, its slot on the returned list for the JS's
    returnToPool) or stays (the active list). A bullet that hits when the frame's impacts are full stays too, where it
    was: it hits a frame later (N-734). A step that starts inside a shape hits it there, at distance 0. A trigger is never
-   hit. Every column is a byte offset into one shared memory, from the table: the bullets, Transform, Collider, its
-   fixtures and chain points and the grid are in the engine block. A scene without a spatial grid passes one of no cells:
-   its bullets only fly.
+   hit, nor a collider of a layer that is not among the bullet's own (B_HITS, E-725). Every column is a byte offset into
+   one shared memory, from the table: the bullets, Transform, Collider, its fixtures and chain points and the grid are in
+   the engine block. A scene without a spatial grid passes one of no cells: its bullets only fly.
    Arithmetic as Ray's JS does it (src/core/ray.js, src/core/chainPoints.js): doubles from float32 inputs, each value
    stored as the typed array stores it; tests/reference/bulletTickJs.mjs is the same tick in JS, bit for bit. The shipped
    lean variant also comes in 32-bit forms (close-out group B): _ids32 when entity ids are 32-bit (the grid's ids and the
@@ -41,13 +41,13 @@ typedef struct {
   const float *pvx, *pvy, *pnx, *pny;
   const uint8_t *grid;
   uint32_t *stamp;
-  int32_t rayMask;
+  uint32_t hits; /* the bullet's: the collision layers it hits, a bit each */
   double invCellSize, cellSize;
   int32_t gridCols, gridRows;
   uint32_t cellByteSize;
 } world_t;
 
-/* The columns of the table; the grid's numbers and the mask are the caller's. */
+/* The columns of the table; the grid's numbers and the bullet's layers are the caller's. */
 INLINE world_t world_of(uint32_t *t) {
   world_t w = { 0 };
   w.t = t;
@@ -175,16 +175,16 @@ INLINE int can_hit(const world_t *w, uint32_t e, int32_t excludeA, uint32_t excl
   if ((int32_t)e == excludeA && (uint16_t)w->life[e] == excludeLife) return 0;
   if (!w->tActive[e]) return 0;
   if (!w->cActive[e]) return 0;
-  return ((1u << (w->cLayer[e] & 31)) & (uint32_t)w->rayMask) != 0;
+  return ((1u << (w->cLayer[e] & 31)) & w->hits) != 0;
 }
 
 /* A cell of four ids or more, the only one that the float32 screen (rayScreen.h) pays in: the entity hit nearer than
    `closest` (-1: none) and its distance, two doubles. Apart, so a sparse world's cells compile without it. */
 static __attribute__((noinline)) v128_t crowded_cell(uint32_t *t, const uint8_t *cell, double x, double y, double dx,
                                                       double dy, double len, double closest, int32_t excludeA,
-                                                      uint32_t excludeLife, int32_t rayMask, int32_t wideIds) {
+                                                      uint32_t excludeLife, uint32_t hits, int32_t wideIds) {
   world_t w = world_of(t);
-  w.rayMask = rayMask;
+  w.hits = hits;
   const ray_t r = { x, y, dx, dy, len, dx != 0 ? 1 / dx : INF, dy != 0 ? 1 / dy : INF };
   const screen_columns_t columns = screen_columns(t);
   const screen_t screen = screen_ray(x, y, dx, dy, len);
@@ -266,7 +266,7 @@ INLINE int32_t cast(const world_t *w, const ray_t *r, int32_t excludeA, uint32_t
       double cellDist = closestDist;
       if (count >= 4) {
         const v128_t found = crowded_cell(w->t, c, r->x, r->y, r->dx, r->dy, r->len, cellDist, excludeA, excludeLife,
-                                          w->rayMask, wideIds);
+                                          w->hits, wideIds);
         cellHit = (int32_t)wasm_f64x2_extract_lane(found, 0);
         cellDist = wasm_f64x2_extract_lane(found, 1);
       } else {
@@ -322,8 +322,8 @@ INLINE int quiet_step(const world_t *w, double x, double y, double dx, double dy
    ray; stamps: skip an entity a ray already tested (Ray._rayGenStamp); quiet: a quiet step (quiet_step) casts nothing,
    without the ray's divisions (WS-3; the stamping variants keep their ray count). Every variant writes the same bytes. */
 INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, double cellSize, int32_t gridCols,
-                 int32_t gridRows, uint32_t cellByteSize, int32_t rayMask, const int hoist, const int stamps,
-                 const int wideIds, const int wideSlots, const int quiet) {
+                 int32_t gridRows, uint32_t cellByteSize, const int hoist, const int stamps, const int wideIds,
+                 const int wideSlots, const int quiet) {
   uint32_t *t = (uint32_t *)(uintptr_t)table;
   uint8_t *active = PTR(uint8_t, B_ACTIVE);
   float *x = PTR(float, B_X);
@@ -342,13 +342,13 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
 #define OWNER(i) (wideIds ? owner32[i] : (uint32_t)owner16[i])
   const uint8_t *shooter = PTR(const uint8_t, B_SHOOTER);
   const uint16_t *ownerLife = PTR(const uint16_t, B_OWNER_LIFE);
+  const uint32_t *hits = PTR(const uint32_t, B_HITS);
   uint16_t *activeOut16 = PTR(uint16_t, O_ACTIVE);
   uint32_t *activeOut32 = PTR(uint32_t, O_ACTIVE);
   float *impacts = PTR(float, O_IMPACTS);
   uint32_t *returned = PTR(uint32_t, O_RETURNED);
   int32_t *res = PTR(int32_t, RESULTS);
   world_t w = world_of(t);
-  w.rayMask = rayMask;
   w.invCellSize = invCellSize;
   w.cellSize = cellSize;
   w.gridCols = gridCols;
@@ -376,6 +376,7 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
           r.invX = rdx != 0 ? 1 / rdx : INF;
           r.invY = rdy != 0 ? 1 / rdy : INF;
         }
+        w.hits = hits[i];
         hit = cast(&w, &r, (int32_t)OWNER(i), ownerLife[i], &distance, hoist, wideIds, stamps);
       }
     }
@@ -417,9 +418,9 @@ INLINE void tick(uint32_t table, uint32_t count, double dt, double invCellSize, 
 #define BULLET_TICK(name, hoist, stamps, wideIds, wideSlots, quiet)                                                \
   __attribute__((export_name(#name))) void name(uint32_t table, uint32_t count, double dt, double invCellSize,     \
                                                 double cellSize, int32_t gridCols, int32_t gridRows,               \
-                                                uint32_t cellByteSize, int32_t rayMask) {                          \
-    tick(table, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, rayMask, hoist, stamps,        \
-         wideIds, wideSlots, quiet);                                                                               \
+                                                uint32_t cellByteSize) {                                           \
+    tick(table, count, dt, invCellSize, cellSize, gridCols, gridRows, cellByteSize, hoist, stamps, wideIds,        \
+         wideSlots, quiet);                                                                                        \
   }
 
 /* The shipped tick (hoisted, no stamps, quiet steps cast nothing) and its 32-bit forms. The variants it beat (stamps, no

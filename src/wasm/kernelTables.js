@@ -23,6 +23,7 @@ export const BULLET_TICK_SLOTS = [
   'fMax', // a value: the pool's size, which bounds a walk whose list another worker is relinking
   // ChainPoints: x, y pairs, and each entity's first point, count and whether the last joins the first.
   'pXY', 'pBegin', 'pCount', 'pLoop',
+  'bHits', // u32: the collision layers the bullet hits, a bit each
 ];
 
 /** wasm/rayCast.c's. */

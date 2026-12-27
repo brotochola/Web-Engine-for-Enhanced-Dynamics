@@ -38,6 +38,8 @@ export class BulletComponent extends Component {
     reach: Float32Array,
     /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
     despawnAsked: Uint8Array,
+    /** The collision layers it hits, a bit each (its preset's `hits`): it flies through a collider of any other. */
+    hits: Uint32Array,
   };
 
   static bulletCount = 0;
