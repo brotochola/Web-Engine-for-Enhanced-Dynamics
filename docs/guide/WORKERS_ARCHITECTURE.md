@@ -218,11 +218,12 @@ callbacks only, not to the pair set.
 stops all three: the explicit opt-out for an empty `tick(){}` override) runs nothing per frame. Its queries, spatial,
 physics, rendering and collision and impact callbacks stay.
 
-**tickAll:** a class that defines `static tickAll(list, count, dtRatio)` and does not override `tick()` gets one call a
-type a frame, with the ids this worker would tick in an `EntityIdArray` (`Uint16` or `Uint32`, as wide as the scene's
-ids). With `tickInterval > 1` and `logic.staggeredUpdates`, the list is that frame's bucket. A type with FSM components
-and neither `tick()` nor `tickAll` runs `FSM.tickAll` this way. A type without `tick()` that lists
-`CameraInOutListener` gets its screen hooks from a pass after the ticks.
+**tickAll:** a class that defines `static tickAll(list, count, dtRatio)` and does not override `tick()` gets one call
+a type a frame, with the ids this worker would tick in an `EntityIdArray` (`Uint16` or `Uint32`, as wide as the
+scene's ids). It is the worker's own list, not a copy: read it, do not write in it. With `tickInterval > 1` and
+`logic.staggeredUpdates`, the list is that frame's bucket. A type with FSM components and neither `tick()` nor
+`tickAll` runs `FSM.tickAll` this way. A type without `tick()` that lists `CameraInOutListener` gets its screen hooks
+from a pass after the ticks.
 
 **Hooks:** each entity hook has a static form (`static onCollisionEnter(entityIndex, otherIndex)`, the class as `this`;
 `src/core/entityHooks.js` lists them). Where a type has the static form, every dispatch calls it with no instance;
