@@ -21,10 +21,12 @@ import {
   popU16,
   popIndicesU16,
   pushU16,
+  pushIndicesU16,
   resetFl4,
   popFl4,
   popIndicesFl4,
   pushFl4,
+  pushIndicesFl4,
   getFreeListCount,
 } from '../util/atomicFreeList.js';
 import { debugWorkerLog } from '../util/debugLog.js';
@@ -57,6 +59,7 @@ export class SharedAtomicPool {
     static _popSlot = popU16;
     static _popSlots = popIndicesU16;
     static _pushSlot = pushU16;
+    static _pushSlots = pushIndicesU16;
     static _resetSlots = resetU16;
 
     // Pool name for logging (override in subclass)
@@ -100,6 +103,7 @@ export class SharedAtomicPool {
         this._popSlot = wide ? popFl4 : popU16;
         this._popSlots = wide ? popIndicesFl4 : popIndicesU16;
         this._pushSlot = wide ? pushFl4 : pushU16;
+        this._pushSlots = wide ? pushIndicesFl4 : pushIndicesU16;
         this._resetSlots = wide ? resetFl4 : resetU16;
         debugWorkerLog(
             `${this.poolName}: Free list initialized (free: ${getFreeListCount(this.freeListTop)})`
@@ -139,6 +143,18 @@ export class SharedAtomicPool {
         if (!this.freeList || !this.freeListTop) return;
         if (index < 0 || index >= this.maxCount) return;
         this._pushSlot(this.freeListTop, this.freeList, index);
+    }
+
+    /**
+     * Return the first `count` of `indices` at once: the free list is left as returnToPool leaves it for each in order,
+     * in one exchange. All of them must be the pool's and taken, each once.
+     *
+     * @param {Uint16Array|Uint32Array} indices
+     * @param {number} count
+     */
+    static returnAllToPool(indices, count) {
+        if (count <= 0 || !this.freeList || !this.freeListTop) return;
+        this._pushSlots(this.freeListTop, this.freeList, indices, count);
     }
 
     /**
@@ -193,6 +209,7 @@ export class SharedAtomicPool {
         this._popSlot = popU16;
         this._popSlots = popIndicesU16;
         this._pushSlot = pushU16;
+        this._pushSlots = pushIndicesU16;
         this._resetSlots = resetU16;
     }
 

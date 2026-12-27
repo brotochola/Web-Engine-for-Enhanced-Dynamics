@@ -70,7 +70,9 @@ function stormConfig(numberOfLogicWorkers) {
       gravity: { x: 0, y: 0 },
     },
     particle: { maxParticlesPerThread: 0, decals: false },
-    bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
+    // Three times the shots a tick at the default rate, so every hit of a frame has its impact: a cap that the hits pass
+    // is a load of its own (a bullet that waits for room, or one gone without its impact, is not the flight measured).
+    bullet: { maxBullets: BULLETS, maxImpactsPerFrame: Math.max(256, BULLETS >> 2) },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,

@@ -18,7 +18,7 @@ import { DanoState, BULLET_DAMAGE, carDamageTick, crashDamage, damageCar } from 
 import { fromPlayer } from './vidaAuto.js';
 import { Civil, DEATH, SCARE, killCivil, punchAt, scare, stampLyingBody } from './civil.js';
 import {
-  BandoState, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, byPlayerSide, setStars, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
+  BandoState, LAYER, RESPAWN_MS, WANTED_FOR, addMoney, ammoOf, setStars, hasWeapon, hurtPlayer, partida, PartidaState, playerHealth, setPlayer, spendAmmo, startOver, wanted,
 } from './busqueda.js';
 import { FISTS, WEAPONS, fire } from './armas.js';
 import { AnimFsm, POSE, actionsOf } from './animacion.js';
@@ -169,6 +169,7 @@ export class Jugador extends GameObject {
     this.setFixedRotation(1);
     this.collider.radius = PERSON_RADIUS;
     this.collider.visualRange = 0;
+    this.collider.collisionLayer = LAYER.PLAYER;
     this.personaState.person = 1;
     JugadorState.weapon[index] = weapon < WEAPONS.length ? weapon : FISTS;
     this.nextShot = 0;
@@ -182,10 +183,9 @@ export class Jugador extends GameObject {
     Camera.followEntity(index, FOLLOW_SMOOTH);
   }
 
-  /** A bullet: blood, and the police's take its health (its own never reach it: they start past its collider). */
+  /** A bullet of the police's or of an armed neighbour's: blood, and less health. Its own side's fly through it (armas.js's HITS). */
   onGotShot(damage, hitX, hitY, ownerId) {
-    // Its own bullets and its allies' pass it by.
-    if (byPlayerSide(ownerId) || this.deadMs >= 0) return;
+    if (this.deadMs >= 0) return;
     hitPerson(this.x, this.y, ownerId);
     hurtPlayer(TUNE.playerBulletHurts);
   }

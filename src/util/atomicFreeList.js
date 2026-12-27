@@ -91,6 +91,49 @@ export function pushU16(top, links, index, startIndex = 0) {
   }
 }
 
+/**
+ * The first `count` of `indices` linked, each to the one before it: as pushing them in order links them. The loop is the
+ * last thing here: V8 would keep leaving its code at whatever followed it (E-668). Four links a turn keep the function
+ * over 100 bytes of bytecode: V8 takes a smaller one into its caller, where a loop entered once a frame would run in its
+ * middle tier for minutes (N-735).
+ */
+function linkIndices(links, indices, count, startIndex) {
+  let below = indices[0] - startIndex;
+  let k = 1;
+  for (const odd = 1 + ((count - 1) & 3); k < odd; k++) {
+    const local = indices[k] - startIndex;
+    links[local] = below + 1;
+    below = local;
+  }
+  for (; k < count; k += 4) {
+    const a = indices[k] - startIndex;
+    const b = indices[k + 1] - startIndex;
+    const c = indices[k + 2] - startIndex;
+    const d = indices[k + 3] - startIndex;
+    links[a] = below + 1;
+    links[b] = a + 1;
+    links[c] = b + 1;
+    links[d] = c + 1;
+    below = d;
+  }
+}
+
+/** Pushes the first `count` of `indices` in one exchange, and leaves the list as pushing them in order does. */
+export function pushIndicesU16(top, links, indices, count, startIndex = 0) {
+  linkIndices(links, indices, count, startIndex);
+  const bottom = indices[0] - startIndex;
+  const plusOne = indices[count - 1] - startIndex + 1;
+  for (;;) {
+    const head = Atomics.load(top, 0);
+    links[bottom] = head & 0xffff;
+    const newHead = ((((head + 0x10000) << 1) >> 1) & ~0xffff) | plusOne;
+    if (Atomics.compareExchange(top, 0, head, newHead) === head) {
+      Atomics.add(top, 1, count);
+      return;
+    }
+  }
+}
+
 export function resetFl4(top, links, count) {
   const headPlusOne = chainLinks(links, count);
   Atomics.store(top, 2, count);
@@ -141,6 +184,21 @@ export function pushFl4(top, links, index, startIndex = 0) {
     const newHead = ((((head + FL4_TAG_ONE) << 1) >> 1) & ~FL4_INDEX_MASK) | ((local + 1) & FL4_INDEX_MASK);
     if (Atomics.compareExchange(top, 0, head, newHead) === head) {
       Atomics.add(top, 2, 1);
+      return;
+    }
+  }
+}
+
+export function pushIndicesFl4(top, links, indices, count, startIndex = 0) {
+  linkIndices(links, indices, count, startIndex);
+  const bottom = indices[0] - startIndex;
+  const plusOne = indices[count - 1] - startIndex + 1;
+  for (;;) {
+    const head = Atomics.load(top, 0);
+    links[bottom] = head & FL4_INDEX_MASK;
+    const newHead = ((((head + FL4_TAG_ONE) << 1) >> 1) & ~FL4_INDEX_MASK) | plusOne;
+    if (Atomics.compareExchange(top, 0, head, newHead) === head) {
+      Atomics.add(top, 2, count);
       return;
     }
   }

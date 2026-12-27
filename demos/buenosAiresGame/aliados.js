@@ -29,11 +29,13 @@ import { FRIEND_DOT, addDot } from './marcas.js';
 import { ALLY_WEAPONS, FISTS, MAX_ALLIES, WEAPONS, fire } from './armas.js';
 import { hitPerson } from './effects.js';
 import {
-  ALLY_MODE, BandoState, PartidaState, SQUAD, SQUAD_AMMO, WANTED_FOR, addMoney, byPlayerSide, partida, playerIndex, wanted,
+  ALLY_MODE, BandoState, LAYER, PartidaState, SQUAD, SQUAD_AMMO, WANTED_FOR, addMoney, partida, playerIndex, wanted,
 } from './busqueda.js';
 import { Plata, PlataState } from './plata.js';
 
-const { Component, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng } = WEED;
+const {
+  Collider, Component, FSM, FSMState, GameObject, Grid, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
+} = WEED;
 
 /** The characters an ally may be: in red, as the player (civil.js's RED_CHARACTERS), with the guns' poses. */
 export const ALLY_CHARACTERS = RED_CHARACTERS;
@@ -612,6 +614,7 @@ export class Aliado extends Civil {
     bornAs(this.index, PEOPLE.indexOf(ALLY_ASSETS[k]), ALLY_SIZE);
     const i = this.index;
     BandoState.ally[i] = 1;
+    Collider.setCollisionLayer(i, LAYER.PLAYER);
     // Braver and stronger than most: it does not run from anything (its own machine), and it hits harder.
     CivilState.courage[i] = 1;
     CivilState.strength[i] = 1 + rng() * 0.5;
@@ -644,10 +647,10 @@ export class Aliado extends Civil {
     AliadoFSM.tickAll(living, n, dtRatio, this);
   }
 
-  /** The player's and the squad's bullets pass it by (they bleed it, no more); four of anyone else's kill it. */
+  /** Four bullets kill it: the player's and the squad's fly through it (armas.js's HITS). */
   onGotShot(damage, hitX, hitY, ownerId) {
     const i = this.index;
-    if (PersonaState.person[i] !== 1 || byPlayerSide(ownerId)) return;
+    if (PersonaState.person[i] !== 1) return;
     hitPerson(this.x, this.y, ownerId);
     CivilState.health[i] -= TUNE.allyBulletHurts;
     if (CivilState.health[i] > 0) return;

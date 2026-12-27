@@ -1,7 +1,7 @@
-// A ring of events from physics to the logic workers: contacts, hits and broken joints, a ring each. One writer, any
-// number of readers, each with its own cursor, and nobody waits for anybody: the writer goes round and writes over what
-// the readers left, and a reader more than a lap behind loses those events, is told (an overrun) and goes on from the
-// newest.
+// A ring of events for the logic workers, one for each kind: physics' contacts, hits and broken joints, and the misc
+// worker's bullet impacts. One writer, any number of readers, each with its own cursor, and nobody waits for anybody: the
+// writer goes round and writes over what the readers left, and a reader more than a lap behind loses those events, is told
+// (an overrun) and goes on from the newest, or from the oldest that is still whole (oldestEvent).
 //
 // N-732: a reader can be copying a record while the writer comes round to it, and would get one event made of two. So a
 // step's events are one batch: the writer says how far it may write (RESERVED), writes the records with plain stores,
@@ -45,12 +45,22 @@ export function newestEvent(ring) {
   return ring ? Atomics.load(ring, COMMITTED) : 0;
 }
 
+/**
+ * The cursor of a reader that was lapped and wants all that is left: the oldest record that the writer cannot be on, with
+ * room for one batch more, so the next one does not lap the reader at once. `batches`: how many of the writer's largest
+ * the ring holds.
+ */
+export function oldestEvent(ring, batches) {
+  const capacity = ring[CAPACITY];
+  return (Atomics.load(ring, RESERVED) - capacity + ((capacity / batches) | 0)) | 0;
+}
+
 /** How many times a reader of this ring was lapped and lost events. */
 export function eventRingOverruns(ring) {
   return ring ? Atomics.load(ring, OVERRUNS) : 0;
 }
 
-/** Physics' side: open(most), a nextRecord() for each event to write at, close(). */
+/** The writer's side: open(most), a nextRecord() for each event to write at (or putRecords), close(). */
 export class EventRingWriter {
   /** @param {number} stride words a record */
   constructor(stride) {
@@ -80,6 +90,16 @@ export class EventRingWriter {
     const count = this.next;
     this.next = (count + 1) | 0;
     return HEADER + (count & this.mask) * this.stride;
+  }
+
+  /** The batch's next `count` records, copied whole from the start of `records` (a Float32Array of the same words). */
+  putRecords(records, count) {
+    const first = this.next & this.mask;
+    const words = count * this.stride;
+    const toEnd = Math.min(words, (this.mask + 1 - first) * this.stride);
+    this.f32.set(records.subarray(0, toEnd), HEADER + first * this.stride);
+    if (toEnd < words) this.f32.set(records.subarray(toEnd, words), HEADER);
+    this.next = (this.next + count) | 0;
   }
 
   /** The batch's records are whole. */

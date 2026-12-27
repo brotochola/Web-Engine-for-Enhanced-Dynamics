@@ -437,6 +437,8 @@ const RIFLE = BulletPool.define({
   damage: 0.66,
   speedFactor: { min: 0.9, max: 1.1 }, // each shot's speed times a number drawn here
   lifespan: 1000, // ms it flies when it hits nothing
+  hits: [ENEMY, WALL], // the collision layers it hits (Collider.collisionLayer); it flies through the rest
+  pierce: 2, // it goes through two of them and stops at the third, or at a wall
   streakMs: 100, // the streak's length in ms of flight; 0 draws the picture facing its flight
   texture: '_tracer', // white-hot head, yellow body fading out
   unshaded: true, // a tracer glows by night
@@ -446,9 +448,13 @@ const RIFLE = BulletPool.define({
 BulletPool.spawnPreset(RIFLE, muzzleX, muzzleY, 30, aimX * 2000, aimY * 2000, this.index);
 ```
 
-- **Keys.** `damage`, `lifespan`, `speedFactor`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. Any other key throws and lists these.
+- **Keys.** `damage`, `lifespan`, `speedFactor`, `hits`, `pierce`, `texture`, `streakMs`, `scale`, `alpha`, `tint`, `unshaded`, `lightRadius`, `layer`. Any other key throws and lists these.
+- **What it hits.** Every active collider but its shooter's and the triggers, unless the preset has `hits`: a list of collision layers (whole numbers from 0 to 31). It flies through a collider of any other layer: a squad's shots through its own soldiers, with no `onGotShot` to ignore in them. An empty list hits nothing. Only the target's `collisionLayer` counts, not its `collisionMask` nor its `collisionGroupIndex`; `layer` is another thing, the render layer the bullet is drawn in.
+- **Going through.** With `pierce: n` (a whole number from 0 to 255; 0 by default) a bullet hits `n` targets and flies on, and the next one stops it. Each runs its `onGotShot` once, nearest first, with the same damage, also when one step crosses several of them. What it flies through anyway (a trigger, another layer, its shooter) is not counted.
+- **Walls stop it.** Whatever it has left, a piercing bullet ends at a wall: a chain and, in a scene with physics, every static body. A character with a `Collider` and no `RigidBody`, moved by hand, is a static body for the physics too, so it stops the bullet: give it a `RigidBody` (a kinematic one if nothing may push it) to be gone through. Dynamic and kinematic bodies are never walls: a door moved as a kinematic body is gone through. Without physics only a chain is a wall, and a box is gone through. For a bullet that goes through walls, leave their layer out of `hits`.
 - **Capacity.** The entities' layer holds at least four times `bullet.maxBullets` emits (a shot's emit lives its lifespan, and a pool kept full fires again as its bullets hit); a bullet on a layer of its own counts against that layer's `maxParticlesPerThread`.
 - **Ending one.** `BulletPool.despawn(i)` from any thread: the misc worker ends it at its next frame, and its streak drains where it is.
+- **Hits a frame.** Each hit runs the target's `onGotShot`, at most `bullet.maxImpactsPerFrame` a frame: by default a quarter of `bullet.maxBullets`, from 64 to 4 096. No hit is lost past it: the bullets left wait where they were and hit in the frames after, which the console says once with the key to raise. A value of 0 tells nobody: every bullet ends at the first thing it hits, with `pierce` too.
 
 ## Following an entity
 

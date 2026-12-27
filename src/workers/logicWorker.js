@@ -94,7 +94,7 @@ import { Box2d } from '../core/box2d.js';
 import {
   bindQueryRingSab, postQueryRingFrame, queryHookByType, queryRingHasAnswers, queryRingHits, takeQueryRingAnswers,
 } from '../box2d/box2dQueryRing.js';
-import { IMPACT_FLOATS, bindImpactRing } from '../util/impactRing.js';
+import { IMPACT_FLOATS, drainImpacts, newestImpact } from '../util/impactRing.js';
 import {
   LIST_UPDATE_DESPAWN, bindListUpdateRing, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
   markListUpdatesRead, pushListUpdates,
@@ -418,13 +418,12 @@ class LogicWorker extends AbstractWorker {
     this._captureChildList = new Int32Array(0);
     this._captureBody = EMPTY_BYTES;
 
-    // N-129: the bullet impact ring (impactRing.js; null without bullets), its records and mask, where this worker's
-    // reading stopped (a published count), and whether it said it fell behind.
-    this._impactRing = null;
-    this._impactData = null;
-    this._impactMask = 0;
-    this._impactRead = 0;
+    // N-129: the bullet impact ring (impactRing.js; empty without bullets), where this worker's reading stopped (a count
+    // of impacts), and whether it said it fell behind.
+    this._impactRing = new Int32Array(0);
+    this._impactCursor = 0;
     this._impactsLostWarned = false;
+    this.processImpacts = this.processImpacts.bind(this);
 
     // Performance tracking
     this.entitiesProcessedThisFrame = 0; // Track actual entities processed
@@ -718,11 +717,8 @@ class LogicWorker extends AbstractWorker {
 
     if (data.impactBuffer) {
       // N-129: the impacts the misc worker publishes (impactRing.js), read from where this worker stopped.
-      const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
-      this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
-      this._impactData = this._impactRing.data;
-      this._impactMask = this._impactRing.mask;
-      this._impactRead = Atomics.load(this._impactRing.header, 0);
+      this._impactRing = new Int32Array(data.impactBuffer);
+      this._impactCursor = newestImpact(this._impactRing);
     }
 
     // console.log("LOGIC WORKER: Initializing with component system");
@@ -1590,7 +1586,7 @@ class LogicWorker extends AbstractWorker {
 
     // Bullet impacts from misc_worker (SAB poll, no message): every one published since this worker's last read,
     // each once, however the two workers' frames fall (N-129).
-    if (this._impactRing !== null) this._pollImpacts();
+    if (this._impactRing.length !== 0) this._pollImpacts();
 
     // E-197 (logic0): the input this frame reads; it is published once the frame's work is out (afterUpdate).
     if (this.workerIndex === 0 && this._latency !== null) this._latencyActing = Atomics.load(this._latency.i32, STAMP_INPUT);
@@ -2594,37 +2590,23 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * Process bullet impact events from misc_worker.
-   * Partitioned by targetId % totalWorkers - each worker processes impacts for its entities. N-129: an entity pinned
-   * to a worker (forceProcessOnLogicWorker) is shot on that worker, the one that ticks it and runs its other callbacks
-   * (_runsCallbacksOf); the modulo sent it to another, whose instance of it is not the one that ticks.
-   */
-  /**
-   * N-129: the impacts published since the last poll. A worker further behind than the ring holds (impactRing.js) runs
-   * the newest the ring still has, and says once that it lost the others.
+   * N-129: the impacts published since the last poll, each once. A worker further behind than the ring holds
+   * (impactRing.js) loses the oldest, and says so once.
    */
   _pollImpacts() {
-    const ring = this._impactRing;
-    const end = Atomics.load(ring.header, 0);
-    let from = this._impactRead;
-    if (end === from) return;
-    const pending = (end - from) | 0;
-    if (pending > ring.slots || pending < 0) {
-      if (!this._impactsLostWarned) {
-        this._impactsLostWarned = true;
-        console.warn(`[logic] ${pending - ring.slots} bullet impacts lost: this worker fell more than ${ring.slots} impacts behind the misc worker`);
-      }
-      from = (end - ring.slots) | 0;
+    const { nextCursor, lost } = drainImpacts(this._impactRing, this._impactCursor, this.processImpacts);
+    this._impactCursor = nextCursor;
+    if (lost > 0 && !this._impactsLostWarned) {
+      this._impactsLostWarned = true;
+      console.warn(`[logic] ${lost} bullet impacts lost: this worker fell too far behind the misc worker, by more than its ring holds`);
     }
-    this._impactRead = end;
-    this.processImpacts(from, end);
   }
 
-  /** Impacts `from` up to `to` (published counts, int32 that wrap) of the ring at `_impactData`. */
-  processImpacts(from, to) {
-    if (!this._impactData || from === to) return;
-    const impactData = this._impactData;
-    const mask = this._impactMask;
+  /**
+   * onGotShot for a block of impacts (impactRing.js: `words` floats, IMPACT_FLOATS each), on this worker's entities: those
+   * of its share (targetId % workers) and those pinned to it (forceProcessOnLogicWorker), which it also ticks.
+   */
+  processImpacts(impactData, words) {
     const totalWorkers = this.totalLogicWorkers;
     const myIndex = this.workerIndex;
     const gameObjects = this.gameObjects;
@@ -2635,8 +2617,7 @@ class LogicWorker extends AbstractWorker {
     const staticShot = this.staticHooks.onGotShot;
     const shotMethod = this.gotShotMethodByType;
 
-    for (let c = from; c !== to; c = (c + 1) | 0) {
-      const base = (c & mask) * IMPACT_FLOATS;
+    for (let base = 0; base < words; base += IMPACT_FLOATS) {
       const targetId = impactData[base] | 0;
       const pin = pins !== null ? pins[targetId] : -1;
       if (pin >= 0 ? pin !== myIndex : targetId % totalWorkers !== myIndex) continue;

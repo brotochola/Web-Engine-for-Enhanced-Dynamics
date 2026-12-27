@@ -68,7 +68,7 @@ export class TowerDefenseScene extends Scene {
     },
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     particle: { maxParticlesPerThread: 32768, decals: true, decalsTileSize: 256, decalsResolution: 1 },
-    bullet: { maxBullets: 4096, maxImpactsPerFrame: 1024 },
+    bullet: { maxBullets: 4096 },
     decoration: { maxDecorations: MAX_DECORATIONS, maxAttachedDecorationsPerEntity: 8 },
     preRender: { startFadingDecorationsAtZoom: 0.3, hideDecorationsAtZoom: 0.15 },
     audio: {

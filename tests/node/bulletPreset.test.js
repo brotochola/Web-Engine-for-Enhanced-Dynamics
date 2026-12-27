@@ -15,8 +15,9 @@ import { bindBulletEnds, createBulletEnds } from '../../src/util/bulletEnds.js';
 // damage the preset's (a weapon is a preset). DX-GPUBULLETS: a preset's keys are the bullet's rules and its particle
 // look; the old sprite keys throw, each naming what took its place.
 
-// The generation counts a slot's shots: two spawns in a row through the same slot differ in it by design.
-const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA).filter((key) => key !== 'generation');
+// The generation counts a slot's shots: two spawns in a row through the same slot differ in it by design. `through` is the
+// tick's own, eight values a bullet: it clears them at the bullet's first hit.
+const COLUMNS = Object.keys(BulletComponent.ARRAY_SCHEMA).filter((key) => key !== 'generation' && key !== 'through');
 const columnsAt = (i) => COLUMNS.map((key) => [key, BulletComponent[key][i]]);
 const ENTITIES = 16;
 
@@ -56,6 +57,8 @@ const LOOKS = [
   { damage: 2.5, streakMs: 0, texture: 'bullet', unshaded: false },
   { lightRadius: 30, speedFactor: 0.5, lifespan: 5000 },
   { texture: 'nope' },
+  { hits: [0, 5, 31] },
+  { pierce: 3 },
 ];
 
 test('a preset spawn writes every column spawn() writes from the same keys', () => {
@@ -120,6 +123,46 @@ test('a key that is not a preset key throws and lists the preset keys', () => {
   }
   assert.throws(() => BulletPool.define({ lifespan: 0 }), RangeError);
   assert.throws(() => BulletPool.define({ streakMs: -1 }), RangeError);
+});
+
+test('hits is a list of collision layers: every one without it, none when it is empty, and nothing else', () => {
+  setupPool(4);
+  const mask = (config) => BulletComponent.hits[BulletPool.spawnPreset(BulletPool.define(config), 0, 0, 0, 10, 0, -1)];
+  try {
+    assert.equal(mask({}), 0xffffffff);
+    assert.equal(mask({ hits: [31, 0, 3, 3] }), 0x80000009);
+    assert.equal(mask({ hits: [] }), 0);
+    assert.equal(BulletComponent.hits[BulletPool.spawn({ x: 0, y: 0, vx: 1, vy: 0, hits: [2] })], 4, 'a one-off shot takes it too');
+    for (const hits of [4, 0b110, 'WALL', { 0: 2 }, new Uint8Array([2])]) {
+      assert.throws(() => BulletPool.define({ hits }), /^TypeError: BulletPool\.define: hits must be a list of collision layers, got/);
+    }
+    for (const layer of [-1, 32, 1.5, NaN, '2', undefined, null]) {
+      assert.throws(() => BulletPool.define({ hits: [1, layer] }), /^RangeError: BulletPool\.define: hits takes collision layers, whole numbers from 0 to 31, got/);
+    }
+  } finally {
+    BulletPool.reset();
+    Layer.reset();
+  }
+});
+
+test('pierce is how many it goes through, a whole number from 0 to 255, and a slot used again starts with its own', () => {
+  setupPool(1);
+  const pierceOf = (config) => {
+    const i = BulletPool.spawnPreset(BulletPool.define(config), 0, 0, 0, 10, 0, -1);
+    const pierce = BulletComponent.pierce[i];
+    BulletComponent.pierce[i] = 0x100 | 7; // it went through some
+    BulletPool.despawn(i);
+    return pierce;
+  };
+  try {
+    assert.deepEqual([{}, { pierce: 0 }, { pierce: 2 }, { pierce: 255 }, {}].map(pierceOf), [0, 0, 2, 255, 0]);
+    for (const pierce of [-1, 256, 1.5, NaN, Infinity, '2', true]) {
+      assert.throws(() => BulletPool.define({ pierce }), /^RangeError: BulletPool\.define: pierce must be a whole number from 0 to 255, got/);
+    }
+  } finally {
+    BulletPool.reset();
+    Layer.reset();
+  }
 });
 
 test('a preset takes only the look\'s keys, and an id define did not return throws', () => {

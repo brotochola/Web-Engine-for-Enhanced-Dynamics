@@ -96,6 +96,12 @@ export class PartidaState extends Component {
   };
 }
 
+/**
+ * Collision layers (Collider.collisionLayer): whose side a person is on. What is nobody's (houses, cars, trees, lamps) keeps the
+ * engine's layer 0. They say whom a bullet hits (armas.js's HITS) and no more: every mask is still every layer.
+ */
+export const LAYER = Object.freeze({ THINGS: 0, TOWN: 1, POLICE: 2, PLAYER: 3 });
+
 /** Whose side an entity is on: 1 for the player's allies (aliados.js's Aliado), whose doing is the player's. */
 export class BandoState extends Component {
   static ARRAY_SCHEMA = {
