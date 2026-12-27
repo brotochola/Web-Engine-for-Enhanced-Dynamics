@@ -47,7 +47,6 @@ const WORLD_H = 3000;
 const WALL = 48;
 const INTERIOR = 240;
 const SPEED = 1500;
-const IMPACTS = 256;
 const SEED = 0xb011e7;
 
 const CASES = {
@@ -73,7 +72,9 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   const c = CASES[caseName];
   const props = c.props ?? INTERIOR;
   const size = {
-    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: IMPACTS,
+    // As many impacts as bullets: every hit of the frame is written, so what a tick does with a hit past its cap (a
+    // bullet that waits, or one that is gone) is no part of what two revisions are timed on.
+    bullets: POOL, entities: props + 4, cols: 32, rows: 24, cellSize: 128, perCell: 96, impacts: POOL,
     ...(c.pieces ? { fixtures: props * 3, chainPoints: props * 5 } : null),
   };
   const w = bulletWorld(size);
@@ -150,7 +151,7 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
   };
   const active = new Uint16Array(POOL + 1);
   const header = new Int32Array(2);
-  const impacts = new Float32Array(IMPACTS * 6);
+  const impacts = new Float32Array(POOL * 6);
   const k = await bindBullets(w, kernel);
 
   // Several worlds share the components' statics (Chrome runs every variant in one page): each run binds its own.
@@ -164,18 +165,20 @@ export async function setupBulletKernel(caseName, seed = SEED, kernel = 'bullet_
     BulletPool.maxCount = POOL;
     return active[0];
   };
-  const jsTick = () => bulletTickJs(1, active, header, impacts, IMPACTS);
+  const jsTick = () => bulletTickJs(1, active, header, impacts, POOL);
   const wasmTick = (bullets) => {
     BulletPool._wasm = k;
     readyBulletStamps(k, bullets);
-    BulletPool.tick(1, active, header, impacts, IMPACTS);
+    BulletPool.tick(1, active, header, impacts, POOL);
   };
   const js = (bullets = POOL) => run(jsTick, bullets);
   const wasm = (bullets = POOL) => run(wasmTick, bullets);
+  /** What a frame leaves for others to read: the bullets that fly on (their columns, in the list's order) and the impacts. */
   const hash = () => {
     let x = 2166136261;
-    const parts = [v.bActive, v.bX, v.bY, v.bPrevX, v.bPrevY, active.subarray(0, active[0] + 1), impacts.subarray(0, header[0] * 6)];
-    for (const a of parts) {
+    const list = active.subarray(0, active[0] + 1);
+    const flying = [v.bX, v.bY, v.bPrevX, v.bPrevY].map((column) => Float32Array.from(list.subarray(1), (i) => column[i]));
+    for (const a of [v.bActive, list, ...flying, impacts.subarray(0, header[0] * 6)]) {
       const bytes = new Uint8Array(a.buffer, a.byteOffset, a.length * a.BYTES_PER_ELEMENT);
       for (let i = 0; i < bytes.length; i++) x = Math.imul(x ^ bytes[i], 16777619) >>> 0;
     }

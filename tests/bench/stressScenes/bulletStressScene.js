@@ -77,7 +77,8 @@ export class BulletStressScene extends Scene {
       ...(PIECES ? { maxFixturePoolSize: PROPS * 10, maxChainPoints: PROPS * 16 } : {}),
     },
     particle: { maxParticlesPerThread: 0, decals: false },
-    bullet: { maxBullets: BULLETS, maxImpactsPerFrame: 256 },
+    // Seven times the shots a tick, so every hit of a frame has its impact (bulletStormScene.js says why).
+    bullet: { maxBullets: BULLETS, maxImpactsPerFrame: Math.max(256, BULLETS >> 2) },
     renderer: {
       backend: 'webgl',
       noLimitFPS: false,
