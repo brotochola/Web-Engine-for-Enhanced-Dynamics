@@ -9,7 +9,7 @@ import { allActionsBut } from '../img/lpc/fileActions.js';
 import { DRIP, LEAST_BLOOD, MOST_BLOOD, bleed, bloodPool, stampBody } from './effects.js';
 import { flatten } from './crops.js';
 import { drop } from './pickups.js';
-import { FLOOR_Y, LAYER, MAX_COPS } from './params.js';
+import { COPS_SHOOT, FLOOR_Y, LAYER, MAX_COPS } from './params.js';
 import { Run, heroIndex, hitHero, minutes, playing } from './run.js';
 import { ringSpot, viewHalf } from './ring.js';
 import { COP_CHARACTERS, KIND, KINDS, gunShare, strength, toughness } from './waves.js';
@@ -93,7 +93,9 @@ export function hurtCop(i, damage, kickX, kickY, cause) {
 
 const _way = { x: 0, y: 0 };
 const _spot = { x: 0, y: 0 };
-const SHOT = { x: 0, y: 0, z: 20, vx: 0, vy: 0, damage: 6, lifespan: 1500, tint: 0xff5040, scale: 0.8, ownerId: -1 };
+const SHOT = {
+  x: 0, y: 0, z: 20, vx: 0, vy: 0, damage: 6, lifespan: 1500, hits: COPS_SHOOT, tint: 0xff5040, scale: 0.8, ownerId: -1,
+};
 let gibs = 0;
 
 export class Cop extends GameObject {
@@ -137,7 +139,7 @@ export class Cop extends GameObject {
   }
 
   static onGotShot(i, damage, hitX, hitY, ownerId) {
-    if (CopState.alive[i] !== 1 || (ownerId >= 0 && GameObject.is(ownerId, Cop))) return;
+    if (CopState.alive[i] !== 1) return;
     const dx = ownerId >= 0 ? Transform.x[i] - Transform.x[ownerId] : 0;
     const dy = ownerId >= 0 ? Transform.y[i] - Transform.y[ownerId] : 1;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;

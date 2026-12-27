@@ -15,7 +15,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { metresPerWorldPx } from '../buenosAiresScene/traffic.js';
 import { blownParts, burstIntoGibs } from '../lpcBlastScene/gore.js';
 import { DEATH_BLOOD, DEATH_DROPS, DROP_SCALE, hitPerson } from './effects.js';
-import { BandoState, byPlayerSide, hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
+import { BandoState, LAYER, byPlayerSide, hurtPlayer, killed, playerHealth, playerIndex } from './busqueda.js';
 import { dropWeapon } from './armasTiradas.js';
 import { WEAPONS, fire } from './armas.js';
 import { actionsOf } from './animacion.js';
@@ -1154,6 +1154,7 @@ export class Civil extends GameObject {
   fieldHandles = lookUpFieldHandles();
 
   onSpawned() {
+    Collider.setCollisionLayer(this.index, LAYER.TOWN);
     const size = SIZE_MIN + rng() * SIZE_MORE;
     // Now and then one carries a pistol (facu, 2026-12-17): one of the characters with the guns' poses, brave, and it
     // drops the pistol when it dies.
@@ -1186,10 +1187,9 @@ export class Civil extends GameObject {
     }
   }
 
+  /** A bullet of the player's side or of an armed neighbour: the police's fly through the town (armas.js's HITS). */
   onGotShot(damage, hitX, hitY, ownerId) {
     if (PersonaState.person[this.index] !== 1) return;
-    // The police's bullets spare the town (civilians and officers alike).
-    if (BandoState.ally[this.index] !== 1 && byPolice(ownerId)) return;
     hitPerson(this.x, this.y, ownerId);
     // Pushed away from the shooter.
     const shooter = ownerId >= 0 && Transform.active[ownerId] === 1;

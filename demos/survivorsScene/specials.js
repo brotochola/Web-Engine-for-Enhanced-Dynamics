@@ -3,7 +3,7 @@
 
 import { CAUSE, hurtCop } from './cops.js';
 import { VIOLET, blast, drawSparks } from './effects.js';
-import { COPS_MASK, FLOOR_Y, QUERY_BIT } from './params.js';
+import { COPS_MASK, FLOOR_Y, HERO_SHOOTS, QUERY_BIT } from './params.js';
 import { Run } from './run.js';
 import { setFire } from './shots.js';
 import { SPECIALS, priceOf } from './catalog.js';
@@ -14,7 +14,7 @@ const {
 
 const byBlast = (i, damage, kickX, kickY) => hurtCop(i, damage, kickX, kickY, CAUSE.BLAST);
 const _near = new Int32Array(1024);
-const BULLET = { x: 0, y: 0, z: 20, vx: 0, vy: 0, damage: 1, lifespan: 1300, ownerId: -1, scale: 1.2 };
+const BULLET = { x: 0, y: 0, z: 20, vx: 0, vy: 0, damage: 1, lifespan: 1300, hits: HERO_SHOOTS, ownerId: -1, scale: 1.2 };
 const BIG_FLASH = Flash.define({ lifespan: 700, color: 0xfff0c0, radius: 1500, glow: 0.8, elevation: 120 });
 
 let waitMs = 0;
