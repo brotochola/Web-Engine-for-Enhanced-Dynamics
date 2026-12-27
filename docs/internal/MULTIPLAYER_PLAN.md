@@ -27,16 +27,23 @@ it imports only in a scene played over the network.
 spawns and orders, in named JSON messages. `state` is one a scene, reliable and unordered, on the misc worker: movement
 and, from stage 2, fields and deaths. Ten sends a second.
 
-A **movement packet** is at most 1 100 bytes, so it goes in one datagram and a lost one holds back nothing else:
+A **movement packet** is at most 1 100 bytes, so it goes in one datagram and a lost one holds back nothing else. A send of
+more than 32 of them goes in 32 larger ones, up to 16 KB: handing one to the browser takes as long as packing 400 units.
 
 | Bytes | Header | | Bytes | A unit |
 |---|---|---|---|---|
-| 1 | type | | 1 | how many places after the one before (255: three more bytes follow) |
-| 1 | scene | | 4 | x and y, 16 bits each over the world and an eighth of it on each side |
-| 2 | units in it | | 2 | velocity, 8 bits an axis, finer for the slow |
-| 4 | number of the send | | 1 | direction, in the packets of the units that turned |
+| 1 | type: which record its units have | | 1 | how many places after the one before (255: three more bytes follow) |
+| 1 | scene | | 4 or 2 | x and y: 16 bits each over the world and an eighth of it on each side; or the last 8 |
+| 2 | units in it | | 2 or 3 | velocity: 8 bits an axis, finer for the slow; or 12 |
+| 4 | number of the packet | | 1 | direction, in the packets of the units that turned |
 | 4 | the host's clock, in eighths of a ms | | | |
 | 4 | first unit's index | | | |
+
+So five kinds of record, a packet each: 7 bytes (8 with a direction) for a unit the client may not know, 5 (6) **near** where
+it has it, and 6 for a near one that **walks on** as it was told. The client says up to which packet it has every one; a unit
+last sent by then is where both say it is, and the last 8 bits of its steps are enough: it is off by less than half of what
+they go round. A velocity of 8 bits leaves a walker a pixel off in half a second, so an army on the march was sent again and
+again; with 12, one in a hundred goes on a send.
 
 **What is not sent.** The client carries each unit on along its last velocity. The host does the same sum, and sends a unit
 only when it is more than a tolerance (1 px) from where the client has it. One that stands or walks straight costs nothing.
@@ -45,7 +52,7 @@ only when it is more than a tolerance (1 px) from where the client has it. One t
 How many bytes a send may take follows the connection: less when the last send is still queued, more when it is not. While
 too much is queued a send is left out. There is never a queue of old positions.
 
-**Newest wins.** Each send has a number. The client drops, unit by unit, whatever is older than what it has. A spawn
+**Newest wins.** Each packet has a number. The client drops, unit by unit, whatever is older than what it has. A spawn
 carries the same number, so a late packet about a dead unit does not move the one that took its place.
 
 **The same index on both sides.** Both pages load the same scene with the same pools, so the host's index names the unit.
@@ -82,7 +89,71 @@ scene.command({ type: 'move', units, x, y }); // the same call on both
 - `scenes` is a closed list: a host cannot make a client load anything else.
 - A class with no `networkSync` does not travel: each page makes its own (scenery, the mark of a click).
 - A component or a field that does not exist is an error at load, with the name it may have meant.
-- Making a synced entity on the client is an error that says what to do.
+- Making a synced entity on the client is an error that says what to do (stage 2; until then `create()` makes the same ones on
+  both pages, whose rng has the same seed).
+- `command` is there since stage 1, for the demos. On a page alone it goes to its own `onCommand`, as player 0's.
+
+## SharedResources (stage 2)
+
+They do not travel today, and nothing says so: a client reads the one its own page made. Of the 36 classes in the demos, one
+class mixes four kinds of field, so what travels is said by field and there is no `true` for all of it:
+
+| | Travels | Of the demos |
+|---|---|---|
+| The game's truth | yes | `WorldGrid.amount`, `Soil.ground`, `Crops.state`, `Walls.of`, `War.stock`, `Siege.money` |
+| Made from the seed, and still | no: the same on both | `Land`, `TerrainMap`, `RiverBed`, `StreetGrain` |
+| The page's own | never | `Fog.mine` (whose eyes), `War.eyes` (what the mouse is on) |
+| The workers' scratch | never | `WorldGrid.dirtyRect` and `shotData`, `Watch.here`, `Calls` |
+
+```js
+class WorldGrid extends SharedResource {
+  static networkSync = { amount: { width: COLS, tolerance: 0.02 }, material: { width: COLS } };
+}
+
+// Where a grid changed since this one last asked, whoever wrote it: this thread, another or the network. For what is made
+// from it (a mesh, bodies, decorations); the rest reads the field and needs nothing.
+tick() {
+  const area = WorldGrid.changed('amount'); // { x, y, width, height } in cells, or null
+  if (area) this.remesh(area);
+}
+```
+
+- The host's misc worker keeps what it sent, compares a piece at a time and sends the pieces that changed, newest wins. At the
+  start both have what the seed made, so nothing goes; one who joins later gets it whole.
+- `tolerance` as for units: a soil that moves a hair in every frame would go whole in every send (`Soil.ground` is 8.4 MB).
+- `width`: a grid's pieces are squares of it. `changed` works in any scene: the engine compares the grid with the last frame's,
+  and a game marks nothing (`WorldGrid.dirtyRect` goes).
+- One way. What a client writes there, a mailbox's `add` too, does not reach the host: that is a `command`.
+- A scene played over the network with a SharedResource and no `networkSync` in it says so once.
+
+## A player's own character (stage 3)
+
+`Keyboard` and `Mouse` are always this computer's; in a `tick`, the host's, where most demos with a character read them. So an
+entity has an **owner**, as in Unity (`IsOwner`) and Godot (its authority), said when it is made; and `this.input` in its hooks
+is its owner's keyboard and mouse. The client's go to the host by themselves as they change, the mouse in the world's
+coordinates. With no owner said it is this page's player: the same code for one and for two. `command` is for orders.
+
+A client would see its own character answer after the round trip and the 100 ms: fine for orders, slow for a ship. So:
+
+```js
+class Ship extends GameObject {
+  static networkSync = true;
+  static networkPredict = true; // the ones this page's player owns move here at once
+  tick() {
+    if (this.input.w) this.addAcceleration(0, -THRUST);
+    this.rotation = Math.atan2(this.input.mouse.y - this.y, this.input.mouse.x - this.x);
+  }
+}
+Ship.spawn({ x, y, owner: 0 }); // the host's
+Ship.spawn({ x, y, owner: 1 }); // the other's
+```
+
+- The client runs that one's `tick` with its own input at once; the rest is drawn 100 ms behind, as ever.
+- Each input has a number, and the client keeps where it was after each. The host says "after your 57 it was there"; the client
+  compares that with its own 57, not with now, and takes the difference off over a few frames, or at once past `snapDistance`.
+  Nothing is run again, so any `tick` will do, and a body's.
+- First those with no body. One with a body needs Box2D on the client's page: that one, the still bodies, and the others as
+  kinematic bodies that go where the host has them.
 
 ## Measured before writing it (27 December 2026, a cloud machine with 2 cores and no GPU)
 
@@ -124,21 +195,25 @@ Each one ends with its test.
   fine. The state channel on the misc worker. *Ends:* two PCs connected through Firebase.
 - **1. Movement.** `wasm/netState.c`; the client with no physics; the cap on a send. *Ends:* 4 000 moving units on two pages,
   the error inside the tolerance, the traffic measured.
-- **2. Life.** Spawns, deaths, `networkSync` fields, joining a game under way. *Ends:* with random spawns and deaths and
+- **2. Life.** Spawns, deaths, `networkSync` fields, SharedResources by field and `changed`, joining a game under way. *Ends:* with random spawns and deaths and
   lost packets, both pages end with the same units and the same fields. In-play spawns need a path of their own:
   `_restoreSpawn` clears the saveable classes first, and `GameObject._takeFreeIndices` walks the whole pool.
-- **3. Orders and `demos/battleScene/`.** `command` and `onCommand`; a room with a code and a link; select, move, attack, win.
+- **3. Characters.** `owner`, `this.input`, `networkPredict`. *Ends:* over a link of 100 ms one's own character answers on the next
+  frame, and with nothing in its way it is never corrected by more than the tolerance.
+- **4. `demos/battleScene/`.** Select, move, attack, win, in the room of `demos/network/`.
   Its soldiers have no body, as Red Harvest's, so that game can go over the network later. *Ends:* a whole game between two
   PCs.
-- **4. Less still.** The client says what its camera sees: a fine tolerance on the screen and a coarse one off it. A panel in
-  the debug UI. *Ends:* less traffic than stage 3 in the same battle, with nothing to see.
-- **5. The rest.** The host changes tabs (the browser stops its workers): both pause and are told. A drop and a
+- **5. Less still.** The client says what its camera sees: a fine tolerance on the screen and a coarse one off it. A panel in
+  the debug UI. *Ends:* less traffic than stage 4 in the same battle, with nothing to see.
+- **6. The rest.** The host changes tabs (the browser stops its workers): both pause and are told. A drop and a
   reconnection, TURN, the Firebase rules, `docs/guide/MULTIPLAYER.md`.
 
-Left out for now: more than two players, prediction of one's own character (cars, shooters), fog of war against a client that
+Left out for now: more than two players, fog of war against a client that
 cheats, a host that changes, a server.
 
 ## Record
 
 | Stage | Date | What |
 |---|---|---|
+| 0 | 27 Dec 2026 | The connection, tested with the pages of one machine. Not yet two PCs through Firebase. |
+| 1 | 27 Dec 2026 | Movement, and `command` for the demos of `demos/network/`. Two pages, 10 sends a second, 2 cores and no GPU: 4 200 soldiers that steer, 0.43 Mbit/s and 0.28 px off on average (at 60 ms with 2 % lost, 0.44 and 0.28); 20 000 straight on, 0.29 Mbit/s; 100 000 in a battle, both at 60 frames a second, the host's send 3 to 5 ms; 200 000, 0.68 px off, the last that this machine bears. |
