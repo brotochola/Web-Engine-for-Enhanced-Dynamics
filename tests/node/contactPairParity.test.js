@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
 import { collisionPairKey } from '../../src/util/utils.js';
-import { BOX2D_CONTACT_KIND, createContactWorker, publishContactEvent } from '../bench/contactFlowHarness.mjs';
+import { BOX2D_CONTACT_KIND, createContactWorker, contactStep } from '../bench/contactFlowHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 
 // Reference: the Set + two-Map contact tracker (gens in (min, max) order), one
@@ -108,7 +108,7 @@ async function runScenario(workerIndex, seed) {
       const i = (rng() * N) | 0;
       active[i] = active[i] ? 0 : 1;
     }
-    for (const ev of events) publishContactEvent(...ev);
+    for (const ev of events) contactStep(...ev);
     engineLog.length = 0;
     refLog.length = 0;
     worker.processCollisionCallbacks();

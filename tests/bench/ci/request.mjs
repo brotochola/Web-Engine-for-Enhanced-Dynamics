@@ -40,8 +40,21 @@ export const TASKS = Object.freeze({
   scenes: { script: 'tests/bench/ci/sceneSmoke.mjs', minutes: 120, browsers: (args) => [args.browser || 'chromium'] },
   frameProbe: { script: 'tests/bench/ci/frameProbe.mjs', minutes: 60, browsers: ['chromium'] },
   sceneAb: { script: 'tests/bench/ci/sceneAb.mjs', minutes: 120, browsers: ['chromium'] },
+  deoptScenes: { script: 'tests/bench/ci/deoptScenes.mjs', minutes: 120, browsers: ['chromium'] },
   bench: { script: 'tests/bench/runIntegratedWorkerBenchmark.mjs', minutes: 30, browsers: (args) => [args.channel || 'chrome'] },
+  script: { minutes: 60, browsers: (args) => (args.browser ? [args.browser] : []) },
 });
+
+/**
+ * What a job runs: a Node script and the arguments that are its own. The task `script` is any of ours: `script` its path,
+ * `browser` the one it needs, `words` what it takes without a --key (a list).
+ */
+export function scriptOf(taskName, args) {
+  if (taskName !== 'script') return { script: TASKS[taskName].script, args, words: [] };
+  const { script, browser, words = [], ...own } = args;
+  if (!/^(tests\/bench|scripts)\/[\w./-]+\.mjs$/.test(script ?? '') || script.includes('..')) throw new Error(`task script: "${script}" is no script of tests/bench or scripts`);
+  return { script, args: own, words };
+}
 
 export function readRequest(file) {
   const req = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -51,13 +64,19 @@ export function readRequest(file) {
   return req;
 }
 
+/** What a job of a request may say: a word mistyped (`vm: 8`) ran one VM and said nothing. */
+const JOB_WORDS = new Set(['task', 'label', 'machines', 'vms', 'shards', 'minutes', 'args']);
+
 /** The matrix's entries: one a VM and shard. GitHub takes 256 a workflow run. */
 export function expandRequest(req) {
   const out = [];
   for (const job of req.jobs) {
     const task = TASKS[job.task];
     if (!task) throw new Error(`unknown task ${job.task}`);
+    const strange = Object.keys(job).filter((word) => !JOB_WORDS.has(word));
+    if (strange.length > 0) throw new Error(`job ${job.label ?? job.task}: nobody reads ${strange.join(', ')}`);
     const args = job.args || {};
+    scriptOf(job.task, args);
     const label = job.label || job.task;
     for (const machine of job.machines || []) {
       if (!MACHINES[machine]) throw new Error(`unknown machine ${machine}`);

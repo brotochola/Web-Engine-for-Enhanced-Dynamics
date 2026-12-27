@@ -26,7 +26,7 @@ import { nextLoad, primaryMs, sceneAtLoad } from './scoreboardLoads.mjs';
 export const CALIBRATION_MARGIN = 1.25;
 
 function parseCli(argv) {
-  const args = parseMeasureArgs(argv, { vs: 'v0.14.0' });
+  const args = parseMeasureArgs(argv, { vs: 'v0.14.0' }, ['--out', '--target-ms', '--rounds', '--stress-warmup-ms', '--stress-duration-ms']);
   args.out = null;
   args.targetMs = STEP_MS_FLOOR * 1.5;
   args.rounds = 3;

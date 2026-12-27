@@ -171,9 +171,9 @@ export class Hero extends GameObject {
     return true;
   }
 
-  /** A bullet: a cop's hurts it, its own side's does nothing. */
-  onGotShot(damage, hitX, hitY, ownerId) {
-    if (ownerId >= 0 && GameObject.is(ownerId, Cop)) Run.hits.add(Math.round(damage * 100));
+  /** A cop's bullet: its own side's fly through it (HERO_SHOOTS). */
+  onGotShot(damage) {
+    Run.hits.add(Math.round(damage * 100));
   }
 
   /** Where the keys, the touch stick or the bot want it to go: up to a unit vector. */

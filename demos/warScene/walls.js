@@ -94,11 +94,11 @@ export class Wall extends GameObject {
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;
+      if (Unit.health[i] <= 0) {
+        crumble(i);
+        continue;
+      }
       if (Unit.flashMs[i] > 0) {
-        if (Unit.health[i] <= 0) {
-          crumble(i);
-          continue;
-        }
         Unit.kickX[i] = Unit.kickY[i] = 0;
         SpriteRenderer.setTint(i, (Unit.flashMs[i] -= ms) > 0 ? 0xffd8cc : Gates.of[WallState.cell[i]] !== 0 && Unit.health[i] < Unit.full[i] * BROKEN ? WORN : 0xffffff);
       }

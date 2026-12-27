@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const argv = process.argv.slice(2);
@@ -25,7 +26,7 @@ for (let i = 0; i < argv.length; i++) {
     params.set(at < 0 ? pair : pair.slice(0, at), at < 0 ? '' : pair.slice(at + 1));
   } else if (a === '--wait-ms') waitMs = Number(argv[++i]);
   else if (a === '--headed') headless = false;
-  else throw new Error(`unknown argument ${a}`);
+  else refuseOption(a);
 }
 
 const server = await createStaticBenchmarkServer(repoRoot);

@@ -80,7 +80,7 @@ export class SurvivorsScene extends Scene {
       commandRingCapacity: Math.max(65536, 2 ** Math.ceil(Math.log2(4 * MAX_COPS + 32768))),
     },
     particle: { maxParticlesPerThread: 32768, decals: true, decalsTileSize: 256, decalsResolution: 1 },
-    bullet: { maxBullets: 2048, maxImpactsPerFrame: 512 },
+    bullet: { maxBullets: 2048 },
     decoration: { maxDecorations: MAX_DECORATIONS, maxAttachedDecorationsPerEntity: 8 },
     preRender: { startFadingDecorationsAtZoom: 0.3, hideDecorationsAtZoom: 0.15 },
     navigation: { enabled: true, cellSize: 48 },

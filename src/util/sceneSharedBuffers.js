@@ -111,7 +111,7 @@ import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandR
 import { createListUpdateRings } from './listUpdateRing.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
-import { impactRingBytes } from './impactRing.js';
+import { createImpactRing } from './impactRing.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.js';
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
 import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
@@ -420,7 +420,6 @@ function initializeDecorationBuffers(scene) {
 function initializeBulletBuffers(scene) {
   const { buffers, config } = scene;
   const maxBullets = config.bullet.maxBullets;
-  const maxImpactsPerFrame = config.bullet.maxImpactsPerFrame ?? 64;
 
   BulletPool.reset();
 
@@ -450,7 +449,7 @@ function initializeBulletBuffers(scene) {
 
   // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the misc worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.
-  buffers.impactBuffer = new SharedArrayBuffer(impactRingBytes(maxImpactsPerFrame));
+  buffers.impactBuffer = createImpactRing(config.bullet.maxImpactsPerFrame);
 
   BulletPool.initialize(maxBullets);
   BulletPool.initializeFreeList(buffers.bulletFreeList, buffers.bulletFreeListTop);
@@ -684,7 +683,7 @@ export function renderQueueMemorySpec(scene) {
         bullets: maxBullets,
         entities: n,
         componentBytes: BulletComponent.getBufferSize(maxBullets),
-        impacts: config.bullet.maxImpactsPerFrame ?? 64,
+        impacts: config.bullet.maxImpactsPerFrame,
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the

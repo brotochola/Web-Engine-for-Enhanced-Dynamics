@@ -1,27 +1,25 @@
 #!/usr/bin/env node
 /**
- * Rank V8 deopts / ICs and optional Chrome CPU samples.
+ * Rank V8's deopts and megamorphic ICs, from the logs of a run of runIntegratedWorkerBenchmark.mjs with
+ * `--js-flags "--log-deopt --log-ic" --v8-log-dir <dir>`.
  *
- *   node tests/bench/summarizeV8Deopt.mjs tests/results/v8-deopt/chromium-logs
- *   node tests/bench/summarizeV8Deopt.mjs tests/results/v8-deopt --trace tests/results/v8-deopt/engine_trace.json
- *   node tests/bench/summarizeV8Deopt.mjs <dir> --tail-ms 8000   (steady: each log's last 8 s, N-405)
+ *   node tests/bench/summarizeV8Deopt.mjs <dir> [--cpu cpu-summary.json] [--limit 40]
  *
- * Steady state is after --warmup-ms of each log (an isolate starts when its worker does, so a page that loads for
- * longer than the warm-up puts its start-up deopts in it), or, with --tail-ms, the last that many ms of each log: the
- * measure window, which ends the run (N-405: the ASUS's pages load in 5 to 10 s).
+ * Steady state is the run's measured window. The runner leaves it beside the logs (window.json, epoch ms), and a log's times
+ * count from the moment its file was made, when its worker started. Logs without it: what came after --warmup-ms of each.
  *
- * Frequency is the signal. Warmup-only deopts show up a handful of times;
- * a per-frame deopt shows up thousands of times. A deopt in a cold function
- * does not matter, so the ranking is steady-state count × that function's
- * self ms in the CPU trace (same streaming parser as summarizeChromeCpuTrace).
+ * Frequency is the signal, and ranks the steady ones: warmup-only deopts show up a handful of times, one that every frame
+ * repeats hundreds. A deopt in a cold function matters less, so with --cpu (summarizeChromeCpuTrace's summary of another run
+ * of the scene: V8 stops its log once the CPU profiler starts) each row says its function's self ms too.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
 import { DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs';
-import { normalizeUrl, readCpuTrace, summarizeCpuTrace } from './cpuTraceLib.mjs';
-import { isCli } from './microbenchHelpers.mjs';
+import { normalizeUrl } from './cpuTraceLib.mjs';
+import { isCli, refuseOption } from './microbenchHelpers.mjs';
+import { kindOfUrls } from './workerKinds.mjs';
 
 const NOISE_URL = /(?:chrome-extension:|chrome:\/\/|devtools:\/\/|node:internal)/i;
 const IC_KINDS = /^(LoadIC|StoreIC|KeyedLoadIC|KeyedStoreIC|LoadGlobalIC|StoreGlobalIC|StoreInArrayLiteralIC|DefineKeyedOwnIC|DefineNamedOwnIC),/;
@@ -35,20 +33,21 @@ const IC_STATE_CODES = {
   1: 'monomorphic',
   '^': 'recompute',
   P: 'polymorphic',
+  H: 'homomorphic', // V8 15.9: between polymorphic and megamorphic
   N: 'megamorphic',
   D: 'megadom',
   G: 'generic',
 };
 
 function parseArgs(argv) {
-  const out = { dir: null, trace: null, limit: 40, warmupMs: DEFAULT_WARMUP_MS, tailMs: NaN };
+  const out = { dir: null, cpu: null, limit: 40, warmupMs: DEFAULT_WARMUP_MS };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--trace' && argv[i + 1]) out.trace = path.resolve(argv[++i]);
+    if (a === '--cpu' && argv[i + 1]) out.cpu = path.resolve(argv[++i]);
     else if (a === '--limit' && argv[i + 1]) out.limit = Math.max(1, parseInt(argv[++i], 10) || 40);
     else if (a === '--warmup-ms' && argv[i + 1]) out.warmupMs = Number(argv[++i]);
-    else if (a === '--tail-ms' && argv[i + 1]) out.tailMs = Number(argv[++i]);
     else if (!a.startsWith('--') && !out.dir) out.dir = path.resolve(a);
+    else refuseOption(a);
   }
   return out;
 }
@@ -57,9 +56,7 @@ function bump(map, key, n = 1) {
   map.set(key, (map.get(key) || 0) + n);
 }
 
-function topEntries(map, limit) {
-  return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
-}
+const byCount = (map) => [...map.entries()].sort((a, b) => b[1] - a[1]);
 
 function walkFiles(dir, acc = []) {
   if (!fs.existsSync(dir)) return acc;
@@ -146,7 +143,8 @@ export function codeAt(ranges, pc) {
   return hit && pc < hit.end ? hit : null;
 }
 
-function parseCodeDeopt(line) {
+/** A `code-deopt` line: where the source is (the innermost inlined function's), why, and when. Null for any other line. */
+export function parseCodeDeopt(line) {
   if (!line.startsWith('code-deopt,')) return null;
   const locMatch = line.match(/<([^>]+)>/);
   const loc = locMatch ? locMatch[1] : '';
@@ -163,14 +161,30 @@ function parseCodeDeopt(line) {
 }
 
 /**
- * N-405: the time from which a log's deopts and ICs count as steady: warmupMs from its start, or, with tailMs, that many
- * ms before its last stamp.
+ * The measured window, µs on the clock of a log made at `bornMs` (epoch ms). Not the end of the log less the window's length:
+ * a worker with nothing left to log ends it seconds before the run does, and its start-up would count as steady.
+ * @param {number} bornMs
+ * @param {{ begin: number, end: number } | null} window epoch ms; null: everything after warmupMs
  */
-export function steadyFromUs(lastUs, warmupMs, tailMs) {
-  return Number.isFinite(tailMs) && tailMs > 0 ? Math.max(0, lastUs - tailMs * 1000) : warmupMs * 1000;
+export function windowOfLog(bornMs, window, warmupMs) {
+  if (!window) return { from: warmupMs * 1000, to: Infinity };
+  if (!(bornMs > 0 && bornMs < window.end)) throw new Error(`a log made at ${bornMs}, after the window ${window.begin} to ${window.end}: its file has no birth time?`);
+  return { from: (window.begin - bornMs) * 1000, to: (window.end - bornMs) * 1000 };
 }
 
-async function parseTextLogs(files, warmupMs, tailMs = NaN) {
+/** The window the runner left beside the logs, or null. */
+export function readLogWindow(dir) {
+  const file = path.join(dir, 'window.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+}
+
+/** "add /src/x.js:4:12", a code-creation's name → where its function starts; null for code without a file. */
+function functionStart(name) {
+  const m = /^(.*?)\s*(\/\S+):(\d+):(\d+)$/.exec(name);
+  return m ? { name: m[1] || '(anonymous)', url: m[2], line: Number(m[3]), col: Number(m[4]) } : null;
+}
+
+async function parseTextLogs(files, warmupMs, window) {
   const deoptByFn = new Map();
   const deoptByReason = new Map();
   const deoptByPair = new Map();
@@ -178,6 +192,9 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
   const icState = new Map();
   const megaIc = new Map();
   const sourceHits = new Map();
+  // Which workers a place's steady deopts were of, and where every function of a file starts.
+  const steadyKinds = new Map();
+  const starts = new Map();
   let deoptLines = 0;
   let megaLines = 0;
   let icLines = 0;
@@ -190,13 +207,20 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
     // Code addresses are per isolate, so each log resolves its own ICs.
     const ranges = [];
     const megaEvents = [];
-    // N-405: steady is decided once the log is read (its last stamp), so its deopts wait here.
-    const deopts = [];
-    let lastUs = 0;
+    const steadyDeopts = [];
+    const urls = new Set();
+    const { from, to } = windowOfLog(fs.statSync(file).birthtimeMs, window, warmupMs);
+    const isSteady = (tsUs) => tsUs >= from && tsUs <= to;
     for await (const line of rl) {
       const code = parseCodeCreation(line);
       if (code) {
         ranges.push(code);
+        const start = functionStart(code.name);
+        if (start) {
+          urls.add(start.url);
+          if (!starts.has(start.url)) starts.set(start.url, new Map());
+          starts.get(start.url).set(`${start.line}:${start.col}`, start);
+        }
         continue;
       }
       const deopt = parseCodeDeopt(line);
@@ -206,8 +230,7 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
         bump(deoptByFn, fn);
         bump(deoptByReason, `${deopt.kind}: ${deopt.reason}`);
         bump(deoptByPair, `${fn} | ${deopt.kind} | ${deopt.reason}`);
-        deopts.push(deopt);
-        if (deopt.tsUs > lastUs) lastUs = deopt.tsUs;
+        if (isSteady(deopt.tsUs)) steadyDeopts.push(`${fn} | ${deopt.kind} | ${deopt.reason}`);
         const src = fn.match(/(\/(?:src|demos|tests)\/[^:]+\.js)(?::(\d+))?/);
         if (src) bump(sourceHits, `${src[1]}${src[2] ? ':' + src[2] : ''}`);
         continue;
@@ -216,7 +239,6 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
       const ic = parseIcLine(line);
       if (ic) {
         icLines++;
-        if (ic.tsUs > lastUs) lastUs = ic.tsUs;
         bump(icState, `${ic.kind} ${ic.state}`);
         if (ic.state === 'megamorphic' || ic.state === 'generic') {
           megaLines++;
@@ -224,15 +246,17 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
         }
       }
     }
-    const steadyUs = steadyFromUs(lastUs, warmupMs, tailMs);
-    for (const d of deopts) {
-      if (d.tsUs >= steadyUs) bump(steadyByPair, `${d.loc || 'unknown'} | ${d.kind} | ${d.reason}`);
+    const kind = kindOfUrls(urls) ?? 'main';
+    for (const pair of steadyDeopts) {
+      bump(steadyByPair, pair);
+      if (!steadyKinds.has(pair)) steadyKinds.set(pair, new Map());
+      bump(steadyKinds.get(pair), kind);
     }
     ranges.sort((a, b) => a.start - b.start);
     for (const ic of megaEvents) {
       const fn = codeAt(ranges, ic.pc);
       if (fn && NOISE_URL.test(fn.name)) continue;
-      const phase = ic.tsUs >= steadyUs ? 'steady' : 'warm-up';
+      const phase = isSteady(ic.tsUs) ? 'steady' : 'warm-up';
       bump(megaIc, `${phase} ${ic.state} ${ic.kind} ${fn ? fn.name : '(no code)'} @${ic.line}:${ic.col} key=${ic.key}`);
     }
   }
@@ -242,6 +266,8 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
     deoptByReason,
     deoptByPair,
     steadyByPair,
+    steadyKinds,
+    starts,
     icState,
     megaIc,
     sourceHits,
@@ -251,93 +277,78 @@ async function parseTextLogs(files, warmupMs, tailMs = NaN) {
   };
 }
 
-/** Self ms per function key ("name /url:startLine"), summed over every thread kind. */
-async function cpuSelfByFunction(tracePath, warmupMs) {
-  if (!tracePath || !fs.existsSync(tracePath)) return { selfMs: new Map(), note: 'no trace' };
-  const trace = await readCpuTrace(tracePath, { fromMs: warmupMs });
-  const summary = summarizeCpuTrace(trace, { limit: 400 });
+/** Self ms per function ("/url:startLine"), every worker's, of a cpu-summary.json: the 30 hottest of each kind of worker. */
+function cpuSelfByFunction(file) {
   const selfMs = new Map();
-  for (const k of Object.values(summary.kinds)) {
-    for (const r of k.self) bump(selfMs, r.key, r.ms);
+  if (!file) return selfMs;
+  for (const k of Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).kinds)) {
+    for (const r of k.self) {
+      const m = /(\/\S+:\d+)$/.exec(r.key);
+      if (m) bump(selfMs, m[1], r.ms);
+    }
   }
-  return { selfMs, note: `${trace.events} events, window from ${warmupMs} ms` };
+  return selfMs;
 }
 
-/** Deopt position "/url:line:col" → the CPU function whose start line is the closest one above. */
-function functionForDeopt(loc, byUrl) {
-  const m = loc.match(/^(.*):(\d+):(\d+)$/);
-  if (!m) return null;
-  const list = byUrl.get(m[1]);
-  if (!list) return null;
-  const line = Number(m[2]);
+/** The function a position "/url:line:col" is in: of all V8 compiled in that file, the last that starts before it. */
+export function functionAt(loc, starts) {
+  const m = /^(.*):(\d+):(\d+)$/.exec(loc);
   let best = null;
-  for (const f of list) {
-    if (f.line <= line && (!best || f.line > best.line)) best = f;
+  for (const f of m ? (starts.get(m[1])?.values() ?? []) : []) {
+    const before = f.line < Number(m[2]) || (f.line === Number(m[2]) && f.col <= Number(m[3]));
+    if (before && (!best || f.line > best.line || (f.line === best.line && f.col > best.col))) best = f;
   }
   return best;
 }
 
-function rankDeopts(steadyByPair, selfMs) {
-  const byUrl = new Map();
-  for (const [key, ms] of selfMs) {
-    const m = key.match(/^(\S+) (\/\S+):(\d+)$/);
-    if (!m) continue;
-    let list = byUrl.get(m[2]);
-    if (!list) byUrl.set(m[2], (list = []));
-    list.push({ key, line: Number(m[3]), ms });
-  }
+function rankDeopts({ steadyByPair, steadyKinds, starts }, selfMs) {
   const rows = [];
   for (const [pair, count] of steadyByPair) {
-    const loc = pair.split(' | ')[0];
-    const fn = functionForDeopt(loc, byUrl);
-    const ms = fn?.ms ?? 0;
-    rows.push({ pair, steadyCount: count, fn: fn?.key ?? null, selfMs: ms, score: count * ms });
+    const fn = functionAt(pair.split(' | ')[0], starts);
+    const ms = fn ? selfMs.get(`${fn.url}:${fn.line}`) ?? 0 : 0;
+    const workers = [...steadyKinds.get(pair)].map(([kind, n]) => `${kind} ${n}`).join(', ');
+    rows.push({ pair, steadyCount: count, workers, fn: fn ? `${fn.name} ${fn.url}:${fn.line}` : null, selfMs: ms });
   }
-  return rows.sort((a, b) => b.score - a.score || b.steadyCount - a.steadyCount);
+  return rows.sort((a, b) => b.steadyCount - a.steadyCount || b.selfMs - a.selfMs);
 }
 
-function printSection(title, rows, empty) {
+function printSection(title, map, limit, empty) {
   console.log(`\n## ${title}`);
-  if (!rows.length) {
+  if (map.size === 0) {
     console.log(empty || '(none)');
     return;
   }
-  for (const [k, n] of rows) {
-    console.log(`${String(n).padStart(8)}  ${k}`);
-  }
+  for (const [k, n] of byCount(map).slice(0, limit)) console.log(`${String(n).padStart(8)}  ${k}`);
+  printLeftOut(map.size - limit);
+}
+
+function printLeftOut(n) {
+  if (n > 0) console.log(`          and ${n} more (all of them are in summary.json; --limit)`);
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const dir = args.dir || path.resolve('tests/results/v8-deopt');
   const files = walkFiles(dir).filter(looksLikeLog);
-  const parsed = await parseTextLogs(files, args.warmupMs, args.tailMs);
-  const tracePath =
-    args.trace ||
-    (fs.existsSync(path.join(path.dirname(dir), 'engine_trace.json'))
-      ? path.join(path.dirname(dir), 'engine_trace.json')
-      : fs.existsSync(path.join(dir, 'engine_trace.json'))
-        ? path.join(dir, 'engine_trace.json')
-        : null);
-  const cpu = await cpuSelfByFunction(tracePath, args.warmupMs);
-  const ranked = rankDeopts(parsed.steadyByPair, cpu.selfMs);
+  const window = readLogWindow(dir);
+  const parsed = await parseTextLogs(files, args.warmupMs, window);
+  const ranked = rankDeopts(parsed, cpuSelfByFunction(args.cpu));
 
   const report = {
     dir,
+    window,
     files: files.map((f) => path.relative(dir, f)),
     deoptLines: parsed.deoptLines,
     megaLines: parsed.megaLines,
     icLines: parsed.icLines,
-    deoptByFn: Object.fromEntries(topEntries(parsed.deoptByFn, args.limit)),
-    deoptByReason: Object.fromEntries(topEntries(parsed.deoptByReason, args.limit)),
-    deoptByPair: Object.fromEntries(topEntries(parsed.deoptByPair, args.limit)),
-    icState: Object.fromEntries(topEntries(parsed.icState, args.limit)),
-    megaIc: Object.fromEntries(topEntries(parsed.megaIc, args.limit)),
-    sourceHits: Object.fromEntries(topEntries(parsed.sourceHits, args.limit)),
-    steadyByPair: Object.fromEntries(topEntries(parsed.steadyByPair, args.limit)),
-    cpuNote: cpu.note,
-    cpuTopSelfMs: Object.fromEntries(topEntries(cpu.selfMs, args.limit)),
-    rankedSteadyDeopts: ranked.slice(0, args.limit),
+    deoptByFn: Object.fromEntries(byCount(parsed.deoptByFn)),
+    deoptByReason: Object.fromEntries(byCount(parsed.deoptByReason)),
+    deoptByPair: Object.fromEntries(byCount(parsed.deoptByPair)),
+    icState: Object.fromEntries(byCount(parsed.icState)),
+    megaIc: Object.fromEntries(byCount(parsed.megaIc)),
+    sourceHits: Object.fromEntries(byCount(parsed.sourceHits)),
+    steadyByPair: Object.fromEntries(byCount(parsed.steadyByPair)),
+    rankedSteadyDeopts: ranked,
   };
 
   const outJson = path.join(dir, 'summary.json');
@@ -348,26 +359,19 @@ async function main() {
   console.log(
     `Deopt-like lines: ${parsed.deoptLines} | IC lines: ${parsed.icLines} | megamorphic IC lines: ${parsed.megaLines}`
   );
-  printSection('Deopts by location', topEntries(parsed.deoptByFn, args.limit), '(no deopt lines found)');
-  printSection('Deopts by reason', topEntries(parsed.deoptByReason, 20));
-  printSection('Deopt location + reason', topEntries(parsed.deoptByPair, args.limit));
-  printSection('IC state histogram', topEntries(parsed.icState, 20));
-  printSection('Megamorphic ICs', topEntries(parsed.megaIc, args.limit), '(no megamorphic IC lines)');
-  printSection('Source path hits in deopts', topEntries(parsed.sourceHits, args.limit));
-  console.log(`\nCPU trace: ${cpu.note}`);
-  printSection(
-    'CPU self ms (JS)',
-    topEntries(cpu.selfMs, args.limit).map(([k, v]) => [k, v.toFixed(1)]),
-    '(no JS samples in trace)'
-  );
-  const steadyText = Number.isFinite(args.tailMs) && args.tailMs > 0 ? `the last ${args.tailMs} ms of each log` : `after ${args.warmupMs} ms`;
-  console.log(`\n## Steady deopts (${steadyText}) × self ms of the function`);
+  printSection('Deopts by location', parsed.deoptByFn, args.limit, '(no deopt lines found)');
+  printSection('Deopts by reason', parsed.deoptByReason, 20);
+  printSection('Deopt location + reason', parsed.deoptByPair, args.limit);
+  printSection('IC state histogram', parsed.icState, 20);
+  printSection('Megamorphic ICs', parsed.megaIc, args.limit, '(no megamorphic IC lines)');
+  printSection('Source path hits in deopts', parsed.sourceHits, args.limit);
+  const steadyText = window ? `the measured window, ${(window.end - window.begin).toFixed(0)} ms` : `after ${args.warmupMs} ms of each log`;
+  console.log(`\n## Steady deopts (${steadyText}), and the self ms of the function${args.cpu ? '' : ' (no --cpu: not known)'}`);
   if (!ranked.length) console.log('(none)');
   for (const r of ranked.slice(0, args.limit)) {
-    console.log(
-      `${r.score.toFixed(0).padStart(10)}  ${String(r.steadyCount).padStart(6)} × ${r.selfMs.toFixed(1).padStart(8)} ms  ${r.pair}  [${r.fn ?? 'no CPU match'}]`
-    );
+    console.log(`${String(r.steadyCount).padStart(8)}  ${r.selfMs.toFixed(1).padStart(8)} ms  ${r.pair}  [${r.fn ?? 'no function'}; ${r.workers}]`);
   }
+  printLeftOut(ranked.length - args.limit);
   console.log(`\nWrote ${outJson}`);
 }
 

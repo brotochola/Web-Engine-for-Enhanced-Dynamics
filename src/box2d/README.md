@@ -15,7 +15,7 @@ Physics worker for **Box2D 3.2.0 WASM** (pthreads + SharedArrayBuffer). Its entr
 | `box2dCommandRing.js`         | Pose / vel / fixedRotation / LiquidFun create commands                                                     |
 | `box2dQueryRingCore.js`       | Query ring layout and the physics side; `box2dQueryRing.js` is the logic side                              |
 | `box2dQueryAabb.js`, `box2dOverlapCircle.js`, `box2dCastRayAll.js`, `box2dRayCast.js`, `liquidFunQuery.js` | Single-flight query SABs |
-| `box2dContactRing.js`, `box2dContactHitRing.js`, `box2dJointBreakRing.js` | Event rings                                                    |
+| `box2dContactRing.js`, `box2dContactHitRing.js`, `box2dJointBreakRing.js` | Event rings (`src/util/eventRing.js`): contacts and sensors, hits, joints that broke |
 | `box2dHotFields.js`           | Bind Transform/RigidBody hot views onto WASM HEAP                                                          |
 
 ## Dist / npm bundle

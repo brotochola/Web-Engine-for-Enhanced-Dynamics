@@ -102,7 +102,7 @@ function clearAttachedOneByOne(p) {
     const d = idxArr[row + k];
     idxArr[row + k] = 0;
     D.parentEntityIndex[d] = decorationNoParent();
-    DecorationPool._despawnDecorationCore(d, true);
+    if (DecorationPool._retire(d)) DecorationPool._unlist(d, true);
   }
 }
 

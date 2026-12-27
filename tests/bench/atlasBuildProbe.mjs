@@ -137,9 +137,9 @@ function describe(r) {
     `maps ${span('atlas maps', 'atlas built')}, built ${p['atlas built'] ?? '-'} ms`;
 }
 
-/** The atlas worker's thread in a CPU trace: its functions by self time (ms), from the largest, those of 1 ms or more. */
-async function workerFunctions(file) {
-  const { profiles } = await readCpuTrace(file, { fromMs: 0 });
+/** The atlas worker's thread in a CPU trace of the tree `root`: its functions by self time (ms), from the largest, those of 1 ms or more. */
+async function workerFunctions(file, root) {
+  const { profiles } = await readCpuTrace(file, { fromMs: 0, root });
   const inAtlas = (p) => [...p.fileSelf].reduce((sum, [url, us]) => sum + (url.includes('/src/core/atlas/') ? us : 0), 0);
   const worker = [...profiles.values()].sort((a, b) => inAtlas(b) - inAtlas(a))[0];
   if (!worker || inAtlas(worker) === 0) throw new Error(`no atlas worker in ${file}`);
@@ -189,7 +189,7 @@ async function main() {
         });
         if (trace !== null) {
           await browser.stopTracing();
-          r.workerFunctions = await workerFunctions(trace);
+          r.workerFunctions = await workerFunctions(trace, s.root);
         }
         await page.close();
         r.errors = errors;

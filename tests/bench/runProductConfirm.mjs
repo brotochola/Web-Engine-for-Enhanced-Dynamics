@@ -16,6 +16,7 @@ import { DEFAULT_DURATION_MS, DEFAULT_WARMUP_MS } from './benchmarkDefaults.mjs'
 import { pctDelta, writeJson } from './featureTournamentLib.mjs';
 import { measureSceneSide, renderCompareTable, workloadOk } from './measureLib.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const outRoot = path.join(repoRoot, 'tests/results/product-confirm');
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     else if (a === '--duration-ms' && argv[i + 1]) out.durationMs = parseInt(argv[++i], 10) || DEFAULT_DURATION_MS;
     else if (a === '--skip-scenes') out.skipScenes = true;
     else if (a === '--vs' && argv[i + 1]) out.vs = String(argv[++i]);
+    else refuseOption(a);
   }
   return out;
 }

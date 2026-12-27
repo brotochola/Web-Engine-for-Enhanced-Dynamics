@@ -29,6 +29,7 @@ import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -50,7 +51,7 @@ function parseCli(argv) {
     else if (arg === '--channel') opts.channel = next();
     else if (arg === '--out') opts.out = next();
     else if (arg === '--keys') opts.keys = parseKeys(next());
-    else throw new Error(`queuePoseProbe: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   if (!opts.scene || !opts.sceneExport || opts.entities.length === 0) {
     throw new Error('queuePoseProbe: --scene, --scene-export and --entities are required');

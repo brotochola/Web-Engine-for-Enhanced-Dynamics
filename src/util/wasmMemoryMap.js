@@ -332,7 +332,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'bulletImpacts', owner: 'misc', bytes: (b.impacts | 0) * 6 * 4 },
         { name: 'bulletReturned', owner: 'misc', bytes: (b.bullets | 0) * 4 },
         { name: 'bulletTable', owner: 'misc', bytes: BULLET_TABLE_SLOTS * 4 },
-        { name: 'bulletResults', owner: 'misc', bytes: 16 },
+        { name: 'bulletResults', owner: 'misc', bytes: 32 },
       );
     }
     // The rest of the colliders' shapes, for the kernels that cast at them.

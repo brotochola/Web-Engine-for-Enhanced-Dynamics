@@ -16,6 +16,8 @@ const { Scene, Camera, LAYER_KIND } = WEED;
  * `?reach=` (px, default 300 to 380 a lamp): every lamp's radius, at half the brightness (E-593: a lamp whose shadows reach
  * much farther than the view).
  * `?perEntity=` (default 0, none): lighting.maxShadowsPerEntity, each walker's shadows from its nearest lamps only (N-330).
+ * `?run=` (px/s, default 0): every lamp runs along x from one side of the world to the other and back, with `?still=1` too
+ * (N-731: a fast lamp's shadows must start at the lamp; 1200 shows a step's 20 px).
  */
 const WORLD_W = 2400;
 const WORLD_H = 1400;
@@ -45,6 +47,7 @@ export const ELEVATION = queryNumber('elevation', 70);
 export const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const VOLUMES = Math.max(0, Math.floor(queryNumber('volumes', 0)));
 export const PER_ENTITY = Math.max(0, Math.floor(queryNumber('perEntity', 0)));
+export const RUN = Math.max(0, queryNumber('run', 0));
 /** N-185: `?ids32=1` binds 32-bit entity ids (config.entityIdWidth), as a scene past 65 535 entities does: the wide G-buffer ids. */
 export const IDS32 = queryNumber('ids32', 0) === 1;
 /** `?lightInterval=` (lighting.updateInterval, default 1 as the engine's): the light and the shadow maps every N frames. */
@@ -53,7 +56,7 @@ export const LIGHT_INTERVAL = Math.max(1, Math.floor(queryNumber('lightInterval'
 export const stressSceneConfig = {
   requested: {
     lamps: LAMPS, walkers: WALKERS, tile: TILE, sway: SWAY ? 1 : 0, elevation: ELEVATION, backend: BACKEND,
-    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY, reach: REACH, lightInterval: LIGHT_INTERVAL,
+    still: STILL ? 1 : 0, volumes: VOLUMES, perEntity: PER_ENTITY, reach: REACH, lightInterval: LIGHT_INTERVAL, run: RUN,
   },
 };
 
@@ -116,6 +119,8 @@ export class LampShadowStressScene extends Scene {
         radius: REACH > 0 ? REACH : lampRadius,
         ...(REACH > 0 ? { brightness: 0.7 } : {}),
         sway: SWAY ? 12 : 0,
+        run: RUN,
+        track: WORLD_W,
         phase: rng() * 6.283,
       });
     }

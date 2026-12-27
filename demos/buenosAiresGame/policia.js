@@ -29,11 +29,13 @@ import { driveCar, handleLikeCarScene, rollToStop } from './jugador.js';
 import { Granada, throwAt } from './arrojables.js';
 import { ENEMY_DOT, addDot } from './marcas.js';
 import {
-  BandoState, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
+  BandoState, LAYER, MAX_STARS, PartidaState, SIGHT_PX, partida, playerHealth, playerIndex, setStars,
 } from './busqueda.js';
+import { WHOLE, takeHealth } from './vida.js';
 
 const {
-  Camera, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time, Transform, rng,
+  Camera, Collider, Component, Decoration, FSM, FSMState, GameObject, Grid, LightEmitter, LpcAnimComponent, NavGrid, Ray, RigidBody, Time,
+  Transform, rng,
 } = WEED;
 
 /** The actions an officer plays: a civilian's (its deaths) and every gun's poses (its gun goes with the stars). */
@@ -421,6 +423,7 @@ export class Policia extends Civil {
     setUpBody(this, characters[k], OFFICER_SIZE);
     bornAs(i, CIVILIANS.length + (riot ? POLICE_CHARACTERS.length : 0) + k, OFFICER_SIZE);
     CivilState.officer[i] = 1;
+    Collider.setCollisionLayer(i, LAYER.POLICE);
     // Red over its head (marcas.js): an enemy.
     CivilState.dot[i] = addDot(i, ENEMY_DOT);
     // Not scared, not a civilian's behaviour: scare() and the people's FSM leave it be.
@@ -436,14 +439,12 @@ export class Policia extends Civil {
     PoliciaState.side[i] = 0;
   }
 
-  /** A riot officer takes three bullets (any but its fellows'); the rest die of one, as anyone. */
+  /** A riot officer takes three bullets; the rest die of one, as anyone. */
   onGotShot(damage, hitX, hitY, ownerId) {
     const i = this.index;
     if (PoliciaState.riot[i] !== 1 || PersonaState.person[i] !== 1) return super.onGotShot(damage, hitX, hitY, ownerId);
-    if (ownerId >= 0 && CivilState.officer[ownerId] === 1) return;
     hitPerson(this.x, this.y, ownerId);
-    CivilState.health[i] -= RIOT_BULLET;
-    if (CivilState.health[i] > 0) return;
+    if (takeHealth(CivilState.health, i, RIOT_BULLET) > 0) return;
     super.onGotShot(damage, hitX, hitY, ownerId);
   }
 
@@ -526,7 +527,7 @@ export class Patrullero extends Auto {
     handleLikeCarScene(index);
     // It reads nobody's lane: it goes for the player.
     this.collider.visualRange = 0;
-    DanoState.health[index] = 1;
+    DanoState.health[index] = WHOLE;
     DanoState.burning[index] = 0;
     DanoState.byPlayer[index] = 0;
     PatrulleroState.phase[index] = 0;
@@ -618,7 +619,7 @@ export class Comisaria extends GameObject {
     const i = this.index;
     PartidaState.heat[i] = 0;
     PartidaState.stars[i] = 0;
-    PartidaState.health[i] = 1;
+    PartidaState.health[i] = WHOLE;
     PartidaState.player[i] = -1;
     PartidaState.unseenMs[i] = 0;
     PartidaState.kills[i] = 0;

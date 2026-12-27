@@ -24,6 +24,7 @@ import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { SOFTWARE_GL_ARGS } from '../helpers/softwareGl.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -68,25 +69,8 @@ function formatByType(byType) {
   return Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
 }
 
-function parseArgs(argv) {
-  const parsed = Object.create(null);
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('--')) continue;
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (!next || next.startsWith('--')) {
-      parsed[key] = true;
-    } else {
-      parsed[key] = next;
-      i++;
-    }
-  }
-  return parsed;
-}
-
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs();
   const cycles = Math.max(2, Number(args.cycles) || 4);
   const sceneModule = args.scene || '/demos/ballsScene/ballsScene.js';
   const sceneExport = args['scene-export'] || 'BallsScene';

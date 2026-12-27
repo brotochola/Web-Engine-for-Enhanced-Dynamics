@@ -9,7 +9,7 @@ import { flatten, mow } from './crops.js';
 import {
   BLUE, GAS, GREEN, JET, JET_CORE, JET_LIGHT, MUZZLE, RED, VIOLET, drawBeam, drawOrbital, drawSparks,
 } from './effects.js';
-import { COPS_MASK, FLOOR_Y, GUN_HEIGHT, HEIGHT_Y, QUERY_BIT, SOLIDS_MASK } from './params.js';
+import { COPS_MASK, FLOOR_Y, GUN_HEIGHT, HEIGHT_Y, HERO_SHOOTS, QUERY_BIT, SOLIDS_MASK } from './params.js';
 import { Run } from './run.js';
 import { Blade, ROCKET_SPEED, SHOT, Shot, hitAgain, setFire } from './shots.js';
 
@@ -146,7 +146,7 @@ function aimFor(k, hero, range) {
 
 // ---- bullets ----
 
-const BULLET = { x: 0, y: 0, z: GUN_HEIGHT, vx: 0, vy: 0, damage: 1, lifespan: 1000, ownerId: -1 };
+const BULLET = { x: 0, y: 0, z: GUN_HEIGHT, vx: 0, vy: 0, damage: 1, lifespan: 1000, hits: HERO_SHOOTS, ownerId: -1 };
 
 function bullet(x, y, angle, n, stats, ownerId) {
   const c = Math.cos(angle);

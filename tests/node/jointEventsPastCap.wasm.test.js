@@ -18,12 +18,12 @@ import { loadWorker, quietly } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { loadPhysicsHost, physicsInit } from '../helpers/physicsHostPayload.mjs';
 import { bodyAt, bootJointWorker } from '../helpers/jointWorkerWorld.mjs';
+import { jointBreakStep } from '../helpers/physicsEvents.mjs';
 import { EVENT_HEADER } from '../../src/box2d/box2dConstants.js';
 import {
   createJointBreakRingSab,
   bindJointBreakRing,
   drainJointBreakRing,
-  publishJointBreak,
 } from '../../src/box2d/box2dJointBreakRing.js';
 import { Joint } from '../../src/core/joint.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -185,7 +185,7 @@ test(`${JOINTS} joints pass their threshold in one step: every break comes out o
   // The ring's old 1 024: the logic worker falls a whole ring behind and hears none of them.
   const old = createJointBreakRingSab(1024);
   bindJointBreakRing(old);
-  for (const record of breaks) publishJointBreak(...record);
+  for (const record of breaks) jointBreakStep(...record);
   bindJointBreakRing(null);
   assert.deepEqual(await breaksHeardByLogic(new Int32Array(old), generation, pairs), { calls: 0, exact: 0 });
 });

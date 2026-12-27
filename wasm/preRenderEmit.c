@@ -1146,7 +1146,9 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
    that is no positive number holds its frame, N-65). deltaSeconds is unused since.
    E-557: on a keyed queue a hit then writes the sprites' keys and marks. With F_SEEN and no F_MARKS, a frame whose
    sprites carry no keyed flag leaves them: this buffer's keys stand without a mark, and each sprite's last emitted frame
-   (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys.
+   (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys. E-727: a sprite whose frame the
+   GPU picks (gpu_frame) gets no flag from the walk when its clock moves the frame, nor when the frame is repaired in this
+   buffer: a scene whose animations just play leaves the keys too.
    Returns PERSIST_MISS or the rows of other types; R_COUNTS gets [0 (the play-once ends' slot, DX-GPUANIM phase 2),
    sprites whose frame moved, repairs, whether the keys were written, the rows marked, whether a flag was
    taken, DX-ONEPATH's word, E-687/E-688's pose_seen]. DX-ONEPATH: counts[6] is 0 when every word the walk wrote (the poses it copies, the sort
@@ -1161,7 +1163,8 @@ INLINE uint32_t word_differs(const void *at, const void *v) {
   __builtin_memcpy(&b, v, 4);
   return a ^ b;
 }
-/* What a moved frame's texture is found by, and where it goes (keyedDirty 0 without keyed frames). */
+/* What a moved frame's texture is found by, and where it goes (keyedDirty 0 without keyed frames); what says whose frame the
+   GPU picks (gpu_frame: animWord 0 on a queue without records). */
 typedef struct {
   const uint32_t *sheetSpan;
   const int32_t *sheetMap, *frameCount, *frameStart;
@@ -1170,18 +1173,38 @@ typedef struct {
   uint32_t *texture, *lastTexture;
   uint16_t *pFrame;
   uint8_t *keyedDirty;
+  const uint8_t *animated;
+  const uint32_t *animWord;
+  const uint16_t *repeatX, *repeatY;
 } repair_t;
+
+/* E-727: whether the GPU picks the frame of sprite idx, which plays clip g (a known one), from the record its statics hold
+   already: sprite_record's rule, and the last texture written for it one of the clip's frames. (Another says the clip was
+   written without a setter, so the record is an older clip's: sprite_row marks that one too.) Read before that texture is
+   written again. Such a sprite's texture and frame are the CPU readers' alone. */
+INLINE int gpu_frame(const repair_t *k, int32_t idx, int32_t g) {
+  if (!k->animWord || (uint32_t)g > ANIM_CLIP_MAX || !k->animated[idx] || k->frameCount[g] <= 1) return 0;
+  if ((k->repeatX[idx] | k->repeatY[idx]) != 0) return 0;
+  return !k->lastTexture || (uint32_t)((int32_t)k->lastTexture[idx] - k->frameStart[g]) < (uint32_t)k->frameCount[g];
+}
+
+/* Sprite idx's keyed flag set by the walk itself (the texture its statics hold is not its frame's now), and in *flagged, which
+   sends this frame's hit over the keys: they take it. */
+INLINE void flag_texture(const repair_t *k, int32_t idx, uint32_t *flagged) {
+  __atomic_fetch_or(&k->keyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
+  *flagged |= KEYED_DIRTY_TEXTURE;
+}
 
 /* E-98g: row i, whose sprite idx shows another frame than this buffer holds, gets that frame's texture. 0 when the full emit
    must decide (no animation, or a frame past its end). */
-INLINE int repair_row(const repair_t *k, uint32_t i, int32_t idx, uint32_t anim, uint32_t frame) {
+INLINE int repair_row(const repair_t *k, uint32_t i, int32_t idx, uint32_t anim, uint32_t frame, uint32_t *flagged) {
   const int32_t g = global_anim(k->sheetSpan, k->sheetMap, k->sheets, k->sheet[idx], anim);
   if (g < 0 || (uint32_t)g >= k->anims) return 0;
   if ((int32_t)frame >= k->frameCount[g]) return 0;
+  if (k->keyedDirty && !gpu_frame(k, idx, g)) flag_texture(k, idx, flagged);
   const uint32_t tex = (uint32_t)(k->frameStart[g] + (int32_t)frame);
   k->texture[i] = tex;
   if (k->lastTexture) k->lastTexture[idx] = tex;
-  if (k->keyedDirty) __atomic_fetch_or(&k->keyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
   k->pFrame[i] = (uint16_t)frame;
   return 1;
 }
@@ -1245,7 +1268,8 @@ INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
   const stand_t stand = {cType, pType, sDirty, sKeyedDirty, sInherit, sAnimated, cIndex, pEntity, sAnim, pAnim, aFrame, pFrame};
   const repair_t repair = {PTR(const uint32_t, T_SHEET_SPANS), PTR(const int32_t, T_SHEET_MAP), PTR(const int32_t, T_FRAME_COUNT),
                            PTR(const int32_t, T_FRAME_START), PTR(const uint16_t, S_SHEET), t[T_SHEETS], t[T_ANIMS],
-                           PTR(uint32_t, Q_TEXTURE), PTR(uint32_t, A_LAST_TEX), pFrame, sKeyedDirty};
+                           PTR(uint32_t, Q_TEXTURE), PTR(uint32_t, A_LAST_TEX), pFrame, sKeyedDirty, sAnimated,
+                           PTR(const uint32_t, Q_ANIM_WORD), PTR(const uint16_t, S_REPEAT_X), PTR(const uint16_t, S_REPEAT_Y)};
   uint32_t others = 0;
   uint32_t repaired = 0;
   uint32_t nAnimated = 0;
@@ -1275,7 +1299,7 @@ INLINE uint32_t plain_walk(uint32_t table, uint32_t n, const int keyed) {
       if (pAnim[i] != anim) return PERSIST_MISS;
       const uint32_t frame = aFrame[idx];
       if (pFrame[i] != frame) {
-        if (!repair_row(&repair, i, idx, anim, frame)) return PERSIST_MISS;
+        if (!repair_row(&repair, i, idx, anim, frame, &flagged)) return PERSIST_MISS;
         repaired++;
       }
       if (!sInherit[idx]) {
@@ -1375,14 +1399,12 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   /* E-98d: the collect wrote the poses into this queue's columns. */
   const int inQueue = stX == qX;
   /* E-177: with keyed frames, a repaired or advanced texture flags its sprite (the walk may miss after a repair, and the
-     full emit then flags it), and a hit rewrites the sprites' keys below. */
+     full emit then takes the flag) unless the GPU picks its frame (gpu_frame), and a hit rewrites the sprites' keys below. */
   uint32_t *qKey = PTR(uint32_t, Q_KEY);
   /* DX-GPUANIM phase 4: the keyed queue's records, which a hit rewrites from the clocks (a setter's change reached them
      through its flag, a sprite that turned into a record or out of one through a miss). */
   uint32_t *qAnimStart = PTR(uint32_t, Q_ANIM_START);
   uint32_t *qAnimWord = PTR(uint32_t, Q_ANIM_WORD);
-  const uint16_t *qRepeatX0 = PTR(const uint16_t, Q_REPEAT_X);
-  const uint16_t *qRepeatY0 = PTR(const uint16_t, Q_REPEAT_Y);
   /* N-238: a sprite missing from the queue frame before (the other buffer's) enters the view in this one, and its mark
      sends the statics its row holds, which this buffer's last emit may have left unwritten (K_SKIP): a miss, so the full
      emit writes them. */
@@ -1403,7 +1425,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   uint32_t repaired = 0;
   uint32_t nAnimated = 0;
   const repair_t repair = {sheetSpan, sheetMap, frameCount, frameStart, sSheet, nSheets, nAnims, qTexture, aLastTex, pFrame,
-                           keyed ? sKeyedDirty : 0};
+                           keyed ? sKeyedDirty : 0, sAnimated, qAnimWord, PTR(const uint16_t, S_REPEAT_X), PTR(const uint16_t, S_REPEAT_Y)};
   const int plain = inQueue && !sortKey && !shadows && !kSeen && sDirty;
   if (plain) {
     if (persist_plain(table, n) == PERSIST_MISS) return PERSIST_MISS;
@@ -1429,7 +1451,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (pAnim[i] != anim) return PERSIST_MISS;
     const uint32_t frame = aFrame[idx];
     if (pFrame[i] != frame) {
-      if (!repair_row(&repair, i, idx, anim, frame)) return PERSIST_MISS;
+      if (!repair_row(&repair, i, idx, anim, frame, &flagged)) return PERSIST_MISS;
       repaired++;
     }
     if (inQueue) {
@@ -1493,15 +1515,12 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     /* DX-GPUANIM: the full emit's clock (clock_units, sprite_frame). */
     const uint32_t units = clock_units(clockNow, sStart[idx], sRate[idx]);
     const uint32_t frame = sprite_frame(units, sLoop[idx] == 1, (uint32_t)fc);
-    /* DX-GPUANIM phase 4: a record row's frame is the GPU's, so a move flags nothing (sprite_row's rule; a repeating
-       sprite keeps its texture). Its record goes with its marks, below. */
-    const uint32_t record = qAnimWord && (uint32_t)g <= ANIM_CLIP_MAX
-                            && !(qRepeatX0 && qRepeatX0[i] != 0) && !(qRepeatY0 && qRepeatY0[i] != 0);
     if (frame == aFrame[idx]) continue;
     aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
     qTexture[i] = (uint32_t)tex;
-    if (keyed && !record) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
+    /* DX-GPUANIM phase 4: a record row's frame is the GPU's, so a move flags nothing. Its record goes with its marks, below. */
+    if (keyed && !gpu_frame(&repair, idx, g)) flag_texture(&repair, idx, &flagged);
     if (aLastTex) aLastTex[idx] = (uint32_t)tex;
     /* This buffer now shows the new frame: its next check needs no repair (E-98g). */
     pFrame[i] = (uint16_t)frame;
@@ -1521,10 +1540,12 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   }
   /* E-177: a hit, so the sprites' rows stand as this buffer last held them, keys too: rewritten, a sprite flagged since
      (a repair, an advance, a statics change) marked changed, and a repeating one too (as the full emit marks it: its
-     row's tile multiplier is the one this buffer last got, which may be older than the other buffer's). */
+     row's tile multiplier is the one this buffer last got, which may be older than the other buffer's). E-727: `flagged`
+     has the setters' flags and the walk's own (flag_texture): the frames the GPU picks alone do not bring a hit here (this
+     loop goes over every row: 1.2 of the 3.3 ms of a persist frame of 100 000 animated sprites). */
   uint32_t marked = 0;
   uint32_t taken = 0;
-  const int keys = keyed && ((flags & (F_SEEN | F_MARKS)) != F_SEEN || moved != 0 || repaired != 0
+  const int keys = keyed && ((flags & (F_SEEN | F_MARKS)) != F_SEEN
                              || (flagged & (KEYED_DIRTY_STATICS | KEYED_DIRTY_TEXTURE)) != 0);
   if (keys) {
     const uint16_t *qRepeatX = PTR(const uint16_t, Q_REPEAT_X);

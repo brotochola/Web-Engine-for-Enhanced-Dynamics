@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { calleeAt, parseBytecode, parseCodeName, parseInlining, summarizeCodeLogs, unescapeV8 } from '../bench/summarizeV8Code.mjs';
+import { calleeAt, isolateKind, parseBytecode, parseCodeName, parseInlining, summarizeCodeLogs, unescapeV8 } from '../bench/summarizeV8Code.mjs';
 
 // The lines below have the shape of Chrome 151's logs with --log-code --log-code-disassemble (2026-11-13).
 
@@ -107,8 +107,53 @@ test('an optimized function: inlined and left-out calls, the reason, OSR and rec
     assert.equal(main.calls[0].line, 2);
     assert.match(main.calls[0].reason, /^too big \(500 > 460\)/);
     assert.equal(main.calls[0].calleeMs, 30);
-    assert.deepEqual(main.reopt.map((r) => [r.key, r.compiles]), [['outer /src/core/a.js:1', 2]]);
+    // Code for a loop while it runs, then the whole function's: V8 threw nothing away.
+    assert.deepEqual(main.reopt, []);
+    fs.appendFileSync(path.join(dir, 'isolate-0x1-1-v8.log'), `code-creation,JS,13,3000000,0x60,820,outer ${url}:1:1,0xa1,*\n`);
+    const [again] = await summarizeCodeLogs(dir, { cpu: cpuFile, minPct: 1 });
+    assert.deepEqual(again.reopt.map((r) => [r.key, r.compiles, r.atS]), [['outer /src/core/a.js:1', 2, [2, 3]]]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a loop inside the Maglev code of a caller that never got better is told, whatever code its own function has (N-735)', async () => {
+  const src = 'function step(a){\n  sums(a);\n}\nfunction sums(a){ for (;;) a++; }\n';
+  const url = 'http://127.0.0.1:1/src/core/a.js';
+  const call = src.indexOf('sums(a);');
+  const bytecode = (op) => `Parameter count 2\nRegister count 1\nFrame size 8\n${call} S> 0x1 @    0 : 1a 02       ${op}\n         0x2 @    4 : bb                Return`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8code-'));
+  try {
+    const log = [
+      `script-source,7,${url},${esc(src)}`,
+      `code-creation,JS,10,100,0x10,9,step ${url}:1:1,0xa1,~`,
+      'code-source-info,0x10,7,0,28,C0O1,,',
+      `code-disassemble,0x10,INTERPRETED_FUNCTION,${esc(bytecode('CallUndefinedReceiver1 r0, a0, FBV[0]'))}`,
+      `code-creation,JS,10,101,0x20,32,sums ${url}:4:1,0xa2,~`,
+      'code-source-info,0x20,7,29,70,C0O1,,',
+      `code-disassemble,0x20,INTERPRETED_FUNCTION,${esc(bytecode('JumpLoop [4], [0], FBV[2]'))}`,
+      // sums reaches TurboFan by itself; then step's Maglev code takes it in, and that is what runs from there on.
+      `code-creation,JS,13,150,0x30,300,sums ${url}:4:1,0xa2,*`,
+      'code-source-info,0x30,7,29,70,C0O1,,',
+      `code-creation,JS,12,200,0x40,500,step ${url}:1:1,0xa1,+`,
+      `code-source-info,0x40,7,0,28,C0O1,F0O${call},S0xa2`,
+    ];
+    const file = path.join(dir, 'isolate-0x1-1-v8.log');
+    fs.writeFileSync(file, `${log.join('\n')}\n`);
+    const [main] = await summarizeCodeLogs(dir, {});
+    assert.deepEqual(main.stuck.map((s) => [s.key, s.inside]), [['sums /src/core/a.js:4', ['step /src/core/a.js:1']]]);
+    // Once step is compiled by TurboFan with the loop inside, nothing is stuck.
+    fs.appendFileSync(file, `code-creation,JS,13,900,0x50,600,step ${url}:1:1,0xa1,*\ncode-source-info,0x50,7,0,28,C0O1,F0O${call},S0xa2\n`);
+    assert.deepEqual((await summarizeCodeLogs(dir, {}))[0].stuck, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('each worker is itself, the lighting worker too', () => {
+  const kind = (...urls) => isolateKind({ scripts: new Map(urls.map((url, i) => [i, { url }])) });
+  assert.equal(kind('/src/util/a.js', '/src/workers/lightingWorkerBind.js', '/src/workers/lightingWorker.js'), 'lighting');
+  assert.equal(kind('/src/workers/customWorkerHost.js', '/demos/a/b.js'), 'custom');
+  assert.equal(kind('/src/index.js', '/src/workers/lightingWorkerBind.js'), 'main');
+  assert.equal(kind('chrome-extension://x/y.js'), null);
 });

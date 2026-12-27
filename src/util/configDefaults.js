@@ -550,7 +550,11 @@ export const TWEEN_DEFAULTS = Object.freeze({
 
 export const BULLET_DEFAULTS = Object.freeze({
   maxBullets: 0,
-  maxImpactsPerFrame: 64,
+  /**
+   * The most hits a frame tells (onGotShot); a bullet that hits past them waits, and hits a frame later. null: a quarter
+   * of maxBullets, from 64 to 4 096 (impactRing.js). 0: bullets end where they hit and nobody is told.
+   */
+  maxImpactsPerFrame: null,
 });
 
 // ============================================================================

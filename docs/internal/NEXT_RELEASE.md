@@ -53,6 +53,53 @@ In the next release (since v0.24.0):
 - **A type with `static isStatic` costs only what changes** (E-720, E-721). The spatial workers leave its sprites in their
   cells, and pre-render looks again only at the blocks of 64 ids where one was born, died, moved or was resized. 200 000
   still sprites with 300 births and 300 deaths a second: spatial 10.0 → 6.9 ms, pre-render 8.8 → 0.6. No API change.
+- **Two logic workers may despawn the same decoration** (N-730). With `logic.numberOfLogicWorkers` above 1, a decoration that two
+  workers despawned at once (two blasts that reach one tuft) went back to the pool twice, and the pool then gave its place to two
+  decorations for the rest of the scene. Now one of them takes it and the other is told `false`. The rows of the decorations attached
+  to an entity had the same fault. No API change.
+- **A moving lamp's shadows start at what casts them** (N-731). They lay beside it, as far off as the lamp moves in a step: 20 px
+  at 1 200 px/s. No API change.
+- **A contact, a hit or a broken joint is never two events mixed** (N-732). With logic more than a whole ring behind physics, a
+  callback could get the bodies of one event and the point of another (2 in 55 million in a stress test). What is that late is now
+  lost as a whole, and counted. Telling an event also costs less than it did: 22 → 3 ns where a step has thousands, 22 → 13 where it has four.
+- **`SoundManager.play` warns of a name no scene audio has** (N-733), once a name, with the one it looks like. It was silent. No API
+  change.
+- **The memory report charges the bullets their own block** (N-733), not the whole render-queue memory. No API change.
+- **The guide says how to step physics at 30 and draw at 60** (N-733): `physics.fixedFps: 30` with `preRender.interpolation: true`,
+  what it saves and what to watch ([PHYSICS.md](../guide/PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
+- **Scenes with normal or height maps load a little sooner** (N-738): the smaller copies of a 4 096 px map page take 21 to 24 ms
+  instead of 57 to 73. No API change.
+- **With WebGPU, no more "the resource 'uDecoCopy' matches no binding"** in the console of a scene with shadows (N-737). It was
+  harmless.
+- **No bullet's hit is lost** (N-734). Past `bullet.maxImpactsPerFrame` a bullet that hit was taken out and nobody was told: of volleys
+  of 16 384 landing at once, logic heard half. Now a bullet with no room waits where it was and hits a frame later, or a few; its
+  lifespan counts distance, so waiting costs it none. The console says once that hits wait, and which key gives them room.
+- **`bullet.maxImpactsPerFrame` follows `bullet.maxBullets` when you do not set it** (N-734): a quarter of it, from 64 to 4 096 (it
+  was 64). A number of yours stays. The impacts' memory grows with it: 98 KB with 2 048 bullets, 786 KB from 16 384 on (12 KB before).
+- **`hits` in a bullet preset** (E-725), new and optional: `hits: [ENEMY, WALL]`, the collision layers its bullets hit. They fly
+  through every other collider, their own side's too, and nobody's `onGotShot` has to ignore them. Without it they hit every
+  layer, as before.
+- **`pierce: n` in a bullet preset** (E-725), new and optional: a bullet hits n targets and flies on, and the next one stops it.
+  Each is told once, nearest first, also when one step crosses several. A wall stops it whatever it has left: with physics a chain, a
+  static body, and anything with a Collider and no RigidBody; without physics, a chain.
+- **An entity whose despawn is running is hit by no bullet** (E-725), and a shot whose `ownerId` is no entity is nobody's:
+  `onGotShot` hears -1 (N-734).
+- **Cops & Crops and the Buenos Aires game**: shots fly past the shooter's own side, so more of the cops' reach the hero.
+- **Animated sprites on a still scene cost pre-render a third less** (E-727). When only sprite-sheet animations moved in a frame (no sprite came into view or
+  left it, nothing was set), pre-render went over every sprite to send nothing: the GPU picks those frames by itself. 100 000 animated sprites, pre-render
+  2.9 → 1.8 ms a frame; one animated in a hundred, 1.0 → 0.2. A frame in which sprites come and go costs as before. No API change.
+- **A huge decoration no longer has the others drawn** (E-728). The renderer grew the view by the reach of the largest decoration of the scene, wherever it
+  was, and drew every other one that far out of the picture. Now only those near it look that far: 300 000 tufts and one decoration of 2 000 px in a corner,
+  40 000 → 6 500 drawn a frame; Cops & Crops 5 200 → 1 700, the Buenos Aires game 6 000 → 3 900. No API change.
+- **A decoration that leans shows to its last corner** (E-728). One with `skewX`/`skewY`, or swaying with `swaySkew`, was dropped at the screen's edge with
+  its top still in the picture. No API change.
+- **A first visit waits less for its first lit frame on WebGL** (N-739). The engine compiles its GPU programs while a scene loads, so that no
+  frame waits for one. Three of the light's were not on that list and compiled in the first lit frames: the one that lights a crowd, and
+  the shadow maps' for rendered sheets with heights and for round volumes (`shadowCaster.setLathe`). With nothing in the browser's cache,
+  Hold the Barn took 1.5 to 1.8 s from ready to its first frame, now 0.6; the longest first frame of Cops & Crops, 0.5 to 1.0 s, now 0.2. No
+  API change.
+- **A decoration whose `x` or `y` is not a number shows nowhere, and takes no other with it** (N-743). It cost the frame it was
+  spawned in, and the decorations spawned after it in that frame did not show. No API change.
 
 In v0.24.0 (since v0.23.0):
 

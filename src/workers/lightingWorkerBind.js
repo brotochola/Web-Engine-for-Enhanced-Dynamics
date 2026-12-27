@@ -15,7 +15,7 @@ import { bindShadowStamp } from '../render/shadowStampClient.js';
 import { assertKeyedSunRegionFits, sunFrameTables } from '../render/shadowPack.js';
 import { LIGHT_STATE_WORDS, createLightSlotViews } from '../render/lightSlots.js';
 import { PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
-import { PRE_RENDER_DEFAULTS } from '../util/configDefaults.js';
+import { LIGHTING_DEFAULTS, PRE_RENDER_DEFAULTS } from '../util/configDefaults.js';
 import { cameraFloorScaleY } from '../util/cameraView.js';
 
 const EMPTY_U32 = new Uint32Array(0);
@@ -103,7 +103,7 @@ async function bindShadows(worker, data) {
     animationFrameCount: counts,
     query: [LightEmitter],
     floorScaleY: cameraFloorScaleY(config),
-    shadowResolution: config.lighting?.shadowResolution || 0.25,
+    shadowResolution: config.lighting?.shadowResolution ?? LIGHTING_DEFAULTS.shadowResolution,
     queue: { maxItems: data.renderQueue ? data.renderQueue.maxItems | 0 : 0, stamp },
     shadows,
     lightCap: Math.max(1, config.lighting?.maxLights | 0),

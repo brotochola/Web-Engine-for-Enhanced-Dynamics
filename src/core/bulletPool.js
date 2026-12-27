@@ -12,6 +12,7 @@
 import { BulletComponent } from '../components/bulletComponent.js';
 import { Transform } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
+import { RigidBody } from '../components/rigidBody.js';
 import { SharedAtomicPool } from './sharedAtomicPool.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { ChainPoints } from './chainPoints.js';
@@ -26,7 +27,8 @@ import { onSceneReset } from '../util/sceneReset.js';
 
 /** A preset's keys (the API of BulletPool.define): a bullet's rules, then its look. */
 const PRESET_KEYS = Object.freeze([
-  'damage', 'lifespan', 'speedFactor', 'texture', 'streakMs', 'scale', 'alpha', 'tint', 'unshaded', 'lightRadius', 'layer',
+  'damage', 'lifespan', 'speedFactor', 'hits', 'pierce', 'texture', 'streakMs', 'scale', 'alpha', 'tint', 'unshaded',
+  'lightRadius', 'layer',
 ]);
 const PRESET_KEY_SET = new Set(PRESET_KEYS);
 /** spawn()'s keys besides a preset's: the shot's own. */
@@ -35,11 +37,11 @@ const SHOT_KEYS = new Set(['x', 'y', 'z', 'vx', 'vy', 'ownerId', 'shooterEntityT
 /** The engine's bullet: Predator's tracer. */
 const DEFAULTS = Object.freeze({ damage: 1, lifespan: 1000, streakMs: 100, texture: '_tracer' });
 
-// A preset's numbers, by id: damage, lifespan (ms), the speed factor's low end and its span, the streak (ms), and the
-// particle preset that draws it (ParticleEmitter's keys). Per thread, like every preset: each logic worker defines its
-// own at module load.
-const PRESET_STRIDE = 6;
-const P = Object.freeze({ DAMAGE: 0, LIFESPAN: 1, SPEED_LOW: 2, SPEED_SPAN: 3, STREAK: 4, DRAWN_BY: 5 });
+// A preset's numbers, by id: damage, lifespan (ms), the speed factor's low end and its span, the layers it hits (a mask),
+// how many it goes through, the streak (ms), and the particle preset that draws it (ParticleEmitter's keys). Per thread,
+// like every preset: each logic worker defines its own at module load.
+const PRESET_STRIDE = 8;
+const P = Object.freeze({ DAMAGE: 0, LIFESPAN: 1, SPEED_LOW: 2, SPEED_SPAN: 3, HITS: 4, PIERCE: 5, STREAK: 6, DRAWN_BY: 7 });
 let presetRows = new Float64Array(PRESET_STRIDE * 8);
 let presetCount = 0;
 /** spawn()'s one-off shot: a preset written again each call, its id taken by the first. */
@@ -78,12 +80,38 @@ function checkKeys(config, what, own) {
   }
 }
 
+const EVERY_LAYER = 0xffffffff;
+/** The kernel counts what a bullet can still go through in a byte. */
+const MOST_PIERCED = 255;
+
+/**
+ * A preset's `hits`, a list of collision layers (Collider.setCollisionLayer's), as a mask with a bit for each. None given:
+ * every layer. An empty list is no layer: a bullet that nothing stops.
+ */
+function hitsMask(hits) {
+  if (hits === undefined || hits === null) return EVERY_LAYER;
+  if (!Array.isArray(hits)) throw new TypeError(`BulletPool.define: hits must be a list of collision layers, got ${hits}`);
+  let mask = 0;
+  for (const layer of hits) {
+    if (!Number.isInteger(layer) || layer < 0 || layer > 31) {
+      throw new RangeError(`BulletPool.define: hits takes collision layers, whole numbers from 0 to 31, got ${layer}`);
+    }
+    mask |= 1 << layer;
+  }
+  return mask >>> 0;
+}
+
 /** Preset `id`'s row from `config`, and the particle preset that draws it. */
 function writePreset(id, config) {
   const lifespan = config.lifespan ?? DEFAULTS.lifespan;
   const streak = config.streakMs ?? DEFAULTS.streakMs;
   if (!(lifespan > 0)) throw new RangeError(`BulletPool.define: lifespan must be more than 0 ms, got ${lifespan}`);
   if (!(streak >= 0)) throw new RangeError(`BulletPool.define: streakMs must be 0 or more, got ${streak}`);
+  const hits = hitsMask(config.hits);
+  const pierce = config.pierce ?? 0;
+  if (!Number.isInteger(pierce) || pierce < 0 || pierce > MOST_PIERCED) {
+    throw new RangeError(`BulletPool.define: pierce must be a whole number from 0 to ${MOST_PIERCED}, got ${pierce}`);
+  }
   const factor = config.speedFactor ?? 1;
   const low = typeof factor === 'number' ? factor : Math.min(factor.min ?? 1, factor.max ?? 1);
   const high = typeof factor === 'number' ? factor : Math.max(factor.min ?? 1, factor.max ?? 1);
@@ -97,6 +125,8 @@ function writePreset(id, config) {
   presetRows[r + P.LIFESPAN] = lifespan;
   presetRows[r + P.SPEED_LOW] = low;
   presetRows[r + P.SPEED_SPAN] = high - low;
+  presetRows[r + P.HITS] = hits;
+  presetRows[r + P.PIERCE] = pierce;
   presetRows[r + P.STREAK] = streak;
   const drawn = drawnBy(config, lifespan, streak);
   if (id < presetCount) GpuParticles._redefine(presetRows[r + P.DRAWN_BY], drawn); // spawn()'s, written again
@@ -108,7 +138,7 @@ export class BulletPool extends SharedAtomicPool {
   // E-129: 32-bit slot ids past 65 535 bullets.
   static slotIdsFromMax = true;
   static _warnedPoolExhausted = false;
-  static _tickResult = { activeCount: 0, impactWrite: 0 };
+  static _tickResult = { activeCount: 0, impactWrite: 0, impacts: new Float32Array(0) };
   /** W19: the bullet tick kernel (bulletTickClient.js), bound by the misc worker on the engine block. */
   static _wasm = null;
   /** DX-GPUBULLETS: the table of ends (bindBulletEnds), bound where it is written: the misc worker. Null elsewhere. */
@@ -129,9 +159,11 @@ export class BulletPool extends SharedAtomicPool {
 
   /**
    * A bullet preset, defined once (at module load, per thread), for spawnPreset: a weapon. Its keys: damage (1), lifespan
-   * (ms it flies when it hits nothing, 1000), speedFactor (each shot's speed times a number drawn from it, 1), texture
-   * ('_tracer', a name or a list), streakMs (100; 0: the picture at its own size, facing its flight), scale, alpha, tint,
-   * unshaded (true), lightRadius and layer (the entities'). An unknown key throws.
+   * (ms it flies when it hits nothing, 1000), speedFactor (each shot's speed times a number drawn from it, 1), hits (the
+   * collision layers of what it hits, a list: it flies through the rest; every layer), pierce (how many it hits and goes
+   * through before the one that stops it, 0; a wall always does), texture ('_tracer', a name or a list), streakMs (100; 0:
+   * the picture at its own size, facing its flight), scale, alpha, tint, unshaded (true), lightRadius and layer (the
+   * entities'), the one it is drawn in. An unknown key throws.
    * @param {Object} config
    * @returns {number} the preset's id
    */
@@ -234,13 +266,16 @@ export class BulletPool extends SharedAtomicPool {
     bc.vx[i] = pvx;
     bc.vy[i] = pvy;
     bc.damage[i] = rows[r + P.DAMAGE];
-    bc.ownerId[i] = owner;
+    // An owner that is no entity is nobody: the tick reads the life of whoever it says.
     const lives = Transform.life;
-    bc.ownerLife[i] = owner >= 0 && lives && owner < lives.length ? lives[owner] : 0;
-    const types = Transform.entityType;
+    const owned = owner >= 0 && lives && owner < lives.length;
+    bc.ownerId[i] = owned ? owner : -1;
+    bc.ownerLife[i] = owned ? lives[owner] : 0;
     const given = f[6];
     f[6] = NaN; // spawn() writes it for its one shot; spawnPreset never does
-    bc.shooterEntityType[i] = given === given ? given : owner >= 0 && types && owner < types.length ? types[owner] : 0;
+    bc.shooterEntityType[i] = given === given ? given : owned ? Transform.entityType[owner] : 0;
+    bc.hits[i] = rows[r + P.HITS];
+    bc.pierce[i] = rows[r + P.PIERCE];
     const speedSq = pvx * pvx + pvy * pvy;
     let speed = 0;
     if (speedSq > 1e-12) {
@@ -408,56 +443,57 @@ export class BulletPool extends SharedAtomicPool {
   /**
    * Advance every active bullet one step, in the kernel (wasm/bulletTick.c): move it, cast its step against the
    * colliders of the grid's cells it crosses, and write an impact and despawn it on a hit. A bullet that starts inside a
-   * collider hits it there; one flies through a trigger. Writes activeData[0] = live count.
-   * An impact is the entity, the damage, where, the owner, and the shooter's type with its life above it
-   * (util/impactRing.js's publishImpacts takes them).
+   * collider hits it there; one flies through a trigger, and through a collider of a layer it does not hit. One that hits
+   * once the frame's impacts are full stays where it was, live, and hits a frame later. One with `pierce` left writes its
+   * impact and goes on, in the same step. Writes activeData[0] = live count.
    *
    * @param {number} dtRatio
    * @param {Uint16Array|Uint32Array} activeData [count, index, ...], at the pool's slot width (E-129: u32 past 65 535)
-   * @param {Int32Array|null} impactHeader
-   * @param {Float32Array|null} impactData
-   * @param {number} maxImpacts
-   * @returns {{ activeCount: number, impactWrite: number }}
+   * @param {number} maxImpacts - the most a frame writes; 0: a bullet ends where it hits and nobody is told
+   * @returns {{ activeCount: number, impactWrite: number, impacts: Float32Array }} the same object at every call; the
+   *   frame's impacts are the first `impactWrite` records of `impacts` (util/impactRing.js), the kernel's own, until the next
    */
-  static tick(dtRatio, activeData, impactHeader, impactData, maxImpacts) {
+  static tick(dtRatio, activeData, maxImpacts) {
     const k = this._wasm;
-    if (k === null || !writeBulletColumns(k, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints)) {
+    if (k === null || !writeBulletColumns(k, BulletComponent, Transform, Collider, Grid, ColliderFixture, ChainPoints, RigidBody)) {
       throw new Error('BulletPool.tick: the bullets, Transform, Collider and its fixtures and chain points must be in the engine block');
     }
     const res = k.results;
     res[0] = 1;
     res[1] = 0;
-    res[2] = impactHeader ? Math.min(maxImpacts | 0, k.impactCap) : 0;
+    res[2] = Math.min(maxImpacts, k.impactCap);
     res[3] = 0;
     k.tick(k.tableByte, this.maxCount, dtRatio * (1 / 60), Grid.invCellSize, Grid.cellSize, k.gridCols, k.gridRows,
-      Grid.cellByteSize, -1);
+      Grid.cellByteSize);
     // The kernel wrote in regions of its own: the slots that hit go back to the pool in the walk's order, the lists to
-    // the buffers other workers read.
-    const returned = k.returned;
+    // the buffers other workers read. No loop here: what follows one in its function costs V8 its code (E-668).
     const back = res[3];
     const activeCount = res[0] - 1;
     const impactWrite = res[1];
-    // DX-GPUBULLETS: a hit's end is its impact's point (the n-th returned bullet wrote the n-th impact, up to the cap);
-    // past the cap, the end of its step.
-    if (this._ends !== null) {
-      const impacts = k.impacts;
-      for (let n = 0; n < back; n++) {
-        const i = returned[n];
-        if (n < impactWrite) this._end(i, impacts[n * 6 + 2], impacts[n * 6 + 3]);
-        else this._end(i, BulletComponent.x[i], BulletComponent.y[i]);
-      }
-    }
-    for (let n = 0; n < back; n++) this.returnToPool(returned[n]);
+    if (this._ends !== null) this._tellEnds(k.returned, back);
+    this.returnAllToPool(k.returned, back);
     if (activeCount > 0) activeData.set(k.activeOut.subarray(1, res[0]), 1);
     activeData[0] = activeCount;
-    if (impactHeader) {
-      if (impactWrite > 0) impactData.set(k.impacts.subarray(0, impactWrite * 6));
-      Atomics.store(impactHeader, 0, impactWrite);
-      Atomics.add(impactHeader, 1, 1);
-    }
     this._tickResult.activeCount = activeCount;
     this._tickResult.impactWrite = impactWrite;
+    this._tickResult.impacts = k.impacts;
     return this._tickResult;
+  }
+
+  /**
+   * _end for the first `count` of `slots`, bullets that hit, which the kernel left where they did. The loop is written
+   * out: thousands land in one frame, and V8 would take a short one into tick, into its middle tier (N-735).
+   */
+  static _tellEnds(slots, count) {
+    const { x, y, startX, startY, speed, generation } = BulletComponent;
+    const ends = this._ends;
+    for (let n = 0; n < count; n++) {
+      const i = slots[n];
+      const dx = x[i] - startX[i];
+      const dy = y[i] - startY[i];
+      const v = speed[i];
+      writeBulletEnd(ends, i, generation[i], v > 0 ? (Math.sqrt(dx * dx + dy * dy) / v) * 1000 : 0);
+    }
   }
 
   /** The ends written this frame, to the renderer (the misc worker, after its tick). */
@@ -469,6 +505,7 @@ export class BulletPool extends SharedAtomicPool {
     super.reset();
     this._wasm = null;
     this._ends = null;
+    this._tickResult.impacts = new Float32Array(0);
     this._found = new Uint32Array(0);
     this._warnedPoolExhausted = false;
   }

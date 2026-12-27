@@ -16,7 +16,9 @@ import {
   BOX2D_CONTACT_KIND,
   createContactRingSab,
   bindContactRing,
+  openContactBatch,
   publishContactEvent,
+  closeContactBatch,
   drainContactRing,
 } from '../../src/box2d/box2dContactRing.js';
 
@@ -106,10 +108,15 @@ function throughRing(w) {
   const publish = (view, count, kind) => {
     for (let i = 0; i < count; i++) publishContactEvent(kind, view[2 * i], view[2 * i + 1], 0, 0);
   };
+  openContactBatch(
+    hdr[EVENT_HEADER.CONTACT_END_COUNT] + hdr[EVENT_HEADER.SENSOR_END_COUNT] +
+    hdr[EVENT_HEADER.CONTACT_BEGIN_COUNT] + hdr[EVENT_HEADER.SENSOR_BEGIN_COUNT],
+  );
   publish(w.world._contactEnd, hdr[EVENT_HEADER.CONTACT_END_COUNT], BOX2D_CONTACT_KIND.CONTACT_END);
   publish(w.world._sensorEnd, hdr[EVENT_HEADER.SENSOR_END_COUNT], BOX2D_CONTACT_KIND.SENSOR_END);
   publish(w.world._contactBegin, hdr[EVENT_HEADER.CONTACT_BEGIN_COUNT], BOX2D_CONTACT_KIND.CONTACT_BEGIN);
   publish(w.world._sensorBegin, hdr[EVENT_HEADER.SENSOR_BEGIN_COUNT], BOX2D_CONTACT_KIND.SENSOR_BEGIN);
+  closeContactBatch();
   const heard = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const drained = drainContactRing(new Int32Array(ring), 0, (kind) => { heard[kind]++; });
   assert.equal(drained.overrun, false);

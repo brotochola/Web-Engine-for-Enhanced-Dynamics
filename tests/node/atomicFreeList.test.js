@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
-import { resetFreeList, getFreeListCount } from '../../src/util/atomicFreeList.js';
+import {
+  getFreeListCount, pushFl4, pushIndicesFl4, pushIndicesU16, pushU16, resetFreeList,
+} from '../../src/util/atomicFreeList.js';
 import { popFreeIndex, popFreeIndices, pushFreeIndex } from '../helpers/freeList.mjs';
 
 function makeList(count) {
@@ -48,6 +50,28 @@ test('push/pop are LIFO and maintain the free count', () => {
 
   assert.equal(popFreeIndex(top, links), a);
   assert.equal(popFreeIndex(top, links), b);
+});
+
+test('many pushed at once leave the list as pushing each in order does, both list widths', () => {
+  const n = 64;
+  const start = 100; // an entity pool's slots start past 0
+  for (const [words, Links, one, many] of [[2, Uint16Array, pushU16, pushIndicesU16], [4, Uint32Array, pushFl4, pushIndicesFl4]]) {
+    const fresh = () => {
+      const [top, links] = [new Int32Array(words), new Links(n)];
+      resetFreeList(top, links, n);
+      const taken = Array.from({ length: 40 }, () => popFreeIndex(top, links, start));
+      return { top, links, taken };
+    };
+    for (const count of [1, 2, 40]) {
+      const [a, b] = [fresh(), fresh()];
+      const back = [...a.taken.slice(0, count)].sort((x, y) => (x * 7) % 11 - (y * 7) % 11);
+      for (const i of back) one(a.top, a.links, i, start);
+      many(b.top, b.links, Uint32Array.from([...back, 9999]), count, start);
+      assert.equal(getFreeListCount(b.top), n - 40 + count);
+      const all = (list) => Array.from({ length: n - 40 + count }, () => popFreeIndex(list.top, list.links, start));
+      assert.deepEqual(all(b), all(a), `${count} of them`);
+    }
+  }
 });
 
 test('popFreeIndices batch matches sequential pops and one CAS', () => {

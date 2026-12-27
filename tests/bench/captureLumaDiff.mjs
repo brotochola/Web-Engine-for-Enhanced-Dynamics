@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 
 import { decodePng, encodePng } from './checks/checkLib.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const argv = process.argv.slice(2);
 const files = [];
@@ -24,7 +25,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--edge') opts.edge = Number(argv[++i]);
   else if (a === '--marks') opts.marks = argv[++i];
   else if (a === '--json') opts.json = true;
-  else if (a.startsWith('--')) throw new Error(`captureLumaDiff: unknown argument ${a}`);
+  else if (a.startsWith('--')) refuseOption(a);
   else files.push(a);
 }
 if (files.length !== 2) throw new Error('usage: captureLumaDiff.mjs a.png b.png [--threshold 2] [--edge 24] [--marks out.png]');

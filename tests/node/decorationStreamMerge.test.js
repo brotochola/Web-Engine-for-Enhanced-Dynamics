@@ -476,6 +476,15 @@ test('marks file a slot in and out of the runs; a frame with nothing changed kee
   layer = frame(draw, null);
   assert.equal(layer.changed, true);
   assert.deepEqual(ids(layer), [1, 0, 2]);
+  const place = (s) => copy.u[(copy.u[DECO_HEAD.ATTACH_AT] + s) * 4 + DECO_ATTACH.RUN];
+  assert.deepEqual([place(1), place(0)], [0, 1].map((k) => (k | (2 << DECO_RUN_COUNT_SHIFT)) >>> 0), 'their places in the run went into the copy');
+  // Put on another layer: out of this one's list, and back.
+  for (const [mask, list] of [[QUEUE_BITS & ~(1 << ENTITIES_LAYER), [0, 2]], [0, [1, 0, 2]]]) {
+    D.layerMask[1] = mask;
+    copy.mark([1]);
+    draw.takeChanged();
+    assert.deepEqual(ids(frame(draw, null)), list, `on the layers ${mask}`);
+  }
   // Detached: drawn from the chunks at its own line; attached: out of them, into its parent's run.
   spawn(copy, 1, { y: 90 });
   spawn(copy, 2, { parent: 1, innerZ: 1 });
