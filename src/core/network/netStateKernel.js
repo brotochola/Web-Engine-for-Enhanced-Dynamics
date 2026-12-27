@@ -115,7 +115,7 @@ export class HostKernel {
   /**
    * One packet's units from [from, to) after the header in views.packet, of `size` bytes at most with it; the results in
    * this.count, first and bytes.
-   * @param {number} kind RECORD_TURNS and RECORD_NEAR (statePacket.js): the units whose record is that one
+   * @param {number} kind RECORD_TURNS, RECORD_NEAR and RECORD_FINE (statePacket.js): the units whose record is that one
    * @returns {number} where the next one goes on from; `to` when there is no more
    */
   pack(from, to, time, least, kind, size) {

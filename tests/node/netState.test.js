@@ -11,14 +11,14 @@ import { ClientKernel, HostKernel, NOTHING_ACKED, loadNetStateKernel } from '../
 import {
   NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, RING_BYTES, netStateBytes, netStateViews, ringPut, ringTake,
 } from '../../src/core/network/netStateLayout.js';
-import { PacketsHeard, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
+import { PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { NET_CLIENT_ARGS, NET_HOST_ARGS, NET_PATH_FIELDS, NET_SENT_FIELDS } from '../../src/wasm/kernelTables.js';
 import * as js from '../reference/netStateJs.mjs';
 
 const WORLD = { width: 6400, height: 4800 };
 const HOST = { world: WORLD, tolerance: 1, maxSpeed: 1000 };
 /** Every kind of record. */
-const KINDS = [0, RECORD_TURNS, RECORD_NEAR, RECORD_NEAR | RECORD_TURNS];
+const KINDS = [0, RECORD_TURNS, RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, RECORD_NEAR | RECORD_FINE];
 const CLIENT = { world: WORLD, tolerance: HOST.tolerance, maxSpeed: 1000, snap: 200, bodies: true };
 const POSE = { x: Float32Array, y: Float32Array, rotation: Float32Array, rotC: Float32Array, rotS: Float32Array, active: Uint8Array, _poseMoved: Uint8Array, _poseTurned: Uint8Array };
 
@@ -149,6 +149,7 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
   const u = crowd(n, random(7));
   const { kernel, views } = host;
   let near = 0;
+  let fine = 0;
   for (let k = 1; k <= 60; k++) {
     u.step(100);
     pose(host, u, 100);
@@ -169,7 +170,8 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
       for (let at = from; at < to;) {
         const r = js.pack(ref, args, at, to, k * 800, size - STATE_HEADER_BYTES, least, kind, quota);
         const next = kernel.pack(at, to, k * 800, least, kind, size);
-        near += (kind >> 1) * r.count;
+        near += ((kind >> 1) & 1) * r.count;
+        fine += (kind >> 2) * r.count;
         assert.equal(next, r.next);
         assert.equal(kernel.count, r.count);
         assert.deepEqual([...views.packet.slice(STATE_HEADER_BYTES, STATE_HEADER_BYTES + kernel.bytes)], r.bytes, `packet of send ${k}`);
@@ -185,7 +187,7 @@ test('the marks and the packets are the reference\'s, to the bit', async () => {
       for (let i = 0; i < n; i++) if (ref.active[i]) assert.equal(got[c][i], ref[c][i], `${c} of ${i} after send ${k}`);
     }
   }
-  assert.ok(near > 500, `${near} units in near records`);
+  assert.ok(near > 500 && fine > 100, `${near} units in near records, ${fine} with a fine velocity`);
 });
 
 test('the paths and the poses are the reference\'s, to the bit, whatever the order of the packets', async () => {
@@ -202,13 +204,15 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
   const lasts = [0];
   let number = 0;
   let near = 0;
+  let fine = 0;
   let now = 0;
   for (let k = 1; k <= 80; k++) {
     u.step(100);
     const acked = lasts.findLastIndex((last) => last <= heard.all) * 800;
     for (const p of send(host, u, k * 800, 100, 0, n, { acked })) {
       late.push({ ...p, seq: ++number });
-      near += (p.kind >> 1) * p.count;
+      near += ((p.kind >> 1) & 1) * p.count;
+      fine += (p.kind >> 2) * p.count;
     }
     lasts.push(number);
     for (let i = late.length - 1; i >= 0; i--) {
@@ -241,7 +245,7 @@ test('the paths and the poses are the reference\'s, to the bit, whatever the ord
     assert.deepEqual([has.bx[i], has.by[i], has.bvx[i], has.bvy[i], has.tb[i]], [told.sentx[i], told.senty[i], told.sentvx[i], told.sentvy[i], told.sentat[i]], `unit ${i}`);
     known++;
   }
-  assert.ok(known > n * 0.9 && near > 2000, `${known} units known, ${near} near records`);
+  assert.ok(known > n * 0.9 && near > 2000 && fine > 200, `${known} units known, ${near} near records, ${fine} fine`);
 });
 
 test('a client that hears every send is within the tolerance of the host at each one', async () => {

@@ -10,7 +10,7 @@ import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, PACKET_MOST_BYTES, netStateViews, 
 import { netNow } from './netProtocol.js';
 import { syncedSpans } from './netSync.js';
 import {
-  ACK_BYTES, PacketsHeard, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader,
+  ACK_BYTES, PacketsHeard, RECORD_FINE, RECORD_NEAR, RECORD_TURNS, STATE_HEADER_BYTES, STATE_PACKET, TIMES_A_MS, readStateHeader, writeStateHeader,
 } from './statePacket.js';
 
 /** The least a send may take, however poor the link: 150 units. */
@@ -27,7 +27,7 @@ const PACKETS_A_SEND = 32;
 /** The bytes a unit takes at most, but for one far from the one before it; and what the first send counts on. */
 const UNIT_BYTES = 8;
 /** The kinds of record, a packet each. */
-const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS];
+const KINDS = [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, RECORD_NEAR | RECORD_TURNS, 0, RECORD_TURNS];
 /** A quota that is none: every unit of the least mark goes. */
 const ALL = 0x7fffffff;
 
@@ -354,7 +354,7 @@ export class NetReceiver {
       return;
     }
     const header = readStateHeader(new DataView(data));
-    if (header.scene !== this.scene || header.type < STATE_PACKET.UNITS || header.type >= STATE_PACKET.UNITS + KINDS.length) {
+    if (header.scene !== this.scene || !KINDS.includes(header.type - STATE_PACKET.UNITS)) {
       this.stats.refused++;
       return;
     }

@@ -7,7 +7,7 @@ export const STATE_PACKET = Object.freeze({
   READY: 1,
   /** Client to host: it has every packet up to a number (ACK_BYTES). */
   ACK: 2,
-  /** Units, and + RECORD_TURNS + RECORD_NEAR, which record each has. With none, the host's clock: a send always has a packet. */
+  /** Units, and + a kind (RECORD_TURNS, RECORD_NEAR, RECORD_FINE), which record each has. With none, the host's clock: a send always has a packet. */
   UNITS: 4,
 });
 
@@ -15,6 +15,8 @@ export const STATE_PACKET = Object.freeze({
 export const RECORD_TURNS = 1;
 /** Its position is 8 bits an axis, near where the client has it, for a unit whose last news the client said it has. */
 export const RECORD_NEAR = 2;
+/** With RECORD_NEAR alone: its velocity is 12 bits an axis and not 8, for a unit that walks on as it was told. */
+export const RECORD_FINE = 4;
 
 /** type u8, scene u8, 0 u16, the number u32. */
 export const ACK_BYTES = 8;

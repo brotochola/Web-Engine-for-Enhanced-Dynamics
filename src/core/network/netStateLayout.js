@@ -11,7 +11,7 @@ import {
 export const NET_ROLE = Object.freeze({ HOST: 1, CLIENT: 2 });
 
 /** The marks a unit may have (netState.c BUCKETS): the last one, a unit the client knows nothing of. */
-export const NET_BUCKETS = 32;
+export const NET_BUCKETS = 31;
 /** What a state packet takes on a slow link: with SCTP's, DTLS's, UDP's and IP's headers it is one datagram anywhere. */
 export const PACKET_BYTES = 1100;
 /** The most it takes: a send of many units goes in fewer, larger ones (netWorker.js _packetBytes). */

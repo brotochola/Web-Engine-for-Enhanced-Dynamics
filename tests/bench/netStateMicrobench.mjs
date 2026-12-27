@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ClientKernel, HostKernel } from '../../src/core/network/netStateKernel.js';
 import { NET_BUCKETS, NET_ROLE, PACKET_BYTES, netStateBytes, netStateViews } from '../../src/core/network/netStateLayout.js';
-import { RECORD_NEAR, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
+import { RECORD_FINE, RECORD_NEAR, STATE_HEADER_BYTES } from '../../src/core/network/statePacket.js';
 import { isCli, parseArgs, writeReport } from './microbenchHelpers.mjs';
 
 const SENDS = 24;
@@ -127,7 +127,7 @@ export function measureNetState({ units, mix, cold, size = PACKET_BYTES }) {
       host.quota = 0x7fffffff;
       const packets = [];
       part('pack', () => {
-        for (const kind of [RECORD_NEAR, 0]) {
+        for (const kind of [RECORD_NEAR, RECORD_NEAR | RECORD_FINE, 0]) {
           for (let e = 0; e < units;) {
             e = host.pack(e, units, time, 1, kind, size);
             if (host.count === 0) break;

@@ -2,8 +2,10 @@
 // kernel's is. What the kernel must do to the bit (tests/node/netState.test.js), and the arithmetic to read first.
 
 const f = Math.fround;
-const BUCKETS = 32;
-const RANK = 63;
+const BUCKETS = 31;
+const RANK = 31;
+const FINE = 32;
+const STEADY = f(2.5 / 16129);
 const NEAR = 64;
 const TURNED = 128;
 const NEAR_MOST = 120;
@@ -71,14 +73,19 @@ export function measure(h, args, from, to, now, acked) {
       const dt = f(f(since) * 0.125);
       const ex = f(within(h.x[i], args.originX, hiX) - f(h.sentx[i] + f(h.sentvx[i] * dt)));
       const ey = f(within(h.y[i], args.originY, hiY) - f(h.senty[i] + f(h.sentvy[i] * dt)));
-      const ratio = f(f(f(ex * ex) + f(ey * ey)) * args.invTol2);
+      const off2 = f(f(ex * ex) + f(ey * ey));
+      const ratio = f(off2 * args.invTol2);
       if (ratio > 1) m = bucketOf(ratio);
       const turns = f(f(h.c[i] * h.sentc[i]) + f(h.s[i] * h.sents[i])) < args.cosTol;
       if (turns && m < TURN_MARK) m = TURN_MARK;
       if (m !== 0) {
         m = Math.min(m + Math.max(0, Math.min(AGE_MOST, since >> 11)), BUCKETS - 1);
         if (turns) m |= TURNED;
-        if (h.sentat[i] <= acked && Math.abs(ex) <= nearX && Math.abs(ey) <= nearY) m |= NEAR;
+        if (h.sentat[i] <= acked && Math.abs(ex) <= nearX && Math.abs(ey) <= nearY){
+          m |= NEAR;
+          const speed = f(Math.abs(h.sentvx[i]) + Math.abs(h.sentvy[i]));
+          if (!turns && off2 <= f(f(speed * f(args.maxSpeed * STEADY)) * f(dt * dt))) m |= FINE;
+        }
       }
     }
     h.mark[i] = m;
@@ -93,9 +100,9 @@ export function rank(h, from, to) {
   return histogram;
 }
 
-function speedByte(v, invMax) {
+function speedStep(v, invMax, speeds) {
   const share = f(Math.abs(v) * invMax);
-  const q = nearest(f(f(Math.sqrt(share < 1 ? share : 1)) * 127));
+  const q = nearest(f(f(Math.sqrt(share < 1 ? share : 1)) * speeds));
   return v < 0 ? -q : q;
 }
 const speedOf = (q, unit) => (q < 0 ? -f(f(q * q) * unit) : f(f(q * q) * unit));
@@ -111,20 +118,22 @@ const directionOf = (q) => f(f((q << 24) >> 24) * f(TURN / 256));
 /** @returns {{ next: number, count: number, first: number, bytes: number[], quota: number }} */
 export function pack(h, args, from, to, now, room, least, kind, quota) {
   const turned = kind & 1;
-  const near = kind >> 1;
+  const near = (kind >> 1) & 1;
+  const fine = kind >> 2;
+  const speeds = fine ? 2047 : 127;
   const [invX, invY] = near ? [args.invNearX, args.invNearY] : [args.invStepX, args.invStepY];
   const [stepX, stepY] = near ? [args.nearStepX, args.nearStepY] : [args.stepX, args.stepY];
   const [mostX, mostY] = near ? [args.nearMostX, args.nearMostY] : [65535, 65535];
   const out = [];
   const invMax = f(1 / args.maxSpeed);
-  const unit = f(args.maxSpeed / 16129);
+  const unit = f(args.maxSpeed / (speeds * speeds));
   let count = 0;
   let first = 0;
   let last = 0;
   let e = from;
   for (; e < to; e++) {
     const m = h.mark[e];
-    if (m === 0 || m >> 7 !== turned || ((m >> 6) & 1) !== near) continue;
+    if (m === 0 || m >> 7 !== turned || ((m >> 6) & 1) !== near || ((m >> 5) & 1) !== fine) continue;
     const rank = m & RANK;
     if (rank < least || (rank === least && quota <= 0)) continue;
     if (out.length + 14 > room) break;
@@ -147,8 +156,8 @@ export function pack(h, args, from, to, now, room, least, kind, quota) {
     const qy = placeOf(h.keepY[e], args.originY, invY, mostY);
     if (qx === 0 || qx === mostX) vx = 0;
     if (qy === 0 || qy === mostY) vy = 0;
-    const qvx = speedByte(vx, invMax);
-    const qvy = speedByte(vy, invMax);
+    const qvx = speedStep(vx, invMax, speeds);
+    const qvy = speedStep(vy, invMax, speeds);
     if (near) {
       const ms = f(f((now - h.sentat[e]) | 0) * 0.125);
       const hasX = stepsOf(h.sentx[e], h.sentvx[e], ms, args.originX, invX);
@@ -157,7 +166,8 @@ export function pack(h, args, from, to, now, room, least, kind, quota) {
     } else {
       out.push(qx & 255, qx >> 8, qy & 255, qy >> 8);
     }
-    out.push(qvx & 255, qvy & 255);
+    if (fine) out.push(qvx & 255, ((qvx >> 8) & 15) | ((qvy & 15) << 4), (qvy >> 4) & 255);
+    else out.push(qvx & 255, qvy & 255);
     h.sentx[e] = f(args.originX + f(qx * stepX));
     h.senty[e] = f(args.originY + f(qy * stepY));
     h.sentvx[e] = speedOf(qvx, unit);
@@ -189,9 +199,10 @@ const halfTurn = (a) => (a > PI ? f(a - TURN) : a < -PI ? f(a + TURN) : a);
 /** @returns {number} the units taken, or -1 */
 export function unpack(c, args, bytes, first, count, kind, seq, then, now, entities) {
   const turned = kind & 1;
-  const near = kind >> 1;
-  const unit = f(args.maxSpeed / 16129);
-  const size = (near ? 4 : 6) + turned;
+  const near = (kind >> 1) & 1;
+  const fine = kind >> 2;
+  const unit = f(args.maxSpeed / (fine ? 2047 * 2047 : 16129));
+  const size = (near ? 4 : 6) + turned + fine;
   let at = 0;
   let e = first;
   let taken = 0;
@@ -223,8 +234,9 @@ export function unpack(c, args, bytes, first, count, kind, seq, then, now, entit
       y = f(args.originY + f((bytes[u + 2] | (bytes[u + 3] << 8)) * args.stepY));
       u += 4;
     }
-    const vx = speedOf((bytes[u] << 24) >> 24, unit);
-    const vy = speedOf((bytes[u + 1] << 24) >> 24, unit);
+    const both = bytes[u] | (bytes[u + 1] << 8) | (bytes[u + 2] << 16);
+    const vx = speedOf(fine ? (both << 20) >> 20 : (bytes[u] << 24) >> 24, unit);
+    const vy = speedOf(fine ? (both << 8) >> 20 : (bytes[u + 1] << 24) >> 24, unit);
     const w = way(now, c.t0[e], c.te[e]);
     if (c.seq[e] === 0) {
       c.ax[e] = x;

@@ -14,7 +14,8 @@
    A record is the unit's place (its distance from the one before), x and y, and its velocity in 8 bits an axis; 7 bytes, and
    a direction where it turned. A near one has the last 8 bits of x and y and not 16: the client is off by less than half of
    what they go round, so the rest is what its own path says. That is only so when it has what the unit was last told,
-   which it says (its acks): the packets come in any order.
+   which it says (its acks): the packets come in any order. A near one of a unit that walks on as it was told has 12 bits an
+   axis of velocity: 8 leave it a pixel off in half a second, and an army on the march was sent again and again for that.
 
    What each side keeps of its units is in blocks of four (NET_SENT_FIELDS, NET_PATH_FIELDS in src/wasm/kernelTables.js):
    one pointer, each field's four values in one load, a block's cache lines in their order. Times are the host's clock in
@@ -40,13 +41,21 @@
 
 /* The marks: two a doubling of the squared distance, 1 at the tolerance; the last one, NEW, a unit the client knows
    nothing of (src/core/network/netStateLayout.js NET_BUCKETS). */
-#define BUCKETS 32
-#define RANK 63
+#define BUCKETS 31
+#define RANK 31
+#define FINE 32
 #define NEAR 64
 #define TURNED 128
 /* A record's kind (statePacket.js), in the order of the mark's bits. */
 #define KIND_TURNS 1
 #define KIND_NEAR 2
+#define KIND_FINE 4 /* near, and without a direction */
+/* What a velocity's bits name, up and down from 0. */
+#define SPEEDS 127.0f
+#define FINE_SPEEDS 2047.0f
+/* A unit walks on as it was told while what it is off by is what a velocity's rounding makes of the time: half a step an axis
+   is sqrt(speed * the most) / 127; this, squared, with the sum of the axes for the speed, and some room. */
+#define STEADY (2.5f / 16129.0f)
 /* A near record is for a unit within this many near steps, of the 127 there are: what is left is for the rounding. */
 #define NEAR_MOST 120
 /* A turn counts as this mark's distance (4 px at a tolerance of 1). When not every marked unit fits, the furthest off go
@@ -103,7 +112,7 @@ typedef struct {
   float *keep;
   float *sent;
   uint8_t *mark;
-  v128_t loX, hiX, loY, hiY, invTol2, cosTol, now, acked, nearX, nearY;
+  v128_t loX, hiX, loY, hiY, invTol2, cosTol, now, acked, nearX, nearY, steady;
 } Measure;
 
 /* Four units: their marks, and how many have one. `lanes`: the ones that are the caller's (`all`: every one). */
@@ -130,7 +139,8 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
                                    wasm_f32x4_add(FOUR(sent, S_X), wasm_f32x4_mul(FOUR(sent, S_VX), dt)));
   const v128_t ey = wasm_f32x4_sub(wasm_f32x4_pmax(m->loY, wasm_f32x4_pmin(m->hiY, y)),
                                    wasm_f32x4_add(FOUR(sent, S_Y), wasm_f32x4_mul(FOUR(sent, S_VY), dt)));
-  const v128_t ratio = wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(ex, ex), wasm_f32x4_mul(ey, ey)), m->invTol2);
+  const v128_t off2 = wasm_f32x4_add(wasm_f32x4_mul(ex, ex), wasm_f32x4_mul(ey, ey));
+  const v128_t ratio = wasm_f32x4_mul(off2, m->invTol2);
   const v128_t far = wasm_f32x4_gt(ratio, wasm_f32x4_splat(1.0f));
   /* Most units face 0 and always did: the sines are read only where one does not. */
   const v128_t c = wasm_v128_load(m->c + e);
@@ -156,7 +166,10 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   rank = wasm_i32x4_min(wasm_i32x4_add(rank, age), wasm_i32x4_splat(BUCKETS - 1));
   const v128_t near = wasm_v128_and(wasm_i32x4_le(at, m->acked), wasm_v128_and(wasm_f32x4_le(wasm_f32x4_abs(ex), m->nearX),
                                                                              wasm_f32x4_le(wasm_f32x4_abs(ey), m->nearY)));
-  rank = wasm_v128_or(rank, wasm_v128_and(near, wasm_i32x4_splat(NEAR)));
+  const v128_t speed = wasm_f32x4_add(wasm_f32x4_abs(FOUR(sent, S_VX)), wasm_f32x4_abs(FOUR(sent, S_VY)));
+  const v128_t steady = wasm_v128_andnot(
+      wasm_f32x4_le(off2, wasm_f32x4_mul(wasm_f32x4_mul(speed, m->steady), wasm_f32x4_mul(dt, dt))), turned);
+  rank = wasm_v128_or(rank, wasm_v128_and(near, wasm_v128_or(wasm_i32x4_splat(NEAR), wasm_v128_and(steady, wasm_i32x4_splat(FINE)))));
   rank = wasm_v128_bitselect(rank, wasm_i32x4_splat(BUCKETS), known);
   rank = wasm_v128_and(off, wasm_v128_or(rank, wasm_v128_and(turned, wasm_i32x4_splat(TURNED))));
   const v128_t two = wasm_u16x8_narrow_i32x4(rank, rank);
@@ -188,7 +201,8 @@ EXPORT("net_measure") uint32_t net_measure(const uint32_t *t, uint32_t from, uin
       wasm_f32x4_splat(loX), wasm_f32x4_splat(loX + args[HA_STEP_X] * 65535.0f),
       wasm_f32x4_splat(loY), wasm_f32x4_splat(loY + args[HA_STEP_Y] * 65535.0f),
       wasm_f32x4_splat(args[HA_INV_TOL2]), wasm_f32x4_splat(args[HA_COS_TOL]), wasm_i32x4_splat(now),
-      wasm_i32x4_splat(acked), wasm_f32x4_splat(args[HA_NEAR_STEP_X] * NEAR_MOST), wasm_f32x4_splat(args[HA_NEAR_STEP_Y] * NEAR_MOST)};
+      wasm_i32x4_splat(acked), wasm_f32x4_splat(args[HA_NEAR_STEP_X] * NEAR_MOST), wasm_f32x4_splat(args[HA_NEAR_STEP_Y] * NEAR_MOST),
+      wasm_f32x4_splat(args[HA_MAX_SPEED] * STEADY)};
   uint32_t count = 0;
   uint32_t e = from & ~3u;
   const uint32_t last = to & ~3u;
@@ -233,6 +247,7 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
                      uint32_t least, const uint32_t kind) {
   const uint32_t turned = kind & KIND_TURNS;
   const uint32_t near = kind & KIND_NEAR;
+  const uint32_t fine = kind & KIND_FINE;
   const float *args = PTR(float, H_ARGS);
   const float *keep = PTR(float, H_KEEP);
   const float *kept = PTR(float, H_KEPT);
@@ -241,7 +256,7 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
   int32_t *results = PTR(int32_t, H_RESULTS);
   const float maxSpeed = args[HA_MAX_SPEED];
   const float invMax = 1.0f / maxSpeed;
-  const float unit = maxSpeed / 16129.0f;
+  const float unit = maxSpeed / (fine ? FINE_SPEEDS * FINE_SPEEDS : SPEEDS * SPEEDS);
   const v128_t origin = wasm_f32x4_make(args[HA_ORIGIN_X], args[HA_ORIGIN_Y], 0.0f, 0.0f);
   const v128_t scale = wasm_f32x4_make(args[near ? HA_INV_NEAR_X : HA_INV_STEP_X], args[near ? HA_INV_NEAR_Y : HA_INV_STEP_Y], invMax, invMax);
   const v128_t step = wasm_f32x4_make(args[near ? HA_NEAR_STEP_X : HA_STEP_X], args[near ? HA_NEAR_STEP_Y : HA_STEP_Y], unit, unit);
@@ -249,10 +264,10 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
                            : held(wasm_f32x4_const(65535.0f, 65535.0f, 1.0f, 1.0f));
   const v128_t speeds = held(wasm_i32x4_const(0, 0, -1, -1));
   const v128_t sign = held(wasm_i32x4_const(0, 0, (int32_t)0x80000000, (int32_t)0x80000000));
-  const v128_t v127 = held(wasm_f32x4_splat(127.0f));
+  const v128_t vSpeeds = held(wasm_f32x4_splat(fine ? FINE_SPEEDS : SPEEDS));
   const v128_t invDt = wasm_f32x4_splat(args[HA_INV_DT]);
   const float most2 = maxSpeed * 2.0f * (maxSpeed * 2.0f);
-  const v128_t vKind = wasm_i8x16_splat((int8_t)((turned ? TURNED : 0) | (near ? NEAR : 0)));
+  const v128_t vKind = wasm_i8x16_splat((int8_t)((turned ? TURNED : 0) | (near ? NEAR : 0) | (fine ? FINE : 0)));
   const v128_t vLeast = wasm_i8x16_splat((int8_t)least);
   const uint8_t *begin = out;
   int32_t quota = results[R_QUOTA];
@@ -262,7 +277,7 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
   for (uint32_t base = from & ~15u; base < to; base += 16) {
     /* Of sixteen, the ones this call takes: a bit each, so what goes and what does not costs no guess an entity. */
     const v128_t m = wasm_v128_load(mark + base);
-    const v128_t mine = wasm_i8x16_eq(wasm_v128_and(m, wasm_i8x16_splat((int8_t)(TURNED | NEAR))), vKind);
+    const v128_t mine = wasm_i8x16_eq(wasm_v128_and(m, wasm_i8x16_splat((int8_t)(TURNED | NEAR | FINE))), vKind);
     uint32_t bits = (uint32_t)wasm_i8x16_bitmask(
         wasm_v128_and(mine, wasm_i8x16_ge(wasm_v128_and(m, wasm_i8x16_splat(RANK)), vLeast)));
     if (base < from) bits &= 0xffffffffu << (from - base);
@@ -307,7 +322,7 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
       const uint32_t still = fresh | !(wasm_f32x4_extract_lane(v2, 0) + wasm_f32x4_extract_lane(v2, 1) <= most2);
       const v128_t raw = wasm_i32x4_shuffle(p, still ? wasm_i32x4_splat(0) : v, 0, 1, 4, 5);
       /* A position: its steps from the origin, 0 to 65535 (a NaN is a 0). A speed: the square root of its share of the most,
-         in 127ths, so the slow ones are the finest. */
+         in 127ths (2047ths), so the slow ones are the finest. */
       const v128_t part = wasm_f32x4_mul(wasm_v128_andnot(wasm_f32x4_sub(raw, origin), sign), scale);
       const v128_t share = wasm_f32x4_pmin(most, wasm_f32x4_pmax(wasm_f32x4_splat(0.0f), part));
       v128_t base = wasm_i32x4_splat(0);
@@ -319,7 +334,7 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
         base = wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_nearest(
             wasm_f32x4_mul(wasm_f32x4_sub(wasm_f32x4_add(was, wasm_f32x4_mul(went, dt)), origin), scale)));
       }
-      const v128_t root = wasm_f32x4_mul(wasm_f32x4_sqrt(share), v127);
+      const v128_t root = wasm_f32x4_mul(wasm_f32x4_sqrt(share), vSpeeds);
       v128_t steps = wasm_f32x4_nearest(wasm_v128_bitselect(root, share, speeds));
       /* Told at the edge: standing on that axis. */
       const v128_t edge = wasm_v128_or(wasm_f32x4_eq(steps, wasm_f32x4_splat(0.0f)), wasm_f32x4_eq(steps, most));
@@ -336,8 +351,16 @@ INLINE uint32_t pack(const uint32_t *t, uint32_t from, uint32_t to, int32_t now,
       if (near) {
         /* `base` has nothing in the speeds' lanes that a byte of theirs keeps: they are not subtracted from. */
         const v128_t off = wasm_i32x4_sub(whole, wasm_v128_andnot(base, speeds));
-        wasm_v128_store32_lane(out, wasm_i8x16_shuffle(off, off, 0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
-        out += 4;
+        if (fine) {
+          const uint32_t both = ((uint32_t)wasm_i32x4_extract_lane(whole, 2) & 0xfffu) | (uint32_t)wasm_i32x4_extract_lane(whole, 3) << 12;
+          const uint32_t place = ((uint32_t)wasm_i32x4_extract_lane(off, 0) & 255u) | ((uint32_t)wasm_i32x4_extract_lane(off, 1) & 255u) << 8;
+          const uint64_t record = place | (uint64_t)(both & 0xffffffu) << 16;
+          __builtin_memcpy(out, &record, 8);
+          out += 5;
+        } else {
+          wasm_v128_store32_lane(out, wasm_i8x16_shuffle(off, off, 0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
+          out += 4;
+        }
       } else {
         wasm_v128_store64_lane(out, wasm_i8x16_shuffle(whole, whole, 0, 1, 4, 5, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
         out += 6;
@@ -375,6 +398,7 @@ EXPORT("net_pack") uint32_t net_pack(const uint32_t *t, uint32_t from, uint32_t 
     case 0: return pack(t, from, to, now, out, end, least, 0);
     case KIND_TURNS: return pack(t, from, to, now, out, end, least, KIND_TURNS);
     case KIND_NEAR: return pack(t, from, to, now, out, end, least, KIND_NEAR);
+    case KIND_NEAR | KIND_FINE: return pack(t, from, to, now, out, end, least, KIND_NEAR | KIND_FINE);
     default: return pack(t, from, to, now, out, end, least, KIND_NEAR | KIND_TURNS);
   }
 }
@@ -420,11 +444,12 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
   const float oy = args[CA_ORIGIN_Y];
   const float stepX = args[CA_STEP_X];
   const float stepY = args[CA_STEP_Y];
-  const float unit = args[CA_MAX_SPEED] / 16129.0f;
+  const uint32_t fine = kind & KIND_FINE;
+  const float unit = args[CA_MAX_SPEED] / (fine ? FINE_SPEEDS * FINE_SPEEDS : SPEEDS * SPEEDS);
   const float snap2 = args[CA_SNAP2];
   const uint32_t turned = kind & KIND_TURNS;
   const uint32_t near = kind & KIND_NEAR;
-  const uint32_t size = (near ? 4 : 6) + turned;
+  const uint32_t size = (near ? 4 : 6) + turned + (fine ? 1 : 0);
   uint32_t e = first;
   int32_t taken = 0;
   for (uint32_t k = 0; k < count; k++) {
@@ -456,8 +481,10 @@ EXPORT("net_unpack") int32_t net_unpack(const uint32_t *t, const uint8_t *src, c
       y = oy + (float)((uint32_t)u[2] | (uint32_t)u[3] << 8) * stepY;
       u += 4;
     }
-    const float vx = speed_of((int8_t)u[0], unit);
-    const float vy = speed_of((int8_t)u[1], unit);
+    /* 8 bits an axis, or 12. */
+    const uint32_t both = fine ? (uint32_t)u[0] | (uint32_t)u[1] << 8 | (uint32_t)u[2] << 16 : 0;
+    const float vx = speed_of(fine ? (int32_t)(both << 20) >> 20 : (int8_t)u[0], unit);
+    const float vy = speed_of(fine ? (int32_t)(both << 8) >> 20 : (int8_t)u[1], unit);
     float *aRot = PTR(float, C_A_ROT) + e;
     float *dRot = PTR(float, C_D_ROT) + e;
     uint32_t does = state[e] | MOVES;

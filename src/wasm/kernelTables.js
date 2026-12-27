@@ -456,7 +456,7 @@ export const NET_HOST_SLOTS = [
   'active', // u8: the capture's
   'keep', 'kept', // f32: x and y in blocks of four, this send's and the last one's
   'sent', // NET_SENT_FIELDS in blocks of four: what the client was last sent, as it reads it
-  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 64 when it goes in a near record, + 128 when it turned
+  'mark', // u8: 0, or how far off it is (1 to NET_BUCKETS), + 32 for a near record with a fine velocity, + 64 for a near one, + 128 when it turned
   'histogram', // u32: how many of each mark (net_rank)
   'results', // i32: NET_RESULTS
 ];
