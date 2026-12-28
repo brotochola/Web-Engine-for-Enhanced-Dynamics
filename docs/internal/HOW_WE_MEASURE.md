@@ -135,7 +135,10 @@ GPU process, the load waterfall and the frame's critical path each opened a run 
    (E-210, the runner's default `--restore auto`): every run plays the same moment of one battle. Two A/As of the
    mixed battle on 2026-11-21 read up to 7.0 % and 3.6 % on a worker from fresh battles, 1.6 % from one save (the
    load matched: NEUTRAL). `--fresh` is for a change to the scene's start or to spawning; the save is a later
-   phase of the fight, lighter than its first seconds. The fight still drifts from the save: physics' awake bodies
+   phase of the fight, lighter than its first seconds. By now it is nearly over there (0.24.169: 409 of 17 443 bodies
+   awake; 573 of 38 050 with crowd 2.5), so a change to what moving bodies cost needs the thick of it: a save made 3 s in
+   (`sceneSaveMaker.mjs --seconds 3 --query …`, then `--restore <file>`; 20 000 awake with crowd 2.5). E-726 read −12 %
+   of the CPU from the late save and +3 % from the early one. The fight still drifts from the save: physics' awake bodies
    read 2 660 to 13 596 in one A/A of identical code (N-674, 2026-12-15) and physics' own step followed them. The
    runner reads `AWAKE_COUNT` per pair; when the two sides' medians are more than 25 % apart, physics and spatial
    are reported, not judged ("the battles differ"), and the other workers keep their verdict.
@@ -370,9 +373,11 @@ The two sides of a comparison differ only in the change.
   pairs), and other sessions were editing it during gates.
 - **An A/A** is `--vs <rev> --hyp-rev <rev>`: two directories, one commit.
 - **A side takes `src/` from its revision and the rest from the runner's tree** (the demos, the stress scenes,
-  `dist/`). A change that lives in a scene, or one bundle against another, needs `--full-rev`: each side then checks
-  out its whole revision. The runner stops and asks for it when a side differs from its own tree in the scene's
-  folder (N-278: the barrio's arms would have run the runner's neighbourhood).
+  `dist/`). A change that lives in a scene needs `--full-rev`: each side then checks out its whole revision. The runner
+  stops and asks for it when a side differs from its own tree in the scene's folder (N-278: the barrio's arms would have
+  run the runner's neighbourhood).
+- **One bundle against another** is not `--full-rev`: no commit since N-164 holds `dist/`. GitHub's `sceneAb` with
+  `"bundle": "weed.prod.bundle.esm.min.js"` builds both sides' (CI_MEASURE.md); here, each side needs a tree of its own with `npm run make_bundle` run in it.
 - **See that side B ran the change, before the pairs.** Four sittings compared code with itself and read a tie: two
   shortcuts whose path no scene took (2026-10-25), a keyed pack that found no keyed row and fell back every frame
   (2026-11-01), a B worktree that was never made, so B ran A's code (E-551), and a demo's change that neither side
