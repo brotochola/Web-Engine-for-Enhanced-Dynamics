@@ -2667,7 +2667,7 @@ class PreRenderWorker extends AbstractWorker {
     emitSpriteQueue(deltaTime, source) {
         const count = source.count;
         const maxItems = source.maxItems;
-        // sortKey is written for the CPU painter. Pixi reinserts; this pass does not sort.
+        // sortKey is written for the painter's sort (painterRadixClient.js); this pass does not sort.
         const detail = source.persist && this.collectDetailedStats;
         if (detail) this.sortTimeThisFrame = 0;
         const tEmit = detail ? performance.now() : 0;

@@ -5,10 +5,10 @@
 //   writes in the memory, A and B in turn, with the pack kernel (gpuPack.wasm) on both runs.
 // - Pixi (sortSprites 'pixi', Predator): updateSpritesFromRenderQueue on the same queues, with its own sprite
 //   rows in the memory (W9d) and the glow rows split into their batch.
-// The frames walk every way the order is made: the first rebuild, keys that move (reinsert, a few slots to
-// most), ties, keys above the world origin, runs of one key (an Adobe character's pieces), a count change and a
-// type change at the same count (rebuilds), a frame with every key the same, one with two rows. Every frame the
-// sprite order and the glow order must be the JS painter's, and each packed row the queue row at its slot.
+// The frames walk every way the order is made: the first sort, keys that move (a few slots to most), ties, keys above
+// the world origin, runs of one key (an Adobe character's pieces), a count change and a type change at the same count,
+// a frame with every key the same, one with two rows, and frames that repeat the one before, whose order stands. Every
+// frame the sprite order and the glow order must be the JS painter's, and each packed row the queue row at its slot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -33,6 +33,8 @@ import { readEngineShader } from './engineShaderSources.mjs';
 
 const MAX = 6000;
 const FRAMES = 36;
+/** The frames that are the one before again. */
+const STILL = [4, 22, 23];
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -53,7 +55,11 @@ function makeFrames(seed) {
   const y = Float64Array.from(baseY);
   const frames = [];
   for (let f = 0; f < FRAMES; f++) {
-    // The row count changes now and then (a rebuild), and once to two rows; the type mix shifts at frame 20.
+    if (STILL.includes(f)) {
+      frames.push(frames[f - 1]);
+      continue;
+    }
+    // The row count changes now and then, and once to two rows; the type mix shifts at frame 20.
     const n = f === 30 ? 2 : f < 8 ? 5200 : f < 16 ? MAX : 5900;
     const glowEvery = f < 20 ? 11 : 13;
     // Who moves: none (frame 1), a few, most; frame 24 sends every key to one value, frame 25 back.
@@ -172,18 +178,20 @@ function rowsWriter(pre) {
   };
 }
 
-/** Count the kernel's calls on a painter state (rebuilds, reinserts, radixes). */
+/** Count the kernel's sorts on a painter state (the sprites', the glow rows'). */
 function countKernel(state) {
   const k = state.kernel;
-  const calls = { order: 0, reinsert: 0, radix: 0 };
+  const calls = { order: 0, radix: 0 };
   state.kernel = {
     ...k,
-    painterOrder: (...a) => (calls.order++, k.painterOrder(...a)),
-    reinsert: (...a) => (calls.reinsert++, k.reinsert(...a)),
+    order: (...a) => (calls.order++, k.order(...a)),
     radix: (...a) => (calls.radix++, k.radix(...a)),
   };
   return calls;
 }
+
+/** Every frame's sprites sorted, but the still frames' and the one with a single sprite (two rows, one a glow). */
+const SORTED_FRAMES = FRAMES - STILL.length - 1;
 
 // ---- pre-render ----
 
@@ -329,8 +337,7 @@ test('pre-render\'s painter kernel orders the rows as the JS painter does, frame
   const on = await preRenderRun(pre, frames);
   const want = jsOrders(frames);
   sameFrames(want, on.out, frames, 'pre-render');
-  assert.ok(on.calls.order >= 4, `the kernel rebuilt ${on.calls.order} times`);
-  assert.ok(on.calls.reinsert >= 20, `and reinserted ${on.calls.reinsert} times`);
+  assert.equal(on.calls.order, SORTED_FRAMES, 'the kernel sorted the frames that changed, and only them');
   assert.ok(on.calls.radix >= FRAMES - 2, `and sorted the glow rows ${on.calls.radix} times`);
   assert.ok(want[5].glowOrder.length > 300, 'the glow rows are split and sorted');
 });
@@ -493,8 +500,7 @@ test('Pixi\'s painter kernel orders the rows as the JS painter does, frame after
   const on = await pixiRun(px, frames);
   const want = jsOrders(frames);
   sameFrames(want, on.out, frames, 'Pixi');
-  assert.ok(on.calls.order >= 4, `the kernel rebuilt ${on.calls.order} times`);
-  assert.ok(on.calls.reinsert >= 20, `and reinserted ${on.calls.reinsert} times`);
+  assert.equal(on.calls.order, SORTED_FRAMES, 'the kernel sorted the frames that changed, and only them');
   assert.ok(on.calls.radix >= FRAMES - 2, `and sorted the glow rows ${on.calls.radix} times`);
   assert.ok(want[5].glowOrder.length > 300, 'the glow rows are split and sorted');
 });

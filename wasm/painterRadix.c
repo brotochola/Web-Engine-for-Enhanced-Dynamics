@@ -1,14 +1,18 @@
-/* The painter sort (E-76 W10): radixSortIndicesBySortKey, radixPainterOrder (with its radixSortRuns) and
-   reinsertChangedSlots of src/util/sortIndexByKey.js, on arrays in the imported shared memory (the
-   render-queue memory: src/render/painterRadixClient.js binds simd_inplace there). A painter state is a
-   table of u32 byte offsets (P_*), one array per createPainterState field plus the histograms (the JS
-   module's radixHist4) and two ordinal buffers for the key-value variants (kernelTables.js PAINTER_SLOTS);
-   the sort keys are float32 bits by slot, passed by offset with each call. Offset 0 is the memory's null
-   guard, so an idxE of 0 is the JS `null` (the dense [0, ne) layer queue).
+/* The painter sort (E-76 W10): radixSortIndicesBySortKey and radixPainterOrder (with its radixSortRuns) of
+   tests/reference/painterJs.mjs, on arrays in the imported shared memory (the render-queue memory:
+   src/render/painterRadixClient.js binds simd there). A painter state is a table of u32 byte offsets (P_*), one
+   array per createPainterState field plus the histograms (the JS module's radixHist4) and two ordinal buffers for
+   the key-value variants (kernelTables.js PAINTER_SLOTS); the sort keys are float32 bits by slot, passed by offset
+   with each call. Offset 0 is the memory's null guard, so a list of rows at 0 is the JS `null` (every row, [0, n)).
 
-   Every variant writes the order, prevKey, slotMoved, runHeads, runLen and moved arrays the JS writes, and
-   returns what it returns: the radix is a stable sort by floatBitsToOrd(key) compared as unsigned, which is
-   one order whatever the digits, so the variants differ only in the scratch they leave (scratch, merge,
+   N-740: the order depends on the frame's rows and keys alone, equal keys in the rows' own order. painter_order_*
+   sorts them all and writes both down; painter_same_frame says whether this frame brings the same ones, so
+   that the order stands. Putting back only the rows whose key changed is what this kernel did before: rows with one
+   key came out by who had moved last, so two sprites on one foot line swapped for a frame, and from about ten changed
+   rows on it cost more than the sort.
+
+   Every variant writes the order the JS writes: the radix is a stable sort by floatBitsToOrd(key) compared as
+   unsigned, which is one order whatever the digits, so the variants differ only in the scratch they leave (scratch,
    the histograms, the ordinals), which no later call reads. Variants, one export of each function:
 
      scalar    the JS line for line: four 8-bit histograms in one read of keys[idx[i]], a pass skipped when
@@ -21,15 +25,7 @@
                digits then cover the lowest to the highest differing bit, ceil(span / 11) passes of equal
                width, and the histograms come from the ordinal buffer, in order
      simd      adaptive with the ordinal read (four keys a vector), its AND/OR and the histograms' digit
-               extraction in 128-bit lanes; the scatter stays scalar
-     inplace   reinsert only: the scalar radix, then the stable rows compacted to the end of `order`
-               without a branch and the JS merge run inside `order` from the front, its choice a select,
-               so `merge` is not written and nothing is copied back. On the -1 path `order` holds the
-               stable rows at its end, not its start (radixPainterOrder rewrites it next)
-     simd_inplace  reinsert only: simd's radix of the moved slots, then inplace's compaction and merge
-
-   Returns: radix_sort_* nothing; painter_order_* 1 when some key is not 0 (the JS `ready`), the caller
-   sets n and ready; reinsert_* the changed slot count, 0, or -1 when order is not a permutation. */
+               extraction in 128-bit lanes; the scatter stays scalar. The one that ships */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
@@ -133,6 +129,16 @@ INLINE uint32_t gather_hist(const uint32_t *restrict idx, uint32_t n, const uint
   return all ^ any;
 }
 
+INLINE uint32_t and_lanes(v128_t v) {
+  return wasm_u32x4_extract_lane(v, 0) & wasm_u32x4_extract_lane(v, 1) & wasm_u32x4_extract_lane(v, 2) &
+         wasm_u32x4_extract_lane(v, 3);
+}
+
+INLINE uint32_t or_lanes(v128_t v) {
+  return wasm_u32x4_extract_lane(v, 0) | wasm_u32x4_extract_lane(v, 1) | wasm_u32x4_extract_lane(v, 2) |
+         wasm_u32x4_extract_lane(v, 3);
+}
+
 /* The ordinals in index order into oa; returns the bits that differ between the keys. Kept scalar: clang
    would vectorize it into gather_ords_simd's loop, and the two variants are there to tell them apart. */
 INLINE uint32_t gather_ords(const uint32_t *restrict idx, uint32_t n, const uint32_t *restrict keys, uint32_t *restrict oa) {
@@ -148,9 +154,10 @@ INLINE uint32_t gather_ords(const uint32_t *restrict idx, uint32_t n, const uint
   return all ^ any;
 }
 
-/* The same, four keys a vector. */
+/* The same, four keys a vector. `keep` (0: nobody asked) gets the keys as they were read: a constant at every call, so
+   the loop has no question in it. */
 INLINE uint32_t gather_ords_simd(const uint32_t *restrict idx, uint32_t n, const uint32_t *restrict keys,
-                                 uint32_t *restrict oa) {
+                                 uint32_t *restrict oa, uint32_t *restrict keep) {
   const v128_t top = wasm_u32x4_const_splat(0x80000000u);
   v128_t all4 = wasm_i32x4_const_splat(-1);
   v128_t any4 = wasm_i32x4_const_splat(0);
@@ -160,17 +167,45 @@ INLINE uint32_t gather_ords_simd(const uint32_t *restrict idx, uint32_t n, const
     u = wasm_v128_load32_lane(keys + idx[i + 1u], u, 1);
     u = wasm_v128_load32_lane(keys + idx[i + 2u], u, 2);
     u = wasm_v128_load32_lane(keys + idx[i + 3u], u, 3);
+    if (keep) wasm_v128_store(keep + i, u);
     const v128_t o = wasm_v128_xor(u, wasm_v128_or(wasm_i32x4_shr(u, 31), top));
     wasm_v128_store(oa + i, o);
     all4 = wasm_v128_and(all4, o);
     any4 = wasm_v128_or(any4, o);
   }
-  uint32_t all = wasm_u32x4_extract_lane(all4, 0) & wasm_u32x4_extract_lane(all4, 1) &
-                 wasm_u32x4_extract_lane(all4, 2) & wasm_u32x4_extract_lane(all4, 3);
-  uint32_t any = wasm_u32x4_extract_lane(any4, 0) | wasm_u32x4_extract_lane(any4, 1) |
-                 wasm_u32x4_extract_lane(any4, 2) | wasm_u32x4_extract_lane(any4, 3);
+  uint32_t all = and_lanes(all4);
+  uint32_t any = or_lanes(any4);
   for (; i < n; i++) {
-    const uint32_t o = ord_of(keys[idx[i]]);
+    const uint32_t u = keys[idx[i]];
+    if (keep) keep[i] = u;
+    const uint32_t o = ord_of(u);
+    oa[i] = o;
+    all &= o;
+    any |= o;
+  }
+  return all ^ any;
+}
+
+/* The same for every row in its own order, [0, n): the keys are read as they lie. */
+INLINE uint32_t dense_ords_simd(uint32_t n, const uint32_t *restrict keys, uint32_t *restrict oa, uint32_t *restrict keep) {
+  const v128_t top = wasm_u32x4_const_splat(0x80000000u);
+  v128_t all4 = wasm_i32x4_const_splat(-1);
+  v128_t any4 = wasm_i32x4_const_splat(0);
+  uint32_t i = 0;
+  for (; i + 4u <= n; i += 4u) {
+    const v128_t u = wasm_v128_load(keys + i);
+    wasm_v128_store(keep + i, u);
+    const v128_t o = wasm_v128_xor(u, wasm_v128_or(wasm_i32x4_shr(u, 31), top));
+    wasm_v128_store(oa + i, o);
+    all4 = wasm_v128_and(all4, o);
+    any4 = wasm_v128_or(any4, o);
+  }
+  uint32_t all = and_lanes(all4);
+  uint32_t any = or_lanes(any4);
+  for (; i < n; i++) {
+    const uint32_t u = keys[i];
+    keep[i] = u;
+    const uint32_t o = ord_of(u);
     oa[i] = o;
     all &= o;
     any |= o;
@@ -299,12 +334,11 @@ NOINLINE void radix_kv11(const uint32_t *t, uint32_t *idx, uint32_t n, const uin
   radix_kv_fixed(t, idx, n, keys, 11, 3);
 }
 
-INLINE void radix_span(const uint32_t *t, uint32_t *idx, uint32_t n, const uint32_t *keys, const int simd) {
-  if ((int32_t)n < 2) return;
-  uint32_t *oa = slot_u32(t, P_ORDS_A);
-  const uint32_t diff = simd ? gather_ords_simd(idx, n, keys, oa) : gather_ords(idx, n, keys, oa);
+/* The adaptive radix of idx[0, n) from its ordinals in P_ORDS_A, which differ in the bits of `diff`. */
+INLINE void radix_span(const uint32_t *t, uint32_t *idx, uint32_t n, uint32_t diff, const int simd) {
   /* Every key the same: the stable order is the one given. */
   if (diff == 0) return;
+  uint32_t *oa = slot_u32(t, P_ORDS_A);
   const uint32_t lo = (uint32_t)__builtin_ctz(diff);
   const uint32_t span = 32u - (uint32_t)__builtin_clz(diff) - lo;
   const uint32_t passes = (span + 10u) / 11u;
@@ -324,11 +358,15 @@ INLINE void radix_span(const uint32_t *t, uint32_t *idx, uint32_t n, const uint3
 }
 
 NOINLINE void radix_adaptive(const uint32_t *t, uint32_t *idx, uint32_t n, const uint32_t *keys) {
-  radix_span(t, idx, n, keys, 0);
+  if ((int32_t)n >= 2) radix_span(t, idx, n, gather_ords(idx, n, keys, slot_u32(t, P_ORDS_A)), 0);
+}
+
+NOINLINE void radix_ords_simd(const uint32_t *t, uint32_t *idx, uint32_t n, uint32_t diff) {
+  radix_span(t, idx, n, diff, 1);
 }
 
 NOINLINE void radix_simd(const uint32_t *t, uint32_t *idx, uint32_t n, const uint32_t *keys) {
-  radix_span(t, idx, n, keys, 1);
+  if ((int32_t)n >= 2) radix_ords_simd(t, idx, n, gather_ords_simd(idx, n, keys, slot_u32(t, P_ORDS_A), 0));
 }
 
 /* radixSortIndicesBySortKey(idx, n, keys, state.scratch, state.hist) in the chosen variant. */
@@ -374,133 +412,83 @@ INLINE uint32_t sort_runs(const uint32_t *t, uint32_t *order, uint32_t ne, const
   return 1;
 }
 
-/* E-338: each slot of `rows` (0: the dense [0, ne)) its key into prev, and whether some key is not 0: the writes the
-   walk of the sorted order made, where `rows` holds the order's slots, each as often (the same key written again is the
-   same write). The radix's order is the slot list permuted, so painter_order passes the list: read in its own order
-   (slot order where the queue's type filter builds it) instead of the sorted one, which is random over the slots, it
-   reads keys and writes prev ascending; the dense list is a copy and an OR. One copy for every variant (it does not
-   depend on the core), called once a sort. */
-NOINLINE uint32_t remember_keys(uint32_t *restrict prev, const uint32_t *restrict rows, uint32_t ne,
-                                const uint32_t *restrict keys) {
+/* The rows' keys, by place in the list and not by slot: painter_same_frame reads both in order. The simd radix writes them
+   itself, as it reads them; after the runs, or another radix, they are read again. */
+NOINLINE void keep_keys(const uint32_t *t, const uint32_t *restrict rows, uint32_t n, const uint32_t *restrict keys) {
+  uint32_t *restrict prevKey = slot_u32(t, P_PREV_KEY);
+  if (!rows) {
+    __builtin_memcpy(prevKey, keys, n * 4u);
+    return;
+  }
+  for (uint32_t i = 0; i < n; i++) prevKey[i] = keys[rows[i]];
+}
+
+/* radix_simd on the painter's order as it starts, the rows as they came (0: every row), their keys kept. */
+NOINLINE void radix_simd_keep(const uint32_t *t, const uint32_t *rows, uint32_t n, const uint32_t *keys) {
+  uint32_t *order = slot_u32(t, P_ORDER);
+  uint32_t *oa = slot_u32(t, P_ORDS_A);
+  uint32_t *keep = slot_u32(t, P_PREV_KEY);
+  radix_ords_simd(t, order, n, rows ? gather_ords_simd(order, n, keys, oa, keep) : dense_ords_simd(n, keys, oa, keep));
+}
+
+INLINE void painter_order(const uint32_t *t, const uint32_t *rows, uint32_t n, const uint32_t *keys, const int core) {
+  uint32_t *order = slot_u32(t, P_ORDER);
   if (rows) {
-    uint32_t any = 0;
-    for (uint32_t i = 0; i < ne; i++) {
-      const uint32_t slot = rows[i];
-      const uint32_t key = keys[slot];
-      prev[slot] = key;
-      any |= key;
-    }
-    return any != 0;
+    __builtin_memcpy(order, rows, n * 4u);
+    __builtin_memcpy(slot_u32(t, P_PREV_ROWS), rows, n * 4u);
+  } else {
+    for (uint32_t i = 0; i < n; i++) order[i] = i;
   }
-  __builtin_memcpy(prev, keys, ne * 4u);
-  v128_t acc = wasm_i32x4_splat(0);
+  if (!sort_runs(t, order, n, keys, core)) {
+    if (core == CORE_SIMD) {
+      radix_simd_keep(t, rows, n, keys);
+      return;
+    }
+    radix_core(t, order, n, keys, core);
+  }
+  keep_keys(t, rows, n, keys);
+}
+
+/* ---- the frame before ---- */
+
+/* The rows compared before a difference is looked at: most frames differ, in their first rows. */
+#define SAME_BLOCK 64u
+
+/* 1 when `rows` (0: every row) and their keys are the ones painter_order wrote down. The caller has checked that there are as
+   many and that they came the same way, as a list or not. */
+INLINE uint32_t same_frame(const uint32_t *t, const uint32_t *restrict rows, uint32_t n, const uint32_t *restrict keys) {
+  const uint32_t *restrict prevKey = slot_u32(t, P_PREV_KEY);
   uint32_t i = 0;
-  for (; i + 4u <= ne; i += 4u) acc = wasm_v128_or(acc, wasm_v128_load(keys + i));
-  uint32_t any = 0;
-  for (; i < ne; i++) any |= keys[i];
-  return (wasm_v128_any_true(acc) | (any != 0)) ? 1u : 0u;
-}
-
-INLINE uint32_t painter_order(const uint32_t *t, const uint32_t *idxE, uint32_t ne, const uint32_t *keys, const int core) {
-  uint32_t *order = slot_u32(t, P_ORDER);
-  if (idxE) {
-    for (uint32_t i = 0; i < ne; i++) order[i] = idxE[i];
-  } else {
-    for (uint32_t i = 0; i < ne; i++) order[i] = i;
-  }
-  const uint32_t runs = sort_runs(t, order, ne, keys, core);
-  if (!runs) radix_core(t, order, ne, keys, core);
-  /* E-338: after the radix (or the runs of the dense list, distinct slots) the order holds the list's slots, so the
-     list is walked. After the runs of a slot list the order is walked as before: it is near slot order already, and
-     where the list repeats a slot the expanded runs can leave rows of the list behind (sort_runs), so the order's
-     slots are not the list's. */
-  return remember_keys(slot_u32(t, P_PREV_KEY), runs && idxE ? order : idxE, ne, keys);
-}
-
-/* ---- reinsertChangedSlots ---- */
-
-/* inplace: the rows whose slot did not move, in their order, to the end of order[0, n), without a branch
-   (walking back, each row is written at or after where it was read). Returns where they start. */
-INLINE uint32_t compact_back(uint32_t *order, uint32_t n, const uint8_t *slotMoved) {
-  uint32_t w = n;
-  for (uint32_t i = n; i-- > 0;) {
-    const uint32_t slot = order[i];
-    order[w - 1u] = slot;
-    w -= slotMoved[slot] == 0;
-  }
-  return w;
-}
-
-/* inplace: the JS merge, stable rows from order[a, n) and the sorted moved rows, into order[0, n) from the
-   front: the write position (a - start) + b stays behind a while a moved row is left, and once none is the
-   stable rows are already where they belong. A tie takes the stable row, as the JS does. */
-INLINE void merge_front(uint32_t *restrict order, uint32_t a, uint32_t n, const uint32_t *restrict moved, uint32_t m,
-                        const uint32_t *restrict keys) {
-  uint32_t b = 0;
-  uint32_t o = 0;
-  while (a < n && b < m) {
-    const uint32_t sa = order[a];
-    const uint32_t sb = moved[b];
-    const uint32_t takeA = ord_of(keys[sa]) <= ord_of(keys[sb]);
-    order[o++] = takeA ? sa : sb;
-    a += takeA;
-    b += takeA ^ 1u;
-  }
-  while (b < m) order[o++] = moved[b++];
-}
-
-INLINE int32_t reinsert(const uint32_t *t, uint32_t n, const uint32_t *keys, const int core, const int inplace) {
-  uint32_t *order = slot_u32(t, P_ORDER);
-  uint32_t *prevKey = slot_u32(t, P_PREV_KEY);
-  uint8_t *slotMoved = (uint8_t *)(uintptr_t)t[P_SLOT_MOVED];
-  uint32_t *moved = slot_u32(t, P_MOVED);
-  uint32_t m = 0;
-  for (uint32_t i = 0; i < n; i++) {
-    const uint32_t slot = order[i];
-    const uint32_t key = keys[slot];
-    if (key != prevKey[slot]) {
-      prevKey[slot] = key;
-      slotMoved[slot] = 1;
-      moved[m++] = slot;
+  if (!rows) {
+    for (; i + SAME_BLOCK <= n; i += SAME_BLOCK) {
+      v128_t differ = wasm_i32x4_const_splat(0);
+      for (uint32_t k = i; k < i + SAME_BLOCK; k += 4u) {
+        differ = wasm_v128_or(differ, wasm_v128_xor(wasm_v128_load(keys + k), wasm_v128_load(prevKey + k)));
+      }
+      if (wasm_v128_any_true(differ)) return 0;
     }
-  }
-  if (m == 0) return 0;
-  radix_core(t, moved, m, keys, core);
-  uint32_t w = 0;
-  uint32_t start = 0;
-  if (inplace) {
-    start = compact_back(order, n, slotMoved);
-    w = n - start;
-  } else {
-    for (uint32_t i = 0; i < n; i++) {
-      const uint32_t slot = order[i];
-      if (slotMoved[slot]) continue;
-      order[w++] = slot;
+    for (; i < n; i++) {
+      if (keys[i] != prevKey[i]) return 0;
     }
+    return 1;
   }
-  if (w + m != n) {
-    for (uint32_t j = 0; j < m; j++) slotMoved[moved[j]] = 0;
-    return -1;
-  }
-  if (inplace) {
-    merge_front(order, start, n, moved, m, keys);
-  } else {
-    uint32_t *merge = slot_u32(t, P_MERGE);
-    uint32_t a = 0;
-    uint32_t b = 0;
-    uint32_t o = 0;
-    while (a < w && b < m) {
-      const uint32_t ka = ord_of(keys[order[a]]);
-      const uint32_t kb = ord_of(keys[moved[b]]);
-      if (ka <= kb) merge[o++] = order[a++];
-      else merge[o++] = moved[b++];
+  const uint32_t *restrict prevRows = slot_u32(t, P_PREV_ROWS);
+  for (; i + SAME_BLOCK <= n; i += SAME_BLOCK) {
+    v128_t differ = wasm_i32x4_const_splat(0);
+    for (uint32_t k = i; k < i + SAME_BLOCK; k += 4u) {
+      v128_t key = wasm_v128_load32_zero(keys + rows[k]);
+      key = wasm_v128_load32_lane(keys + rows[k + 1u], key, 1);
+      key = wasm_v128_load32_lane(keys + rows[k + 2u], key, 2);
+      key = wasm_v128_load32_lane(keys + rows[k + 3u], key, 3);
+      const v128_t row = wasm_v128_xor(wasm_v128_load(rows + k), wasm_v128_load(prevRows + k));
+      differ = wasm_v128_or(differ, wasm_v128_or(row, wasm_v128_xor(key, wasm_v128_load(prevKey + k))));
     }
-    while (a < w) merge[o++] = order[a++];
-    while (b < m) merge[o++] = moved[b++];
-    __builtin_memcpy(order, merge, n * 4u);
+    if (wasm_v128_any_true(differ)) return 0;
   }
-  for (uint32_t j = 0; j < m; j++) slotMoved[moved[j]] = 0;
-  return (int32_t)m;
+  for (; i < n; i++) {
+    if (rows[i] != prevRows[i] || keys[rows[i]] != prevKey[i]) return 0;
+  }
+  return 1;
 }
 
 /* ---- exports: table, then offsets and counts ---- */
@@ -514,27 +502,14 @@ INLINE int32_t reinsert(const uint32_t *t, uint32_t n, const uint32_t *keys, con
     radix_core(T(table), U(idx), n, T(keys), core);                                                  \
   }                                                                                                  \
   __attribute__((export_name("painter_order_" #name)))                                               \
-  uint32_t painter_order_##name(uint32_t table, uint32_t idxE, uint32_t ne, uint32_t keys) {         \
-    return painter_order(T(table), T(idxE), ne, T(keys), core);                                      \
-  }                                                                                                  \
-  __attribute__((export_name("reinsert_" #name)))                                                    \
-  int32_t reinsert_##name(uint32_t table, uint32_t n, uint32_t keys) {                               \
-    return reinsert(T(table), n, T(keys), core, 0);                                                  \
+  void painter_order_##name(uint32_t table, uint32_t rows, uint32_t n, uint32_t keys) {              \
+    painter_order(T(table), T(rows), n, T(keys), core);                                              \
   }
 
-/* The shipped variant, simd_inplace: the simd radix and order, and the in-place merge with the simd radix. The
-   variants it beat are a test module, wasm/test/painterRadixVariants.c (N-303 CR-11). */
-__attribute__((export_name("radix_sort_simd")))
-void radix_sort_simd(uint32_t table, uint32_t idx, uint32_t n, uint32_t keys) {
-  radix_core(T(table), U(idx), n, T(keys), CORE_SIMD);
-}
+/* The shipped variant, simd. The variants it beat are a test module, wasm/test/painterRadixVariants.c (N-303 CR-11). */
+PAINTER_EXPORTS(simd, CORE_SIMD)
 
-__attribute__((export_name("painter_order_simd")))
-uint32_t painter_order_simd(uint32_t table, uint32_t idxE, uint32_t ne, uint32_t keys) {
-  return painter_order(T(table), T(idxE), ne, T(keys), CORE_SIMD);
-}
-
-__attribute__((export_name("reinsert_simd_inplace")))
-int32_t reinsert_simd_inplace(uint32_t table, uint32_t n, uint32_t keys) {
-  return reinsert(T(table), n, T(keys), CORE_SIMD, 1);
+__attribute__((export_name("painter_same_frame")))
+uint32_t painter_same_frame(uint32_t table, uint32_t rows, uint32_t n, uint32_t keys) {
+  return same_frame(T(table), T(rows), n, T(keys));
 }

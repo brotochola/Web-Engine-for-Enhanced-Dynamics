@@ -298,7 +298,6 @@ export class GpuSpritePack {
             return n;
         };
         this._gpuPackSpec = {
-            fillAll: true,
             sortedFlag: GPU_FLAG_SORTED,
             glowIncludeType: -1,
             writeSprites: this._writePackedSprites,
@@ -382,7 +381,7 @@ export class GpuSpritePack {
         const allowSort = !!(allowPainter && this._gpuPainter && q.sortKey);
         // E-216: a frame without glow rows has nothing to split out. Its rows go as they are, or in the painter's order
         // over all of them, without the entity list (built, then copied into the pack's memory: 10 % of pre-render in
-        // BunnyMark at 200 000). The spec's fillAll still orders every row when the painter sorts.
+        // BunnyMark at 200 000).
         const noGlow = w._frameGlowRows === 0;
         this._packDst = dst;
         this._packQ = q;

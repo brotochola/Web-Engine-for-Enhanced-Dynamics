@@ -21,17 +21,17 @@
  * split leaves them. The fixture is one frame, so the motion is a model: the Person classes (Civilian and MySoldier,
  * entity types 5 and 11) walk a periodic path of 16 frames, 2 to 6 px from their pose, 0.8 to 2.4 px a frame; the rest
  * stands still. stress-*: 300 000 rows in 400 columns, rows 22 px apart, five scales of the 14 px ball anchored at its
- * centre. roam: 100 000 rows. stress-* and roam have no glow rows: pre-render's pack lists every row for the painter.
+ * centre. roam: 100 000 rows. stress-* and roam have no glow rows: the pack orders every row, without a list (E-216, N-740).
  *
  * Variants, one per process (runKernelVariants.mjs rejects a variant whose checksum differs from base's):
  *   base       the JS
  *   shipped    what the workers bind (PAINTER_VARIANT), from engine.wasm
- *   scalar, kv8, kv11, adaptive, simd, inplace, simd_inplace   the kernel's variants (wasm/test/painterRadixVariants.c)
+ *   scalar, kv8, kv11, adaptive, simd   the kernel's radixes (wasm/test/painterRadixVariants.c)
  * The checksum: each case from a fresh state, its frames once round and one more, the order after each. JS warms with
  * warmNormalCompile, WASM with warmWasm, both through short calls on the first 64 rows of each case. --check prints the
  * checksum and exits.
  *
- *   node tests/bench/runKernelVariants.mjs --script tests/bench/painterRadixWasmMicrobench.mjs --variants base,scalar,kv8,kv11,adaptive,simd,inplace,simd_inplace --rounds 5
+ *   node tests/bench/runKernelVariants.mjs --script tests/bench/painterRadixWasmMicrobench.mjs --variants base,scalar,kv8,kv11,adaptive,simd --rounds 5
  *   node tests/bench/painterRadixWasmMicrobench.mjs --variant shipped [--check] [--cases a,b] [--stress-rows N] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/painterRadixWasmMicrobench.mjs [--args '{"rounds":7}']
  *
@@ -157,10 +157,8 @@ export function roamKeys(rows, frames, seed) {
 /** A painter state (either side's) as createPainterState leaves it: every array 0, cold. */
 function resetState(st) {
   for (const value of Object.values(st)) if (ArrayBuffer.isView(value)) value.fill(0);
-  st.ready = false;
   st.n = 0;
-  st.gen = 0;
-  st.frame = 0;
+  st.listed = false;
 }
 
 function fnv(h, v) {
@@ -189,7 +187,6 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
   const stress = wants('stress') ? stressKeys(stressRows) : null;
   const move = cases.includes('stress-moves') ? moveKeys(stressRows, MOVE_FRAMES) : [];
   const roam = wants('roam') ? roamKeys(ROAM_ROWS, ROAM_FRAMES, SEED) : [];
-  const everyRow = (rows) => Uint32Array.from({ length: rows }, (_, i) => i);
 
   /** Per case: the queue's rows, the list of them the pack hands over (null: none, every row), each frame's keys, and how
    * many rows the frame leaves out at the end. */
@@ -198,9 +195,9 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
     'predator-moves': { rows: pred.rows, list: pred.idxE, frames: pred.keys },
     'predator-one': { rows: pred.rows, list: pred.idxE, frames: [first, one] },
     'predator-still': { rows: pred.rows, list: pred.idxE, frames: [first] },
-    'stress-moves': { rows: stressRows, list: everyRow(stressRows), frames: move },
-    'stress-still': { rows: stressRows, list: everyRow(stressRows), frames: [stress] },
-    roam: { rows: ROAM_ROWS, list: everyRow(ROAM_ROWS), frames: roam },
+    'stress-moves': { rows: stressRows, list: null, frames: move },
+    'stress-still': { rows: stressRows, list: null, frames: [stress] },
+    roam: { rows: ROAM_ROWS, list: null, frames: roam },
   };
   const regions = [{ name: 'guard', owner: 'nobody: offset 0 is null', bytes: NULL_GUARD_BYTES }];
   for (const c of cases) {
@@ -282,7 +279,7 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
         order(warm, list, WARM_ROWS, keyViews[w]);
         order(warm, list, WARM_ROWS - 1, keyViews[w]);
       },
-      fns: v ? [v.order, v.reinsert] : [],
+      fns: v ? [v.order, v.sameFrame] : [],
     };
   }
 
@@ -450,7 +447,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
       const report = {
         feature: 'painter-radix-wasm',
         variant,
-        functions: ['orderPainterSlots', 'orderPainterSlotsWasm', 'painterRadix.painter_order_*', 'painterRadix.reinsert_*'],
+        functions: ['orderPainterSlots', 'orderPainterSlotsWasm', 'painterRadix.painter_order_*', 'painterRadix.painter_same_frame'],
         n: stressRows,
         seed: SEED,
         checksum,

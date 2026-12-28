@@ -105,7 +105,7 @@
         "ray_cast_u32",
         "radix_sort_simd",
         "painter_order_simd",
-        "reinsert_simd_inplace",
+        "painter_same_frame",
         "sweep_light_f32",
         "wall_row",
         "collect_solid_f32x4",
@@ -452,13 +452,7 @@
         "painter_order_kv11",
         "painter_order_adaptive",
         "painter_order_simd",
-        "reinsert_scalar",
-        "reinsert_kv8",
-        "reinsert_kv11",
-        "reinsert_adaptive",
-        "reinsert_simd",
-        "reinsert_inplace",
-        "reinsert_simd_inplace"
+        "painter_same_frame"
       ],
       "maxMemoryPages": 32768,
       "test": true,

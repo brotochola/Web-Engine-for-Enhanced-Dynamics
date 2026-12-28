@@ -54,14 +54,13 @@ test('packSpriteLayer skips the glow write when that destination has no room', (
   assert.equal(result.sprite, 1);
 });
 
-test('packSpriteLayer orders a dense layer by sort key', async () => {
+test('packSpriteLayer orders every row by sort key, without a list of them', async () => {
   const { state: painter, keysU32: keys } = await kernelPainter(4);
   keys.set([30, 10, 20]);
   let seen = [];
   const result = packSpriteLayer({
     count: 3,
     opts: opts(),
-    dense: true,
     painter,
     keysU32: keys,
     sortedFlag: 1,
@@ -88,9 +87,6 @@ test('packSpriteLayer flags fewer than two rows as sorted when it has a painter'
       painter: painter ? k.state : null,
       keysU32: k.keysU32,
       sortedFlag: SORTED,
-      // As pre-render's pack asks: every row, through its slot list (in the memory, as the kernel reads it).
-      fillAll: true,
-      idxEntity: k.idx,
       writeSprites(o) { return o.indexCount; },
     });
     assert.equal(result.flags & SORTED, want, `${count} rows, painter ${painter}`);

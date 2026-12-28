@@ -397,7 +397,7 @@ const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
  */
 export function painterStateRegions(prefix, rows, owner) {
   const n = Math.max(1, rows | 0);
-  const bytes = (slot) => (slot === 'slotMoved' ? n : slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
+  const bytes = (slot) => (slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
   return [
     ...PAINTER_SLOTS.map((slot) => ({ name: `${prefix}${capitalized(slot)}`, owner, bytes: bytes(slot) })),
     { name: `${prefix}Table`, owner, bytes: PAINTER_SLOTS.length * 4 },
