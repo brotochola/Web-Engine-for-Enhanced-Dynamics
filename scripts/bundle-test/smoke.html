@@ -351,8 +351,7 @@ export class Floor extends GameObject {
     }
 
     function readActiveEntities() {
-      const data = WEED.GameObject?.activeEntitiesData;
-      return data ? data[0] | 0 : 0;
+      return WEED.GameObject?.activeCount | 0;
     }
 
     function readVisibleSprites() {

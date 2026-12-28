@@ -103,7 +103,6 @@ export class PixiLayerBatches {
     spec.count = ne | 0;
     spec.type = opts.type;
     spec.opts = opts;
-    spec.dense = !idxE;
     spec.presetIndices = idxE || null;
     spec.painter = painter || null;
     spec.keysU32 = keysU32 || null;

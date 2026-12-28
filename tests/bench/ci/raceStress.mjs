@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 import { Camera } from '../../../src/core/camera.js';
+import { GameObject } from '../../../src/core/gameObject.js';
 import { bindMovedBodies, copyMovedBodies, createMovedBodiesSab, publishMovedBodies, readMovedBodiesHeader }
   from '../../../src/box2d/box2dMovedBodies.js';
 import { bindCommandRing, createCommandRingSab, drainCommandRing, enqueueSetVelocity }
@@ -38,8 +39,8 @@ import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSl
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
 import { bindImpactRing, createImpactRing, drainImpacts, IMPACT_FLOATS, publishImpacts } from '../../../src/util/impactRing.js';
-import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
-  markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
+import { LivingList, LivingSource, newLivingFrame } from '../../../src/core/livingList.js';
+import { listLive } from '../../../src/util/liveList.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
 import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
@@ -92,6 +93,10 @@ function shippedPublishChildList(words, published, entries) {
 const CAMERA_WORDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15];
 const LIST_N = 2000;
 const SEQ_F64 = 128;
+/** The born lists' entities, the fields a spawn writes in each, and the Int32s from one to the next: a line. */
+const BORN = 64;
+const BORN_FIELDS = 6;
+const BORN_STRIDE = 16;
 
 /**
  * name → { kind, writers, setup() → shared (buffers only), prepare(shared, id) → a writer's state (before the clock
@@ -588,47 +593,18 @@ export const CASES = {
       return { reads: accepted, accepted, bad };
     },
   },
-  listUpdateRing: {
-    kind: 'engine',
-    writers: 1,
-    setup: () => ({ sab: createListUpdateRings(2, 4096) }),
-    write({ sab }, stop) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const idx = new Int32Array(8);
-      const type = new Int32Array(8);
-      let sent = 0;
-      loop(stop, () => {
-        for (let i = 0; i < 8; i++) {
-          idx[i] = (sent + i) & 0xffffff;
-          type[i] = (sent + i) & 0xff;
-        }
-        if (pushListUpdates(ring, idx, type, 0, idx, type, 8)) sent += 8;
-      });
-      return sent;
-    },
-    read({ sab }, until) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const h = ring.i32;
-      let want = 0;
-      let accepted = 0;
-      let bad = 0;
-      while (performance.now() < until) {
-        for (let i = 0; i < 64; i++) {
-          const end = listUpdatesPending(ring);
-          let at = listUpdatesRead(ring);
-          while (at !== end) {
-            const o = listUpdateRecordOffset(ring, at);
-            accepted++;
-            if (h[o] !== (want & 0xffffff) || h[o + 1] !== (want & 0xff)) bad++;
-            want++;
-            at = (at + 1) | 0;
-          }
-          markListUpdatesRead(ring, at);
-        }
-      }
-      return { reads: accepted, accepted, bad };
-    },
-  },
+  // E-726: a logic worker lists who lives (LivingList) while another one's spawns end (GameObject._entityBorn); and with
+  // a plain store of the byte and no fence after the scan.
+  bornList: bornListCase('engine', (i) => GameObject._entityBorn({ entityType: 0 }, i), (list) => {
+    newLivingFrame();
+    return list.look().ids;
+  }),
+  bornListPlain: bornListCase('control', (i) => { GameObject._liveOwner[i] = GameObject._logicOwner[i] + 1; }, (list) => {
+    const { bytes, words, value } = list.source;
+    const ids = list.reserve();
+    ids[0] = listLive(bytes, words, value, 0, BORN, ids, 0);
+    return ids;
+  }),
   impactRing: {
     kind: 'engine',
     writers: 1,
@@ -695,6 +671,76 @@ export const CASES = {
 
 /** The impactRing case's numbers: whole in a float32. */
 const IMPACT_VALUES = 0xfffff;
+
+/**
+ * E-726: births on one thread, `born(i)` the end of each, and another that lists who lives (`look(list)`: the ids after
+ * their count) and reads the fields of everyone it listed. Round r writes r in every field of an entity and then ends its
+ * birth with a byte of the round's own (its owner's index moves with r), so the reader knows whom it is after and nobody
+ * has to die between two rounds. A field under r in an entity listed for r is one of the life before; one over it, of a
+ * round begun since.
+ */
+function bornListCase(kind, born, look) {
+  const OWNERS = 200;
+  return {
+    kind,
+    writers: 1,
+    setup: () => ({
+      live: new SharedArrayBuffer(BORN),
+      fields: new SharedArrayBuffer(BORN * BORN_FIELDS * BORN_STRIDE * 4),
+      round: new SharedArrayBuffer(64),
+      versions: new SharedArrayBuffer(64),
+    }),
+    write(shared, stop) {
+      const fields = new Int32Array(shared.fields);
+      const round = new Int32Array(shared.round);
+      const owners = new Uint8Array(BORN);
+      GameObject._liveOwner = new Uint8Array(shared.live);
+      GameObject._logicOwner = owners;
+      GameObject.typeListVersions = new Int32Array(shared.versions);
+      return loop(stop, (k) => {
+        const r = k + 1;
+        Atomics.store(round, 0, r);
+        for (let i = 0; i < BORN; i++) {
+          const at = i * BORN_FIELDS * BORN_STRIDE;
+          for (let f = 0; f < BORN_FIELDS; f++) fields[at + f * BORN_STRIDE] = r;
+          owners[i] = r % OWNERS;
+          born(i);
+        }
+      });
+    },
+    read(shared, until) {
+      const fields = new Int32Array(shared.fields);
+      const round = new Int32Array(shared.round);
+      const source = new LivingSource(new Uint8Array(shared.live), 0);
+      const list = new LivingList([{ entityType: 0, startIndex: 0, poolSize: BORN }], source);
+      GameObject.typeListVersions = null; // made at every look
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      while (performance.now() < until) {
+        for (let turn = 0; turn < 256; turn++) {
+          reads++;
+          const r = Atomics.load(round, 0);
+          source.value = 1 + (r % OWNERS);
+          const ids = look(list);
+          const n = ids[0];
+          accepted += n;
+          // The last ones first, and of each the field written last: the latest stores.
+          for (let k = n; k > 0; k--) {
+            const at = ids[k] * BORN_FIELDS * BORN_STRIDE;
+            for (let f = BORN_FIELDS - 1; f >= 0; f--) {
+              if (((fields[at + f * BORN_STRIDE] - r) | 0) < 0) {
+                bad++;
+                break;
+              }
+            }
+          }
+        }
+      }
+      return { reads, accepted, bad };
+    },
+  };
+}
 
 /** Every entry of one of the writer's two lists (even slots or odd ones), in its order. */
 function wholeParity(dst, n) {

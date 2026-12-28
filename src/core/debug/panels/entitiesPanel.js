@@ -2,7 +2,7 @@
 
 import { createPanel, createRow, createStat, elem } from '../ui/debugDom.js';
 import { formatNumber } from '../../../util/utils.js';
-import { getFreeListCount } from '../../../util/atomicFreeList.js';
+import { freeSlots } from '../../entityPool.js';
 import { Transform } from '../../../components/transform.js';
 import { MISC_STATS } from '../../../util/workersUtils.js';
 import { DebugPanel } from '../ui/debugPanel.js';
@@ -89,7 +89,7 @@ export class EntitiesPanel extends DebugPanel {
   _activeInPool(cls, total) {
     if (!total) return 0;
     if (cls.freeList && cls.freeListTop) {
-      return total - (getFreeListCount(cls.freeListTop) | 0);
+      return total - freeSlots(cls);
     }
     const active = Transform.active;
     if (!active) return 0;

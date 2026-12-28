@@ -18,6 +18,7 @@ import {
   bindCommandRing,
   drainCommandRing,
 } from '../../src/box2d/box2dCommandRing.js';
+import { bindLiving } from '../helpers/living.mjs';
 
 const N = 4;
 
@@ -59,19 +60,19 @@ OtherBox.components = [RigidBody, Collider];
 class ColOnly extends GameObject {}
 ColOnly.components = [Collider];
 
-function bindActive(EntityClass, indices) {
-  const list = new Uint16Array(1 + indices.length);
-  list[0] = indices.length;
-  for (let n = 0; n < indices.length; n++) list[1 + n] = indices[n];
-  EntityClass._activeList = list;
+/** The first slots are GrabBox's, the one after them OtherBox's; the page's turn begins. */
+function bindSlots(grabBoxes) {
+  bindLiving([GrabBox, OtherBox], [
+    { entityType: 0, startIndex: 0, poolSize: grabBoxes },
+    { entityType: 1, startIndex: grabBoxes, poolSize: 1 },
+  ]);
 }
 
 function makeScene(views) {
   GameObject._assignComponentClassMap(GrabBox);
   GameObject._assignComponentClassMap(OtherBox);
   GameObject._assignComponentClassMap(ColOnly);
-  bindActive(GrabBox, [0]);
-  bindActive(OtherBox, [1]);
+  bindSlots(1);
   GameObject.instances = Object.assign([], views); // the page's instances, by index
   return {
     _anyGrabType: true,
@@ -347,7 +348,7 @@ test('an entity above the floor is grabbed where it is drawn, not at its floor p
     Mouse.y = -50;
     pressButton();
     const scene = makeScene({ 0: makeView(0, { RigidBody: true, Collider: true }), 1: makeView(1, { RigidBody: true, Collider: true }) });
-    bindActive(GrabBox, [0, 1]);
+    bindSlots(2);
     GrabSystem.update(scene);
     assert.equal(GrabSystem._dragIdx, 0);
     GrabSystem.reset();

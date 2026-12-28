@@ -95,7 +95,6 @@ test("a page's spawn({ x, y }) that throws is told once, and logic0 goes on with
     logic._drainSpawnCommandRing(); // frame 1
     logic._drainSpawnCommandRing(); // frame 2
   });
-  logic.processListUpdates();
 
   const told = reports.filter((m) => JSON.stringify(m).includes('no path from here'));
   assert.equal(told.length, 1);

@@ -52,12 +52,9 @@ function lightIds(scene) {
 /** The lights' query as Pixi's and the worker's lists read it, answering `ids()`; returns the put-back. */
 function stubLightQuery(ids) {
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => ids();
-  Query.queryPublishedFrame = () => 1;
   return () => {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   };
 }
 

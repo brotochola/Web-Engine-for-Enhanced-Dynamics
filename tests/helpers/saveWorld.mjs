@@ -99,13 +99,10 @@ export function savedColumnsOf(C) {
   return out;
 }
 
-/** The live indices of C, ascending (its active list's order is the list's, not the indices'). */
+/** The live indices of C, ascending. */
 export function liveIndicesOf(C) {
-  const list = C._activeList;
-  const n = list ? list[0] : 0;
-  const out = new Array(n);
-  for (let k = 0; k < n; k++) out[k] = list[1 + k];
-  out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const out = [];
+  for (let i = C.startIndex; i < C.startIndex + C.poolSize; i++) if (Transform.active[i] === 1) out.push(i);
   return out;
 }
 
@@ -233,7 +230,6 @@ export async function buildSaveWorld(entries, opts = {}) {
   if (!(Transform.rotation instanceof Float32Array) || Transform.rotation.length < n) Transform.rotation = new Float32Array(n);
 
   const logic = await loadWorker('logicWorker.js', 'logicWorker');
-  logic._spawnN = logic._despawnN = 0; // one worker a process: list updates a world before this one left queued
   logic.workerIndex = 0;
   logic.totalLogicWorkers = 1;
   logic.config = scene.config;
@@ -267,14 +263,13 @@ export async function buildSaveWorld(entries, opts = {}) {
   };
 
   // The live entities: spawned where each pool's free list puts them (a hot restore's spawn: no onSpawned, which in a
-  // game reads assets this world does not load), then listed by logic0 as at the start of a frame.
+  // game reads assets this world does not load).
   for (const e of entries) {
     for (let k = 0; k < e.live; k++) {
       const i = GameObject._spawnAt(e.class, { x: 0, y: 0, _hotRestore: true }, -1, false);
       if (i < 0) throw new Error(`saveWorld: ${e.class.name}'s pool of ${e.pool} is full at ${k}`);
     }
   }
-  logic.processListUpdates();
   fillSavedColumns(scene, opts.seed ?? 0x5a7e);
   return world;
 }

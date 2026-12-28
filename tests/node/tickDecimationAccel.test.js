@@ -76,15 +76,13 @@ test('logicWorker replaces the accelerations on tick and does not scale them by 
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   const savedNextTick = GameObject.nextTick;
   try {
     // The tick buckets (the default) and the countdown.
     for (const logic of [{}, { tickBuckets: false }]) {
       w.config = { logic };
       w.decimatedTypes = [
-        { activeList: Uint16Array.of(N, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: true },
+        { living: { made: 0 }, activeList: Uint16Array.of(N, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: true },
       ];
       GameObject.nextTick = new Int32Array(N);
       RigidBody.ax.fill(5); // what the tick before left

@@ -61,7 +61,9 @@ import { bindColliderScan, COLLIDER_SCAN_MARK } from './colliderScanClient.js';
 import { bindSpatialGather, bindSpatialNearest, bindSpatialPublish } from './spatialPublishClient.js';
 import { NearestSearch } from './nearestSearch.js';
 import { bindStillPoints } from './stillPoints.js';
-import { staticBlocks } from '../core/staticScenery.js';
+import { spatialSlice } from '../core/liveListLayout.js';
+import { LivingList, livingEntities, livingOfTypes } from '../core/livingList.js';
+import { isStillPointType, staticBlocks } from '../core/staticScenery.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
 import { getColliderBounds as getColliderBoundsImport, _boundsResult as _boundsResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
 import { readMovedBodiesHeader, copyMovedBodies } from '../box2d/box2dMovedBodies.js';
@@ -129,7 +131,7 @@ const GRID_MOVERS_FIXED = 3; // by the moved fraction alone (MOVERS_MAX_FRACTION
 const MOVED_SCAN = -2;
 const GRID_MOVERS_FORCE = 2; // the movers path whenever its state allows (kernels, tests)
 // SpatialWorker._mvState bits: each entity as the grid holds it.
-const MV_PRESENT = 1; // in the active list the state was built from
+const MV_PRESENT = 1; // in the list of the living the state was built from
 const MV_IN_GRID = 2; // binned, with the cell range in _mvRange
 const MV_OWNED = 4; // home row owned here: in _ownedEntityList
 const MV_LOOSE = 8; // no collider, so no physics list reports it: compared every frame
@@ -372,7 +374,7 @@ class SpatialWorker extends AbstractWorker {
     this._gridMoversThisFrame = 0;
     /** The state below matches the grid, so the next frame can rewrite it for what changed. */
     this._mvSeeded = false;
-    /** Physics' moved-list generation and the active-query version the state includes. */
+    /** Physics' moved-list generation and the list of the living (its `made`) the state includes. */
     this._mvGen = 0;
     this._mvVersion = 0;
     /** Latches given up with no rewrite since, and full-rebuild frames left before the next latch. */
@@ -414,11 +416,13 @@ class SpatialWorker extends AbstractWorker {
     this._mvLoosePos = new Float64Array(0);
     this._mvLoose = new Int32Array(0);
     this._mvLooseCount = 0;
-    /** The active list the state was built from, [count, ids…], and the next one. */
+    /** The list of the living the state was built from, [count, ids…], and the next one. */
     this._mvActive = new Int32Array(0);
     this._mvActiveNext = new Int32Array(0);
     /** E-720: the entities that stay in their cells (stillPoints.js), or null: every entity is looked at. */
     this._stills = null;
+    /** Who the grid's passes look at: the living, without the still points when there are (livingList.js). */
+    this._living = new LivingList([]);
     /** E-615: the collider scan (bindColliderScan), or null: with a physics worker, or no columns the kernel can read. */
     this._colliderScan = null;
     this._mvDirty = new Uint8Array(0);
@@ -452,6 +456,10 @@ class SpatialWorker extends AbstractWorker {
     /** Waits that ran out in a row, and the frame number from which the waits are on again. */
     this._logicWaitMisses = 0;
     this._logicWaitOffUntil = 0;
+  }
+
+  _livingSlice(spec, data) {
+    return spatialSlice(spec, data.workerIndex | 0);
   }
 
   /**
@@ -602,6 +610,7 @@ class SpatialWorker extends AbstractWorker {
     this._stills = this._slotLife !== Messages.spawnGen ? null : bindStillPoints(
       data.registeredClasses, staticBlocks(), this.globalEntityCount, this.gridWidth, this.gridHeight, Grid.maxEntitiesPerCell,
     );
+    this._living = this._stills !== null ? livingOfTypes((type) => !isStillPointType(type)) : livingEntities();
     this._wasmPub = wasmPub;
     this._wasmMeta = data.gridMetadata;
     this._aggClassOf = wasmPub.aggClass;
@@ -1095,15 +1104,13 @@ class SpatialWorker extends AbstractWorker {
       }
     }
 
-    const activeEntitiesData = stills !== null ? stills.moving : this.activeEntitiesData;
+    const living = this._living.ids;
     // E-471: every array the entity loop indexes is looked at here, before it. Their fields start null (typed any
     // value) or are another module's statics, and the loop is too big for TurboFan to peel, so it checked each one's
     // map (and decoded its data pointer) where the loop first indexed it: at every entity. Looked at here, their maps
-    // are known inside. No active list (a hand-made layout: _rebuildGrid) bins nothing, as before; nor does an array
-    // a worker never sized (none is empty after initialize).
+    // are known inside. An array a worker never sized bins nothing (none is empty after initialize and a look at the list).
     if (
-      activeEntitiesData !== null &&
-      activeEntitiesData.length > 0 &&
+      living.length > 0 &&
       rowOwnership.length > 0 &&
       localCounts.length > 0 &&
       ownedList.length > 0 &&
@@ -1111,9 +1118,9 @@ class SpatialWorker extends AbstractWorker {
       gridEntities.length > 0 &&
       gridCounts.length > 0
     ) {
-      const totalActiveEntities = activeEntitiesData[0];
-      for (let activeIdx = 0; activeIdx < totalActiveEntities; activeIdx++) {
-        const i = activeEntitiesData[1 + activeIdx];
+      const livingCount = living[0];
+      for (let k = 1; k <= livingCount; k++) {
+        const i = living[k];
 
         if (!colliderActive[i] && !spriteRendererActive[i]) continue;
         if (
@@ -1274,20 +1281,20 @@ class SpatialWorker extends AbstractWorker {
   _rebuildGrid() {
     const mode = this._gridMoversMode;
     if (this._stills !== null) this._stepStills(this._stills);
-    const activeData = this._stills !== null ? this._stills.moving : this.activeEntitiesData;
+    this._living.look();
     this._gridMoversThisFrame = 0;
-    if (mode === GRID_MOVERS_OFF || !activeData) {
+    if (mode === GRID_MOVERS_OFF) {
       this._mvSeeded = false;
       this.rebuildOwnedRows();
       return;
     }
     if (mode !== GRID_MOVERS_AUTO) {
-      this._stepGrid(mode, activeData);
+      this._stepGrid(mode);
       return;
     }
     const retime = this._mvRetimeFull;
     const start = performance.now();
-    const step = this._stepGrid(mode, activeData);
+    const step = this._stepGrid(mode);
     const ms = performance.now() - start;
     if (step === GRID_STEP_FULL) {
       if (retime && ms < this._mvFullMs) this._mvFullMs = ms;
@@ -1301,21 +1308,15 @@ class SpatialWorker extends AbstractWorker {
   }
 
   /**
-   * E-720. The still points before the grid's step: the ones that changed since the last, and the active list without
-   * them. One that follows a parent moves with no mark, so from then on this worker looks at every entity.
+   * E-720. The still points before the grid's step: the ones that changed since the last. One that follows a parent moves
+   * with no mark, so from then on this worker looks at every entity.
    */
   _stepStills(stills) {
-    if (this.activeEntitiesData !== null) stills.takeList(this.activeEntitiesData, this.queryVersionData);
     stills.look(this);
     if (!stills.linked) return;
     this._stills = null;
+    this._living = livingEntities();
     this._mvSeeded = false;
-  }
-
-  /** The active list's version as the grid's passes read it: E-720, the one the list without the still points is of. */
-  _listVersion() {
-    if (this._stills !== null) return this._stills.version;
-    return this.queryVersionData ? Atomics.load(this.queryVersionData, 0) : 0;
   }
 
   /**
@@ -1323,7 +1324,7 @@ class SpatialWorker extends AbstractWorker {
    * @returns {number} GRID_STEP_FULL, GRID_STEP_REWRITE, GRID_STEP_GAVE_UP or GRID_STEP_LATCH (E-503: which path
    *   the time was)
    */
-  _stepGrid(mode, activeData) {
+  _stepGrid(mode) {
     const head = this._mvHead;
     // E-266: no physics worker, so no moved list: the rewrite finds the colliders whose bounds are not the ones its
     // cells were written from (_scanColliderBounds) instead of reading which bodies moved. With no list and no scan
@@ -1334,7 +1335,7 @@ class SpatialWorker extends AbstractWorker {
     const seq = listed ? head[2] : 0;
     const timed = mode === GRID_MOVERS_AUTO;
     const auto = timed || mode === GRID_MOVERS_FIXED;
-    const active = activeData[0];
+    const active = this._living.ids[0];
     const limit = timed ? this._moversLimit(active) : auto ? active * MOVERS_MAX_FRACTION : this.globalEntityCount;
     let gaveUp = false;
     this._mvCount = count;
@@ -1414,7 +1415,8 @@ class SpatialWorker extends AbstractWorker {
     }
     this._allocMovers();
     this._mvGen = gen;
-    this._mvSeeded = this._rebuildOwnedRowsLatched();
+    this._rebuildOwnedRowsLatched();
+    this._mvSeeded = true;
     return gaveUp ? GRID_STEP_GAVE_UP : GRID_STEP_LATCH;
   }
 
@@ -1500,12 +1502,10 @@ class SpatialWorker extends AbstractWorker {
   /**
    * E-126. rebuildOwnedRows, latching the state _rebuildMovedRows starts from: each entity's cell
    * range and whether it is binned and owned here, where an entity without a collider was binned,
-   * each owned cell's uncapped count, the active list read. Latched with the values the cells are
+   * each owned cell's uncapped count, the list of the living. Latched with the values the cells are
    * written from, so the state is this grid's even while physics writes poses. A copy of the loop,
    * not a branch in rebuildOwnedRows (hot loops: R8); tests/node/spatialGridMovers.test.js holds the
    * two to the same bytes.
-   * @returns {boolean} false when the active list read was not strictly ascending (torn): the grid
-   *   is still this frame's, but the state cannot be rewritten from
    */
   _rebuildOwnedRowsLatched() {
     const x = Transform.x;
@@ -1562,9 +1562,8 @@ class SpatialWorker extends AbstractWorker {
     this._mvCellMark.fill(0);
     this._mvLeaves.fill(0);
     this._mvJoinHead.fill(-1);
-    // Before the list is read: a population change after this read moves the version again.
     const stills = this._stills;
-    this._mvVersion = this._listVersion();
+    this._mvVersion = this._living.made;
     if (this._colliderScan !== null) this._colliderScan.all = true;
 
     for (let r = 0; r < ownedRowCount; r++) {
@@ -1578,17 +1577,13 @@ class SpatialWorker extends AbstractWorker {
     }
     if (stills !== null) overflow = stills.seed(this);
 
-    const activeEntitiesData = stills !== null ? stills.moving : this.activeEntitiesData;
-    const totalActiveEntities = activeEntitiesData ? activeEntitiesData[0] : 0;
-    snapshot[0] = totalActiveEntities;
-    let previous = -1;
-    let ascending = true;
+    const living = this._living.ids;
+    const livingCount = living[0];
+    snapshot[0] = livingCount;
 
-    for (let activeIdx = 0; activeIdx < totalActiveEntities; activeIdx++) {
-      const i = activeEntitiesData[1 + activeIdx];
-      snapshot[1 + activeIdx] = i;
-      if (i <= previous || i >= n) ascending = false;
-      previous = i;
+    for (let k = 1; k <= livingCount; k++) {
+      const i = living[k];
+      snapshot[k] = i;
       let s = MV_PRESENT;
 
       // rebuildOwnedRows' bounds; without a collider the position is read once, for the bin and
@@ -1750,7 +1745,6 @@ class SpatialWorker extends AbstractWorker {
     this._ownedEntityCount = ownedCount;
     this._cellOverflow = overflow;
     this._mvLooseCount = looseCount;
-    return ascending;
   }
 
   /**
@@ -1852,19 +1846,19 @@ class SpatialWorker extends AbstractWorker {
 
   /**
    * E-126. The grid rewritten for the entities that changed since the state was latched, to the
-   * bytes rebuildOwnedRows would write: each owned cell lists the entities that cover it in active-
-   * list (ascending id) order, the first maxEntitiesPerCell of them, and keeps its bytes past the
-   * count; the pose of an entity that covers an owned row; the owned list in active-list order.
+   * bytes rebuildOwnedRows would write: each owned cell lists the entities that cover it by id,
+   * the first maxEntitiesPerCell of them, and keeps its bytes past the count; the pose of an entity
+   * that covers an owned row; the owned list by id.
    * The entities that changed: physics' list (bodies moved, teleported, created, destroyed or
-   * reshaped), the active list's spawns and despawns (read when the query version or the count
-   * moved), and the entities without a collider whose bin position, sprite or collider changed.
+   * reshaped), the spawns and despawns (when the list of the living was made again), and the
+   * entities without a collider whose bin position, sprite or collider changed.
    * @param {number} movedCount entries of physics' list to read (0: it has not published since)
    * @param {number} seq the sequence readMovedBodiesHeader returned with that count
    * @param {number} limit more changed entities than this and the full rebuild is cheaper
-   * @returns {boolean} false when the state is spent: the list copy was torn, the active list is not
-   *   ascending, more changed than `limit`, a full cell loses an entity it holds (the one that takes
-   *   its place is not known here), or the join list is full. The caller then rebuilds the grid,
-   *   which may be half rewritten.
+   * @returns {boolean} false when the state is spent: the copy of physics' list was torn, more
+   *   changed than `limit`, a full cell loses an entity it holds (the one that takes its place is not
+   *   known here), or the join list is full. The caller then rebuilds the grid, which may be half
+   *   rewritten.
    */
   _rebuildMovedRows(movedCount, seq, limit) {
     const n = this.globalEntityCount;
@@ -1885,21 +1879,16 @@ class SpatialWorker extends AbstractWorker {
       }
     }
 
-    // 2. Spawns and despawns: the active list against the one the state was built from.
-    const activeData = this._stills !== null ? this._stills.moving : this.activeEntitiesData;
-    const versionData = this.queryVersionData;
-    const version = this._listVersion();
-    const prev = this._mvActive;
-    const curCount = activeData[0];
-    if (!versionData || version !== this._mvVersion || curCount !== prev[0]) {
+    // 2. Spawns and despawns: the list of the living against the one the state was built from.
+    const { ids: living, made } = this._living;
+    if (made !== this._mvVersion) {
+      const prev = this._mvActive;
       const next = this._mvActiveNext;
       const prevCount = prev[0];
+      const curCount = living[0];
       let p = 1;
-      let last = -1;
       for (let j = 1; j <= curCount; j++) {
-        const b = activeData[j];
-        if (b <= last || b >= n) return false;
-        last = b;
+        const b = living[j];
         next[j] = b;
         while (p <= prevCount && prev[p] < b) {
           const a = prev[p++];
@@ -1930,7 +1919,7 @@ class SpatialWorker extends AbstractWorker {
       next[0] = curCount;
       this._mvActive = next;
       this._mvActiveNext = prev;
-      this._mvVersion = version;
+      this._mvVersion = made;
     }
 
     const x = Transform.x;
@@ -2234,7 +2223,7 @@ class SpatialWorker extends AbstractWorker {
     }
     this._cellOverflow = overflow;
 
-    // 6. The owned list, in active-list order, when an entity entered or left it.
+    // 6. The owned list, by id, when an entity entered or left it.
     if (ownedChanged) {
       const snapshot = this._mvActive;
       const total = snapshot[0];
@@ -2616,8 +2605,8 @@ class SpatialWorker extends AbstractWorker {
 
   /**
    * The search's pose for an entity spawned in a slot that had another: where it is now. A grid rewritten for what moved
-   * (_rebuildMovedRows) still has the slot where that one died, if the two came in one tick: the active list is the same,
-   * and physics lists the new body a step or two later. Its cells change then; its neighbours are its own from now.
+   * (_rebuildMovedRows) still has the slot where that one died, if the two came in one tick: the list of the living is the
+   * same, and physics lists the new body a step or two later. Its cells change then; its neighbours are its own from now.
    */
   _poseSpawned(e) {
     if (Collider.active[e] === 0) return; // without a collider the rewrite looks at the position itself

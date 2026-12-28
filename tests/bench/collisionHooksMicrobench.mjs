@@ -125,7 +125,6 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
   lw.workerIndex = 0;
   const Crowd = crowdClass(c.form, c.stay);
   globalThis.self.Crowd = Crowd;
-  Crowd._activeList = new (EntityIdArray())(1 + n); // the active lists' buffer is bound elsewhere in a scene
   lw.registeredClasses = [{ name: 'Crowd', poolSize: n, startIndex: 0, endIndex: n - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
   for (let i = 0; i < n; i++) Transform.active[i] = 1;

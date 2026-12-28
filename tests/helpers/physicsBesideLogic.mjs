@@ -83,6 +83,7 @@ export async function physicsBesideLogic(EntityClass, { pool = 4, gravityY = 0, 
   const bodies = (name) => worker.wasmCalls.slice(callsAt).filter((c) => c[0] === name).map((c) => c.at(-1));
 
   return {
+    scene,
     logic,
     ready,
     worker,

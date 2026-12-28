@@ -146,7 +146,7 @@ export function noteSpawned(instance, forcedLogicWorker, logicWorkers) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// N-471: a plain field the spawn sets, on a class whose entities another logic worker may tick.
+// N-471: a plain field the spawn sets, on a class whose entities another logic worker may own.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A value with no identity of its own: a field holding one reads the same wherever it was written. */
@@ -155,10 +155,9 @@ const isPrimitive = (v) => v === null || (typeof v !== 'object' && typeof v !== 
 /**
  * The class's first spawn in this logic worker, unpinned, its pool over one, two or more logic workers: its instance
  * after onSpawned against one freshly built. An own primitive field the spawn set (onSpawned, or a key of the spawn's
- * config) is on this worker's object only, and the worker that ticks the entity is the one whose block of its class's
- * active list holds it (logicBlockRange over the list's count), which moves as entities of the class spawn and
- * despawn: there, the tick reads that worker's object, the constructor's value or an earlier spawn's. Objects are left
- * out (a buffer each worker makes for itself is not state), and so are the engine's own fields.
+ * config) is on this worker's object only, and the entity ticks on the worker that owns it (GameObject._logicOwner), which
+ * need not be the one that spawned it: there, the tick reads that worker's object, the constructor's value or an earlier
+ * spawn's. Objects are left out (a buffer each worker makes for itself is not state), and so are the engine's own fields.
  * @param {object} instance
  * @param {string[]} keys its own keys
  * @param {number} logicWorkers
@@ -200,9 +199,9 @@ function spawnFieldsPerWorker(instance, keys, logicWorkers) {
     C.name,
     'spawn-fields-per-worker',
     `${C.name}'s onSpawned (or its spawn config) sets ${named}: with ${logicWorkers} logic workers each worker has its ` +
-      'own, and the worker that ticks an entity changes as entities of its class spawn and despawn, so a tick on ' +
-      "another worker reads the constructor's value or an earlier spawn's. Keep that state in a component column, or " +
-      'pin the class to one worker (static forceProcessOnLogicWorker = 0).',
+      'own, and an entity ticks on the worker that owns it, which need not be the one that spawned it: there the tick ' +
+      "reads the constructor's value or an earlier spawn's. Keep that state in a component column, or pin the class to " +
+      'one worker (static forceProcessOnLogicWorker = 0).',
   );
 }
 

@@ -58,7 +58,6 @@ test("a player's load remaps the entity ids of a pinned class's entities, which 
   const decoded = await decodeSave(await encodeSave(await captureSavePayload(scene, { staysPaused: true, decalsCompressed: false })));
   // A Target spawned after the save takes a slot, so the load's spawns land on other indices than the saved ones.
   GameObject._spawnAt(Target, { x: 0, y: 0, _hotRestore: true }, -1, false);
-  logic.processListUpdates();
 
   const queued = [];
   const playLogic1 = () => {

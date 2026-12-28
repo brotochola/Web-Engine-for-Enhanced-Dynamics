@@ -101,7 +101,6 @@ const GATED = ['GameObject', 'Scene', 'GameEngine', 'Collider', 'SpriteRenderer'
 const INTERNAL = new Set([
   'GameObject.bindToEntitySlot',
   'GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT',
-  'GameObject.activeEntitiesData',
   'GameObject.cameraData',
   'GameObject.globalEntityCount',
   'GameObject.initializeArrays',

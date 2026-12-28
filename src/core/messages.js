@@ -107,8 +107,8 @@ export class Messages {
   static handedOff = new Uint16Array(0);
   /** The consumer's arrays, one per record length (drainMessages): this realm's. */
   static views = createMessageViews();
-  /** GameObject.forceProcessOnLogicWorker (Int16, −1 = not pinned), set with it. */
-  static pins = null;
+  /** GameObject._logicOwner, the logic worker that owns each entity, set with it; null: worker 0 has them all. */
+  static owners = null;
   /** Some entity type of the scene defines onMessage: without one, send and sendFast deliver nothing. */
   static listeners = false;
   /** send(): this realm's port to each logic worker, null for its own (the page has one to each). */
@@ -372,11 +372,10 @@ export class Messages {
     return index < gen.length && (gen[index] & 3) === 1;
   }
 
-  /** The logic worker that runs entity `target`: a pinned entity's onMessage runs on its worker, as its tick does. */
+  /** The logic worker that owns entity `target`: its onMessage runs there, with the rest of its code. */
   static workerOf(target) {
-    const pins = this.pins;
-    const pin = pins !== null && target < pins.length ? pins[target] : -1;
-    return pin >= 0 ? pin : target % this.inboxI32.length;
+    const owners = this.owners;
+    return owners !== null ? owners[target] | 0 : 0;
   }
 
   /**
@@ -471,6 +470,6 @@ export class Messages {
 }
 
 onSceneReset(() => {
-  Messages.pins = null;
+  Messages.owners = null;
   Messages.unbind();
 });

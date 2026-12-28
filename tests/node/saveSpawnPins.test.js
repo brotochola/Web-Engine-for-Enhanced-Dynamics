@@ -42,7 +42,6 @@ for (const [C, x, pin] of spawned) {
   if (pin !== undefined) config.forceProcessOnLogicWorker = pin;
   assert.ok(GameObject._spawnAt(C, config, -1, false) >= 0);
 }
-logic.processListUpdates();
 const SPAWNED_X = new Set(spawned.map(([, x]) => x));
 const payload = await decodeSave(await encodeSave(await captureSavePayload(scene)));
 
@@ -82,7 +81,6 @@ async function load(saved, workers) {
   } finally {
     logic.sendDataToWorker = send;
   }
-  logic.processListUpdates();
   const out = {};
   for (const i of [...liveIndicesOf(Loose), ...liveIndicesOf(Owned)]) {
     const x = Transform.x[i];

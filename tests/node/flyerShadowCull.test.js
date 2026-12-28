@@ -187,14 +187,12 @@ test('every flyer whose lamp shadow falls in the view, within the lamp\'s reach,
   for (const name of ['active', 'castShadows']) columns[name] = new Uint8Array(N);
   for (const name of ['radius', 'shadowRange', 'elevation']) columns[name] = new Float32Array(N);
   const before = Object.fromEntries(Object.keys(columns).map((name) => [name, LightEmitter[name]]));
-  const realFrame = Query.queryPublishedFrame;
   const realQuery = Query.queryActiveEntities;
   const ids = Uint16Array.from({ length: LIGHTS }, (_, i) => i);
   try {
     const s = await scene();
     Object.assign(LightEmitter, columns);
     s.pre._queryLightEmitter = [LightEmitter];
-    Query.queryPublishedFrame = () => 1;
     Query.queryActiveEntities = (q) => (q === s.pre._queryLightEmitter ? ids : []);
     for (let l = 0; l < LIGHTS; l++) { columns.active[l] = 1; columns.castShadows[l] = 1; }
     Sun.enabled = false;
@@ -232,7 +230,6 @@ test('every flyer whose lamp shadow falls in the view, within the lamp\'s reach,
     assert.ok(kept > 300 && past > 20, `${kept} lamp shadows in the view, ${past} from casters past its margin`);
   } finally {
     Object.assign(LightEmitter, before);
-    Query.queryPublishedFrame = realFrame;
     Query.queryActiveEntities = realQuery;
   }
 });
@@ -242,13 +239,11 @@ test('N-701: a lamp whose entity the drawn frame has not got (spawned since logi
   for (const name of ['active', 'castShadows']) columns[name] = new Uint8Array(N);
   for (const name of ['radius', 'shadowRange', 'elevation']) columns[name] = new Float32Array(N);
   const before = Object.fromEntries(Object.keys(columns).map((name) => [name, LightEmitter[name]]));
-  const realFrame = Query.queryPublishedFrame;
   const realQuery = Query.queryActiveEntities;
   try {
     const s = await scene();
     Object.assign(LightEmitter, columns);
     s.pre._queryLightEmitter = [LightEmitter];
-    Query.queryPublishedFrame = () => 1;
     Query.queryActiveEntities = (q) => (q === s.pre._queryLightEmitter ? Uint16Array.of(0) : []);
     Sun.enabled = false;
     columns.active[0] = 1;
@@ -263,7 +258,6 @@ test('N-701: a lamp whose entity the drawn frame has not got (spawned since logi
     assert.equal(s.pre._land[3], 0, 'not in the drawn frame: nothing');
   } finally {
     Object.assign(LightEmitter, before);
-    Query.queryPublishedFrame = realFrame;
     Query.queryActiveEntities = realQuery;
   }
 });

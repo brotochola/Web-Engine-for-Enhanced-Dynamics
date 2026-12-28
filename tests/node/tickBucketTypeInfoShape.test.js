@@ -33,17 +33,16 @@ test('an interval type\'s entry keeps its fields through its first frames, and e
     lw.globalEntityCount = N;
     lw.gameObjects = new Array(N).fill(null);
     globalThis.self.Sleeper = Sleeper;
-    Sleeper._activeList = new Uint32Array(1 + N); // the active lists' buffer is bound elsewhere
     lw.registeredClasses = [{ name: 'Sleeper', poolSize: N, startIndex: 0, endIndex: N - 1, entityType: 0 }];
     await quietly(() => lw.createGameObjectInstances());
     assert.equal(lw.decimatedTypes.length, 1, 'the type is an interval type');
     const info = lw.decimatedTypes[0];
     const keys = Object.keys(info);
-    for (const field of ['_buckets', '_bucketCounts', '_bucketInterval', '_bucketCap', '_bucketStampCount', '_bucketStampVer']) {
+    for (const field of ['_buckets', '_bucketCounts', '_bucketInterval', '_bucketCap', '_bucketsOf']) {
       assert.ok(keys.includes(field), `${field} declared in the literal`);
     }
 
-    // Every slot live, in the type's active list (count first, then the ids).
+    // Every slot live, in the worker's list of the type (count first, then the ids).
     const active = new Uint8Array(N).fill(1);
     const list = info.activeList;
     list[0] = N;
@@ -52,14 +51,14 @@ test('an interval type\'s entry keeps its fields through its first frames, and e
     let ticked = 0;
     for (let frame = 0; frame < INTERVAL; frame++) {
       ticked += lw._tickIntervalBucket(
-        info, list, N, INTERVAL, frame, 1, 16.6, frame * 16.6, active, lw.gameObjects, none, none, none, 1, 0,
+        info, list, N, INTERVAL, frame, 1, 16.6, frame * 16.6, active, 1, lw.gameObjects, none, none, none,
       );
     }
     assert.equal(ticked, N, 'one interval ticks every entity once');
     assert.ok(lw.gameObjects.every((o) => o instanceof Sleeper && o.steps === 1));
     assert.deepEqual(Object.keys(info), keys, 'no field added on the first frames');
     assert.equal(info._bucketInterval, INTERVAL);
-    assert.equal(info._bucketStampCount, N);
+    assert.equal(info._bucketsOf, info.living.made);
   } finally {
     GameObject.nextTick = savedNextTick;
     Transform.active.fill(0);

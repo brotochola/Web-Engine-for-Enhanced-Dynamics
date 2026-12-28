@@ -1,4 +1,4 @@
-import { fillQueueIndices, splitGlowQueueIndices } from './gpuQueueLayout.js';
+import { splitGlowQueueIndices } from './gpuQueueLayout.js';
 import { orderPainterSlotsWasm, radixSortIndicesWasm } from './painterRadixClient.js';
 
 const packResult = { sprite: 0, glow: 0, flags: 0, spriteIndices: null };
@@ -15,7 +15,8 @@ function sortGlowRows(painter, idxG, ng, keysU32) {
     radixSortIndicesWasm(painter, idxG, ng, keysU32);
 }
 
-function orderSpriteIndices(opts, painter, keysU32, indices, n, dense, addSortMs, sortedFlag) {
+/** The sprites' rows into opts: `indices` (null: every row), in the painter's order when there is one. */
+function orderSpriteIndices(opts, painter, keysU32, indices, n, addSortMs, sortedFlag) {
     if (!painter || !keysU32 || n < 2) {
         if (indices) {
             opts.indices = indices;
@@ -29,10 +30,10 @@ function orderSpriteIndices(opts, painter, keysU32, indices, n, dense, addSortMs
     }
     if (addSortMs) {
         const t0 = performance.now();
-        opts.indices = painterOrder(painter, dense ? null : indices, n, keysU32);
+        opts.indices = painterOrder(painter, indices, n, keysU32);
         addSortMs(performance.now() - t0);
     } else {
-        opts.indices = painterOrder(painter, dense ? null : indices, n, keysU32);
+        opts.indices = painterOrder(painter, indices, n, keysU32);
     }
     opts.indexCount = n;
     return sortedFlag | 0;
@@ -69,7 +70,7 @@ export function packSpriteLayer(spec) {
         splitGlowQueueIndices(typeArr, count, idxE, idxG, splitCounts);
         const ne = splitCounts[0];
         const ng = splitCounts[1];
-        flags |= orderSpriteIndices(opts, painter, keysU32, idxE, ne, false, addSortMs, sortedFlag);
+        flags |= orderSpriteIndices(opts, painter, keysU32, idxE, ne, addSortMs, sortedFlag);
         const spriteN = spec.writeSprites(opts) | 0;
         // The sprites' order (queue rows; null: row k), for the caller's per-row words (the G-buffer's).
         packResult.spriteIndices = opts.indices;
@@ -98,19 +99,8 @@ export function packSpriteLayer(spec) {
     }
 
     let spriteN = 0;
-    // Fewer than two rows are in painter order already (a layer that would order them says so).
-    if (spec.fillAll && canSort && count < 2) flags |= sortedFlag;
-    if (spec.fillAll && spec.idxEntity && canSort && count >= 2) {
-        const ne = fillQueueIndices(typeArr, count, -1, -1, spec.idxEntity);
-        flags |= orderSpriteIndices(opts, painter, keysU32, spec.idxEntity, ne, false, addSortMs, sortedFlag);
-    } else if (spec.presetIndices) {
-        flags |= orderSpriteIndices(opts, painter, keysU32, spec.presetIndices, count, false, addSortMs, sortedFlag);
-    } else if (spec.dense) {
-        flags |= orderSpriteIndices(opts, painter, keysU32, null, count, true, addSortMs, sortedFlag);
-    } else {
-        opts.indices = null;
-        opts.indexCount = 0;
-    }
+    // The caller's list of rows, or every row.
+    flags |= orderSpriteIndices(opts, painter, keysU32, spec.presetIndices || null, count, addSortMs, sortedFlag);
     spriteN = spec.writeSprites(opts) | 0;
     packResult.spriteIndices = opts.indices;
     if (spec.afterSprites) spec.afterSprites(spriteN, opts.indices);

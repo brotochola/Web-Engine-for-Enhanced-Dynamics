@@ -295,12 +295,12 @@ export const AGGREGATE_SLOTS = [
 ];
 
 /**
- * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, moved, merge (u32 per row),
- * prevKey (u32 per slot), slotMoved (u8 per slot), runHeads (u32 per row) and runLen (u32 per slot)
+ * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, prevKey and prevRows (the keys
+ * and rows the order was made from, by place in the list), runHeads (u32 per row) and runLen (u32 per slot)
  * (createPainterState, tests/reference/painterJs.mjs), then the kernel's histograms (PAINTER_HIST_WORDS u32, the JS
  * radix's radixHist4) and its two ordinal buffers for the key-value variants (u32 per row).
  */
-export const PAINTER_SLOTS = ['order', 'scratch', 'moved', 'merge', 'prevKey', 'slotMoved', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
+export const PAINTER_SLOTS = ['order', 'scratch', 'prevKey', 'prevRows', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
 
 /** wasm/navFlowfield.c's. */
 export const FLOWFIELD_SLOTS = [

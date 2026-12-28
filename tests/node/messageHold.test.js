@@ -142,10 +142,6 @@ async function crateWorld() {
   w.workerIndex = 0;
   w.globalEntityCount = N;
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
-  w.queueSpawnListUpdate = () => {};
-  w.queueDespawnListUpdate = () => {};
   Messages.bind(Messages.createBuffers(1, 1024, N), true);
   Messages.bindPorts(null, 0);
 

@@ -11,6 +11,7 @@ import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 import { CAPTURE_HEADER_BYTES, captureLocalBytes, captureSlotBytes } from './logicCapture.js';
 import { childWalkBytes } from '../core/childWalkLayout.js';
+import { liveListBytes } from '../core/liveListLayout.js';
 import { logicScanBytes } from '../core/logicScanLayout.js';
 import { childPlaceBytes } from '../core/childPlaceLayout.js';
 import { layChannels, nextColumnByte } from './schemaLayout.js';
@@ -362,6 +363,10 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // N-714, WS-7: the local poses each logic frame's capture copies of the children under a body (logicCapture.js
       // bindCaptureLocals, the scene's buffers.captureLocals), which the children passes' kernel reads.
       { name: 'captureLocals', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureLocalBytes(e) },
+      // E-726: with several logic workers, which of them runs each living entity (GameObject._liveOwner), and the ids of the
+      // lists of the living, a slice a thread (liveListLayout.js), where wasm/liveList.c reads and writes them.
+      { name: 'liveOwner', owner: 'whoever spawns or despawns writes; logic reads', bytes: (collect.logicWorkers | 0) > 1 ? e : 0 },
+      { name: 'liveList', owner: 'logic, spatial, pre-render (each its slice: liveListLayout.js)', bytes: collect.liveList ? liveListBytes(collect.liveList) : 0 },
     );
   }
   if (painter) {
@@ -397,7 +402,7 @@ const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
  */
 export function painterStateRegions(prefix, rows, owner) {
   const n = Math.max(1, rows | 0);
-  const bytes = (slot) => (slot === 'slotMoved' ? n : slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
+  const bytes = (slot) => (slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
   return [
     ...PAINTER_SLOTS.map((slot) => ({ name: `${prefix}${capitalized(slot)}`, owner, bytes: bytes(slot) })),
     { name: `${prefix}Table`, owner, bytes: PAINTER_SLOTS.length * 4 },

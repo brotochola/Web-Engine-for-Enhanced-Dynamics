@@ -19,6 +19,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
+import { CollisionListener } from '../../src/components/collisionListener.js';
 import { BODY_DIRTY } from '../../src/box2d/box2dBodySync.js';
 import {
   bindCommandRing,
@@ -36,8 +37,39 @@ class MidStepBall extends GameObject {
   }
 }
 
+/** One that writes down what it touches and what hits it: [hook, entity, other]. */
+class MidStepToucher extends MidStepBall {
+  static components = [RigidBody, Collider, CollisionListener];
+  static told = [];
+  static onSpawned(i) {
+    Collider.setRadius(i, 5);
+    Collider.setEnableHitEvents(i, true);
+  }
+  static onCollisionEnter(i, other) {
+    MidStepToucher.told.push(['enter', i, other]);
+  }
+  static onCollisionHit(i, other) {
+    MidStepToucher.told.push(['hit', i, other]);
+  }
+}
+
 /** A world of N balls and its physics worker (physicsBesideLogic.mjs), the gravity in px/s². */
 const physicsOf = (gravityY = 0) => physicsBesideLogic(MidStepBall, { pool: N, gravityY });
+
+/** The same of MidStepTouchers. */
+async function touchersWorld() {
+  const physics = await physicsBesideLogic(MidStepToucher, { pool: N });
+  const { logic, scene } = physics;
+  logic.bodyGeneration = new Int32Array(scene.buffers.bodyGeneration); // which body a contact is of (a scene's init binds it)
+  logic._clearContactState(); // one worker a process: the pairs of the world before
+  /** Logic's frame tells the contacts and the hits of the steps since the last one: what a MidStepToucher heard, sorted. */
+  const told = () => {
+    MidStepToucher.told.length = 0;
+    logic.processCollisionCallbacks();
+    return MidStepToucher.told.map((heard) => heard.join(' ')).sort();
+  };
+  return { ...physics, told };
+}
 
 const spawnBall = (x, y) => GameObject._spawnAt(MidStepBall, { x, y }, -1, false);
 const ballAt = (i) => GameObject._instanceOf(MidStepBall, i);
@@ -375,3 +407,45 @@ test('addVelocity and scaleVelocity while the world steps under gravity: the cha
     bindCommandRing(null);
   }
 });
+
+// The step that finds two bodies touching tells it when it ends, and by then logic may have despawned one of the two and
+// spawned another entity in its slot, or had its body made again (setIsTrigger): physics tells a begin or a hit only of the
+// bodies its entities still have.
+for (const [what, act, heard] of [
+  ['nothing', () => {}, { atOnce: ['enter 2 3', 'enter 3 2', 'hit 2 3', 'hit 3 2'], after: [] }],
+  ['one despawns', (a) => MidStepToucher.despawn(a), { atOnce: [], after: [] }],
+  ['one despawns and the next entity spawns in its slot, far away', (a) => {
+    MidStepToucher.despawn(a);
+    assert.equal(GameObject._spawnAt(MidStepToucher, { x: 900, y: 900 }, -1, false), a, 'the slot just freed');
+  }, { atOnce: [], after: [] }],
+  ['one becomes a trigger', (a) => Collider.setIsTrigger(a, true), { atOnce: [], after: ['enter 2 3', 'enter 3 2'] }],
+]) {
+  test(`two bodies begin to touch in a step, and meanwhile: ${what}`, async () => {
+    /** A ball that flies at another at rest; `act` runs in the step where they meet. Returns that step's news, and the next three's. */
+    const meet = async (act, inStep) => {
+      const physics = await touchersWorld();
+      try {
+        const [rest, flying] = [50, 0].map((x) => GameObject._spawnAt(MidStepToucher, { x, y: 0 }, -1, false));
+        assert.deepEqual([flying, rest], [2, 3], 'a pool hands out its slots from the last down');
+        RigidBody.setVelocity(flying, 600, 0);
+        for (let s = 1; ; s++) {
+          assert.ok(s < 20, 'they meet');
+          physics.step(s === inStep ? { world: () => act(flying) } : {});
+          const atOnce = physics.told();
+          if (inStep ? s < inStep : atOnce.length === 0) continue;
+          const after = [];
+          for (let k = 0; k < 3; k++) {
+            physics.step();
+            after.push(...physics.told());
+          }
+          return { step: s, atOnce, after };
+        }
+      } finally {
+        bindCommandRing(null);
+      }
+    };
+    const { step } = await meet(() => {});
+    const { atOnce, after } = await meet(act, step);
+    assert.deepEqual({ atOnce, after }, heard);
+  });
+}

@@ -8,13 +8,12 @@ import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { bindEntityIdWidth, EntityIdArray, entityIdWidth } from '../../src/util/entityIdWidth.js';
-import { logicBlockRange, tickBucketPhase } from '../../src/util/logicOwner.js';
-import { mergeSortedIntoActiveList, removeSortedFromActiveList } from '../../src/util/gameObjectActiveState.js';
+import { fillLogicOwners, tickBucketPhase } from '../../src/util/logicOwner.js';
 
 // The interval buckets against their definition, through the real logic worker's update(): each frame a type with a
-// tickInterval ticks the ids of its active list whose phase is the frame's, in the list's order, the workers' blocks of
-// that bucket one after another, those that died since the list was made left out. Over random births and deaths, for
-// tick() and tickAll, with and without a body, on one to three workers, dense, sparse and empty pools, 16 and 32-bit ids.
+// tickInterval ticks, on each worker, that one's own entities whose phase is the frame's, their ids going up, those that
+// died since the frame began left out. Over random births and deaths, for tick() and tickAll, with and without a body, on
+// one to three workers, dense, sparse and empty pools, 16 and 32-bit ids.
 
 let ticked = [];
 
@@ -66,20 +65,26 @@ async function setup({ kind, body, interval, pool, offset, workers, worker }) {
   lw.workerIndex = worker;
   for (const lists of ['nonDecimatedTypes', 'decimatedTypes', 'tickAllTypes', 'tickAllBucketTypes', 'directionalTypes', 'animEndTypes', 'screenTypes']) lw[lists] = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   const Type = typeOf({ kind, body, interval });
   globalThis.self[Type.name] = Type;
-  Type._activeList = new (EntityIdArray())(1 + pool);
+  GameObject._logicOwner = new Uint8Array(total);
+  fillLogicOwners(GameObject._logicOwner, offset, pool, workers);
+  GameObject._liveOwner = workers > 1 ? new Uint8Array(total) : null;
   lw.registeredClasses = [{ name: Type.name, poolSize: pool, startIndex: offset, endIndex: total - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
   const info = kind === 'tickAll' ? lw.tickAllBucketTypes[0] : lw.decimatedTypes[0];
   assert.equal(info.tickInterval, interval, 'the type ticks through its buckets');
-  return { lw, info, Type, list: Type._activeList };
+  return { lw, info, Type };
 }
 
-/** Random births and deaths written as logic0 writes them, one at a time or as a batch. */
-function changeList({ Type, list, rng, pool, offset, births, deaths, scratch }) {
+/** Entity `id` lives from now on, or is gone: the flags its loops go by, without its type's version. */
+function setAlive(id, alive) {
+  Transform.active[id] = alive ? 1 : 0;
+  if (GameObject._liveOwner !== null) GameObject._liveOwner[id] = alive ? GameObject._logicOwner[id] + 1 : 0;
+}
+
+/** Random births and deaths, as spawn and despawn leave them. */
+function changePopulation({ Type, rng, pool, offset, births, deaths }) {
   const { active } = Transform;
   const pick = (want, n) => {
     const ids = new Set();
@@ -87,30 +92,21 @@ function changeList({ Type, list, rng, pool, offset, births, deaths, scratch }) 
       const id = offset + Math.floor(rng() * pool);
       if (active[id] === want) ids.add(id);
     }
-    return [...ids].sort((a, b) => a - b);
+    return [...ids];
   };
   const gone = pick(1, deaths);
-  for (const id of gone) active[id] = 0;
-  const born = pick(0, births).filter((id) => !gone.includes(id));
-  for (const id of born) active[id] = 1;
-  if (gone.length === 1) GameObject._removeFromTypeActiveList(Type, gone[0]);
-  else if (gone.length > 1) {
-    removeSortedFromActiveList(list, gone, gone.length);
-    GameObject._typeListChanged(Type);
-  }
-  if (born.length === 1) GameObject._addToTypeActiveList(Type, born[0]);
-  else if (born.length > 1) {
-    mergeSortedIntoActiveList(list, born, born.length, scratch);
-    GameObject._typeListChanged(Type);
-  }
+  for (const id of gone) setAlive(id, false);
+  for (const id of pick(0, births)) if (!gone.includes(id)) setAlive(id, true);
+  GameObject._typeListChanged(Type);
 }
 
 /** What the frame ticks on this worker, from the definition. */
-function expected(list, frame, interval, workers, worker) {
-  const bucket = [];
-  for (let k = 1; k <= list[0]; k++) if (tickBucketPhase(list[k], interval) === frame % interval) bucket.push(list[k]);
-  const { start, end } = logicBlockRange(bucket.length, worker, workers);
-  return bucket.slice(start, end).filter((id) => Transform.active[id] === 1);
+function expected({ pool, offset, interval }, frame, worker) {
+  const ids = [];
+  for (let id = offset; id < offset + pool; id++) {
+    if (Transform.active[id] === 1 && GameObject._logicOwner[id] === worker && tickBucketPhase(id, interval) === frame % interval) ids.push(id);
+  }
+  return ids;
 }
 
 const LOADS = [
@@ -124,35 +120,34 @@ const LOADS = [
 async function compare(shape, seed) {
   for (const load of LOADS) {
     for (let worker = 0; worker < shape.workers; worker++) {
-      const { lw, info, Type, list } = await setup({ ...shape, worker });
+      const { lw, info, Type } = await setup({ ...shape, worker });
       const { interval, pool, offset, workers } = shape;
       const rng = numbers(seed);
-      const scratch = new (EntityIdArray())(1 + pool);
-      let n = 0;
-      for (let i = 0; i < pool; i++) {
-        if (rng() >= load.share) continue;
-        list[1 + n++] = offset + i;
-        Transform.active[offset + i] = 1;
-      }
-      list[0] = n;
+      for (let i = 0; i < pool; i++) if (rng() < load.share) setAlive(offset + i, true);
       GameObject._typeListChanged(Type);
+      // One that dies in the frame, after the worker made its list: listed, not alive.
+      let late = -1;
+      const makeLists = lw._listOwnEntities;
+      lw._listOwnEntities = function () {
+        makeLists.call(this);
+        if (late >= 0) setAlive(late, false);
+      };
       const frames = Math.min(3 * interval, 150) + 5;
       let seen = 0;
       for (let frame = 1; frame <= frames; frame++) {
         // Changes on most frames, and stretches with none: a bucket is read many frames after the list changed.
-        if (rng() < 0.7 && frame % 50 < 35) changeList({ Type, list, rng, pool, offset, ...load, scratch });
-        // One that dies in the frame, before the lists hear of it: listed, not active.
-        const late = offset + Math.floor(rng() * pool);
-        const wasActive = Transform.active[late];
-        if (frame % 7 === 0) Transform.active[late] = 0;
+        if (rng() < 0.7 && frame % 50 < 35) changePopulation({ Type, rng, pool, offset, ...load });
+        const dies = offset + Math.floor(rng() * pool);
+        late = frame % 7 === 0 && Transform.active[dies] === 1 ? dies : -1;
         ticked = [];
         lw.frameNumber = frame;
         lw.update(16.67, 1, false);
-        const want = expected(list, frame, interval, workers, worker);
+        const want = expected(shape, frame, worker);
         assert.deepEqual(ticked, want, `${JSON.stringify(shape)}, ${load.name}, worker ${worker}, frame ${frame}`);
-        Transform.active[late] = wasActive;
+        if (late >= 0) setAlive(late, true);
         seen += ticked.length;
       }
+      delete lw._listOwnEntities; // the next one's setup has the same worker
       if (load.share >= 0.5 && pool > 900) assert.ok(seen * 2 * workers * interval > pool * load.share * frames, 'most of the pool ticked');
       const longest = Math.max(...info._buckets.map((b) => b.length));
       assert.equal(longest, Math.ceil(pool / interval), 'a bucket has room for its share of the pool, no more');
@@ -163,6 +158,8 @@ async function compare(shape, seed) {
 function restore(width) {
   GameObject.nextTick = null;
   GameObject.typeListVersions = null;
+  GameObject._logicOwner = null;
+  GameObject._liveOwner = null;
   Transform.active.fill(0);
   bindEntityIdWidth(width);
 }
@@ -178,7 +175,7 @@ const SHAPES = [
 ];
 
 for (const shape of SHAPES) {
-  test(`each frame ticks its bucket of the active list: ${JSON.stringify(shape)}`, { concurrency: false }, async () => {
+  test(`each frame ticks its bucket of the worker's list: ${JSON.stringify(shape)}`, { concurrency: false }, async () => {
     const width = entityIdWidth();
     try {
       await compare(shape, 0x1d2b ^ (shape.pool * 31));
@@ -204,12 +201,8 @@ test('a list that changes every frame has one bucket built a frame, a still one 
   try {
     for (const [interval, together] of [[200, false], [4, true]]) {
       const pool = 4000;
-      const { lw, info, Type, list } = await setup({ kind: 'tickAll', body: false, interval, pool, offset: 0, workers: 1, worker: 0 });
-      for (let i = 0; i < pool; i++) {
-        list[1 + i] = i;
-        Transform.active[i] = 1;
-      }
-      list[0] = pool;
+      const { lw, info, Type } = await setup({ kind: 'tickAll', body: false, interval, pool, offset: 0, workers: 1, worker: 0 });
+      Transform.active.fill(1, 0, pool);
       GameObject._typeListChanged(Type);
       let walks = 0;
       const rebuild = lw._rebuildTickBuckets;
@@ -225,7 +218,8 @@ test('a list that changes every frame has one bucket built a frame, a still one 
       const { _buckets: buckets } = info;
       let f = 1;
       for (; f <= 20; f++) {
-        GameObject._removeFromTypeActiveList(Type, f * 3);
+        Transform.active[f * 3] = 0;
+        GameObject._typeListChanged(Type);
         frame(f);
         assert.equal(stale(), together ? 0 : interval - 1, `frame ${f}: the frame's bucket is fresh`);
       }

@@ -5,8 +5,11 @@
  * Maglev made of each function (asmD8.mjs).
  *
  *   node tests/bench/d8/runD8.mjs --kernels tests/bench/astarKernel.mjs,tests/bench/x.mjs [--filter regex] [--release]
- *        [--out dir] [--output result.json]
+ *        [--native] [--out dir] [--output result.json]
  *
+ * A kernel's arguments follow it with + instead of spaces: tests/bench/x.mjs+--case+hits.
+ * --native: src/ stays as the modules it is, as a page loads it (build.mjs, N-236). A kernel that runs a real worker
+ * (workerHarness.mjs) needs it: the worker's module and the kernel then share one engine.
  * --filter: the functions whose code is kept in <out>/<kernel>/asm.txt (all of it is summarized; the dump is large).
  * --release: no machine code, the kernel's own report with --output left out: d8's timing (V8 16; Node 24 has 13.6).
  * D8KIT_NATIVE=1: the engine's modules as they are, not bundled (build.mjs says what that changes).
@@ -66,6 +69,7 @@ function keepMatching(text, re) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const release = Boolean(args.release);
+  const native = Boolean(args.native);
   const { exe, version } = await ensureD8(release);
   const outDir = path.resolve(String(args.out ?? (args.output ? path.join(path.dirname(String(args.output)), 'd8') : 'tests/results/d8')));
   const filter = args.filter ? new RegExp(String(args.filter)) : null;
@@ -76,8 +80,11 @@ async function main() {
     const name = path.basename(kernel, '.mjs');
     const dir = path.join(outDir, name);
     fs.mkdirSync(dir, { recursive: true });
-    const bundle = path.join(dir, 'kernel.mjs');
-    const built = spawnSync(process.execPath, [path.join(here, 'build.mjs'), kernel, bundle, ...kernelArgs], { cwd: root, encoding: 'utf8' });
+    // Native, it lies beside the kernel: a harness imports the workers by a path from there.
+    const bundle = native ? path.join(root, 'tests', 'bench', `.d8-${name}-${process.pid}.mjs`) : path.join(dir, 'kernel.mjs');
+    const prelude = bundle.replace(/\.mjs$/, '.prelude.js');
+    const built = spawnSync(process.execPath, [path.join(here, 'build.mjs'), kernel, bundle, ...kernelArgs],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, D8KIT_NATIVE: native ? '1' : '0' } });
     const row = { kernel, name };
     result.rows.push(row);
     if (built.status !== 0) {
@@ -89,7 +96,6 @@ async function main() {
     const flags = ['--concurrent-maglev-high-priority-threads', '--single-threaded-gc',
       ...(release ? [] : ['--no-debug-code', '--print-opt-code', '--code-comments'])];
     const t0 = performance.now();
-    const prelude = path.join(dir, 'kernel.prelude.js');
     const files = fs.existsSync(prelude) ? [prelude, bundle] : [bundle];
     const r = spawnSync(exe, [...flags, ...files], { cwd: root, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 1 << 30 });
     row.seconds = +((performance.now() - t0) / 1000).toFixed(1);
@@ -108,7 +114,10 @@ async function main() {
       fs.rmSync(dump);
     }
     fs.rmSync(bundle);
-    if (row.status !== 0) row.error = (r.stderr || text).trim().split('\n').slice(-5).join(' | ').slice(0, 600);
+    fs.rmSync(prelude, { force: true });
+    // d8 says what a kernel threw on stdout.
+    const threw = text.match(/^.*\b\w*Error: .*$/gm);
+    if (row.status !== 0) row.error = (threw ?? (r.stderr || text).trim().split('\n')).slice(-5).join(' | ').slice(0, 600);
     console.log(`${name}: exit ${row.status}, ${row.seconds} s${row.functions ? `, ${row.functions} optimized functions` : ''}${row.error ? ` ${row.error}` : ''}`);
   }
   if (args.output) fs.writeFileSync(path.resolve(String(args.output)), `${JSON.stringify(result, null, 1)}\n`);

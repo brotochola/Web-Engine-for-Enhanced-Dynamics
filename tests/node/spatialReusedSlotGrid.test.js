@@ -8,8 +8,8 @@ import { Grid } from '../../src/core/grid.js';
 import { Messages } from '../../src/core/messages.js';
 import { bindMovedBodies, createMovedBodiesSab, publishMovedBodies } from '../../src/box2d/box2dMovedBodies.js';
 
-// The grid rewritten for what moved (E-126) learns what moved from physics' list and from the active list. An entity
-// that dies and whose slot is spawned again in the same tick changes neither at once: the active list holds the slot
+// The grid rewritten for what moved (E-126) learns what moved from physics' list and from the list of the living. An entity
+// that dies and whose slot is spawned again in the same tick changes neither at once: the list holds the slot
 // before and after, and physics lists the new body a step or two later. Until then the slot stays in the old one's cell, but
 // the new entity's neighbours are the ones around it.
 
@@ -31,11 +31,7 @@ async function world(workers) {
     Transform.y[i] = 400 + (i >> 3) * 400;
   }
   bindMovedBodies(createMovedBodiesSab(N));
-  const version = new Int32Array(new SharedArrayBuffer(4));
-  for (const w of k.workers) {
-    w.queryVersionData = version;
-    w._gridMoversMode = 2; // the rewrite whenever the state allows it
-  }
+  for (const w of k.workers) w._gridMoversMode = 2; // the rewrite whenever the state allows it
   const put = (i, at) => {
     Transform.x[i] = Transform.x[at] + 50;
     Transform.y[i] = Transform.y[at];
@@ -60,8 +56,8 @@ async function world(workers) {
       Transform.active[HERO] = 1;
       Messages.activateGeneration(HERO);
     },
-    listUpdated() {
-      Atomics.add(version, 0, 1);
+    listedAgain() {
+      k.living.set(Array.from({ length: N }, (_, i) => i));
     },
     neighbours(i) {
       const base = i * Grid._stride;
@@ -88,7 +84,7 @@ for (const workers of [1, 3]) {
     w.frame();
     assert.deepEqual(w.neighbours(HERO), [NEW_PLACE], 'its own list, in the frame it was spawned');
 
-    w.listUpdated();
+    w.listedAgain();
     w.frame();
     assert.deepEqual(w.neighbours(HERO), [NEW_PLACE], 'and in the next, physics having listed nothing');
     assert.deepEqual(w.neighbours(OLD_PLACE), [], 'gone from the list of the one it was beside');

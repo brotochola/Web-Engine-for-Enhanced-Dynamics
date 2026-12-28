@@ -441,11 +441,9 @@ test('LW-2 golden: the shadows\' pack writes the bytes it wrote before the move'
   Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   const savedError = console.error;
   const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
   Query.queryActiveEntities = () => lightIds;
-  Query.queryPublishedFrame = () => 1;
   const errors = [];
   console.error = (...a) => errors.push(a.join(' '));
   const h = { header: 0x811c9dc5, sun: 0x811c9dc5, ways: 0x811c9dc5, stamp: 0x811c9dc5, stampIdx: 0x811c9dc5, ids: 0x811c9dc5, fades: 0x811c9dc5 };
@@ -492,7 +490,6 @@ test('LW-2 golden: the shadows\' pack writes the bytes it wrote before the move'
     }
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
     console.error = savedError;
     LightingControl.unbind();
   }
@@ -601,15 +598,12 @@ async function withShadowStatics(keyed, fn) {
   Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
   Query.queryActiveEntities = () => lightIds;
-  Query.queryPublishedFrame = () => 1;
   try {
     return await fn();
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
     LightingControl.unbind();
   }
 }

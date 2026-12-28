@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  QuerySystem,
-  calculateQueryResultsSABSize,
-} from '../../src/core/querySystem.js';
+import { QuerySystem } from '../../src/core/querySystem.js';
+import { bindLivingLists, newLivingFrame } from '../../src/core/livingList.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 
@@ -57,85 +55,40 @@ PrecomputedDecorationComponent.componentId = 22;
 class PrecomputedBulletComponent {}
 PrecomputedBulletComponent.componentId = 23;
 
-function createUint16View(values) {
-  const sab = new SharedArrayBuffer(values.length * Uint16Array.BYTES_PER_ELEMENT);
-  const view = new Uint16Array(sab);
-  view.set(values);
-  return view;
+/** Three types' slots, 1 000 each: Enemy and Boss have both components, Prop only A. */
+const METADATA = ['QueryTestEnemy', 'QueryTestBoss', 'QueryTestProp'].map((className, k) => ({
+  entityType: k,
+  className,
+  componentMask: k === 2 ? 1n : 3n,
+  startIndex: k * 1000,
+  endIndex: (k + 1) * 1000,
+  poolSize: 1000,
+}));
+const BOTH = [QueryTestComponentA, QueryTestComponentB];
+
+/** This thread's scene: METADATA's types with these entities alive. */
+function livingScene(living) {
+  Transform.active = new Uint8Array(3000);
+  GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * METADATA.length));
+  for (const i of living) Transform.active[i] = 1;
+  bindLivingLists(METADATA);
+  newLivingFrame();
 }
 
-function createQueryVersionData(initialVersion = 1) {
-  const sab = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
-  const view = new Int32Array(sab);
-  view[0] = initialVersion;
-  return view;
+/** Who lives, changed: these born or dead, each telling its type (GameObject._typeListChanged). */
+function change(value, ids) {
+  for (const i of ids) {
+    Transform.active[i] = value;
+    GameObject._typeListChanged({ entityType: (i / 1000) | 0 });
+  }
 }
 
-function createFallbackMetadata() {
-  return [
-    {
-      entityType: 0,
-      className: 'QueryTestEnemy',
-      componentMask: 3n,
-      startIndex: 0,
-      endIndex: 1000,
-      poolSize: 1000,
-    },
-    {
-      entityType: 1,
-      className: 'QueryTestBoss',
-      componentMask: 3n,
-      startIndex: 1000,
-      endIndex: 2000,
-      poolSize: 1000,
-    },
-    {
-      entityType: 2,
-      className: 'QueryTestProp',
-      componentMask: 1n,
-      startIndex: 2000,
-      endIndex: 3000,
-      poolSize: 1000,
-    },
-  ];
-}
-
-function installWorkerActiveListGlobals() {
-  const previous = {
-    enemy: globalThis.QueryTestEnemy,
-    boss: globalThis.QueryTestBoss,
-    prop: globalThis.QueryTestProp,
-  };
-
-  class QueryTestEnemy {}
-  class QueryTestBoss {}
-  class QueryTestProp {}
-
-  QueryTestEnemy._activeList = createUint16View([3, 2, 7, 999]);
-  QueryTestBoss._activeList = createUint16View([2, 1001, 1500]);
-  QueryTestProp._activeList = createUint16View([2, 2001, 2050]);
-
-  globalThis.QueryTestEnemy = QueryTestEnemy;
-  globalThis.QueryTestBoss = QueryTestBoss;
-  globalThis.QueryTestProp = QueryTestProp;
-
-  return {
-    previous,
-    QueryTestEnemy,
-    QueryTestBoss,
-    QueryTestProp,
-  };
-}
-
-function restoreWorkerActiveListGlobals(previous) {
-  if (previous.enemy === undefined) delete globalThis.QueryTestEnemy;
-  else globalThis.QueryTestEnemy = previous.enemy;
-
-  if (previous.boss === undefined) delete globalThis.QueryTestBoss;
-  else globalThis.QueryTestBoss = previous.boss;
-
-  if (previous.prop === undefined) delete globalThis.QueryTestProp;
-  else globalThis.QueryTestProp = previous.prop;
+/** The page's system over METADATA, with its queries, and a worker's of what it sends. */
+function pageAndWorker(queries) {
+  const page = new QuerySystem();
+  page.entityMetadata = METADATA;
+  for (const mask of queries) page._declare(`q${mask}`, mask);
+  return [page, QuerySystem.fromSerialized(JSON.parse(JSON.stringify(page.serialize())))];
 }
 
 test('definePrecomputedQueries covers all built-in entity components as single-component queries', () => {
@@ -268,7 +221,8 @@ test('definePrecomputedQueries merges scene-declared custom active queries and d
     const customQuery = querySystem.precomputedQueries.find(
       (query) => query.name === 'QueryTestComponentA+QueryTestComponentB'
     );
-    assert.equal(customQuery.typeMask, 1n);
+    assert.equal(customQuery.queryMask, 3n);
+    assert.deepEqual([...querySystem._typeIndicesForQuery(3n)], [0]);
   } finally {
     console.log = previousLog;
     Transform.componentId = previousTransformComponentId;
@@ -289,196 +243,46 @@ test('query mask caches by componentClasses array identity', () => {
   assert.equal(equivalent, first);
 });
 
-test('main-thread queryActiveEntities requires precomputed queries', () => {
-  const querySystem = new QuerySystem();
-
-  assert.throws(
-    () => querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]),
-    /queryActiveEntities\(\[QueryTestComponentA, QueryTestComponentB\]\) is not precomputed/
-  );
-});
-
-test('main-thread queryActiveEntitiesSlow caches until query version changes', () => {
-  const previousActiveEntitiesData = GameObject.activeEntitiesData;
-  const previousWarn = console.warn;
-  const installed = installWorkerActiveListGlobals();
-  const queryVersionData = createQueryVersionData();
-  console.warn = () => {};
-
-  try {
-    const querySystem = new QuerySystem();
-    querySystem.entityMetadata = createFallbackMetadata().map((meta) => ({
-      ...meta,
-      entityClass: globalThis[meta.className],
-    }));
-    querySystem._makeResultBuffers(3000);
-    querySystem.queryVersionData = queryVersionData;
-
-    GameObject.activeEntitiesData = null;
-
-    const first = querySystem.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-    const second = querySystem.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-
-    assert.strictEqual(first, second);
-    assert.deepEqual(Array.from(first), [2, 7, 999, 1001, 1500]);
-
-    globalThis.QueryTestEnemy._activeList.set([3, 4, 8, 998]);
-    globalThis.QueryTestBoss._activeList.set([2, 1002, 1501]);
-    Atomics.add(queryVersionData, 0, 1);
-
-    const third = querySystem.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-    assert.strictEqual(first, third);
-    assert.deepEqual(Array.from(third), [4, 8, 998, 1002, 1501]);
-  } finally {
-    console.warn = previousWarn;
-    GameObject.activeEntitiesData = previousActiveEntitiesData;
-    restoreWorkerActiveListGlobals(installed.previous);
+test('queryActiveEntities takes the declared queries, queryActiveEntitiesSlow any, on the page and in a worker', () => {
+  livingScene([7, 1500]);
+  for (const system of pageAndWorker([])) {
+    assert.throws(() => system.queryActiveEntities(BOTH), /queryActiveEntities\(\[QueryTestComponentA, QueryTestComponentB\]\) is not precomputed/);
+    assert.equal(system.queryPublishedFrame(BOTH), -1);
+    assert.deepEqual([...system.queryActiveEntitiesSlow(BOTH)], [7, 1500]);
   }
 });
 
-test('precomputed active queries read only published complete snapshots', () => {
-  const installed = installWorkerActiveListGlobals();
-  const previousWarn = console.warn;
-  console.warn = () => {};
+// E-726: each thread lists the living for itself (livingList.js).
+test('a query gives the living entities of its types, the same list until a frame finds one born or dead', () => {
+  for (const which of [0, 1]) {
+    livingScene([2, 7, 999, 1001, 1500, 2001, 2050]);
+    const system = pageAndWorker([3n, 1n])[which];
+    for (const ask of ['queryActiveEntities', 'queryActiveEntitiesSlow']) {
+      const first = system[ask](BOTH);
+      assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
+      change(1, [4, 1002]);
+      change(0, [7]);
+      assert.strictEqual(system[ask](BOTH), first, 'the frame it is of goes on');
+      assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
 
-  try {
-    const querySystem = new QuerySystem();
-    const metadata = createFallbackMetadata();
-    querySystem.entityMetadata = metadata.map((meta) => ({
-      ...meta,
-      entityClass: globalThis[meta.className],
-    }));
+      newLivingFrame();
+      const second = system[ask](BOTH);
+      assert.deepEqual([...second], [2, 4, 999, 1001, 1002, 1500]);
+      assert.notStrictEqual(second, first, 'another object: a copy of the list is told by it');
+      assert.deepEqual([...system[ask]([QueryTestComponentA])], [2, 4, 999, 1001, 1002, 1500, 2001, 2050]);
+      const madeIn = system.queryPublishedFrame(BOTH);
 
-    const queryMask = 3n;
-    const typeMask = 3n;
-    querySystem.precomputedQueries = [{
-      name: 'QueryTestComponentA+QueryTestComponentB',
-      componentClasses: [QueryTestComponentA, QueryTestComponentB],
-      queryMask,
-      typeMask,
-      resultOffset: 0,
-    }];
-    querySystem.queryMaskToIndex.set(queryMask, 0);
-    querySystem.queryToTypeMask.set(queryMask, typeMask);
-    querySystem.queryEntityCapacity = Math.min(
-      metadata.reduce((sum, meta) => sum + (meta.poolSize || 0), 0),
-      65535
-    );
-    querySystem.queryResultsSAB = new SharedArrayBuffer(
-      calculateQueryResultsSABSize(1, querySystem.queryEntityCapacity)
-    );
-    querySystem._initializeQueryResultViews();
-
-    assert.deepEqual(
-      Array.from(querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB])),
-      []
-    );
-
-    querySystem.publishPrecomputedActiveQueries(1);
-    const first = querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]);
-    assert.deepEqual(Array.from(first), [2, 7, 999, 1001, 1500]);
-
-    globalThis.QueryTestEnemy._activeList.set([3, 4, 8, 998]);
-    globalThis.QueryTestBoss._activeList.set([2, 1002, 1501]);
-
-    const staleButComplete = querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]);
-    assert.deepEqual(Array.from(staleButComplete), [2, 7, 999, 1001, 1500]);
-
-    querySystem.publishPrecomputedActiveQueries(2);
-    const published = querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]);
-    assert.deepEqual(Array.from(published), [4, 8, 998, 1002, 1501]);
-  } finally {
-    console.warn = previousWarn;
-    restoreWorkerActiveListGlobals(installed.previous);
-  }
-});
-
-test('publish with more matches than snapshot room keeps the prefix and does not throw', () => {
-  const installed = installWorkerActiveListGlobals();
-  const previousWarn = console.warn;
-  console.warn = () => {};
-  try {
-    const querySystem = new QuerySystem();
-    querySystem.entityMetadata = createFallbackMetadata().map((meta) => ({
-      ...meta,
-      entityClass: globalThis[meta.className],
-    }));
-    const queryMask = 3n;
-    querySystem.precomputedQueries = [{ name: 'A+B', componentClasses: [QueryTestComponentA, QueryTestComponentB], queryMask, typeMask: 3n, resultOffset: 0 }];
-    querySystem.queryMaskToIndex.set(queryMask, 0);
-    querySystem.queryToTypeMask.set(queryMask, 3n);
-    querySystem.queryEntityCapacity = 3;
-    querySystem.queryResultsSAB = new SharedArrayBuffer(calculateQueryResultsSABSize(1, 3));
-    querySystem._initializeQueryResultViews();
-
-    assert.doesNotThrow(() => querySystem.publishPrecomputedActiveQueries(1));
-    const got = Array.from(querySystem.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]));
-    assert.ok(got.length <= 3);
-    assert.deepEqual(got, [2, 7, 999, 1001, 1500].slice(0, got.length));
-  } finally {
-    console.warn = previousWarn;
-    restoreWorkerActiveListGlobals(installed.previous);
-  }
-});
-
-test('worker queryActiveEntities requires precomputed queries', () => {
-  const queryFunctions = QuerySystem.fromSerialized(
-    {
-      metadata: createFallbackMetadata().map((meta) => ({
-        ...meta,
-        componentMask: meta.componentMask.toString(),
-      })),
-      precomputedQueries: [],
-    },
-    {
-      queryResultsSAB: new SharedArrayBuffer(0),
-    },
-    null,
-    createQueryVersionData()
-  );
-
-  assert.throws(
-    () => queryFunctions.queryActiveEntities([QueryTestComponentA, QueryTestComponentB]),
-    /queryActiveEntities\(\[QueryTestComponentA, QueryTestComponentB\]\) is not precomputed/
-  );
-});
-
-test('worker queryActiveEntitiesSlow caches until query version changes', () => {
-  const installed = installWorkerActiveListGlobals();
-  const queryVersionData = createQueryVersionData();
-
-  try {
-    const queryFunctions = QuerySystem.fromSerialized(
-      {
-        metadata: createFallbackMetadata().map((meta) => ({
-          ...meta,
-          componentMask: meta.componentMask.toString(),
-        })),
-        precomputedQueries: [],
-      },
-      {
-        queryResultsSAB: new SharedArrayBuffer(0),
-      },
-      null,
-      queryVersionData
-    );
-
-    const first = queryFunctions.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-    const second = queryFunctions.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-
-    assert.strictEqual(first, second);
-    assert.deepEqual(Array.from(first), [2, 7, 999, 1001, 1500]);
-    assert.deepEqual(Array.from(second), [2, 7, 999, 1001, 1500]);
-
-    globalThis.QueryTestEnemy._activeList.set([3, 4, 8, 998]);
-    globalThis.QueryTestBoss._activeList.set([2, 1002, 1501]);
-    Atomics.add(queryVersionData, 0, 1);
-
-    const third = queryFunctions.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB]);
-    assert.strictEqual(first, third);
-    assert.deepEqual(Array.from(third), [4, 8, 998, 1002, 1501]);
-  } finally {
-    restoreWorkerActiveListGlobals(installed.previous);
+      newLivingFrame();
+      change(1, [2500]);
+      newLivingFrame();
+      assert.strictEqual(system[ask](BOTH), second, 'a type it does not have');
+      assert.equal(system.queryPublishedFrame(BOTH), madeIn);
+      change(0, [4, 1002, 2500]);
+      change(1, [7]);
+      newLivingFrame();
+      assert.deepEqual([...system[ask](BOTH)], [2, 7, 999, 1001, 1500]);
+      assert.ok(system.queryPublishedFrame(BOTH) > madeIn);
+    }
   }
 });
 
@@ -500,32 +304,17 @@ test('worker queries visit a sparse 64-type mask in ascending type order', () =>
       poolSize: per,
     });
   }
-  const capacity = types * per;
-  // Every third slot active, as a sorted active list.
-  const active = [];
-  for (let i = 0; i < capacity; i += 3) active.push(i);
-  const activeEntitiesData = createUint16View([active.length, ...active]);
-  let typeMask = 0n;
-  for (const t of matching) typeMask |= 1n << BigInt(t);
-  const queryFunctions = QuerySystem.fromSerialized(
-    {
-      metadata,
-      queryEntityCapacity: capacity,
-      precomputedQueries: [{ name: 'A+B', queryMask: '3', typeMask: typeMask.toString(), resultOffset: 0 }],
-    },
-    {
-      queryResultsSAB: new SharedArrayBuffer(calculateQueryResultsSABSize(1, capacity)),
-    },
-    activeEntitiesData,
-    createQueryVersionData()
-  );
+  // Every third slot active.
+  Transform.active = Uint8Array.from({ length: types * per }, (_, i) => (i % 3 === 0 ? 1 : 0));
+  GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * types));
+  bindLivingLists(metadata);
+  newLivingFrame();
+  const queries = QuerySystem.fromSerialized({ metadata, precomputedQueries: [{ name: 'A+B', queryMask: '3' }] });
   const ordered = [...matching].sort((a, b) => a - b);
   const all = ordered.flatMap((t) => Array.from({ length: per }, (_, k) => t * per + k));
-  assert.deepEqual(Array.from(queryFunctions.query([QueryTestComponentA, QueryTestComponentB])), all);
+  assert.deepEqual(Array.from(queries.query(BOTH)), all);
   const activeMatches = all.filter((i) => i % 3 === 0);
-  assert.deepEqual(Array.from(queryFunctions.queryActiveEntitiesSlow([QueryTestComponentA, QueryTestComponentB])), activeMatches);
-  queryFunctions.publishPrecomputedActiveQueries(1);
-  assert.deepEqual(Array.from(queryFunctions.queryActiveEntities([QueryTestComponentA, QueryTestComponentB])), activeMatches);
+  assert.deepEqual(Array.from(queries.queryActiveEntities(BOTH)), activeMatches);
 });
 
 // E-265: a classes array the identity cache has not seen (a literal written in a tick) finds its mask by the classes
@@ -561,25 +350,4 @@ test('a fresh classes literal gets the same query mask without the string key', 
   }
   Late.componentId = 5;
   assert.equal(querySystem._generateQueryMask([QueryTestComponentA, Late]), (1n << 0n) | (1n << 5n));
-});
-
-// N-303 CR-3: the shared buffers hold what the workers read (the results and the version), whatever the number of
-// precomputed queries. The query cache SAB nothing read was sized for 64 queries, so a scene with 65 threw a
-// RangeError while making the buffers.
-test('createSharedBuffers takes more precomputed queries than 64', () => {
-  const querySystem = new QuerySystem();
-  querySystem.entityMetadata = createFallbackMetadata().map((meta) => ({
-    ...meta,
-    entityClass: globalThis[meta.className],
-  }));
-  querySystem.precomputedQueries = Array.from({ length: 65 }, (_, i) => ({
-    name: `q${i}`,
-    componentClasses: [],
-    queryMask: BigInt(i + 1),
-    typeMask: 1n,
-    resultOffset: i,
-  }));
-  const buffers = querySystem.createSharedBuffers();
-  assert.ok(buffers.queryResultsSAB.byteLength >= calculateQueryResultsSABSize(65, querySystem.queryEntityCapacity));
-  assert.ok(buffers.queryVersionSAB instanceof SharedArrayBuffer);
 });

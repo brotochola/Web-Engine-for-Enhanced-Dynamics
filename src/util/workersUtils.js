@@ -246,8 +246,8 @@ export const LOGIC_STATS = Object.freeze({
   ENTITY_MS: 7,
   DECIMATE_MS: 8,
   TICK_MS: 9,
-  /** logic0 precomputed query snapshot publish. Written only when collectDetailedStats. */
-  QUERY_PUBLISH_MS: 10,
+  /** The worker's lists of its living entities (_listOwnEntities). Written only when collectDetailedStats. */
+  LISTS_MS: 10,
   /** Sync Box2d.castRayClosest SAB wait on logic. Not Ray.* DDA. */
   BOX2D_RAYCAST_MS: 11,
   BOX2D_RAYCAST_COUNT: 12,
@@ -614,7 +614,7 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'ENTITY_MS', label: 'Entity', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'DECIMATE_MS', label: 'Decim', format: fmtMs, kind: STAT_KIND.NESTED },
       { key: 'TICK_MS', label: 'Tick', format: fmtMs, kind: STAT_KIND.NESTED },
-      { key: 'QUERY_PUBLISH_MS', label: 'QueryPub', format: fmtMs, kind: STAT_KIND.TIME },
+      { key: 'LISTS_MS', label: 'Lists', format: fmtMs, kind: STAT_KIND.TIME },
       REST_STAT,
       { key: 'ENTITIES_PROCESSED', label: 'Entities', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'RAYCAST_COUNT', label: 'Rays', format: fmtNum, kind: STAT_KIND.COUNT },

@@ -251,10 +251,8 @@ test('LW-2: ShadowPack keeps its constructor\'s shape through the lighting worke
   Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
   Query.queryActiveEntities = () => lightIds;
-  Query.queryPublishedFrame = () => 1;
   const savedDetail = lighting.collectDetailedStats;
   lighting.collectDetailedStats = true; // the stamp lights' timer runs (a fraction of a ms)
   let sun = 0;
@@ -281,7 +279,6 @@ test('LW-2: ShadowPack keeps its constructor\'s shape through the lighting worke
     }
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
     lighting.collectDetailedStats = savedDetail;
     LightingControl.unbind();
   }

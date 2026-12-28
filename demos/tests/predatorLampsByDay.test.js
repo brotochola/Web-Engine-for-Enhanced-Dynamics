@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import '../../tests/helpers/registerWebRoot.mjs';
+import { bindLiving } from '../../tests/helpers/living.mjs';
 
 // Predator's street lamps are lit at night only, and switch at once (the owner, 2026-11-21: "de repente, como las
 // luces normales"): TallLight.tickAll sets every lamp's brightness to 1 when the night light starts (Sun.nightFactor
@@ -10,6 +11,7 @@ import '../../tests/helpers/registerWebRoot.mjs';
 
 const { LightEmitter } = await import('../../src/components/lightEmitter.js');
 const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
+const { Transform } = await import('../../src/components/transform.js');
 const { Collider } = await import('../../src/components/collider.js');
 const { Sun } = await import('../../src/core/sun.js');
 const { TallLight } = await import('../predatorScene/gameObjects/tallLight.js');
@@ -28,9 +30,10 @@ test('the lamps switch on when night falls and off when day comes, at once, and 
   Sun.enabled = true;
   Sun.nightFrom = 0.4;
   Sun.nightTo = 0.1;
-  const savedList = TallLight._activeList;
-  TallLight._activeList = Uint16Array.from([LAMPS.length, ...LAMPS]);
   const saved = [];
+  stub(Transform, 'active', new Uint8Array(N), saved);
+  for (const i of LAMPS) Transform.active[i] = 1;
+  const unbind = bindLiving([TallLight], [{ entityType: 0, startIndex: 0, poolSize: N }]);
   try {
     const brightness = () => LAMPS.map((i) => LightEmitter.brightness[i]);
     LightEmitter.brightness.fill(1);
@@ -76,7 +79,7 @@ test('the lamps switch on when night falls and off when day comes, at once, and 
     TallLight.onSpawned(11, {});
     assert.equal(LightEmitter.brightness[11], 1, 'no sun: spawned lit');
   } finally {
-    TallLight._activeList = savedList;
+    unbind();
     for (let k = saved.length - 1; k >= 0; k--) saved[k][0][saved[k][1]] = saved[k][2];
   }
 });

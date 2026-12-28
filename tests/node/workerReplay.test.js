@@ -63,7 +63,7 @@ test('replay codec: every mode round-trips bit for bit, NaN and -0 included', ()
     for (let i = 1; i <= list[0]; i++) list[i] = i - 1 + (f % 5);
     const views = [new Uint32Array(x.buffer), flags, type, new Uint32Array(rot.buffer), list];
     const rec = enc.encode(
-      { frame: f, queryVersion: f * 3, movedGen: f, movedCount: 2, movedSeq: f * 2, logicFrame: f + 0.5, clock: 1000 + f },
+      { frame: f, listMade: f * 3, movedGen: f, movedCount: 2, movedSeq: f * 2, logicFrame: f + 0.5, clock: 1000 + f },
       Uint32Array.of(5, 6),
       2,
       views,
@@ -75,7 +75,7 @@ test('replay codec: every mode round-trips bit for bit, NaN and -0 included', ()
     buf.set(rec);
     assert.equal(dec.decode(buf, 0, targets), rec.length);
     assert.equal(dec.header.frame, f);
-    assert.equal(dec.header.queryVersion, f * 3);
+    assert.equal(dec.header.listMade, f * 3);
     assert.equal(dec.header.logicFrame, f + 0.5);
     assert.deepEqual(Array.from(dec.header.moved), [5, 6]);
     assert.deepEqual(targets[0], new Uint32Array(x.buffer), `x at frame ${f}`);

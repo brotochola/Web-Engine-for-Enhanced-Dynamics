@@ -71,14 +71,11 @@ async function preRender() {
 
 async function withLights(run) {
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from([0, 1, 2]);
-  Query.queryPublishedFrame = () => 1;
   try {
     await run();
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 }
 

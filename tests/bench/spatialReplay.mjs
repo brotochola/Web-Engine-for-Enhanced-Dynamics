@@ -26,7 +26,7 @@ import { Grid } from '../../src/core/grid.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { createMovedBodiesSab, bindMovedBodies, viewsFromSab, HDR_GEN, HDR_COUNT, HDR_SEQ } from '../../src/box2d/box2dMovedBodies.js';
 import { createReplayDecoder, unsignedView } from './replayCodec.mjs';
-import { bindPoseColumns, coreComponentData, initWorker, loadWorker, quietly, spatialPublishBuffers } from './workerHarness.mjs';
+import { HandList, bindPoseColumns, coreComponentData, initWorker, loadWorker, quietly, spatialPublishBuffers } from './workerHarness.mjs';
 
 /**
  * The recorder, run inside the live spatial worker (Playwright's worker.evaluate sends its source text, so it uses
@@ -37,11 +37,11 @@ import { bindPoseColumns, coreComponentData, initWorker, loadWorker, quietly, sp
  */
 export async function spatialRecorderInWorker(args) {
   const sw = self.spatialWorker;
-  if (!sw || !sw.activeEntitiesData || !sw.entityPosData) throw new Error('replay: no initialized spatial worker here');
+  if (!sw || !sw.entityPosData) throw new Error('replay: no initialized spatial worker here');
   if (self.__weedReplayRecorder) throw new Error('replay: a recorder is already installed in this worker');
   const createEncoder = (0, eval)(`(${args.encoderSource})`);
   const load = (p) => import(args.srcBase + p);
-  const [tr, co, rb, sr, le, gr, mb, ew, cu] = await Promise.all([
+  const [tr, co, rb, sr, le, gr, mb, ew, cu, ll] = await Promise.all([
     load('components/transform.js'),
     load('components/collider.js'),
     load('components/rigidBody.js'),
@@ -51,7 +51,11 @@ export async function spatialRecorderInWorker(args) {
     load('box2d/box2dMovedBodies.js'),
     load('util/entityIdWidth.js'),
     load('util/colliderUtils.js'),
+    load('core/livingList.js'),
   ]);
+  // Everyone alive, as this worker lists them (the still points too: the replay has none and looks at every entity).
+  const living = ll.livingEntities();
+  living.look();
   const Transform = tr.Transform;
   const Collider = co.Collider;
   const Grid = gr.Grid;
@@ -64,7 +68,7 @@ export async function spatialRecorderInWorker(args) {
   const CIRCLE = cu.SHAPE_CIRCLE;
   const comp = { Transform, Collider, RigidBody: rb.RigidBody, SpriteRenderer: sr.SpriteRenderer, LightEmitter: le.LightEmitter, Grid };
   const field = (name) => {
-    if (name === 'activeList') return sw.activeEntitiesData;
+    if (name === 'activeList') return living.ids;
     const dot = name.indexOf('.');
     return comp[name.slice(0, dot)][name.slice(dot + 1)] || null;
   };
@@ -143,7 +147,7 @@ export async function spatialRecorderInWorker(args) {
     movedBound = movedBound || listed;
     let movedList = null;
     let movedLen = 0;
-    if (listed && head[1] > 0 && head[1] <= sw.activeEntitiesData[0] * 0.5) {
+    if (listed && head[1] > 0 && head[1] <= living.look().ids[0] * 0.5) {
       const v = mb.getMovedBodiesViews();
       if (v) {
         movedList = v.movedList;
@@ -153,7 +157,7 @@ export async function spatialRecorderInWorker(args) {
     const bytes = encoder.encode(
       {
         frame: f,
-        queryVersion: sw.queryVersionData ? sw.queryVersionData[0] : 0,
+        listMade: living.look().made,
         movedGen: listed ? head[0] : 0,
         movedCount: listed ? head[1] : 0,
         movedSeq: listed ? head[2] : -2,
@@ -306,9 +310,7 @@ export async function createSpatialReplay(meta, opts = {}) {
   const stride = meta.frameRateStride || 16;
   const logicRow = meta.logicFrameSlot >= 0 ? (meta.logicFrameSlot - 1) / stride : -1;
   buffers.frameRateData = new SharedArrayBuffer(Math.max(W, logicRow + 1) * stride * 4);
-  buffers.queryVersion = new SharedArrayBuffer(4);
   const frameRate = new Float32Array(buffers.frameRateData);
-  const queryVersion = new Int32Array(buffers.queryVersion);
   let moved = null;
   if (meta.movedBound) {
     const sab = createMovedBodiesSab(n);
@@ -351,9 +353,11 @@ export async function createSpatialReplay(meta, opts = {}) {
     workers.push(worker);
   }
   bindPoseColumns(n);
+  const living = new HandList(n);
+  for (const worker of workers) worker._living = living;
 
   const field = (name) => {
-    if (name === 'activeList') return workers[0].activeEntitiesData;
+    if (name === 'activeList') return living.ids;
     const dot = name.indexOf('.');
     return COMPONENTS[name.slice(0, dot)][name.slice(dot + 1)] || null;
   };
@@ -375,7 +379,7 @@ export async function createSpatialReplay(meta, opts = {}) {
       const next = decoder.decode(bytes, offset, targets);
       const h = decoder.header;
       if (slot >= 0) frameRate[slot] = h.logicFrame === h.logicFrame ? h.logicFrame : 0;
-      queryVersion[0] = h.queryVersion;
+      living.made = h.listMade;
       if (moved) {
         if (h.movedLen > 0) moved.movedList.set(h.moved);
         moved.hdrI32[HDR_COUNT] = h.movedCount;

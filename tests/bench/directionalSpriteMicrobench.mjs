@@ -113,7 +113,7 @@ function stillFloorPass(n) {
   }
 }
 
-/** The logic worker's facing loop since E-597 (logicWorker.js _resolveListDirections), without the change hook. */
+/** The logic worker's facing loop since E-597 (logicWorker.js _resolveFacings), without the change hook. */
 function standSkipPass(n) {
   const facingFrom = DirectionalSprite.facingFrom;
   const directionIndex = DirectionalSprite.directionIndex;

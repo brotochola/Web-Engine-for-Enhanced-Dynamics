@@ -399,7 +399,7 @@ export class Flash extends GameObject {
     const deltaTime = dtRatio * 16.67;
     for (let k = 0; k < count; k++) {
       const i = list[k];
-      // Guard against stale ticks after despawn/list updates.
+      // It may have been despawned since this frame's list was made.
       if (Transform.active[i] === 0 || fc.active[i] === 0) continue;
 
       const lifespan = fc.lifespan[i];

@@ -92,30 +92,30 @@ function place(rand, e) {
 }
 
 /**
- * The scenario with the kernel (`kernel` true) or without, by `workers` logic workers (each its slice): every hook told
+ * The scenario with the kernel (`kernel` true) or without, by `workers` logic workers (each its own entities): every hook told
  * and error reported in order, and per frame the entities visited and the seen bytes' hash.
  */
-async function run(kernel, workers, versioned = true) {
+async function run(kernel, workers) {
   const proto = Object.getPrototypeOf(await loadWorker('logicWorker.js', 'logicWorker'));
   const { memory, seen, scanByte } = world(workers);
   const rand = seededRandom(11, 'ws5');
   const told = [];
-  const counts = { calls: 0, longestWait: 0, listChanges: 0 };
+  const counts = { calls: 0, longestWait: 0 };
   let frame = 0;
-  const lists = new Map();
   const member = new Uint8Array(N);
-  /** The sorted lists from who is a member (logic's processListUpdates at the frame's start), each version moved. */
+  /** Each worker's sorted lists of who is a member, its entities: blocks of 16 in turns (_listOwnEntities). */
+  const lists = Array.from({ length: workers }, () => new Map(TYPES.map(([type, from, to]) => [type, new Uint32Array(to - from + 1)])));
   const rebuild = () => {
     for (const [type, from, to] of TYPES) {
-      const ids = [];
-      for (let e = from; e < to; e++) if (member[e]) ids.push(e);
-      const list = lists.get(type);
-      list[0] = ids.length;
-      list.set(ids, 1);
-      if (GameObject.typeListVersions) GameObject.typeListVersions[type]++;
+      lists.forEach((own, w) => {
+        const ids = [];
+        for (let e = from; e < to; e++) if (member[e] && (e >> 4) % workers === w) ids.push(e);
+        const list = own.get(type);
+        list[0] = ids.length;
+        list.set(ids, 1);
+      });
     }
   };
-  for (const [type, from, to] of TYPES) lists.set(type, new Uint32Array(to - from + 1));
   const spawn = (e) => {
     Transform.active[e] = 1;
     seen[e] = 0; // a spawn's: not seen on screen yet
@@ -133,21 +133,6 @@ async function run(kernel, workers, versioned = true) {
       const victim = Math.floor(rand() * N);
       Transform.active[victim] = rand() < 0.5 ? 0 : 2;
       member[victim] = 0;
-    } else if (r < 0.43) {
-      // Out of its type's list at once (binary search and shift, as GameObject._removeFromTypeActiveList), version moved.
-      const victim = MEDDLER[1] + Math.floor(rand() * (MEDDLER[2] - MEDDLER[1]));
-      const list = lists.get(typeOf(victim));
-      const count = list[0];
-      let pos = -1;
-      for (let k = 1; k <= count; k++) if (list[k] === victim) pos = k;
-      if (pos > 0) {
-        list.copyWithin(pos, pos + 1, count + 1);
-        list[0] = count - 1;
-        member[victim] = 0;
-        Transform.active[victim] = 0;
-        if (GameObject.typeListVersions) GameObject.typeListVersions[typeOf(victim)]++;
-        counts.listChanges++;
-      }
     } else if (r < 0.5) {
       const v = view();
       Camera.centerOn(v.x + W / (2 * v.zoom) + (rand() - 0.5) * 40, v.y + H / (2 * v.zoom) + (rand() - 0.5) * 40);
@@ -190,7 +175,6 @@ async function run(kernel, workers, versioned = true) {
   }));
   GameObject.forceProcessOnLogicWorker = null;
   GameObject.entityTypeHasForcedLogicWorker = null;
-  GameObject.typeListVersions = versioned ? new Int32Array(8) : null;
   for (let e = 0; e < N; e++) {
     Transform.entityType[e] = typeOf(e);
     if (!isHole(e)) spawn(e);
@@ -209,7 +193,7 @@ async function run(kernel, workers, versioned = true) {
       };
     }
     return Object.assign(fake, {
-      screenTypes: TYPES.map(([type]) => ({ activeList: lists.get(type), entityType: type, countsVisits: true, scanSkip: 0, scanWait: 1 })),
+      screenTypes: TYPES.map(([type]) => ({ activeList: lists[w].get(type), entityType: type, countsVisits: true, scanSkip: 0, scanWait: 1 })),
       totalLogicWorkers: workers,
       workerIndex: w,
       previousScreenVisibility: seen,
@@ -272,15 +256,14 @@ async function run(kernel, workers, versioned = true) {
   return { told, frames, counts, tables: logic.map((w) => w._screenScanTable) };
 }
 
-for (const [workers, versioned] of [[1, true], [2, true], [1, false]]) {
-  const what = `${workers} logic worker${workers > 1 ? 's' : ''}${versioned ? '' : ', no list versions'}`;
+for (const workers of [1, 2]) {
+  const what = `${workers} logic worker${workers > 1 ? 's' : ''}`;
   test(`WS-5: the screen pass through the scan kernel tells what the JavaScript pass tells (${what})`, async () => {
-    const js = await run(false, workers, versioned);
+    const js = await run(false, workers);
     const kinds = new Set(js.told.map((t) => t[1]));
     for (const kind of ['enter', 'exit', 'method enter', 'method exit', 'threw']) assert.ok(kinds.has(kind), `told ${kind}`);
     assert.ok(js.told.length > 2000, `hooks told (${js.told.length})`);
-    assert.ok(js.counts.listChanges > 3, `lists changed inside hooks (${js.counts.listChanges})`);
-    const wasm = await run(true, workers, versioned);
+    const wasm = await run(true, workers);
     assert.ok(wasm.tables.every((t) => t >= 0), `the tables written (${wasm.tables})`);
     assert.ok(wasm.counts.calls > FRAMES * 3, `the kernel scanned (${wasm.counts.calls} calls)`);
     assert.ok(wasm.counts.longestWait >= 4, `a leaping camera's chunks went through the loop (wait ${wasm.counts.longestWait})`);
