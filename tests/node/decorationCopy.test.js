@@ -23,6 +23,7 @@ import {
   DECO_SWAY_BASE_BIT, DECO_SWAY_REBASE_MS, decoSwayFacing,
 } from '../../src/render/decorationGpuSway.js';
 import { SWAY_IMPULSE, SWAY_LOOP, SWAY_OFF } from '../../src/util/decorationSway.js';
+import { seededRandom } from '../../src/util/utils.js';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 
 const D = DecorationComponent;
@@ -149,6 +150,28 @@ test('an impulse starts on the sim clock; its row counts from the copy\'s base',
   assert.equal(D.sway[i], SWAY_IMPULSE);
   copy.takeMarks(5000);
   assert.equal(copy.f[copy.rowAt(i) + DECO_COPY.PHASE], D.swayStart[i] - 5000);
+});
+
+test('a frame\'s marks come out once each, in the slots\' order, the tints\' apart', () => {
+  const n = 5003; // the last word of both levels in part
+  DecorationMarks.bind(new SharedArrayBuffer(decorationMarkWords(n) * 4), n);
+  try {
+    const rng = seededRandom(3, 'marks');
+    const out = new Uint32Array(n);
+    const some = (count) => new Set(Array.from({ length: count }, () => Math.floor(rng() * n)));
+    const run = (from, count) => new Set(Array.from({ length: count }, (_, k) => from + k)); // whole words
+    const inOrder = (set) => [...set].sort((a, b) => a - b);
+    const taken = (count) => Array.from(out.subarray(0, count));
+    const none = new Set();
+    for (const [marks, tints] of [[some(1), none], [none, some(1)], [some(40), some(9)], [run(4960, 43), run(0, 64)], [some(4000), some(700)], [none, none]]) {
+      for (const i of marks) DecorationMarks.mark(i);
+      for (const i of tints) DecorationMarks.markTint(i);
+      assert.deepEqual(taken(DecorationMarks.take(out)), inOrder(marks));
+      assert.deepEqual(taken(DecorationMarks.takeTints(out)), inOrder(tints));
+    }
+  } finally {
+    DecorationMarks.reset();
+  }
 });
 
 test('marks from several threads are each taken once', async () => {
