@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8123,7 +8123,8 @@
       "refs": [],
       "records": [
         "R-0603",
-        "R-0604"
+        "R-0604",
+        "R-3125"
       ],
       "id": "E-131",
       "title": "The contact stay loop reads the body generations plainly, not through Atomics.load",
@@ -31175,7 +31176,7 @@
       "id": "E-657",
       "kind": "speed",
       "area": "logic",
-      "status": "parked",
+      "status": "superseded",
       "date": "2026-12-14",
       "title": "Logic0's entity lists kept by the MiscWorker (the particle worker until v0.21.0): the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
       "aliases": [
@@ -31195,9 +31196,10 @@
         "R-2860",
         "R-2875",
         "R-3047",
-        "R-3048"
+        "R-3048",
+        "R-3122"
       ],
-      "result": "",
+      "result": "superseded 2026-12-28 by E-726: no list of the living is shared any more, so there is no merge to move",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); R-2507 read the particle worker as starting about 16 ms late on a third of Predator's frames; R-2875 found that to be the critical-path tool's. R-2875 (LTP-0, no waits, 2026-12-16): the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15-0.54 ms a frame), over the 3 % bar; the particle worker starts on the vsync (R-2507's late start was criticalPath.mjs's slack, fixed 19e90e64), so LTP-1 is dropped.",
       "next": "The owner chooses how the merged lists reach logic with no wait inside the vsync (R-2869; E-661 is merged and released in v0.21.0, and the worker is named MiscWorker since 13b3dd71): (a) a bounded wait at F+1 for the MiscWorker's word, (b) no wait, the lists a frame later (a spawn of F ticks at F+2), (c) park with R-2875. Then LTP-2."
     },
@@ -34023,7 +34025,7 @@
       "id": "E-726",
       "kind": "refactor",
       "area": "logic",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "A fixed logic worker per entity: its ticks, shots, contacts, joint breaks and messages on one thread, and each worker keeps its own lists",
       "aliases": [
@@ -34034,8 +34036,11 @@
         "private active lists"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3121",
+        "R-3124"
+      ],
+      "result": "kept 2026-12-28: with 4 logic workers, 100 000 entities and 2 000 births and deaths a frame, wrong tick counts 62 316 → 0, lost writes 33 → 0, strangers' contacts 1 561 → 0; Cops & Crops' logic −6.4 % on GitHub; Predator in full battle the same but physics +2.4 % with 2 workers",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. With two or more logic workers a type's ticks are split by rank in a shared list logic0 rewrites at each birth and death: 9 255 of 96 000 long-lived entities got 351 to 425 ticks instead of 362 (100 000 entities, 40 births and deaths a frame, 2 workers; exact with 1 or with no births). Shots go by id % workers, contacts by the lower id, messages by id: one entity's code runs on several threads at once and hits are lost (3.9 % on one target from 3 workers).",
       "next": "An owner byte per entity (pins as now, else blocks of ids), every callback by it; each worker scans Transform.active for its own list; the other readers scan theirs; the shared lists, their ring and merge go. Closes E-657 if it holds."
     },
@@ -34124,7 +34129,7 @@
       "id": "N-736",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "A contact is told to an entity born in the slot of the one that touched",
       "aliases": [
@@ -34133,8 +34138,10 @@
         "contact generation after a respawn"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3123"
+      ],
+      "result": "kept 2026-12-28: strangers' contacts 11 520 → 0 with one logic worker (200 swaps a frame, 331 frames)",
       "statusText": "Found 2026-12-27 by fixedOwnerStressScene (stage 3 of the architecture review's plan). An event of physics' carries the generation its two slots have when it is published, after the step: an entity that dies and one born in its slot between the step's start and the publish make the old one's contact the new one's. One logic worker, 200 swaps a frame: 11 446 contacts told to a stranger in 332 frames, about 34 a frame.",
       "next": "Physics publishes a contact, a hit or a break only when the generation is the one the body was made with (stage 3's branch)."
     },
@@ -63667,6 +63674,66 @@
       "title": "The owner: a scene starts only once every program is compiled",
       "verdict": "answered",
       "text": "The owner, asked on 2026-12-27 whether a scene could start before every program is compiled (the first of the three ways of R-3114): \"I would rather wait until all the shaders are compiled before the scene starts.\" So that way is out for good: a scene that starts with some programs missing shows it, an effect that is not there the first time or a frame that stops.\n\nWhat stays possible without touching when a scene starts is to compile less: one walk on the floor for a particle and its tail (0.12 s of a program's 0.72), and fewer programs, with what differs between them in a uniform (nine of Hold the Barn's 38 links are the particles', seven with the same vertex shader). It is only worth it for a first visit on WebGL (6.6 s to ready in Hold the Barn, 4.3 on WebGPU; later visits find the programs in Chrome's cache). Parked: no work on it until he asks."
+    },
+    {
+      "id": "R-3121",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "One logic worker per entity all its life, and no shared list of the living: counts, kernels, games here and on GitHub",
+      "verdict": "kept",
+      "text": "**Claim:** with several logic workers an entity has no thread of its own: its ticks go by its rank in a list that changes, its shots, contacts and letters by other rules. One worker that owns it all its life ends the lost ticks, the doubled ones and the lost writes, and costs one worker nothing.\n\n**How:** a byte an entity (`GameObject._logicOwner`): the worker of its pin, or the one its slot is of: each has a stretch of every type's pool, and a birth takes a slot of the stretch with the fewest alive. Shots, contacts, hits, joint breaks and letters go by it. And no list of the living is shared: a birth and a death write one byte (`Transform.active`) and move their type's version; each thread that wants a list looks at the bytes, 16 a step in WebAssembly, in the frame after the version moved.\n\n**Counted** (`fixedOwnerCheck.mjs`: 100 000 entities, 2 000 births and 2 000 deaths a frame, bullets, letters, touches, queries, 451 frames; main ec128d78's engine → this one; WebGL, WebGPU says the same), with 1, 2, 3 and 4 logic workers: entities with another number of ticks than frames 0, 2 462, 42 157 and 62 316 → 0; fighters whose hooks ran on more than one worker 0, 3 500, 3 500 and 3 500 of 3 500 → 0; two hooks of one fighter at once 0, 2, 75 and 111 → 0; writes to its own column lost 0, 0, 34 and 33 → 0; lists read half made 0, 66, 224 and 416 → 0; a query's list that changed inside a frame 0, 355, 707 and 1 030 → 0. Contacts told to an entity born in a dead one's slot 0 (2 with WebGPU), 307, 965 and 1 561 → 0. What the check of physics' step left was N-744's: with 200 swaps a frame and 4 workers, 105, 79 and 85 of them in 3 runs of 11 without N-744, none in 11 with it.\n\n**One logic worker:** the same 2 156 508 hook calls in the same order in 48 000 frames, but for 72 `onCollisionEnter` that were lost with a stay hook in the scene. Kernels, main ec128d78 → this, four alternated rounds, the same checksums: contacts −14.5 % (0.064 → 0.054 ms; dense −9.1 %), with a stay hook −10.1 % (0.265 → 0.238; dense −23.3 %), shots −18.2 %, hits −33.1 %, letters −5.0 %; a spawn and its despawn, N-744's part in it too, a tie: 24 fresh processes a side, medians, ns, main ec128d78 → main with its lists' upkeep in the time → this: an index 492 → 566 → 498, an object 533 → 607 → 543, with a body 824 → 889 → 819 when all are born and then all die, 863 → 883 → 896 when each dies before the next is born; the tickAll loop −5 to −8 %, with a body −25 to −36 % (it reads the list, not a copy); buckets of a type with births and deaths −34 to −89 % (200 000 plants 0.78 → 0.11 ms a frame).\n\n**Dearer:** with one worker, a pool of 200 000 slots with 400 alive and births every frame, 7 → 16 µs a frame: every slot is looked at. With several, a birth and its death 45 to 60 ns more, of some 600: the choice of the stretch.\n\n**Several:** both workers together, hits −22.2 %, letters −3.1 %, shots +3.1 %. With a stay hook the slowest of two workers 0.208 → 0.192 ms, dense 0.944 → 1.025 (+8 %); of three 0.125 → 0.159 (+0.03 ms), dense 0.688 → 0.742 (+0.05 ms): a pair of two workers' entities is walked by both, each telling its own.\n\n**The split, twice.** First by turns of ids (one by one, by 16, by 64): a kernel that ticked every id of every frame, two to five columns, had 64 at 3.72 ns an entity beside 3.12 in one stretch a worker (`ownerBlocksMicrobench`, 100 000, 2 workers). Predator said otherwise, played from one save with crowd=2.5: its two logic workers 1.62 → 2.55 ms of STEP, 68 and 63 → 71 and 79 ms of CPU a second in two traces. What had grown was `Person.tickAll`: a dozen columns, one frame in four, so a turn of 64 has 16 ids to tick and the processor fetches ahead the other worker's lines. The kernel with that tick (10 000 every 4 frames, ns an entity on the slowest worker, two runs): stretches 11.9 and 13.7, turns of 16 18.9 and 19.4, of 64 18.0 and 15.8 with 2 workers; 13.4 and 15.1, 19.3 and 30.6, 24.2 and 27.0 with 3. With a stretch a worker Predator reads 1.61 ms and 67 and 64: main's.\n\n**The lists** (`tests/bench/chrome/liveList.mjs`, Chrome, 100 000 slots, µs a list, medians of three; a plain loop / four slots a step in JavaScript / the kernel): the last half of the pool alive 184 / 71 / 12.8, one in two at random 542 / 160 / 18.3, all 225 / 93 / 16.6; one of two workers, of its own 158 / 56 / 7.8, 338 / 106 / 10.4, 188 / 65 / 9.1. At 16 384 slots 2 to 3.3 with the kernel.\n\n**In the scene** (CPU traces with 2 000 births and 2 000 deaths a frame, d8f812e5's engine → this): what keeps or makes lists on the logic workers 165.7 → 10.0 ms a second with one (2.76 → 0.17 ms a frame), 171.4 → 25.5 with two; the spatial worker +3.5 and +4.4, pre-render +0.7 and +0.4. `STEP_MS − WAIT_MS` there, medians of four alternated rounds: one logic worker 10.10 → 7.89 ms (−22 %); two 7.48 and 5.66 → 5.45 and 5.18; three 7.73, 4.81 and 5.07 → 5.63, 6.83 and 6.22, the lists' work no longer logic0's alone. tickBucketChurn 3.88 → 0.94 with one worker, logic0 4.01 → 1.43 with two; spawnStorm 2.88 → 2.68 with one, logic1 2.80 → 2.61 with two.\n\n**Queries** (`querySystemMicrobench`, 16 384 alive): main publishes on logic0 every query a birth touches, 11.0 µs when a small type changed; now who asks pays, 1.0 µs on the only logic worker, 17.4 µs on another thread, once a frame with a birth or a death; asked again, 45 ns.\n\n**Evidence:** commits cc934197 to 189418a4 on review/stage-3-fixed-owner; `tests/node/tickOnce.test.js`, `contactOwners.test.js`, `logicOwner.test.js`, `entityPool.test.js`, `livingList.test.js`, `liveList.test.js`, `liveListKernel.test.js`, `tickAllView.test.js`; raceStress' `bornList` on ARM: 0 bad of 1 634 434 540, 28 444 of 1 287 156 117 without the release store and the fence.\n\n**In games, main 7640dc64 → this (189418a4), on this PC, ms of `STEP_MS − WAIT_MS`, pairs that alternate:**\n\n| Scene | Pairs | logic | physics | the rest |\n| --- | --- | --- | --- | --- |\n| Predator, crowd 2.5, from a save 3 s into the battle, 20 000 of 38 050 bodies awake, 2 logic workers | 4 | 1.89 → 1.83 | 10.16 → 10.42 (+2.4 %, more in 3) | spatial and renderer the same; CPU a frame 74.6 → 76.7 (+3.1 %, more in 3) |\n| Predator, the same crowd from a save with the battle nearly over, some 570 awake | 4 | 1.51 → 1.28 | 5.29 → 4.75 | spatial 6.56 → 5.79; CPU 46.7 → 40.9 |\n| Cops & Crops played by its bot from minute 10, 2 logic workers | 6 | 2.68 → 2.57 | 5.48 → 5.38 | pre-render 1.75 → 1.93 with 18 % more in view; CPU 48.0 → 47.6 |\n| Boids, 40 000 in a pool of 65 000, 4 logic workers | 4 | −3 % | 4.02 → 4.13 (+3.6 %, more in 4) | spatial +1.4 %; CPU 33.5 → 33.9 |\n| the same, the pool full | 4 | tie | +0.8 % | spatial −1 % |\n| the same 40 000, one logic worker | 4 | tie | 3.77 → 3.82 (+1.4 %, more in 3) | tie |\n| spawnStorm, 1 800 births and deaths a frame, one logic worker | 4 | 2.76 → 2.65 (−2.7 %) | 1.67 → 1.53 (−8 %) | tie |\n\n**The price that stays:** with several logic workers and room to spare in the pool, physics costs 0.1 to 0.25 ms more. Why is not known, and not looked for any further. It is not the order the bodies are born in (the same engine, born in the order of their slots or dealt among the four stretches: 4.30 and 4.23 ms), and it is not the empty slots (Box2D's copies skip each empty 64 by a bit).\n\n**Told of another's touch, what is left:** one in 28 runs of 4 workers on GitHub's ARM machines was told a contact at 893 px. The other worker had ended the ghost and given its slot to a newborn between the engine's look (`_tells`) and the hook, while this thread had no core. A stall of 0.3 ms put there on purpose makes 43 in 5 s, all of that kind; without it none. On 12 ARM machines, 10 runs each, 8 of them with 200 slots changing hands a frame (`swaps=200&swappers=1`): no stranger, and 2 of that kind in the 48 runs whose counts can be read (some 50 million begins). Closing it would take a lock around every hook; the guide says it instead (WORKERS_ARCHITECTURE.md, \"Collision callback partition\").\n\n**On GitHub** (bundles, 3 x64 and 3 ARM machines, 6 pairs each, nothing drawn): Cops & Crops in play, logic −6.4 % (less in 6 of 6), spatial +0.02 ms (it makes its own list now), the rest the same; spawnStorm, logic −5.3 % and physics −12.9 % (less in 6 of 6). N-744, on main since 0.24.169, had cost spawnStorm's logic +4.3 % there (more in 6 of 6) and +4.2 % here (2.80 → 2.98 ms, 6 of 6): the trace shows it spread over the atomics of a birth, with no function to mend.",
+      "commits": [
+        "1bac27e9",
+        "e7ab22d7",
+        "b5759fb8",
+        "0926c6c3"
+      ]
+    },
+    {
+      "id": "R-3122",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "The lists that were to move to the MiscWorker are gone (E-726)",
+      "verdict": "answered",
+      "text": "Closed by E-726 (one logic worker per entity), with nothing of this row built. The merge and the publish it wanted off logic0 are gone: a birth and a death write one byte, and each thread that wants a list of the living looks at the bytes itself, in the frame after one (100 000 slots 8 to 18 µs in WebAssembly). In a CPU trace with 2 000 births and 2 000 deaths a frame, what logic workers spend on lists went from 165.7 to 10.0 ms a second with one worker, 171.4 to 25.5 with two. No wait and no frame of delay, the two things the owner had to choose between."
+    },
+    {
+      "id": "R-3123",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "Physics tells a contact or a hit only when both slots still have the bodies that touched",
+      "verdict": "kept",
+      "text": "**Claim:** a contact or a hit is told only to the two entities that touched. Physics stamped each event with the generation its two slots had when it published, not with that of the bodies in the step, so an entity born in the slot of one that had just died heard of a contact it was never in, with any number of logic workers.\n\n**How:** `fixedOwnerStressScene` with `churn=0 queries=0 messages=0 coins=0 bullets=0 deaths=0 swaps=200`: 200 entities a frame die among 4 000 fighters and leave their slot, at once, to another born elsewhere; a contact told to a fighter more than 200 px from the other is a stranger's. `node tests/bench/fixedOwnerCheck.mjs --query ...`, about 331 frames, 1 to 4 logic workers.\n\n**Numbers:** strangers told, before → now: 1 worker 11 520 → 0 (35 a frame, 17 % of the swaps); 2: 5 042 → 0; 3: 2 850 → 0; 4: 2 143 → 0. With all the scene's loads at once (20 swaps a frame): 5, 232, 717 and 1 100 → 0.\n\n**Why:** physics now skips a begin or a hit when one of the two slots no longer has the generation it made the body with (`seenBodyGeneration`): two integer compares an event, inside the loops that publish them. An end needs no check: it is matched with the pair's own generations.\n\n**Evidence:** commit 7073e7ff; `tests/node/physicsStepMidLogic.test.js` (one despawns and the next takes its slot, one becomes a trigger: both failed before).",
+      "commits": [
+        "7073e7ff"
+      ]
+    },
+    {
+      "id": "R-3124",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "Of several workers that despawn one entity at once, one is told true",
+      "verdict": "kept",
+      "text": "**Claim:** of several logic workers that despawn one entity at once, one is told that it did. `Coin.despawn(coin)` answered true to all of them, so two players that touched one coin both scored.\n\n**How:** `tests/node/despawnClaimed.test.js`: three real threads despawn the same 2 000 coins over 30 frames, and each counts its trues.\n\n**Numbers:** 60 000 coins: 74 252 trues before (26 418 + 24 869 + 22 965), 60 000 now.\n\n**Why:** the claim inside was already a compare-and-exchange that one of them wins; the static form answered true whatever came of it. Now it returns what the claim said. A class with its own `despawn()` still gets true: what it does is its own.\n\n**Evidence:** commit a1072fd7.",
+      "commits": [
+        "a1072fd7"
+      ]
+    },
+    {
+      "id": "R-3125",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "A contact's and a hit's generations read plainly, as in the stay loop",
+      "verdict": "kept-kernel",
+      "text": "**Claim:** the generation of an event's two bodies can be a plain read, as in the stay walk (E-131): TurboFan makes a call to a builtin of each `Atomics.load`, two for every event on every logic worker.\n\n**How:** `logicOwnerMicrobench` (4 096 hits of two bodies) and `contactsMicrobench --no-stays`, 4 alternated rounds a side, the same checksums; the machine code in d8.\n\n**Numbers:** hits, 1 worker 0.278 → 0.215 ms (−23 %), 2 workers 0.605 → 0.453 (−25 %); begins and ends, 1 worker 0.077 → 0.057 (contact) and 0.410 → 0.364 (dense), 3 workers 0.065 → 0.051 and 0.367 → 0.320. `_onHitRingEvent` 4 376 → 3 296 bytes of machine code, no builtin call left but the hook's.\n\n**Why:** an event is read after an atomic load of its ring, so a plain read already sees every body made or ended before physics told of it; one that ends just after is missed by both kinds of read.\n\n**Evidence:** commit 46296fd5.",
+      "commits": [
+        "46296fd5"
+      ]
     }
   ],
   "leads": [
