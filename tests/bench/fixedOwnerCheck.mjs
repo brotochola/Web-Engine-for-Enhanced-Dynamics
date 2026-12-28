@@ -83,13 +83,14 @@ async function main() {
           `frames ${r.frames.join(', ')}; a frame: ${Object.entries(r.perFrame).map(([k, n]) => `${n} ${k}`).join(', ')}; ` +
             `lives on each worker ${r.of.share.join(' + ')}; ${r.of.coinsTaken} coins taken, ` +
             `${r.of.takersGone} by a ghost that died before it was told; ` +
+            `${r.of.bornSinceLook} contacts told to a ghost born, on another worker, between the engine's look and the hook; ` +
             `the boss lost ${r.boss.lostPlain} of ${r.boss.hits} plain hits and ${r.boss.lostAtomic} atomic ones` +
             (r.errors.length ? `; page errors: ${r.errors.slice(0, 2).join(' | ')}` : ''),
         );
         for (const [name, n] of off) console.log(`      ${n} ${name}: ${MEANS[name]}`);
         if (r.far.contacts > 0) {
           console.log(`      ${r.far.contacts} contacts told when the two were far apart already (px apart, the most they can have gone; ms since the worker's last frame, since the ghost was born):`);
-          for (const f of r.far.first) console.log(`        worker ${f.worker}: ${f.apart} of ${f.most} px; ${f.sinceFrame} ms, ${f.age} ms`);
+          for (const f of r.far.first) console.log(`        worker ${f.worker}: ${f.apart} of ${f.most} px; ${f.sinceFrame} ms, ${f.age} ms${f.bornSince ? '; born since the look' : ''}`);
         }
       }
     }

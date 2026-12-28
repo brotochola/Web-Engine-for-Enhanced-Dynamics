@@ -12,6 +12,8 @@
  *   ?deaths=20        of the fighters, the ghosts (triggers) that die and are born every frame, among their contacts
  *   ?swaps=20         ghosts that die every frame and leave their slot, at once, to another born somewhere else (`swapped`:
  *                     how many did; the others' slot waits for a birth of their logic worker's)
+ *   ?swappers=        the logic workers that swap them (all). 1: worker 0 alone, which soon has no slot of its own left, so
+ *                     most are born in a slot of another worker's, which may be telling the last ghost there of a contact
  *   ?bullets=2000     shots a frame, each from inside a fighter
  *   ?messages=4000    letters (sendFast) a frame, to fighters
  *   ?coins=4000       coins, each of which ends itself when a fighter touches it (they are made again for each count)
@@ -42,8 +44,8 @@ const DRIVERS = [Clock, EarlyReader, Churner, Gunner, Postman, LateReader];
 export const stressSceneConfig = {
   requested: {
     logic: K.LOGIC, walkers: K.WALKERS, mode: K.TICK ? 'tick' : 'tickAll', churn: K.CHURN, pins: K.PINS, fighters: K.FIGHTERS,
-    deaths: K.GHOST_DEATHS, swaps: K.SWAPS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS, remint: K.REMINT,
-    queries: K.QUERIES, stay: K.STAY, work: K.WORK,
+    deaths: K.GHOST_DEATHS, swaps: K.SWAPS, swappers: K.SWAPPERS, bullets: K.BULLETS, messages: K.LETTERS, coins: K.COINS,
+    remint: K.REMINT, queries: K.QUERIES, stay: K.STAY, work: K.WORK,
   },
 };
 
@@ -104,7 +106,7 @@ export class FixedOwnerStressScene extends Scene {
       for (const Driver of DRIVERS) {
         const config = { forceProcessOnLogicWorker: w };
         if (Driver === Clock) config.worker = w;
-        if (Driver === Churner) Object.assign(config, { young: young.filter(mine), ghosts: ghosts.filter(mine) });
+        if (Driver === Churner) Object.assign(config, { young: young.filter(mine), ghosts: ghosts.filter((_, k) => k % K.SWAPPERS === w) });
         Driver.spawn(config);
       }
     }
@@ -234,7 +236,10 @@ export class FixedOwnerStressScene extends Scene {
     return {
       frames,
       wrong,
-      of: { walkers: this.veteranWalkers.length, fighters: K.VETERANS, calls: allCalls, coinsTaken, takersGone, share },
+      of: {
+        walkers: this.veteranWalkers.length, fighters: K.VETERANS, calls: allCalls, coinsTaken, takersGone, share,
+        bornSinceLook: total(T.BORN_SINCE_LOOK),
+      },
       perFrame: {
         births: perFrame(total(T.BIRTHS)),
         deaths: perFrame(total(T.DEATHS)),
@@ -259,7 +264,10 @@ export class FixedOwnerStressScene extends Scene {
       for (let r = 0; r < Math.min(FAR_ROWS, Tally.totals[w * TOTALS + T.FAR_CONTACTS]); r++) {
         const row = Tally.farContacts.subarray((w * FAR_ROWS + r) * FAR_COLUMNS);
         const at = (which) => Math.round(row[FAR_NUMBERS[which]]);
-        rows.push({ worker: w, apart: at('APART'), most: at('MOST'), sinceFrame: at('SINCE_FRAME'), age: at('AGE'), speeds: at('SPEEDS') });
+        rows.push({
+          worker: w, apart: at('APART'), most: at('MOST'), sinceFrame: at('SINCE_FRAME'), age: at('AGE'), speeds: at('SPEEDS'),
+          bornSince: at('BORN_SINCE') === 1,
+        });
       }
     }
     return rows;

@@ -16,6 +16,7 @@ export const FIGHTERS = count('fighters', 4000, 0, 30_000);
 const withFighters = (n) => (FIGHTERS > 0 ? n : 0);
 export const GHOST_DEATHS = withFighters(count('deaths', 20, 0, 1000));
 export const SWAPS = withFighters(count('swaps', 20, 0, 1000));
+export const SWAPPERS = count('swappers', LOGIC, 1, LOGIC);
 export const BULLETS = withFighters(count('bullets', 2000, 0, 20_000));
 export const LETTERS = withFighters(count('messages', 4000, 0, 100_000));
 export const COINS = withFighters(count('coins', 4000, 0, 30_000));

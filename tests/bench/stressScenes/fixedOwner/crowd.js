@@ -63,7 +63,8 @@ const EARLIER = 50;
  * Whether a ghost that is told of a contact with a veteran cannot be the one that touched it: the two are further apart
  * than they can have gone, at their speeds, since this worker last took its contacts (a contact it is told now came after
  * that) or since the ghost was born, the later of the two. A worker held up for a third of a second tells contacts of
- * two that are FAR by then: those are counted and written down too, with their ages.
+ * two that are FAR by then: those are counted and written down too, with their ages. Nor is it a stranger when another
+ * worker gave the slot to the next ghost after the engine looked: those are counted apart.
  */
 function cannotHaveTouched(ghost, veteran) {
   const dx = Transform.x[ghost] - Transform.x[veteran];
@@ -73,8 +74,10 @@ function cannotHaveTouched(ghost, veteran) {
   const age = (wholeMs() - Tally.bornAt[ghost - Fighter.startIndex]) | 0;
   const speeds = speedOf(ghost) + speedOf(veteran);
   const most = 2 * RADIUS + (speeds * (Math.min(sinceFrame, age) + EARLIER)) / 1000;
-  const strange = apart > most;
-  if (strange || apart > FAR) {
+  const tooFar = apart > most;
+  const bornSince = tooFar && bornSinceTheLook(ghost, veteran);
+  if (bornSince) addTotal(T.BORN_SINCE_LOOK, 1);
+  if (tooFar || apart > FAR) {
     const n = Tally.totals[here * TOTALS + T.FAR_CONTACTS];
     if (n < FAR_ROWS) {
       const row = (here * FAR_ROWS + n) * FAR_COLUMNS;
@@ -83,10 +86,24 @@ function cannotHaveTouched(ghost, veteran) {
       Tally.farContacts[row + FAR_NUMBERS.SINCE_FRAME] = sinceFrame;
       Tally.farContacts[row + FAR_NUMBERS.AGE] = age;
       Tally.farContacts[row + FAR_NUMBERS.SPEEDS] = speeds;
+      Tally.farContacts[row + FAR_NUMBERS.BORN_SINCE] = bornSince ? 1 : 0;
     }
     addTotal(T.FAR_CONTACTS, 1);
   }
-  return strange;
+  return tooFar && !bornSince;
+}
+
+/**
+ * Whether the ghost there now was born after the engine looked, just before this hook, that the one it tells was alive.
+ * The Churner of any worker may end a ghost at any moment: a thread that loses its core between the look and the hook
+ * finds the next ghost in the slot. The pair keeps the generation the engine saw.
+ */
+function bornSinceTheLook(ghost, veteran) {
+  const worker = self.logicWorker;
+  const slot = worker._pairFind(Math.min(ghost, veteran), Math.max(ghost, veteran));
+  if (slot < 0) return false;
+  const seen = ghost < veteran ? worker._pairGenMin[slot] : worker._pairGenMax[slot];
+  return seen !== worker.bodyGeneration[ghost] >>> 0;
 }
 
 /** Bounces about the arena, is shot, collides, gets letters. Every hook is counted for its entity and its worker. */

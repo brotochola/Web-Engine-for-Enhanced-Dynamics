@@ -1,5 +1,5 @@
 /** fixedOwnerStressScene's drivers: one of each on every logic worker (pinned), so each load comes from all of them. */
-import { BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, PINS, QUERIES, SWAPS, VETERANS, WORLD } from './knobs.js';
+import { BULLETS, CHURN, GHOST_DEATHS, LETTERS, LOGIC, PINS, QUERIES, SWAPPERS, SWAPS, VETERANS, WORLD } from './knobs.js';
 import { PLAY, T, Tally, addTotal, beginFrame } from './tally.js';
 import { Fighter, Walk, Walker, inArena } from './crowd.js';
 
@@ -39,7 +39,7 @@ export class Churner extends GameObject {
     if (Tally.phase[0] !== PLAY) return;
     churn(Walker, this.young, share(CHURN), inWorld);
     churn(Fighter, this.ghosts, share(GHOST_DEATHS), inArena);
-    swap(Fighter, this.ghosts, share(SWAPS), inArena);
+    swap(Fighter, this.ghosts, Math.ceil(SWAPS / SWAPPERS), inArena);
   }
 }
 

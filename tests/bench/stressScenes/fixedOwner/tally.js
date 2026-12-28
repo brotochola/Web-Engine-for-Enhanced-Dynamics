@@ -31,11 +31,12 @@ export const T = {
   STRANGERS: 14, // contacts told to a fighter that cannot have been there
   FAR_CONTACTS: 15, // contacts told to a fighter that is FAR from the other by now
   SWAPPED: 16, // ghosts born, at once, in the slot of the one that died
+  BORN_SINCE_LOOK: 17, // contacts told to a ghost born after the engine looked who lives, just before its hook
 };
 
 /** Of each worker's first FAR_ROWS far contacts, the numbers that say whether the two can have touched (crowd.js). */
 export const FAR_ROWS = 16;
-export const FAR_NUMBERS = { APART: 0, MOST: 1, SINCE_FRAME: 2, AGE: 3, SPEEDS: 4 };
+export const FAR_NUMBERS = { APART: 0, MOST: 1, SINCE_FRAME: 2, AGE: 3, SPEEDS: 4, BORN_SINCE: 5 };
 export const FAR_COLUMNS = 8;
 
 /** Tally.phase: in REST nothing new is born, killed, fired, sent or moved, so what is under way lands. */
