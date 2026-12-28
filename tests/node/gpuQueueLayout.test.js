@@ -5,7 +5,7 @@ import {
   GPU_HDR_GLOW, GPU_HDR_IXUP, GPU_HDR_IXUP_TEX, GPU_HEADER_INTS, GPU_FLAG_KEYED, GPU_INDEXED_SLOT_FLOATS,
   GPU_GLOW_ROW_WORDS, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, GPU_PACKED_ROW_WORDS, gpuQueueCaps, gpuSpriteRegionFloats,
   GPU_GBUF_FLOATS, computeGpuQueueBufferSize,
-  createGpuQueueViews, writeGpuQueueHeader, clearGpuQueueHeader, makePackContext, fillQueueIndices,
+  createGpuQueueViews, writeGpuQueueHeader, clearGpuQueueHeader, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../../src/render/gpuPackClient.js';
 import {
@@ -74,14 +74,6 @@ test('packInstancedRows writes 15 floats and packs tint+alpha', () => {
   assert.equal(dst.length >= GPU_SPRITE_FLOATS, true);
   const a8 = (0.5 * 255 + 0.5) | 0;
   assert.equal(dstU32[GPU_SPRITE_FLOATS + 9], (((a8 & 255) << 24) | 0x00ff00) >>> 0);
-});
-
-test('fillQueueIndices skips glow type 3', () => {
-  const type = new Uint8Array([0, 3, 1, 3, 0]);
-  const out = new Uint32Array(8);
-  const n = fillQueueIndices(type, 5, -1, 3, out);
-  assert.equal(n, 3);
-  assert.deepEqual(Array.from(out.subarray(0, n)), [0, 2, 4]);
 });
 
 test('indexed world pack matches sequential pack', () => {
@@ -394,26 +386,4 @@ test('E-162: indexed frames always, for a queue every GPU of the backend holds',
   assert.throws(() => indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGL + 1), /holds 4 194 304/);
   // The GPU's own limits move the ceiling (WebGL 16 384 a side).
   assert.equal(indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGL + 1, { maxTextureSize: 16384 }), true);
-});
-
-// E-271: the identity fill writes only past the rows an earlier identity fill left, and a filtered fill of the same
-// array makes the next identity fill write them all again.
-test('fillQueueIndices keeps an identity and rewrites it after a filtered fill', () => {
-  const out = new Uint32Array(8).fill(99);
-  assert.equal(fillQueueIndices(null, 5, -1, -1, out), 5);
-  assert.deepEqual([...out], [0, 1, 2, 3, 4, 99, 99, 99]);
-  // Rows the identity holds are not written again: a stray value there would stay (only this function writes them).
-  out[1] = 77;
-  assert.equal(fillQueueIndices(null, 7, -1, -1, out), 7);
-  assert.deepEqual([...out], [0, 77, 2, 3, 4, 5, 6, 99]);
-  out[1] = 1;
-  // A filtered fill overwrites the front, and the next identity fill writes every row.
-  const types = new Uint8Array([3, 0, 3, 0, 0, 0, 0, 0]);
-  assert.equal(fillQueueIndices(types, 8, -1, 3, out), 6);
-  assert.deepEqual([...out.subarray(0, 6)], [1, 3, 4, 5, 6, 7]);
-  assert.equal(fillQueueIndices(null, 8, -1, -1, out), 8);
-  assert.deepEqual([...out], [0, 1, 2, 3, 4, 5, 6, 7]);
-  // A shorter identity is the front of the longer one.
-  assert.equal(fillQueueIndices(null, 3, -1, -1, out), 3);
-  assert.deepEqual([...out], [0, 1, 2, 3, 4, 5, 6, 7]);
 });

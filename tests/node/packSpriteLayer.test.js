@@ -93,10 +93,10 @@ test('packSpriteLayer flags fewer than two rows as sorted when it has a painter'
   }
 });
 
-// E-456: the glow split writes the lists of the two filtered fills, and lists of different lengths keep each filter's
-// own cap.
-test('splitGlowQueueIndices matches the two filtered fills', async () => {
-  const { fillQueueIndices, splitGlowQueueIndices } = await import('../../src/render/gpuQueueLayout.js');
+// E-456: every row but the light glows goes to the entity list and the glows to theirs, each in the queue's order. Lists
+// shorter than the queue end the read.
+test('splitGlowQueueIndices splits the rows into the entity list and the glow list', async () => {
+  const { splitGlowQueueIndices } = await import('../../src/render/gpuQueueLayout.js');
   let seed = 0x456;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const rows = 5000;
@@ -105,24 +105,16 @@ test('splitGlowQueueIndices matches the two filtered fills', async () => {
     const r = rnd();
     type[i] = r < 0.05 ? 3 : r < 0.25 ? 1 : r < 0.3 ? 2 : 0;
   }
-  const cases = [
-    { count: rows, lenE: rows, lenG: rows },
-    { count: 1234, lenE: rows, lenG: rows },
-    { count: rows, lenE: 3000, lenG: 3000 },
-    { count: rows, lenE: rows, lenG: 700 },
-    { count: rows, lenE: 2000, lenG: rows },
-  ];
-  for (const c of cases) {
-    const refE = new Uint32Array(c.lenE);
-    const refG = new Uint32Array(c.lenG);
-    const ne = fillQueueIndices(type, c.count, -1, 3, refE);
-    const ng = fillQueueIndices(type, c.count, 3, -1, refG);
-    const idxE = new Uint32Array(c.lenE);
-    const idxG = new Uint32Array(c.lenG);
+  for (const [count, length] of [[rows, rows], [1234, rows], [rows, 3000], [0, rows]]) {
+    const read = Array.from({ length: Math.min(count, length) }, (_, i) => i);
+    const sprites = read.filter((i) => type[i] !== 3);
+    const glows = read.filter((i) => type[i] === 3);
+    const idxE = new Uint32Array(length);
+    const idxG = new Uint32Array(length);
     const out = new Int32Array(2);
-    assert.equal(splitGlowQueueIndices(type, c.count, idxE, idxG, out), ne, JSON.stringify(c));
-    assert.deepEqual(Array.from(out), [ne, ng], JSON.stringify(c));
-    assert.deepEqual(Array.from(idxE.subarray(0, ne)), Array.from(refE.subarray(0, ne)), JSON.stringify(c));
-    assert.deepEqual(Array.from(idxG.subarray(0, ng)), Array.from(refG.subarray(0, ng)), JSON.stringify(c));
+    splitGlowQueueIndices(type, count, idxE, idxG, out);
+    assert.deepEqual([...out], [sprites.length, glows.length], `${count} rows, lists of ${length}`);
+    assert.deepEqual([...idxE.subarray(0, out[0])], sprites);
+    assert.deepEqual([...idxG.subarray(0, out[1])], glows);
   }
 });
