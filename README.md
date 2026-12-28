@@ -21,8 +21,8 @@ Many browser games run simulation and rendering on a single thread. This engine 
 | Scenario                                                                     | Result                        |
 | ---------------------------------------------------------------------------- | ----------------------------- |
 | **50,000+ entities** chasing, shooting and fleeing, driven by state machines | **60 FPS**                    |
-| **Bunnymark** sprite stress test                                             | **250,000 sprites at 60 FPS** |
-| **18 WebAssembly kernels** (hand-written C, SIMD) for the hottest engine loops | pre-render **−42 %** (Predator), **−70 %** (10,000 animated characters) against the all-JS engine |
+| **Bunnymark** sprite stress test                                             | **770,000 sprites at 60 FPS** |
+| **26 WebAssembly kernels** (hand-written C, SIMD) for the hottest engine loops | pre-render **−42 %** (Predator), **−70 %** (10,000 animated characters) against the all-JS engine |
 | Production bundle (Box2D + LiquidFun WASM included)                          | **≈ 1.7 MB**                  |
 | Unit tests                                                                   | **5,000+** node tests         |
 
