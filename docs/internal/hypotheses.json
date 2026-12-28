@@ -34469,6 +34469,27 @@
       ],
       "statusText": "Found 2026-12-27 by reading. The setters send nothing for the value the column already has (N-170). A tick sets vx to 5 (sent), the step that is running writes the body's 3 over the column, and the tick sets vx to 3: nothing is sent, and the body gets the 5. Needs the exact value of the last step, so it is rare: a velocity toggled between two constants.",
       "next": "Compare with the last velocity asked of the entity in this frame, not with the column; or drop the skip and price the commands it saves."
+    },
+    {
+      "id": "N-753",
+      "kind": "capacity",
+      "area": "lighting",
+      "status": "answered",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3128"
+      ],
+      "result": "Hundreds of lamps with maxShadowsPerLight lifted (300 000 shadows), or 900 moving among 1 000 walls; never with the engine's own light",
+      "title": "In which situations the lighting worker's step passes 16 ms",
+      "aliases": [
+        "lighting worker limit",
+        "how many lamps",
+        "how many shadows",
+        "lighting STEP_MS 16 ms"
+      ],
+      "statusText": "The owner's question of 2026-12-27 (the architecture review's plan, item 6): a stress scene that takes the lighting worker to its limit.",
+      "next": ""
     }
   ],
   "records": [
@@ -63760,6 +63781,18 @@
       "title": "bunnyMark holds 770 000 sprites at 60 on this PC, and the engine has 26 kernels",
       "verdict": "answered",
       "text": "The README's two numbers, the last piece of this row. `runCapacity.mjs --scene bunnyMark` on this PC (Ryzen 7 4800H, GTX 1650, WebGL, Chrome 159, main 0.24.183, 11 runs, nothing else running): 770 000 bunnies with every worker's p99 under 16.7 ms and 59.8 frames a second presented and drawn, held in 2 runs; 805 000 breaks first in logic0 (p99 20.1 ms). At 770 000: logic 9.6 ms a frame, pre-render 7.2, renderer 4.05. The README said 250 000. `wasm/` holds 26 kernels, all in `engine.wasm`; it said 18."
+    },
+    {
+      "id": "R-3128",
+      "date": "2026-12-28",
+      "time": "16:35",
+      "timeFrom": "recorded",
+      "title": "The lighting worker passes 16 ms with some 350 lamps whose every shadow is kept (300 000), or 900 lamps moving among 1 000 walls; with the engine's own light, never",
+      "verdict": "answered",
+      "text": "**Answer:** with the engine's own light (20 lamps that cast, 15 shadows each) never: 10.9 ms with 400 000 sprites in view. It passes 16 ms in two kinds of scene: hundreds of lamps, or a crowd past 160 000, with `lighting.maxShadowsPerLight` lifted; and some 900 lamps that move among 1 000 walls (160 among 4 000).\n\n**How:** lightingLimitStressScene (62ddd4c0), one knob up at a time until the median of the steps passes 16 ms, then once more at the load worked out (lightingWorkerLimit.mjs). Everything in view at zoom 0.5, the widest where the engine leaves out no shadow (N-413), lamps of 350 px, the light every frame, 5 s after 5 s. Installed Chrome, GTX 1650, WebGL, 0.24.186, 16:22 to 16:35.\n\n| situation | 16 ms at | the work there |\n| --- | --- | --- |\n| 20 000 sprites, every one in reach casts | 340 to 360 lamps | 300 000 shadows |\n| the same and 1 000 walls | 290 lamps | 245 000 shadows, 12 000 pairs of a lamp and a wall |\n| 20 lamps, every sprite in reach casts | 165 000 sprites | 147 000 shadows |\n| 20 000 sprites, 15 shadows a lamp | 4 700 to 5 300 lamps | 70 000 to 79 000 shadows |\n| 4 000 walls, lamps that sway | 160 lamps | 27 000 pairs |\n| 1 000 walls, lamps that sway | 870 lamps | 36 000 pairs |\n| 100 rings of 36 triangles, lamps that sway | 1 040 lamps | 4 200 pairs |\n| 1 000 walls, lamps that stand still | not up to 12 800 (13.8 ms) | their rows are kept (OL-9) |\n| the engine's own light | not up to 400 000 sprites (10.9 ms) | the casters' scan alone |\n\n**What a shadow costs:** 0.05 µs with 850 a lamp, 0.11 with 7 300 a lamp: each lamp sorts its casters by distance. A lamp among walls: 18 µs with 42 in reach, 100 µs with 170.\n\n**The GPU at those loads** (glFrameRecorder --gpu-draws, a drawn frame): 6.6 ms at 300 lamps and 255 000 shadows (5.4 the lamps' map), 7.1 at 165 000 sprites, 2.9 at 900 lamps among walls, 8.8 at 4 000 lamps of 15 shadows (6.7 the light pass): the worker passes first. Twice as far the GPU does: 8 000 lamps 26 ms (36 frames a second), 12 800 still lamps 86 ms (11). At 600 lamps and 507 000 shadows the draws take 11.5 ms and the scene draws 37 a second: the renderer's step is 25 ms with 24 MB of rows to upload a frame (not taken apart). The light pass is at a quarter of the canvas here; on the Radeon it is the first limit (R-2937).\n\n**What a game sees past it:** the frames go on (57 to 60 drawn at the crossing); the shadows come less often. **In games:** Predator's full battle 1.1 ms; by night with 96 lamps and every shadow 6.6 ms at 31 600 people and 7.9 at 44 300, where physics (16.8) passes first.\n\n**Two traps, both in the tool now:** the mean lies (a renderer behind holds the slot, the step packs nothing: mean 17.0, median 27.4 at 600 lamps); and the detailed timers time each `tick()`, 46 ms a frame with 100 000 sprites (logic 49 ms with them, 2.7 without).",
+      "commits": [
+        "62ddd4c0"
+      ]
     }
   ],
   "leads": [
