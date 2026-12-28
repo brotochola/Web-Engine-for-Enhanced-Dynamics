@@ -83,6 +83,22 @@ test('_takeFreeIndices takes only the free wanted indices and keeps the order of
   assert.deepEqual(rest, order.filter((i) => i !== busy && i !== order[3] && i !== order[5]));
 });
 
+test('an index taken for a hot restore begins a life of its own; the ones left free keep theirs (N-751)', () => {
+  const count = 6;
+  const top = new Int32Array(new SharedArrayBuffer(16));
+  const links = new Uint16Array(new SharedArrayBuffer(count * 2));
+  resetEntity(top, links, count);
+  const before = Transform.life;
+  Transform.life = new Int32Array([4, 4, 4, 4, 0, 4]); // even: nobody lives there
+  try {
+    const taken = GameObject._takeFreeIndices({ startIndex: 0, poolSize: count, freeList: links, freeListTop: top }, new Set([1, 4]));
+    assert.deepEqual([...taken].sort(), [1, 4]);
+    assert.deepEqual([...Transform.life], [4, 5, 4, 4, 1, 4]);
+  } finally {
+    Transform.life = before;
+  }
+});
+
 test('logic0 puts each entity back at its own index on a hot restore, and warns once per type', async () => {
   const worker = await loadWorker('logicWorker.js', 'logicWorker');
   worker.workerIndex = 0;

@@ -3292,6 +3292,8 @@ export class GameObject {
    * Take `wanted` out of EntityClass's free list, so spawn(EntityClass, config, index)
    * can put entities back at exactly those indices (a hot reload restores the scene
    * where it was). The other free indices keep their order. Restore time only: O(pool).
+   * As _reserveSlot does, each index taken begins its next life (N-751): what the slot's last entity is still sent (a tick
+   * that goes on after its own despawn) is not for the one put back.
    * @param {Function} EntityClass
    * @param {Set<number>} wanted
    * @returns {Set<number>} the wanted indices that were free and are now taken
@@ -3306,8 +3308,12 @@ export class GameObject {
       // Push back in reverse so the first one popped is on top again.
       for (let k = free.length - 1; k >= 0; k--) {
         const i = free[k];
-        if (wanted.has(i)) taken.add(i);
-        else pushEntity(top, links, i, start);
+        if (wanted.has(i)) {
+          taken.add(i);
+          Transform.beginLife(i);
+        } else {
+          pushEntity(top, links, i, start);
+        }
       }
     }
     return taken;
