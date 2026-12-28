@@ -34211,12 +34211,14 @@
     {
       "date": "2026-12-27",
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3126"
+      ],
+      "result": "kept 2026-12-28: no swap; 100 000 rows under a moving camera 1 875 → 523 µs a frame, 13 000 with one moving 48 → 80 (the only loss); painterMove's renderer −18 % on GitHub, Predator and bunnyMark ties",
       "id": "N-740",
       "kind": "bug",
       "area": "renderer",
-      "status": "open",
+      "status": "kept",
       "title": "Y-sort: sprites on one foot line can swap which is in front for a frame, when two frames in a row draw the same number of rows",
       "aliases": [
         "painter ties",
@@ -63733,6 +63735,20 @@
       "text": "**Claim:** the generation of an event's two bodies can be a plain read, as in the stay walk (E-131): TurboFan makes a call to a builtin of each `Atomics.load`, two for every event on every logic worker.\n\n**How:** `logicOwnerMicrobench` (4 096 hits of two bodies) and `contactsMicrobench --no-stays`, 4 alternated rounds a side, the same checksums; the machine code in d8.\n\n**Numbers:** hits, 1 worker 0.278 → 0.215 ms (−23 %), 2 workers 0.605 → 0.453 (−25 %); begins and ends, 1 worker 0.077 → 0.057 (contact) and 0.410 → 0.364 (dense), 3 workers 0.065 → 0.051 and 0.367 → 0.320. `_onHitRingEvent` 4 376 → 3 296 bytes of machine code, no builtin call left but the hook's.\n\n**Why:** an event is read after an atomic load of its ring, so a plain read already sees every body made or ended before physics told of it; one that ends just after is missed by both kinds of read.\n\n**Evidence:** commit 46296fd5.",
       "commits": [
         "46296fd5"
+      ]
+    },
+    {
+      "id": "R-3126",
+      "date": "2026-12-28",
+      "time": "15:25",
+      "timeFrom": "recorded",
+      "title": "The painter's order comes from the frame's rows and keys alone: the same, or all of it sorted",
+      "verdict": "kept",
+      "text": "**Claim:** the painter's order of a frame is its rows sorted by their keys, equal keys in the rows' own order. It was last frame's order with the rows whose key had changed put back in it, taken for the same rows whenever there were as many: a row's key goes to another entity when the camera moves, so of two sprites on one foot line the one in front could be the other for a frame.\n\n**How it is now:** `painter_same_frame` compares the frame's rows and keys with last frame's, 64 a step, out at the first that differs. The same: the order stays. Any difference: the whole is sorted (`wasm/painterRadix.c`), and the sort reads the keys once, for the order and for the next frame's comparison. The rows are in the order pre-render collects them, which is that of the entities' ids, so a tie does not depend on the camera. `reinsert_changed`, the moved list, the merge and the run stamps are gone, and with them the list of every row that pre-render handed over.\n\n**Kernel** (`painterRadixWasmMicrobench`, Node 24, 5 alternated processes a side, alone, lower quartile, µs a frame, before → now): 13 000 rows, one joins or leaves 80.9 → 75.7; 8 200 of them walk 197.2 → 76.3; **one moves 48.4 → 79.9, the only loss**; still 28.7 → 7.3. 300 000 rows, 29 000 move 2 970 → 2 239; still 687.8 → 36.3. 100 000 rows, the camera moves 1 875 → 523. Reading the keys once instead of twice: −3.0/−2.2, −4.7/−2.5, −5.8/−6.1 and −4.4/−5.0 % in two runs.\n\n**Scenes, before → now** (c097a00f → 87fc3580). On GitHub, 3 x64 and 3 ARM machines, 4 pairs each, nothing drawn: painterMove's renderer −18.5 % and −17.4 % (less in 6 of 6), its pre-render −1.0 and +0.3 %; bunnyMark walking under a moving camera, pre-render +2.1 % (2.05 → 2.11 ms, limit 4.7) and −0.3 %; bunnyMark, Predator's crowd and littleCity within their limits. On this PC, 4 pairs each, drawn: the walking bunnies' pre-render 3.33 → 3.38 ms, renderer 1.92 → 1.88; Predator's pre-render 1.93 → 1.94, renderer 1.82 → 1.86: ties.\n\n**Pictures:** nine of the ten lockstep scenes identical to the pixel; Predator never matches itself.\n\n**What this turns over.** R-0709 (E-162's reading) says that for painterMove's 10 % of movers \"a full radix of 300 000 rows costs more than the moved 30 000 merged in\": it was read, not timed, and it is the other way round, by 25 %. R-0570's reinsert and static rows time a path that is gone.\n\n**What stays.** R-0165's key rounded to a pixel: with it a sprite that trembles under half a pixel leaves the frame the same, and nothing is sorted or uploaded.\n\n**For the next `measure:all`:** the bench's exports changed, so against an older release its row is an error, once.",
+      "commits": [
+        "49caee05",
+        "87fc3580",
+        "4489a96d"
       ]
     }
   ],
