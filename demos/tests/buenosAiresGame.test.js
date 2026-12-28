@@ -263,6 +263,58 @@ test('the dead leave money, the player has it', () => {
   assert.ok(BuenosAiresGameScene.assets.textures.money);
 });
 
+// The player and an ally may reach the same bills at once, each on its own logic worker.
+test('bills are paid once, to the one whose despawn ended them', async (t) => {
+  const { GameObject, Transform } = WEED;
+  const { PlataState } = await import('../buenosAiresGame/plata.js');
+  const { AliadoFSM, AliadoState } = await import('../buenosAiresGame/aliados.js');
+  const { ALLY_MODE } = await import('../buenosAiresGame/busqueda.js');
+  const { AutoState } = await import('../buenosAiresScene/town.js');
+  const PLAYER = 0;
+  const ALLY = 1;
+  const BILLS = 2;
+  const STATION = 3;
+  const ENTITIES = 4;
+  for (const component of [Transform, AutoState, PartidaState, PlataState, AliadoState]) {
+    component.initializeArrays(new SharedArrayBuffer(component.getBufferSize(ENTITIES)), ENTITIES);
+  }
+  const { classByType } = GameObject;
+  const { entityType } = Plata;
+  const { x, y } = Transform;
+  t.after(() => {
+    GameObject.classByType = classByType;
+    Plata.entityType = entityType;
+    Transform.x = x;
+    Transform.y = y;
+  });
+  Transform.x = new Float32Array(ENTITIES); // all at one place
+  Transform.y = new Float32Array(ENTITIES);
+  GameObject.classByType = { [BILLS]: Plata, [STATION]: Comisaria };
+  Plata.entityType = BILLS;
+  Transform.active.fill(1);
+  Transform.entityType.set([0, 0, BILLS, STATION]);
+  PartidaState.player[STATION] = PLAYER;
+  PartidaState.allyMode[STATION] = ALLY_MODE.LIBRE;
+  PlataState.amount[BILLS] = 25;
+  PlataState.goneAtMs[BILLS] = 1e9;
+  AliadoState.target[ALLY] = BILLS;
+  AliadoState.lookMs[ALLY] = 1e9;
+
+  // Both are on the bills; `first` says whose despawn ended them.
+  let first = null;
+  let asking = null;
+  t.mock.method(Plata, 'despawn', (i) => i === BILLS && asking === first);
+  const takers = {
+    player: () => Plata.prototype.tick.call({ index: BILLS, x: 0, y: 0, alpha: 1 }),
+    ally: () => AliadoFSM.states.PLATA.onUpdate.call({ fsm: { states: {}, changeState() {} } }, ALLY),
+  };
+  for (first of ['player', 'ally']) {
+    PartidaState.money[STATION] = 100;
+    for (asking of ['player', 'ally']) takers[asking]();
+    assert.equal(PartidaState.money[STATION], 125, `the ${first} was first`);
+  }
+});
+
 test('one entity runs the garage and four missions, each with a name, and their lights', () => {
   const game = new Map(BuenosAiresGameScene.entities);
   assert.equal(game.get(Central), 1);
