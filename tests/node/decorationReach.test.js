@@ -38,25 +38,25 @@ test('N-141: a decoration\'s reach is its sprite\'s far corner from its anchor, 
     DecorationComponent.scaleY[i] = 2;
     DecorationComponent.offsetX[i] = 3;
     DecorationComponent.offsetY[i] = 4;
-    assert.equal(DecorationPool.decorationReach(i), Math.sqrt(200 * 200 + 1200 * 1200) + 5);
+    assert.equal(DecorationPool.decorationReach(i), Math.ceil(Math.sqrt(200 * 200 + 1200 * 1200) + 5));
   }));
 
 test('a shear slides a corner by its slope, its own as well as its sway\'s: both count', () =>
   withTextureSize(() => {
     buildPoolScene({ decorations: 64 });
     // From their foot, 100 px to each side and 600 up.
-    const plain = Math.sqrt(100 * 100 + 600 * 600);
+    const plain = Math.ceil(Math.sqrt(100 * 100 + 600 * 600));
     const at = { x: 1000, y: 1000, texture: 'tree3' };
     const wall = Decoration.spawn(at);
     assert.equal(DecorationPool.decorationReach(wall), plain);
     Decoration.setSkew(wall, -0.5, 0.25);
-    assert.equal(DecorationPool.decorationReach(wall), Math.sqrt((100 + 0.5 * 600) ** 2 + (600 + 0.25 * 100) ** 2));
+    assert.equal(DecorationPool.decorationReach(wall), Math.ceil(Math.sqrt((100 + 0.5 * 600) ** 2 + (600 + 0.25 * 100) ** 2)));
 
     const grass = Decoration.spawn({ ...at, swaySkew: true, sway: false, swayAmplitude: 0.125 });
     Decoration.setSway(grass, true);
-    assert.equal(DecorationPool.decorationReach(grass), Math.sqrt((100 + 0.125 * 600) ** 2 + 600 * 600));
+    assert.equal(DecorationPool.decorationReach(grass), Math.ceil(Math.sqrt((100 + 0.125 * 600) ** 2 + 600 * 600)));
     Decoration.setSwayAmplitude(grass, -2);
-    assert.equal(DecorationPool.decorationReach(grass), Math.sqrt((100 + 2 * 600) ** 2 + 600 * 600));
+    assert.equal(DecorationPool.decorationReach(grass), Math.ceil(Math.sqrt((100 + 2 * 600) ** 2 + 600 * 600)));
     Decoration.setSway(grass, false);
     assert.equal(DecorationPool.decorationReach(grass), plain, 'one that holds still is not sheared');
   }));
@@ -89,7 +89,7 @@ test('a spawn, and every setter that changes it, leaves its reach in its column,
         change();
         const now = DecorationComponent.reach[id];
         assert.notEqual(now, was, name);
-        assert.equal(now, Math.ceil(DecorationPool.decorationReach(id)), name);
+        assert.equal(now, DecorationPool.decorationReach(id), name);
         was = now;
       }
       Decoration.setScaleX(id, NaN);

@@ -174,10 +174,10 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * N-141: slot `i`'s reach from its position to the farthest corner of its sprite: the frame scaled from its anchor
-   * (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. A shear, its own (skewX,
-   * skewY) or its sway's (swaySkew), slides a corner along one axis by its slope times the corner's place on the other.
-   * -1 when the texture's size is not known here.
+   * N-141: slot `i`'s reach from its position to the farthest corner of its sprite, up to a whole px: the frame scaled from
+   * its anchor (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. A shear, its own
+   * (skewX, skewY) or its sway's (swaySkew), slides a corner along one axis by its slope times the corner's place on the
+   * other. -1 when the texture's size is not known here. A whole number, which V8 returns in no box of its own (N-738).
    */
   static decorationReach(i) {
     const D = DecorationComponent;
@@ -193,7 +193,7 @@ export class DecorationPool extends SharedAtomicPool {
     const ry = h + Math.abs(D.skewY[i]) * w;
     const ox = D.offsetX[i];
     const oy = D.offsetY[i];
-    return Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy);
+    return Math.ceil(Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy));
   }
 
   /**
@@ -202,7 +202,7 @@ export class DecorationPool extends SharedAtomicPool {
    */
   static noteReach(i) {
     const r = this.decorationReach(i);
-    DecorationComponent.reach[i] = r > 0 ? Math.ceil(r) : 0;
+    DecorationComponent.reach[i] = r > 0 ? r : 0;
     this.noteLocal(i);
   }
 

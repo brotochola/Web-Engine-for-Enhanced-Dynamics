@@ -71,6 +71,10 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 | `bench` | `runIntegratedWorkerBenchmark.mjs` | one scene run, where the machine has a GPU |
 | `script` | any of `tests/bench` or `scripts` (`script`, its path) | whatever it prints: the end of its log is in the page. `browser`: the one it needs; `words`: its arguments without a `--key`; the rest are its own |
 
+What each worker allocates in every scene is a `script` too, 80 s a scene, a job for every 16 or so: `script:
+tests/bench/profileSceneSweep.mjs`, `browser: chromium`, `pass: heap`, `headless: true` (nothing drawn), `only: <names>`,
+`warmup-ms: 70000`, `duration-ms: 8000`, `out: ci-out/<label>`; each scene's `heap.json` comes back.
+
 ## measure:all, two revisions in one page
 
 `npm run measure:all -- --a v0.14.0 --b v0.15.0` compares two revisions (two releases, or a release and `HEAD`) and writes one
