@@ -15,7 +15,7 @@ const RUN_TIME = [
   'so they stop on their first frame',
   'without spritesheet, so it',
   'is not a key the engine reads',
-  'as entities of its class spawn and despawn',
+  'which need not be the one that spawned it',
 ];
 
 const dist = (name) => new URL(`../../dist/${name}`, import.meta.url);
