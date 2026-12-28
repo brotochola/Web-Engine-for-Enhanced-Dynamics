@@ -34161,7 +34161,8 @@
       ],
       "refs": [],
       "records": [
-        "R-3105"
+        "R-3105",
+        "R-3130"
       ],
       "result": "46 places where a tool was wrong, blind or silent; toolTruthCheck.mjs asks them all again in four minutes",
       "statusText": "The owner, 2026-12-27: check the tracing tools (deopts, d8, all of them), since nobody had. A scene and four kernels with known costs (tests/bench/toolTruthCheck.mjs, stressScenes/toolTruthScene.js), and each tool asked what it saw.",
@@ -34182,7 +34183,8 @@
       "refs": [],
       "records": [
         "R-3107",
-        "R-3129"
+        "R-3129",
+        "R-3130"
       ],
       "result": "A 4 096 px map page's levels 57-73 -> 21-24 ms at load; the statics' mirror 22-24 -> 17-19 us a frame; no uDecoCopy warning in 14 WebGPU demos",
       "statusText": "The deoptScenes task on 2026-12-27, 137 scenes with every hot loop compiled at once and 13 as Chrome compiles. In a real run, times one worker left the place: twinLevels.js:67 883 (load), stillPoints.js:319 269, staticFlowfieldFile.js:143 95 (load), keyedStatics.js:466 83 and :350 24, decorationCopy.js:173 72, gpuParticleCalls.js:179 59, decorationChunks.js:469 47, frameBase.js:155 45 (load), gpuParticleLandings.js:907 31 (wrong map), colliderFillBatch.js:1075 25, logicCapture.js:578 16, decorationGpuDraw.js:138 14, gpuParticles.js:535 14, lightTiles.js:162 13, decorationMarks.js:40 12, spatialWorker.js:1239 9. About 10 µs each: under 0.01 ms a frame.",
@@ -34491,6 +34493,68 @@
       ],
       "statusText": "The owner's question of 2026-12-27 (the architecture review's plan, item 6): a stress scene that takes the lighting worker to its limit.",
       "next": ""
+    },
+    {
+      "id": "N-754",
+      "kind": "bug",
+      "area": "rendering",
+      "status": "open",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3130"
+      ],
+      "result": "",
+      "title": "A kept renderer worker keeps the shaders of every scene it drew: they stay in the listeners of Pixi's empty texture",
+      "aliases": [
+        "Texture.EMPTY listeners",
+        "lpcBlast ArrayBuffer leak",
+        "shader leak across scene changes",
+        "bind group change listener"
+      ],
+      "statusText": "Found 2026-12-28 by the soak of 47 demos: in lpcBlast the renderer keeps 2 more ArrayBuffers after each round trip to another scene (980 > 992 > 1 004 in 12). Older than the architecture plan (SST-9, 2026-12-13, kept the workers); about 3 KB a round trip.",
+      "next": "pixiWorker.js releaseSceneResources destroys the application and not the shaders: a bind group with Texture.EMPTY.source or its style in a slot (PlacedPicture, any look without its picture) listens to their \"change\" and is held by them, with its uniform groups. Fix: once the application is gone, drop the \"change\" listeners of both (they never change), with a test in the style of boundTargetRelease.test.js that a second scene leaves as many as the first."
+    },
+    {
+      "id": "N-755",
+      "kind": "speed",
+      "area": "particles",
+      "status": "open",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3130"
+      ],
+      "result": "",
+      "title": "GPU particles: the list of what is alive is written whole each frame (gpuGalaxy: 4 194 304 indices, 4.0 ms and 16 MB up)",
+      "aliases": [
+        "writeWords",
+        "gpuGalaxy renderer",
+        "GPU particle list upload",
+        "particle ring list"
+      ],
+      "statusText": "Found 2026-12-28 by the CPU sweep of the 140 scenes: the heaviest worker of the 53 demos is gpuGalaxy's renderer, 6.5 ms a frame, 4.0 of them in writeWords and 1.9 in the upload. gpuParticleCalls.js keeps the part of the list before the first change; in a galaxy whose oldest particles die in every frame that part is empty, so all of it is written and uploaded again.",
+      "next": "Nobody but that demo has a list that long. If a game needs it: keep the list as a ring and write only what was born or died, or write it in WASM with SIMD."
+    },
+    {
+      "id": "N-756",
+      "kind": "speed",
+      "area": "build",
+      "status": "answered",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3131"
+      ],
+      "title": "The production bundle before the pull requests of 2026-12-26, before the architecture plan and with it: weight, start and speed",
+      "aliases": [
+        "bundle before and after the plan",
+        "P1 P2 P3",
+        "bunnyMark logic 500 000"
+      ],
+      "statusText": "The owner, 2026-12-27: measure the bundles since the last pull requests were merged, at the end of the plan, here and on GitHub.",
+      "result": "+0.6 % of weight, the same start, and speed within the noise in nearly everything: the logic of Predator and Cops & Crops 6 to 7 % less on GitHub. Dearer: bunnyMark's logic with 500 000 bunnies here, 6.40 → 7.03 ms (half with the pull requests, half with the plan), and the boids' logic, 0.04 ms.",
+      "next": "bunnyMark's 0.6 ms has no cause yet: first the commits between fb0bf4c1 and 05cbf10c, then those of the plan, if a scene ever needs it."
     }
   ],
   "records": [
@@ -63810,6 +63874,24 @@
         "181ce99f",
         "597b4eca"
       ]
+    },
+    {
+      "id": "R-3130",
+      "date": "2026-12-28",
+      "time": "19:14",
+      "timeFrom": "recorded",
+      "title": "The 140 scenes through every measuring tool, with the architecture plan in main: every demo's frame ends by 5.5 ms, two small old leaks, one list written whole",
+      "verdict": "answered",
+      "text": "**The question (the owner, 2026-12-27 and 28):** trace everything with every tool once the architecture plan is in main, and say what each one found, scene by scene. Engine 0.24.191 (d1ce5350), 140 scenes (53 demos, 87 stress scenes), the tools as R-3105 left them. This PC: GTX 1650, installed Chrome 159. GitHub: Linux x64, headless.\n\n**CPU by function** (here, one run a scene, 8 s; 140 scenes, none failed). The busiest worker of the 53 demos takes 6.5 ms a frame (gpuGalaxy's renderer); then balls' physics 6.4, boids' spatial 5.9, Predator's spatial 5.3. Summed over the demos: b2ExecuteBlock 32.2 ms, b2CollideTask 14.9, b2SolverTask 12.5, gather_batch 12.4, b2FinalizeBodiesTask 10.6, rebuildOwnedRows 6.2, publish_batch 5.0, writeWords 4.0 (gpuGalaxy alone). Stress scenes past 16.7 ms: compoundGeometryDirty's physics 37.0 (24 576 polygons made again each frame) and slowMovers' spatial 26.5 (300 000 entities on one spatial worker).\n\nslowMovers against the engine before the plan (05cbf10c), 3 pairs: spatial 22.713 → 22.844 ms (+0.9 %), a tie.\n\n**The frame's critical path** (here, 53 demos, 240 frames each). The last worker ends at 5.45 ms or sooner in the median of every demo; 2 of 12 754 frames went past 16.7 ms; no worker skipped one. Last most often: the renderer in 36 demos, physics 10, spatial 5, logic 1 (bunnyMark), pre-render 1 (ecosystem).\n\n**The GPU** (here, 1920 × 1080, each with its clock): no demo passes 10 ms: gpuGalaxy 9.8 (1 770 MHz), towerDefense 6.2 (615 MHz: the card asleep), landing 5.6, isometricPrism 5.3, burningBoxes 4.9, bunnyMark 4.6. No stress scene passes 7: sunShadowMapStress 7.0, spriteMapsStress 6.5, volumeStress 5.1. One pass is nearly always the cost: the shadow maps, or the finished picture. A light scene lets the card fall to 600 to 700 MHz of its 1 785, so its milliseconds read dearer than they are.\n\n**Garbage** (GitHub, 70 s of warm-up, 140 scenes): 114 make less than 5 KB a frame in all their workers together, 127 less than 20. The most: compoundGeometryDirty 440 KB, fixedOwner 200, littleCity 127 (its own people's tick). Four runs a side against the engine before stage 3 are the same in bulletVolley, depthSort and littleCity.\n\n**Code V8 throws away** (GitHub, as Chrome compiles, 136 scenes): two places left in play, both older than the plan: `_rebuildOwnedRowsLatched` in queryChurn (5 184, one burst) and `_checkOverflow` in fixedOwner (24 in 8 s).\n\n**Compile levels** (GitHub, 136 scenes, 15 298 hot entries, 1 545 at TurboFan): what stays under TurboFan with real time hands data to the GPU or runs once a frame.\n\n**The processor's counter** (DCRefillFromSystem, here, 8 s, MB a frame that Chrome's processes brought from memory): Predator 88 (spatial's gather and publish 30 %), balls 76 (physics 72 %), boids 65 (spatial 55 %), buenosAires 62 (spread; the demo's own walkers first), gpuGalaxy 31 and bunnyMark 30 (the browser and the driver; the engine 1 and 6 %).\n\n**False sharing** (falseSharingAudit, Predator crowd 2.5): nothing new; its first suspect was measured on 2026-12-13 (E-443, R-2716: 0.4 % at most).\n\n**A long session** (GitHub, 47 demos: a minute of play, 60 resizes, 12 round trips to another scene): nothing grew in 32. In the others what grows in play is machine code still being compiled (300 to 900 KB in the renderer). Two small leaks, both older than the plan: mamushkaDig left its help panel in the page (fixed), and N-754. gpuGalaxy did not end (4 194 304 particles without a GPU). Four of the ones that grew, played for ten minutes on end (Predator, ecosystem, the LiquidFun demo, water and boxes): nothing grew.\n\n**Two readings that were wrong at first.** The 0.46 ms a frame that buenosAires' physics spends in a mutex is no contention: it is `b2SchedulerFinishTask` waiting for the other solver threads, and the yield it waits with (`emscripten_current_thread_process_queued_calls`) takes the lock of its message queue. And the boids' logic did not fall from 3.2 to 2.0 ms of CPU: each side had been read with its own tree's tool, and the old one counts waits as work (R-3105)."
+    },
+    {
+      "id": "R-3131",
+      "date": "2026-12-28",
+      "time": "19:25",
+      "timeFrom": "recorded",
+      "title": "The bundles of 0.24.36, 0.24.89 and 0.24.191: 0.6 % heavier, the same start, nearly all ties, bunnyMark's logic 0.6 ms dearer here",
+      "verdict": "answered",
+      "text": "**The question (the owner, 2026-12-27):** the production bundles before the pull requests of 2026-12-26 and 27 (P1, fb0bf4c1, 0.24.36), before the architecture plan (P2, 05cbf10c, 0.24.89) and with it (P3, d1ce5350, 0.24.191): weight, start, speed; here and on GitHub.\n\n**Weight**, the production ESM bundle, bytes: raw 1 721 927 → 1 726 835 → 1 736 931 (+0.29 %, +0.58 %); gzip 1 292 958 → 1 296 399 → 1 304 228. P2 to P3: logicWorker −14.8 KB (−16 %: the shared list and its merges are gone), engine.wasm +9.9, box2dWasm +5.2, physics' glue +4.2, pixiWorker +3.1, shared +2.3, page −1.1, spatial −0.8.\n\n**Start**, ms to the first frame drawn, medians of 6 rounds here: Predator cold 3 117 → 3 128 → 3 176, warm 1 035 → 1 038 → 1 012; Cops & Crops cold 6 041 → 5 681 → 5 521, warm 1 330 → 1 341 → 1 285. GitHub, 9 machines (x64, ARM, Windows), P2 → P3: Predator cold +0.6 % (limit 2.3), Cops & Crops cold −1.9 % (1.6). No start got slower past its limit.\n\n**Speed on GitHub**, 9 machines, 4 pairs each, ten scenes, each worker's own ms a frame, P2 → P3. Better: Predator's logic −6.4 % (0 of 9 with more), Cops & Crops' logic −6.6 %, the LPC crowd demo's renderer −5.1 %, spawnStorm's physics −5.1 %. Worse: the boids' logic +10.5 % (8 of 9), 0.04 ms: asked a step of the plan at a time (6 machines, 8 pairs each), it is stage 3's fixed owner thread (7640dc64 → 189418a4: 0.30 → 0.33 on x64, 0.33 → 0.42 on ARM, 6 of 6), not the stages before it (−7.0 %, limit 32.6) nor N-744 (+7.5 %, limit 24.0). Its physics rose 6.6 % with that commit and is a tie in P3 (−0.5 %). Which part of the owner thread costs it was not taken apart. Here, with cores to spare, the boids' logic is a tie (0.464 → 0.479 ms, 3 runs a side). Everything else inside its limit; the big ones: predatorCrowd's spatial −1.3 % and physics −1.0 %, balls' physics −0.2 %, the boids' spatial +0.4 % and physics −0.5 %, bulletStorm's renderer −0.0 %.\n\n**Speed here** (GTX 1650, Chrome, 8 rounds in turn), ms a frame, P2 → P3. Predator with 38 050 bodies: logic 1.80 → 1.76, spatial 9.24 → 9.01, physics 11.16 → 10.87, pre-render 5.24 → 5.28, lighting 1.26 → 1.21, renderer 4.18 → 4.36 (+2.2 %, 4 of 8 rounds with more): ties. Cops & Crops: logic 2.35 → 2.14 (−6.6 %), spatial 0.93 → 0.93, physics 4.98 → 4.74, pre-render 1.81 → 1.86, renderer 10.9 → 9.9 (2 of 8), 59.5 → 59.9 frames a second. LPC Crowd (20 001 entities, 59 287 rows): logic 2.88 → 3.05 (+5.4 %, 6 of 8), pre-render 7.06 → 6.74 (−5.1 %, 1 of 8), renderer 5.45 → 5.39 (−4.2 %, 1 of 8), spatial 0.22 → 0.21. bunnyMark: 500 000 bunnies, 60 frames a second in all: logic 6.40 → 6.82 → 7.03 ms (P1 → P3 +5.7 %, 8 of 8 rounds with more, past the spread: worse; +2.8 % in each half, 7 of 8, under the bar by itself), pre-render 5.52 → 5.74 → 5.87 (P2 → P3 +1.5 %, 5 of 8), renderer 3.19 → 3.41 → 3.25 (P2 → P3 −4.5 %, 1 of 8). On GitHub, with fewer bunnies (0.7 to 1.0 ms of logic), that logic is a tie in both comparisons (−0.7 %, −0.4 %, limits 3.5 to 3.8). The cause of the 0.6 ms here was not looked for: two halves of 0.2 to 0.4 ms from two different sets of commits, each inside the noise of one sitting, in a worker that ends in 7 of 16.7 ms."
     }
   ],
   "leads": [
