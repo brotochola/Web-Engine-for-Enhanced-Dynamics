@@ -48,7 +48,7 @@ test('every scene of the list exports its class in this tree', () => {
 });
 
 test('no scene is forgotten: every demo is in the sweeps, and every stress scene is in them or says why not', () => {
-  for (const game of ['predatorScene', 'survivorsScene', 'towerDefenseScene', 'warScene']) {
+  for (const game of ['predatorScene', 'survivorsScene', 'towerDefenseScene', 'warScene', 'lpcCrowdDemo']) {
     assert.ok(DEMOS.includes(`/demos/${game}/${game}.js`), game);
   }
   const dir = '/tests/bench/stressScenes';

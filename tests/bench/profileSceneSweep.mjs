@@ -48,8 +48,8 @@ import path from 'node:path';
 import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
 
-/** A scene class a module exports. */
-const SCENE_CLASS = /export\s+class\s+(\w*Scene\w*)\s+extends\b/;
+/** A scene class a module exports: named …Scene…, or any that extends Scene (LpcCrowdDemo was in no sweep until 2026-12-28). */
+export const SCENE_CLASS = /export\s+class\s+(\w*Scene\w*(?=\s+extends\b)|\w+(?=\s+extends\s+(?:\w+\.)?Scene\b))/;
 
 /** Every module in `dir` that exports a scene class, as a path from the repository's root. */
 function scenesIn(dir) {
