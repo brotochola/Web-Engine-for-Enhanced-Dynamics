@@ -211,8 +211,10 @@ for them, plus a sweep every 30 frames. Skipped entirely when no entity type has
 **Collision callback partition:** each of the two entities of a pair hears of it on its own worker, so with two or more
 workers the pair's two callbacks may run at the same moment, or one after the other has ended its entity. So do not end
 or change `other` in that hook because you touched it: who takes a thing is said by the call that takes it, in ONE of the
-two hooks (`if (Coin.despawn(coin)) score++` in the player's, nothing in the coin's). Listener gating applies to the
-callbacks only, not to the pair set.
+two hooks (`if (Coin.despawn(coin)) score++` in the player's, nothing in the coin's). The engine checks that both are still
+the ones that touched, then calls the hook. If another worker ends one and gives its slot to a newborn in between, the hook
+is about the newborn: seen twice in some 50 million, on machines whose thread had lost its core right there, with 200 slots
+changing hands every frame. Listener gating applies to the callbacks only, not to the pair set.
 
 **Tickless types:** a type with no `tick()`, no `tickAll` and no state machines (or with `tickInterval === 0`, which
 stops all three: the explicit opt-out for an empty `tick(){}` override) runs nothing per frame. Its queries, spatial,
