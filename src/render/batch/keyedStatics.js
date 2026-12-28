@@ -326,23 +326,10 @@ export class KeyedStatics {
    * @param {number} count
    */
   writeDecorations(records, count) {
-    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
-    if (heldKeys > 0) {
-      const held = this._heldU32;
-      const tex = this._heldTexU32;
-      for (let r = 0; r < count; r++) {
-        const at = r * GPU_KEYED_ROW_WORDS;
-        const s = records[at + GPU_KEYED_KEY_WORD];
-        if (s >= heldKeys) continue;
-        for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
-        if (tex.length > 0) {
-          tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
-          tex[2 * s + 1] = records[at + 4];
-        }
-      }
-    }
+    if (this._heldWords.length > 0) this._holdRows(records, count);
     const chunk = (this._updates.length / GPU_KEYED_ROW_WORDS) | 0;
     if (chunk === 0) return;
+    this._counts.staticsScattered++;
     const mirror = this.mirror.length > 0 && this.columnTexCount !== 0;
     for (let r0 = 0; r0 < count; r0 += chunk) {
       const n = Math.min(chunk, count - r0);
@@ -353,7 +340,26 @@ export class KeyedStatics {
         this._texUpdates, 0, this._tintUpdates, 0,
       );
     }
-    this._counts.staticsScattered++;
+  }
+
+  /**
+   * writeDecorations' rows into the held words. The loop alone, as _mirrorRows': a load's calls are thousands of rows long, and
+   * V8 left the code it made of the loop there at the first line after it, in the frames that followed (N-738).
+   */
+  _holdRows(records, count) {
+    const held = this._heldU32;
+    const tex = this._heldTexU32;
+    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
+    for (let r = 0; r < count; r++) {
+      const at = r * GPU_KEYED_ROW_WORDS;
+      const s = records[at + GPU_KEYED_KEY_WORD];
+      if (s >= heldKeys) continue;
+      for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
+      if (tex.length > 0) {
+        tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
+        tex[2 * s + 1] = records[at + 4];
+      }
+    }
   }
 
   /**
