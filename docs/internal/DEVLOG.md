@@ -6,6 +6,22 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 28 December 2026 (afternoon) — Who Stands in Front
+
+**The want.** Two people on the same line of the floor. One covers the other. It should always be the same one.
+
+**What was wrong.** For a single frame, now and then, they swapped. To draw who is behind first, the engine sorts everybody by where their
+feet are, and to save work it did not sort again: it took yesterday's queue and moved only those who had stepped. A good idea, until the
+camera moves. Then the places in the queue belong to other people, and if there are as many as before, nobody notices. The ones who "had
+not moved" went in front of the ones who "had", and neither had done anything.
+
+**The shortcut was the long way.** I went to mend the shortcut and timed it first. With 13 000 people, from about ten who move, putting
+them back in their place costs more than sorting everybody from zero. With 100 000 and the camera moving, three and a half times more. It had
+been chosen months ago by a sentence that sounded right, "sorting everything costs more", and nobody had put a clock on it.
+
+**So now there are two answers.** Is this frame the same as the last one? Then nothing is touched. Is anything different? Then sort it all.
+Four pieces of clever code went away, and with them the only place where the bug could live.
+
 ## Monday 28 December 2026 — Every Entity Has One Thread
 
 **The want.** Two logic workers, twice the game code. The price, until today, was in the small print: with more than one, an entity had

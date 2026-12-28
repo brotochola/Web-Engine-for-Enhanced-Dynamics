@@ -120,6 +120,10 @@ In the next release (since v0.24.0):
   `active = false` takes an entity out of the lists, the queries and the spatial grid from the next frame, and `true` puts it back.
 - With `onCollisionStay` in the scene, an entity born in a slot in the frame its last one died in, that touches what that one was touching,
   hears its `onCollisionEnter`: it was lost.
+- **Two sprites with their feet on one line keep who is in front** (N-740). With `renderer.ySort` and the camera moving, they could swap
+  for a frame whenever two frames in a row drew as many sprites. Now a tie is settled by the entities' ids, in every frame the same way.
+  Sorting costs less too, but for one case: with 100 000 sprites and the camera moving 1.87 → 0.52 ms of pre-render a frame, with 13 000 of
+  which one moves 0.05 → 0.08. No API change.
 
 In v0.24.0 (since v0.23.0):
 
