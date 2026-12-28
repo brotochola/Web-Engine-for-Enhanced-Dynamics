@@ -58,7 +58,6 @@ async function spawnHero() {
   lw.gameObjects = new Array(N).fill(null);
   globalThis.self.Hero = Hero;
   lw.registeredClasses = [{ name: 'Hero', poolSize: N, startIndex: 0, endIndex: N - 1, entityType: 0 }];
-  Hero._activeList = new (EntityIdArray())(1 + N);
   await quietly(() => lw.createGameObjectInstances());
   Hero.freeListTop = new Int32Array(new SharedArrayBuffer(8));
   Hero.freeList = new (EntityIdArray())(N);

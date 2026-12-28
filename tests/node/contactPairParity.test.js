@@ -2,87 +2,98 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Transform } from '../../src/components/transform.js';
+import { GameObject } from '../../src/core/gameObject.js';
 import { collisionPairKey } from '../../src/util/utils.js';
-import { BOX2D_CONTACT_KIND, createContactWorker, contactStep } from '../bench/contactFlowHarness.mjs';
+import { BOX2D_CONTACT_KIND, createContactWorkers, contactStep } from '../bench/contactFlowHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 
-// Reference: the Set + two-Map contact tracker (gens in (min, max) order), one
-// logic worker's view. The engine must match it frame by frame: the same
-// enter/stay/exit callbacks (stay order across pairs is not a contract, so each
-// frame's log is compared sorted) and the same isCollidingWith answers.
+// Reference: a contact tracker on one Map, one logic worker's view. The engine must match it frame by frame: the same
+// enter/stay/exit callbacks (stay order across pairs is not a contract, so each frame's log is compared sorted) and the
+// same isCollidingWith answers.
 class ReferenceTracker {
-  constructor(workerIndex, totalWorkers, gen, active, log) {
+  constructor(workerIndex, totalWorkers, owners, gen, active, log) {
     this.w = workerIndex;
     this.n = totalWorkers;
+    this.owners = owners;
     this.gen = gen;
     this.active = active;
     this.log = log;
-    this.pairs = new Set();
-    this.genA = new Map();
-    this.genB = new Map();
+    this.pairs = new Map(); // key → { gens, mine, began, gone }
+    this.frames = 0;
+  }
+  lives(e, gen) {
+    return this.active[e] === 1 && (this.gen[e] | 0) === (gen | 0);
+  }
+  /**
+   * Those of the two that this worker tells, in the event's order; null when the event is nobody's. One worker tells both
+   * or neither; of several, each tells its own, and the one left when the other is gone (every class here has hooks).
+   */
+  told(a, b, ga, gb) {
+    const living = [a, b].filter((e) => this.lives(e, e === a ? ga : gb));
+    if (living.length < (this.n === 1 ? 2 : 1)) return null;
+    const mine = living.filter((e) => this.owners[e] === this.w);
+    return living.length === 2 || mine.length > 0 ? mine : null;
+  }
+  say(word, told, a, b) {
+    for (const e of told) this.log.push(`${word} ${e} ${e === a ? b : a}`);
   }
   begin(a, b, ga, gb) {
-    if ((this.gen[a] | 0) !== (ga | 0) || (this.gen[b] | 0) !== (gb | 0)) return;
-    if (!this.active[a] || !this.active[b]) return;
-    const minE = a < b ? a : b;
-    const maxE = a < b ? b : a;
-    const key = collisionPairKey(minE, maxE);
-    const isNew = !this.pairs.has(key);
-    this.pairs.add(key);
-    this.genA.set(key, (a < b ? ga : gb) >>> 0);
-    this.genB.set(key, (a < b ? gb : ga) >>> 0);
-    this.beginSet.add(key);
-    if (!isNew || minE % this.n !== this.w) return;
-    this.log.push(`enter ${a} ${b}`, `enter ${b} ${a}`);
+    const mine = this.told(a, b, ga, gb);
+    if (mine === null) return;
+    const key = keyOf(a, b);
+    const gens = `${a < b ? ga : gb} ${a < b ? gb : ga}`;
+    const isNew = this.pairs.get(key)?.gens !== gens;
+    this.pairs.set(key, { gens, mine, began: this.frames, gone: false });
+    if (isNew) this.say('enter', mine, a, b);
   }
   end(a, b, ga, gb) {
-    const minE = a < b ? a : b;
-    const maxE = a < b ? b : a;
-    const key = collisionPairKey(minE, maxE);
-    if (!this.pairs.has(key)) return;
-    const match = this.genA.get(key) === ((a < b ? ga : gb) >>> 0) && this.genB.get(key) === ((a < b ? gb : ga) >>> 0);
+    const key = keyOf(a, b);
+    const pair = this.pairs.get(key);
     this.pairs.delete(key);
-    this.genA.delete(key);
-    this.genB.delete(key);
-    if (!match || minE % this.n !== this.w) return;
-    this.log.push(`exit ${minE} ${maxE}`, `exit ${maxE} ${minE}`);
+    if (pair === undefined || pair.gens !== `${a < b ? ga : gb} ${a < b ? gb : ga}` || pair.mine.length === 0) return;
+    this.say('exit', this.n === 1 ? [a, b] : this.told(a, b, ga, gb) ?? [], a, b);
+  }
+  holds(key, pair) {
+    const { minE, maxE } = idsOf(key);
+    return this.active[minE] && this.active[maxE] && pair.gens === `${this.gen[minE]} ${this.gen[maxE]}`;
+  }
+  touching(key) {
+    const pair = this.pairs.get(key);
+    return pair !== undefined && !!this.holds(key, pair);
   }
   frame(events) {
-    this.beginSet = new Set();
+    this.frames++;
     for (const [kind, a, b, ga, gb] of events) {
       if (kind === BOX2D_CONTACT_KIND.CONTACT_END) this.end(a, b, ga, gb);
       else this.begin(a, b, ga, gb);
     }
-    for (const key of [...this.pairs]) {
-      const minE = key >>> 16;
-      const maxE = key & 0xffff;
-      const valid =
-        this.active[minE] &&
-        this.active[maxE] &&
-        this.genA.get(key) === (this.gen[minE] >>> 0) &&
-        this.genB.get(key) === (this.gen[maxE] >>> 0);
-      if (!valid) {
-        this.pairs.delete(key);
-        this.genA.delete(key);
-        this.genB.delete(key);
+    for (const [key, pair] of [...this.pairs]) {
+      if (!this.holds(key, pair)) {
+        // Of several workers' pairs, those told here wait a frame for an end that is on its way.
+        if (this.n === 1 || pair.gone) this.pairs.delete(key);
+        else pair.gone = true;
         continue;
       }
-      if (this.beginSet.has(key) || minE % this.n !== this.w) continue;
-      this.log.push(`stay ${minE} ${maxE}`, `stay ${maxE} ${minE}`);
+      const { minE, maxE } = idsOf(key);
+      if (pair.began !== this.frames) this.say('stay', pair.mine, minE, maxE);
     }
   }
 }
 
-async function runScenario(workerIndex, seed) {
+const keyOf = (a, b) => collisionPairKey(Math.min(a, b), Math.max(a, b));
+const idsOf = (key) => ({ minE: key >>> 16, maxE: key & 0xffff });
+
+/** `totalWorkers` real logic workers on one contact ring against as many references, over 200 frames of random contacts. */
+async function runScenario(totalWorkers, seed) {
   const N = 48;
-  const engineLog = [];
-  const refLog = [];
-  const { worker, gen } = await createContactWorker({ n: N, workerIndex, totalWorkers: 3, log: engineLog });
+  const logs = Array.from({ length: totalWorkers }, () => []);
+  const { workers, gen } = await createContactWorkers({ n: N, totalWorkers, logs });
   const active = Transform.active;
-  const ref = new ReferenceTracker(workerIndex, 3, gen, active, refLog);
+  const refs = workers.map((_, k) => new ReferenceTracker(k, totalWorkers, GameObject._logicOwner, gen, active, []));
   const rng = mulberry32(seed);
   const live = new Map();
-  for (let frame = 0; frame < 120; frame++) {
+  let told = 0;
+  for (let frame = 0; frame < 200; frame++) {
     const events = [];
     const count = 1 + ((rng() * 12) | 0);
     for (let e = 0; e < count; e++) {
@@ -109,24 +120,28 @@ async function runScenario(workerIndex, seed) {
       active[i] = active[i] ? 0 : 1;
     }
     for (const ev of events) contactStep(...ev);
-    engineLog.length = 0;
-    refLog.length = 0;
-    worker.processCollisionCallbacks();
-    ref.frame(events);
-    assert.deepEqual([...engineLog].sort(), [...refLog].sort(), `worker ${workerIndex} frame ${frame} callbacks`);
-    for (let a = 0; a < N; a++) {
-      for (let b = a + 1; b < N; b++) {
-        const key = collisionPairKey(a, b);
-        assert.equal(worker.frameCollisions.has(key), ref.pairs.has(key), `worker ${workerIndex} frame ${frame} pair ${a},${b}`);
+    workers.forEach((worker, k) => {
+      const [heard, ref] = [logs[k], refs[k]];
+      heard.length = ref.log.length = 0;
+      worker.processCollisionCallbacks();
+      ref.frame(events);
+      assert.deepEqual([...heard].sort(), [...ref.log].sort(), `worker ${k} frame ${frame} callbacks`);
+      told += heard.length;
+      for (let a = 0; a < N; a++) {
+        for (let b = a + 1; b < N; b++) {
+          const key = collisionPairKey(a, b);
+          assert.equal(worker.frameCollisions.has(key), ref.touching(key), `worker ${k} frame ${frame} pair ${a},${b}`);
+        }
       }
-    }
+    });
   }
+  return told;
 }
 
-test('contact tracker matches the Set + two-Map reference (worker 0 of 3)', async () => {
-  await runScenario(0, 0x51eed);
-});
-
-test('contact tracker matches the Set + two-Map reference (worker 1 of 3)', async () => {
-  await runScenario(1, 0xbeef5);
-});
+for (const totalWorkers of [1, 2, 3]) {
+  test(`the contacts of ${totalWorkers} logic worker${totalWorkers === 1 ? '' : 's'} match the reference's`, async () => {
+    let told = 0;
+    for (const seed of [0x51eed, 0xbeef5, 0x726]) told += await runScenario(totalWorkers, seed);
+    assert.ok(told > 5000, `${told} callbacks`);
+  });
+}

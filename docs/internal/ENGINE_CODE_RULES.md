@@ -76,6 +76,26 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   (E-41, E-42, E-50 examples in `tests/node/`).
 - Prefer behavioural tests on real code (`tests/bench/workerHarness.mjs` loads a real worker in
   Node) over assertions on source text.
+- **Physics takes nothing from a column it writes** (N-744). Box2D's exports write each body's place, turn, velocity and
+  sleep into Transform's and RigidBody's columns while logic ticks, and logic writes there what it asks for. So physics
+  would find its own last step, logic's next frame (whose commands wait: N-701) or the last entity of the slot, by which
+  thread got there first; six bugs came of it. What logic wants of a body is a command (`box2dCommandRing.js`); what
+  physics needs to know of one it asks Box2D (`bodies_read_state`). A new export looks at the slot's life before it writes
+  its row (`b2WeedBodyLives`), under its thread's word (`columnWriters.js`).
+- **Before changing what a shared number means, list who reads it** (`grep`), the copies too: `Transform.life` is copied
+  into logic's captures only when a life ended (N-751).
+- **An `Atomics` call costs 7 to 10 ns, a load too** (d8 16.0 and Node 24, the line in the core's cache: `load` 7.5, `store`
+  8, `add` 9.5, `compareExchange` 10.5; a plain access 0.3): V8 calls a builtin for each. So in what runs per entity one
+  of them is the barrier and the others are plain. What follows an `Atomics.load` is read after it, and what comes before
+  an Atomics write is written before it, on x64 and on ARM; an ARM CPU may turn two plain reads round. So a run of plain
+  loads goes after one atomic one, of the value the rest is judged by (`columnWriters.js`: the count of ended lives, then
+  the exports' words), and a plain store before the atomic add that comes anyway (`Transform.endLife`). N-744's first
+  version had seven more of them a birth: +6 % of logic in a scene of births alone.
+- **Who only looks at a ring writes nothing in its header** (N-744). On ARM, V8's `Atomics` take a count by a load and a
+  store that fails if somebody wrote the line in between, and then start over. A drain that stored READ on every look, on
+  an empty ring too, kept two writers from getting a slot: 2.7 to 4.3 million commands a second became 0.5 to 3.0 on
+  GitHub's ARM machines, with the ring empty 9 looks in 10; x64 showed nothing. No command was lost, so no case of
+  `raceStress.mjs` said "bad": the count itself was the finding. Read it, not only the verdict.
 
 ## Evidence from V8
 

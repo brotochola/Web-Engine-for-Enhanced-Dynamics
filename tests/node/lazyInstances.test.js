@@ -56,7 +56,7 @@ test('a slot another worker made live gets its instance on first use, its Transf
   const i = 417;
   Transform.active[i] = 1; // spawned elsewhere (another logic worker, the page)
   const list = new Uint32Array([i]);
-  const ticked = lw._tickBucketNoBody(list, 0, 1, 1, 16.6, 0, 1, Transform.active, lw.gameObjects);
+  const ticked = lw._tickBucketNoBody(list, 1, 1, 16.6, 0, 1, Transform.active, 1, lw.gameObjects);
   assert.equal(ticked, 1);
   const inst = lw.gameObjects[i];
   assert.ok(inst instanceof Walker);
@@ -66,7 +66,7 @@ test('a slot another worker made live gets its instance on first use, its Transf
   assert.equal(Transform.active[i], 1, 'still live: the lazy instance does not reset its slot');
   assert.equal(GameObject.get(i), inst, 'the same object by index');
   assert.equal(Walker.instances[i], inst, 'and in its class\'s list');
-  lw._tickBucketNoBody(list, 0, 1, 1, 16.6, 0, 2, Transform.active, lw.gameObjects);
+  lw._tickBucketNoBody(list, 1, 1, 16.6, 0, 2, Transform.active, 1, lw.gameObjects);
   assert.equal(inst.steps, 2);
   assert.equal(lw.gameObjects.filter((o) => o !== null).length, 1, 'the other slots still have none');
 });

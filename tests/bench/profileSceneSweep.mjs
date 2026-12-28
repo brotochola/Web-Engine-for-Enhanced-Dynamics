@@ -87,6 +87,8 @@ export const STRESS = [
   'lpcCrowdScene',
   // Children under bodies (DX-PARENT): logic's walk, pre-render's children passes (WS-7).
   'parentStressScene',
+  // Ticks, shots, contacts, letters and list reads with births and deaths, on several logic workers (E-726).
+  'fixedOwnerStressScene',
   // Searches, messages, queries and ticks: the nearest enemy, A*, circles over decorations, rays, tick buckets.
   'nearestEnemyStressScene', 'astarStressScene', 'decoQueryCircleStressScene', 'rayVsBox2dStressScene',
   'messageStormScene', 'queryChurnScene', 'tickBucketChurnScene', 'minimalTickScene', 'screenEdgeStressScene',

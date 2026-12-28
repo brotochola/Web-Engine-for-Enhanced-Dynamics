@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { bindLogicOwners } from '../helpers/logicOwners.mjs';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -9,10 +10,9 @@ import { BulletPool } from '../../src/core/bulletPool.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { IMPACT_FLOATS, bindImpactRing, createImpactRing, newestImpact, publishImpacts } from '../../src/util/impactRing.js';
 
-// N-129: processImpacts sent each impact to the logic worker targetId % workers, where ticks and collision callbacks
-// honour GameObject.forceProcessOnLogicWorker: a pinned entity was shot on a worker that does not tick it. And the
-// impacts were one batch the misc worker overwrote each frame: a logic worker that missed a particle frame lost
-// its impacts. Now a ring (impactRing.js) each logic worker reads from where it stopped.
+// N-129: the bullets' impacts are a ring (impactRing.js) that each logic worker reads from where it stopped, so one that
+// misses a particle frame loses none, and each worker runs those of the entities it owns, whose ticks and other callbacks
+// it runs too.
 
 const MAX_IMPACTS = 64;
 /** Frames of MAX_IMPACTS that a ring holds (impactRing.js). */
@@ -62,25 +62,21 @@ function poll(worker, workerIndex, totalWorkers, ids) {
   return shots;
 }
 
-test('a pinned entity is shot on the worker it is pinned to, the rest by index', async () => {
-  const saved = GameObject.forceProcessOnLogicWorker;
+test('E-726: an entity is shot on the logic worker that owns it, once', async () => {
+  const restore = bindLogicOwners([0, 0, 0, 0, 1, 0, 0, 2]);
   try {
-    const pins = new Int16Array(16).fill(-1);
-    pins[5] = 0; // 5 % 2 is 1: the modulo would send it to worker 1
-    GameObject.forceProcessOnLogicWorker = pins;
-    const targets = [4, 5, 7];
-    const w0 = await ringWorker();
+    const targets = [4, 5, 7, 5];
+    const shots = [[[5, 11], [5, 13]], [[4, 10]], [[7, 12]]];
+    for (const w of [0, 1, 2]) {
+      const worker = await ringWorker();
+      particleFrame(targets);
+      assert.deepEqual(poll(worker, w, 3, targets), shots[w], `worker ${w}`);
+    }
+    const worker = await ringWorker();
     particleFrame(targets);
-    assert.deepEqual(poll(w0, 0, 2, targets), [[4, 10], [5, 11]]);
-    const w1 = await ringWorker();
-    particleFrame(targets);
-    assert.deepEqual(poll(w1, 1, 2, targets), [[7, 12]]);
-    GameObject.forceProcessOnLogicWorker = null;
-    const w2 = await ringWorker();
-    particleFrame(targets);
-    assert.deepEqual(poll(w2, 1, 2, targets), [[5, 11], [7, 12]], 'without pins, by index');
+    assert.deepEqual(poll(worker, 0, 1, targets), [[4, 10], [5, 11], [7, 12], [5, 13]], 'one worker owns them all');
   } finally {
-    GameObject.forceProcessOnLogicWorker = saved;
+    restore();
   }
 });
 
@@ -191,11 +187,9 @@ test('an asteroid that splits when it dies: the pellets left hit neither piece, 
   const { logic } = await buildSaveWorld([{ class: Asteroid, pool: 8, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
   bindRing(logic);
   const big = GameObject._spawnAt(Asteroid, { x: 0, y: 0 }, -1, false);
-  logic.processListUpdates();
 
   particleFrame([big, big, big, big, big], 13); // 13 + 14 kill it
   logic._pollImpacts();
-  logic.processListUpdates();
 
   assert.deepEqual(shots, [[25, 3], [12, 3]]);
   assert.equal(liveIndicesOf(Asteroid).length, 2, 'both pieces live');

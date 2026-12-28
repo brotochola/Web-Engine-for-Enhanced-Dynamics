@@ -58,7 +58,6 @@ function bindClass() {
   SlotEntity.entityType = 0;
   SlotEntity.freeList = null;
   SlotEntity.freeListTop = null;
-  SlotEntity._activeList = null;
   SlotEntity.instances = [{}, {}];
 }
 

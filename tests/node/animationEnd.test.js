@@ -196,35 +196,34 @@ test('a DirectionalSprite hears the group it asked for; a turn keeps the play', 
   assert.deepEqual(heard, ['1:slash'], 'from its start at 500 ms, through the turn');
 });
 
-test('each entity is told by one worker: the block of the list it ticks in, or the worker it is forced onto', async () => {
+test('each entity is told by its worker, from its own list; one of it whose slot went to another worker\'s spawn, by that one', async () => {
   const civil = registerCivil();
-  const list = Uint32Array.of(6, 0, 1, 2, 4, 5, 6);
-  const workers = [];
-  for (let k = 0; k < 2; k++) workers.push(await logic(list, k, 2));
-  const realForced = GameObject.forceProcessOnLogicWorker;
-  const realHas = GameObject.entityTypeHasForcedLogicWorker;
+  const workers = [await logic(Uint32Array.of(3, 0, 1, 2), 0, 2), await logic(Uint32Array.of(3, 4, 5, 6), 1, 2)];
+  const liveOwner = GameObject._liveOwner;
   try {
+    // The worker of each entity plus one, 0 where none lives.
+    GameObject._liveOwner = Uint8Array.of(1, 1, 1, 0, 2, 2, 2);
     Time._setSimNow(0);
     for (const e of [0, 1, 2, 4, 5, 6]) {
       sprite(e, civil);
       setAnimationAt(e, HAS_SPRITE, 'hurt', false);
     }
-    // Worker 1's block: list entries 3..5 (entities 4, 5, 6).
     for (const { w } of workers) scanAt(w, 400);
-    assert.deepEqual(workers[0].heard.sort(), ['0:hurt', '1:hurt', '2:hurt']);
-    assert.deepEqual(workers[1].heard.sort(), ['4:hurt', '5:hurt', '6:hurt']);
-    // Entity 5 forced onto worker 0, the others by list slot (slot % 2): entities 0 and 2 to worker 0, 1, 4 and 6 to 1.
-    GameObject.forceProcessOnLogicWorker = Int16Array.from({ length: N }, (_, e) => (e === 5 ? 0 : -1));
-    GameObject.entityTypeHasForcedLogicWorker = Uint8Array.of(1, 0);
+    assert.deepEqual(workers[0].heard, ['0:hurt', '1:hurt', '2:hurt']);
+    assert.deepEqual(workers[1].heard, ['4:hurt', '5:hurt', '6:hurt']);
+    // Entity 5 died after worker 1 listed it, and its slot's next one is pinned to worker 0, which lists it a frame later.
+    GameObject._liveOwner[5] = 1;
     for (const { heard } of workers) heard.length = 0;
     Time._setSimNow(1000);
     for (const e of [0, 1, 2, 4, 5, 6]) setAnimationAt(e, HAS_SPRITE, e % 2 ? 'idle' : 'walk', false);
     for (const { w } of workers) scanAt(w, 1400);
-    assert.deepEqual(workers[0].heard.sort(), ['0:walk', '2:walk', '5:idle']);
-    assert.deepEqual(workers[1].heard.sort(), ['1:idle', '4:walk', '6:walk']);
+    assert.deepEqual(workers[0].heard, ['0:walk', '1:idle', '2:walk']);
+    assert.deepEqual(workers[1].heard, ['4:walk', '6:walk']);
+    workers[0].w.animEndTypes[0].activeList = Uint32Array.of(4, 0, 1, 2, 5);
+    scanAt(workers[0].w, 1410);
+    assert.deepEqual(workers[0].heard, ['0:walk', '1:idle', '2:walk', '5:idle'], 'its end was not lost');
   } finally {
-    GameObject.forceProcessOnLogicWorker = realForced;
-    GameObject.entityTypeHasForcedLogicWorker = realHas;
+    GameObject._liveOwner = liveOwner;
   }
 });
 

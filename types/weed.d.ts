@@ -270,7 +270,6 @@ export interface SceneComponentDataBuffers {
 
 export interface SceneBuffers {
   neighborData: SharedArrayBuffer | null;
-  activeEntitiesData: SharedArrayBuffer | null;
   inputData: SharedArrayBuffer | null;
   cameraData: SharedArrayBuffer | null;
   debugData: SharedArrayBuffer | null;
@@ -286,8 +285,6 @@ export interface SceneBuffers {
   logicStats: SharedArrayBuffer | null;
   /** The lighting worker's stats block; null in a scene without the lighting worker. */
   lightingStats: SharedArrayBuffer | null;
-  queryResults: SharedArrayBuffer | null;
-  queryVersion: SharedArrayBuffer | null;
   bodyDirtyFlags: SharedArrayBuffer | null;
   bodyDirtyWords: SharedArrayBuffer | null;
   bodyGeneration: SharedArrayBuffer | null;
@@ -824,10 +821,6 @@ export interface QuerySystemPrecomputeComponentMap {
   Grab: typeof Grab;
 }
 
-export interface QuerySystemSharedBuffersResult {
-  queryResultsSAB: SharedArrayBuffer;
-  queryVersionSAB: SharedArrayBuffer;
-}
 
 export interface DebugUIOptions {
   updateInterval?: number;
@@ -2061,14 +2054,14 @@ export declare class GameObject {
    */
   static isStatic: boolean;
   /**
-   * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. −1 means stride.
+   * After initializeArrays: Int16 per entity. The logic worker the entity is
+   * pinned to, which runs its logic; −1: not pinned.
    * Not the LogicWorker instance (`this.logicWorker`).
    */
   static forceProcessOnLogicWorker: Int16Array | null;
   static entityTypeHasForcedLogicWorker: Uint8Array | null;
   static entityTypeForcedLogicWorkerCount: Uint16Array | null;
-  /** Each entity type's active list version, bumped on every edit of the list (shared; logic workers stamp their tickInterval buckets with it). */
+  /** Each entity type's version (shared): it moves when one of its entities is born or dies, and a thread that lists the type's living entities lists them again. */
   static typeListVersions: Int32Array | null;
   static writeForceProcessOnLogicWorker(
     entityIndex: number,
@@ -2447,6 +2440,8 @@ export declare class GameObject {
    * its index (callbacks give indices). On a class, only its entities (subclasses count);
    * GameObject.despawn takes any. On the page it is sent to logic0 (true = sent). False when it is
    * not an entity of the class or, in a worker, not alive. An entity ends itself with this.despawn().
+   * Of two logic workers that despawn it at once, one gets true: if (Coin.despawn(coin)) this.score++
+   * counts a coin that two players touch once.
    */
   static despawn(entity: number | GameObject): boolean;
   /** The entity at a global index, on any thread (the page holds one instance per slot too). */
@@ -2584,38 +2579,24 @@ export interface QueryEntityMetadataEntry {
 
 export interface QueryPrecomputedDefinition {
   name: string;
-  componentClasses: (typeof Component)[];
   queryMask: bigint;
-  typeMask: bigint;
-  resultOffset: number;
 }
 
 /** The type of `scene.querySystem`: the package exports no such class, so it is no value to import. */
 export interface QuerySystem {
   entityMetadata: QueryEntityMetadataEntry[];
-  queryToTypeMask: Map<bigint, bigint>;
   precomputedQueries: QueryPrecomputedDefinition[];
-  queryMaskToIndex: Map<bigint, number>;
-  queryResultsSAB: SharedArrayBuffer | null;
-  queryVersionSAB: SharedArrayBuffer | null;
   queryMaskCache: Map<string, bigint>;
   queryMaskByClasses: WeakMap<object, bigint>;
-  entityMetadataView: Uint16Array | null;
-  queryCacheView: DataView | Uint8Array | null;
-  queryVersionData: Int32Array | null;
-  queryResultViews: unknown[];
-  _fallbackActiveQueryCache: Map<bigint, unknown>;
-  _queryResultBuffer: Uint16Array | null;
   buildQueries(registeredClasses: SceneRegisteredClassEntry[]): void;
   definePrecomputedQueries(
     componentClasses: QuerySystemPrecomputeComponentMap,
     sceneQueries?: ReadonlyArray<SceneQueryTuple>
   ): void;
-  createSharedBuffers(): QuerySystemSharedBuffersResult;
   query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  publishPrecomputedActiveQueries(frameNumber?: number): void;
+  queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
   serialize(): Record<string, unknown>;
   getPrecomputedQueryCount(): number;
 }
@@ -2629,15 +2610,13 @@ export declare class Query {
     componentClasses: QuerySystemPrecomputeComponentMap,
     sceneQueries?: ReadonlyArray<SceneQueryTuple>
   ): void;
-  static createSharedBuffers(): QuerySystemSharedBuffersResult;
   static serialize(): Record<string, unknown>;
-  static readonly queryResultViews: unknown[] | undefined;
-  static readonly queryEntityCapacity: number;
   static getPrecomputedQueryCount(): number;
-  /** Entity indices, Uint32Array with 32-bit entity ids (shared: do not modify). */
+  /** Entity indices, Uint32Array with 32-bit entity ids (do not modify). */
   static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
+  /** The living entities with these components, by index, going up: this thread's list, the same for the whole of its frame. */
   static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  /** Logic frame that last published this precomputed active query. -1 if unknown. */
+  /** This thread's frame in which it last made the list queryActiveEntities gives. -1 if the query is not precomputed. */
   static queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
   static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
 }

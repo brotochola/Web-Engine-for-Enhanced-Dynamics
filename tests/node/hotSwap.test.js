@@ -36,7 +36,7 @@ function version({ speed = 3, tickBody = 'return 1;', components = '[Health]', e
 /** Registration as the engine does it: pool statics, component views, accessors. */
 function register(ns) {
   const { Boid, Health } = ns;
-  Object.assign(Boid, { entityType: 3, startIndex: 10, poolSize: 4, instances: [], _activeList: new Uint16Array(5), _componentClassMap: { health: Health } });
+  Object.assign(Boid, { entityType: 3, startIndex: 10, poolSize: 4, instances: [], _living: { ids: new Uint16Array(5) }, _componentClassMap: { health: Health } });
   // The engine marks the accessors it defines (engineAccessors.js); a swap keeps those.
   Object.defineProperty(Boid.prototype, 'health', { get: markEngineAccessor(() => 'accessor'), configurable: true });
   Boid.prototype._componentAccessorsCreated = true;
@@ -64,7 +64,7 @@ test('a swap gives running instances the new code, keeps the engine’s statics 
   // New code that names its own module's classes reaches the running ones.
   assert.equal(fresh.Boid.startIndex, 10);
   assert.equal(fresh.Boid.instances, live.Boid.instances);
-  assert.equal(fresh.Boid._activeList, live.Boid._activeList);
+  assert.equal(fresh.Boid._living, live.Boid._living, 'this thread\'s list of them too');
   assert.equal(fresh.Health.hp, live.Health.hp, 'component views are shared');
   assert.ok(instance instanceof fresh.Boid);
   assert.ok(live.Boid.prototype instanceof Object.getPrototypeOf(fresh.Boid), 'subclass checks through the new base class');

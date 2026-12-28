@@ -136,7 +136,6 @@ test('despawnAll clears attached decorations plus rigidbody, light, and flash po
   BulkDespawnEntity.entityType = 0;
   BulkDespawnEntity.freeList = null;
   BulkDespawnEntity.freeListTop = null;
-  BulkDespawnEntity._activeList = null;
   BulkDespawnEntity.instances = [
     { onDespawned: () => onDespawnedCalls.push(0) },
     { onDespawned: () => onDespawnedCalls.push(1) },
@@ -463,7 +462,6 @@ test('despawnAll forwards non-logic0 logic workers to logic0 without mutating lo
   ForwardedDespawnEntity.entityType = 0;
   ForwardedDespawnEntity.freeList = null;
   ForwardedDespawnEntity.freeListTop = null;
-  ForwardedDespawnEntity._activeList = null;
   ForwardedDespawnEntity.instances = [
     { onDespawned: () => onDespawnedCalls.push(0) },
     { onDespawned: () => onDespawnedCalls.push(1) },
@@ -534,7 +532,6 @@ test('despawnAll returns 0 and preserves local state when non-logic0 forwarding 
   FailedForwardDespawnEntity.entityType = 0;
   FailedForwardDespawnEntity.freeList = null;
   FailedForwardDespawnEntity.freeListTop = null;
-  FailedForwardDespawnEntity._activeList = null;
   FailedForwardDespawnEntity.instances = [
     { onDespawned: () => onDespawnedCalls.push(0) },
     { onDespawned: () => onDespawnedCalls.push(1) },

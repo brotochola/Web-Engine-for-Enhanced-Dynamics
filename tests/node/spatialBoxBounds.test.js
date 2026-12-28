@@ -22,7 +22,6 @@ async function world() {
   const spatial = { worldWidth: COLS * 40 + 400, worldHeight: Math.ceil(N / COLS) * 40 + 400, cellSize: 128, maxNeighbors: 32, maxEntitiesPerCell: 64, rowsPerBlock: 2 };
   const k = await setupSpatialKernel({ n: N, workers: 1, spatial, publishMemory: 'product', wasm: {} });
   const worker = k.workers[0];
-  worker.queryVersionData = new Int32Array(new SharedArrayBuffer(4));
   bindMovedBodies(createMovedBodiesSab(N));
   const r = mulberry32(0xe245);
   for (let i = 0; i < N; i++) {
@@ -43,9 +42,6 @@ async function world() {
     SpriteRenderer.active[i] = 1;
     RigidBody.active[i] = 1;
   }
-  const active = worker.activeEntitiesData;
-  for (let i = 0; i < N; i++) active[1 + i] = i;
-  active[0] = N;
   return { worker, r };
 }
 

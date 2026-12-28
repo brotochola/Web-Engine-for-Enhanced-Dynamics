@@ -26,7 +26,7 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { addFrame } from '../util/frameTotals.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { isSpawnCommandRingBound, tryPushDespawn, tryPushSpawn } from '../util/spawnCommandRing.js';
-import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
+import { spawnLogicWorker } from '../util/logicOwner.js';
 
 class CustomWorkerHost extends AbstractWorker {
   constructor(selfRef) {
@@ -225,20 +225,13 @@ class CustomWorkerHost extends AbstractWorker {
       }
       return -1;
     }
-    const index = GameObject._reserveSlot(EntityClass);
+    const owner = spawnLogicWorker(EntityClass, spawnConfig, this.totalLogicWorkers);
+    const index = GameObject._reserveSlot(EntityClass, owner);
     if (index < 0) return -1;
     const x = spawnConfig.x ?? 0;
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;
     Transform.y[index] = y;
-    const owner = resolveForceProcessOnLogicWorker(
-      typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : -1,
-      this.totalLogicWorkers,
-    );
     GameObject.writeForceProcessOnLogicWorker(index, EntityClass.entityType, owner);
     if (
       owner <= 0 &&

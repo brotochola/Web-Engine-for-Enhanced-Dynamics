@@ -129,17 +129,16 @@ for (let f = 0; f < FRAMES; f++) {
   sums.push(hash());
 }
 
-// A worker without an active list (a hand-made layout: _rebuildGrid calls the rebuild with none) bins nothing.
-const lists = workers.map((w) => w.activeEntitiesData);
+// A list nobody has looked at yet, an empty array, bins nothing.
 for (const w of workers) {
-  w.activeEntitiesData = null;
+  w._living = { ids: new Uint16Array(0) };
   w.rebuildOwnedRows();
 }
 sums.push(hash());
-workers.forEach((w, j) => {
-  w.activeEntitiesData = lists[j];
+for (const w of workers) {
+  w._living = k.living;
   w.rebuildOwnedRows();
-});
+}
 sums.push(hash());
 
 let capped = 0;

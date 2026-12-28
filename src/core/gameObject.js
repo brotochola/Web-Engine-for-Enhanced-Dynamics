@@ -71,6 +71,7 @@ import { syncColliderFeed } from '../util/layerFeed.js';
 import { Grid } from './grid.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER, HAS_SPRITE } from './entityTypes.js';
+import { NOBODY, livingEntities } from './livingList.js';
 import { Joint } from './joint.js';
 import { checkMessageTarget, noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
 import { ColliderFixture } from './colliderFixture.js';
@@ -81,22 +82,9 @@ import { SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } from '../ut
 import { collectComponents, collisionPairKey, distanceSq2D, debugWorkerLog } from '../util/utils.js';
 import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
 import { warnOnce } from '../util/dxWarn.js';
-import {
-  pushFreeSet,
-  popEntity,
-  pushEntity,
-  getFreeListCount,
-} from '../util/atomicFreeList.js';
+import { popEntity, pushEntity } from '../util/atomicFreeList.js';
+import { freeSlots, giveSlot, giveSlots, takeSlot } from './entityPool.js';
 import { applyEntitySaveRestore } from './save/entitySaveSnapshot.js';
-import {
-  addToActiveEntities,
-  removeFromActiveEntities,
-  batchRemoveFromActiveEntities,
-  getGameObjectWorkerContext,
-  bumpActiveQueryVersion,
-  removeFromTypeActiveList,
-  addToTypeActiveList,
-} from '../util/gameObjectActiveState.js';
 import Keyboard from './keyboard.js';
 import { DecorationPool } from './decorationPool.js';
 import { Decoration } from './decoration.js';
@@ -116,10 +104,7 @@ import {
   releaseSpawnMarks,
   publishSpawnLifecycle,
 } from '../box2d/box2dBodySync.js';
-import {
-  FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
-  resolveForceProcessOnLogicWorker,
-} from '../util/logicOwner.js';
+import { FORCE_PROCESS_ON_LOGIC_WORKER_NONE, spawnLogicWorker, unpinnedLogicWorker } from '../util/logicOwner.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
@@ -866,7 +851,7 @@ export class GameObject {
   static tickInterval = 1;
 
   /**
-   * False if logic workers should skip this type's active list.
+   * False if the logic workers have no tick to run for this type.
    * tickInterval 0, or tick still GameObject.prototype.tick.
    * CameraInOutListener still visits even when this is false.
    */
@@ -901,11 +886,30 @@ export class GameObject {
   }
 
   /**
-   * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1) means do not force:
-   * use stride activeListSlot % logicWorkerCount. Not the LogicWorker instance.
+   * After initializeArrays: Int16 per entity. The logic worker the entity is pinned
+   * to, which runs its logic; FORCE_PROCESS_ON_LOGIC_WORKER_NONE (−1): not pinned.
+   * Not the LogicWorker instance.
    */
   static forceProcessOnLogicWorker = null;
+
+  /**
+   * The logic worker that owns each entity (logicOwner.js), a byte an entity, for every slot, live or free: its pin, else
+   * the one its slot is of. It never changes while the entity lives. Null where no scene's memory is bound: one worker has
+   * all.
+   * @type {Uint8Array|null}
+   */
+  static _logicOwner = null;
+
+  /**
+   * With several logic workers: the worker that runs the code of each entity that lives, plus one, and 0 where none does
+   * (a slot that is free, its spawn not over, its despawn begun). What that worker's loops go by (LogicWorker._alive):
+   * unlike Transform.active, it tells an entity from the next one in its slot, pinned to another worker. Null with one.
+   * @type {Uint8Array|null}
+   */
+  static _liveOwner = null;
+
+  /** The scene's logic workers (config.logic.numberOfLogicWorkers), on every thread. */
+  static _logicWorkerCount = 1;
 
   /** 1 while any live instance of that entityType has a forced worker. */
   static entityTypeHasForcedLogicWorker = null;
@@ -932,17 +936,28 @@ export class GameObject {
   // Neighbor data (from spatial worker)
   static neighborData = null;
 
-  // Active entity list, maintained incrementally on spawn/despawn (logic0 owns list updates)
-  // Layout: [count, entityIdx0, entityIdx1, ...]
-  static activeEntitiesData = null;
+  /**
+   * This thread's list of the class's living entities (livingList.js), set on each class of the scene.
+   * @type {import('./livingList.js').LivingList|null}
+   */
+  static _living = null;
 
   // Tick decimation countdown (Uint16Array: a byte wrapped tickInterval 300, five seconds, to 44 frames)
   // Decremented each frame; entity ticks when it reaches 0, then resets to tickInterval
   static nextTick = null;
 
-  // E-180: per entity type, a version its active list's edits bump (Int32Array, shared): the tickInterval buckets
-  // are rebuilt when their own type's list changed, not on every query version.
+  // E-180: per entity type, a version (Int32Array, shared) that each birth and death of one of its entities moves, on
+  // the thread where it happens, once the entity's flags say so (E-726): who keeps a list of the type's entities makes it
+  // again when it moved.
   static typeListVersions = null;
+
+  /**
+   * E-726: by entity type, 1 for those with a birth or a death in the frame a logic worker is running: the version of
+   * each moves once for all of them (_tellTypesMoved). Null outside a frame and on the threads that run none, where each
+   * birth and death moves it.
+   * @type {Uint8Array|null}
+   */
+  static _typesMoved = null;
 
   // Camera data (shared with main thread)
   static cameraData = null; // Float32Array Camera.FLOAT_COUNT (zoom, x, y, follow, targetZoom, followEntity stamp)
@@ -1103,7 +1118,10 @@ export class GameObject {
    * @param {SharedArrayBuffer} [entityTypeHasForcedLogicWorkerBuffer] - Uint8 per entityType
    * @param {SharedArrayBuffer} [entityTypeForcedLogicWorkerCountBuffer] - Uint16 per entityType
    * @param {number} [neighborByte] - the neighbour rows' offset in neighborBuffer
-   * @param {SharedArrayBuffer} [typeListVersionsBuffer] - Int32 per entityType: its active list's version (E-180)
+   * @param {SharedArrayBuffer} [typeListVersionsBuffer] - Int32 per entityType: moved by its births and deaths (E-180)
+   * @param {SharedArrayBuffer} [logicOwnerBuffer] - Uint8 per entity: the logic worker that owns it
+   * @param {number} [logicWorkerCount] - the scene's logic workers
+   * @param {Uint8Array | null} [liveOwner] - a byte per entity, with several logic workers (_liveOwner)
    */
   static initializeArrays(
     count,
@@ -1113,7 +1131,10 @@ export class GameObject {
     entityTypeHasForcedLogicWorkerBuffer = null,
     entityTypeForcedLogicWorkerCountBuffer = null,
     neighborByte = 0,
-    typeListVersionsBuffer = null
+    typeListVersionsBuffer = null,
+    logicOwnerBuffer = null,
+    logicWorkerCount = 1,
+    liveOwner = null
   ) {
     this.globalEntityCount = count;
 
@@ -1135,14 +1156,45 @@ export class GameObject {
     this.entityTypeHasForcedLogicWorker = entityTypeHasForcedLogicWorkerBuffer
       ? new Uint8Array(entityTypeHasForcedLogicWorkerBuffer)
       : null;
-    Messages.pins = this.forceProcessOnLogicWorker;
     this.entityTypeForcedLogicWorkerCount = entityTypeForcedLogicWorkerCountBuffer
       ? new Uint16Array(entityTypeForcedLogicWorkerCountBuffer)
       : null;
     this.typeListVersions = typeListVersionsBuffer ? new Int32Array(typeListVersionsBuffer) : null;
+    this._logicOwner = logicOwnerBuffer ? new Uint8Array(logicOwnerBuffer) : null;
+    Messages.owners = this._logicOwner;
+    this._logicWorkerCount = logicWorkerCount;
+    this._liveOwner = liveOwner;
   }
 
   /**
+   * Entity i, active and with all its spawn done, is its worker's to run: from that one's next frame, or from this one's
+   * if it is making its lists right now, before it has the type's new version. So the store is a release: who reads the
+   * byte, then a fence (LogicWorker._listOwnEntities), finds all that the spawn wrote.
+   */
+  static _entityBorn(EntityClass, i) {
+    const liveOwner = GameObject._liveOwner;
+    if (liveOwner !== null) Atomics.store(liveOwner, i, GameObject._logicOwner[i] + 1);
+    GameObject._typeListChanged(EntityClass);
+  }
+
+  /**
+   * Entity i is active, for every other thread, and with it all that its spawn wrote: a release store too. Those that list
+   * the living read it (livingList.js), and physics, which may be looking at the slot already by the mark its last entity
+   * left (N-744).
+   */
+  static _putActive(i) {
+    Atomics.store(Transform.active, i, 1);
+  }
+
+  /** The logic worker of entity `entityIndex` while nobody pins it. */
+  static _unpinnedLogicWorker(entityIndex, entityType) {
+    const { startIndex, poolSize } = GameObject.classByType[entityType];
+    return unpinnedLogicWorker(entityIndex - startIndex, poolSize, GameObject._logicWorkerCount);
+  }
+
+  /**
+   * The entity's pin, and its owner with it: a spawn writes them before it activates the entity, a despawn gives them
+   * back once it is not active.
    * @param {number} entityIndex
    * @param {number} entityType
    * @param {number} workerIndex FORCE_PROCESS_ON_LOGIC_WORKER_NONE or 0..logicWorkerCount-1
@@ -1153,6 +1205,9 @@ export class GameObject {
     const prev = this.forceProcessOnLogicWorker[entityIndex] | 0;
     if (prev === next) return;
     this.forceProcessOnLogicWorker[entityIndex] = next;
+    if (this._logicOwner !== null) {
+      this._logicOwner[entityIndex] = next >= 0 ? next : this._unpinnedLogicWorker(entityIndex, entityType);
+    }
 
     const counts = this.entityTypeForcedLogicWorkerCount;
     const flags = this.entityTypeHasForcedLogicWorker;
@@ -1174,62 +1229,6 @@ export class GameObject {
       forced = Atomics.load(counts, entityType) > 0 ? 1 : 0;
       Atomics.store(flags, entityType, forced);
     } while (Atomics.load(counts, entityType) > 0 !== (forced === 1));
-  }
-
-  // ===========================================================================
-  // INCREMENTAL ACTIVE ENTITY MANAGEMENT
-  // These methods maintain activeEntitiesData and query buffers incrementally
-  // on spawn/despawn instead of rebuilding every frame
-  // Lists are kept sorted by entity index for:
-  // - Better cache locality during iteration (sequential memory access)
-  // - O(log n) binary search for range queries
-  // - Deterministic iteration order regardless of spawn order
-  // ===========================================================================
-
-  /**
-   * Add an entity to activeEntitiesData (sorted insert)
-   * Called from spawn() after entity activation
-   * @param {number} entityIndex - The entity index to add
-   */
-  static _addToActiveEntities(entityIndex) {
-    addToActiveEntities(this.activeEntitiesData, entityIndex);
-  }
-
-  /**
-   * Remove an entity from activeEntitiesData (binary search + shift)
-   * Called from despawn() before entity deactivation
-   * @param {number} entityIndex - The entity index to remove
-   */
-  static _removeFromActiveEntities(entityIndex) {
-    removeFromActiveEntities(this.activeEntitiesData, entityIndex);
-  }
-
-  /**
-   * Batch remove entities from activeEntitiesData (single-pass compaction)
-   * Much faster than individual removals when despawning many entities: O(n) vs O(k*n)
-   * @param {Set<number>} indicesToRemove - Set of entity indices to remove
-   */
-  static _batchRemoveFromActiveEntities(indicesToRemove) {
-    batchRemoveFromActiveEntities(this.activeEntitiesData, indicesToRemove);
-  }
-
-  /**
-   * Get the current worker context (works from any worker type)
-   * @returns {Object|null} Worker instance with query system data, or null
-   */
-  static _getWorkerContext() {
-    return getGameObjectWorkerContext();
-  }
-
-  static _bumpActiveQueryVersion() {
-    bumpActiveQueryVersion(this._getWorkerContext());
-  }
-
-  static _publishPrecomputedActiveQueries() {
-    const worker = this._getWorkerContext();
-    if (typeof worker?._publishPrecomputedActiveQueries === 'function') {
-      worker._publishPrecomputedActiveQueries(worker.frameNumber || 0);
-    }
   }
 
   static _forwardDespawnAllToLogic0(EntityClass) {
@@ -1262,45 +1261,25 @@ export class GameObject {
   }
 
   /**
-   * Remove an entity from its type's active list (binary search + shift)
-   * Called from despawn() before entity deactivation
-   * @param {Class} EntityClass - The entity's class
-   * @param {number} entityIndex - The entity index to remove
-   */
-  static _removeFromTypeActiveList(EntityClass, entityIndex) {
-    removeFromTypeActiveList(EntityClass._activeList, entityIndex);
-    GameObject._typeListChanged(EntityClass);
-  }
-
-  /**
-   * Remove entities from their type's active list in one pass (despawnAll)
-   * @param {Class} EntityClass - The entity's class
-   * @param {Set<number>} indicesToRemove
-   */
-  static _batchRemoveFromTypeActiveList(EntityClass, indicesToRemove) {
-    batchRemoveFromActiveEntities(EntityClass._activeList, indicesToRemove);
-    GameObject._typeListChanged(EntityClass);
-  }
-
-  /**
-   * Add an entity to its type's active list (sorted insert)
-   * Called from spawn() after entity activation
-   * @param {Class} EntityClass - The entity's class
-   * @param {number} entityIndex - The entity index to add
-   */
-  static _addToTypeActiveList(EntityClass, entityIndex) {
-    addToTypeActiveList(EntityClass._activeList, entityIndex);
-    GameObject._typeListChanged(EntityClass);
-  }
-
-  /**
-   * E-180: the type's active list changed; its version moves after the list's own writes (Atomics.add), so a logic
-   * worker that reads the new version reads the new list.
+   * One of the class's entities was born or ended (E-180), as its own flags say already: who reads the type's new version
+   * reads them (Atomics.add).
    * @param {Class} EntityClass
    */
   static _typeListChanged(EntityClass) {
+    const moved = GameObject._typesMoved;
     const versions = GameObject.typeListVersions;
-    if (versions !== null) Atomics.add(versions, EntityClass.entityType, 1);
+    if (moved !== null) moved[EntityClass.entityType] = 1;
+    else if (versions !== null) Atomics.add(versions, EntityClass.entityType, 1);
+  }
+
+  /** The version of each type marked in _typesMoved moves, once: before this worker makes its lists, and as its frame ends. */
+  static _tellTypesMoved() {
+    const moved = GameObject._typesMoved;
+    const versions = GameObject.typeListVersions;
+    for (let type = moved.indexOf(1); type !== -1; type = moved.indexOf(1, type + 1)) {
+      moved[type] = 0;
+      if (versions !== null) Atomics.add(versions, type, 1);
+    }
   }
 
   /**
@@ -1674,10 +1653,18 @@ export class GameObject {
   set active(value) {
     // E-692: marked moved first, as a spawn is: an entity shown again is copied into every capture slot (no slot copied
     // it while it was hidden), both of its groups (E-699).
-    Transform._poseMoved[this.index] = 1;
-    Transform._poseTurned[this.index] = 1;
-    Transform.active[this.index] = value;
-    staticSceneryChangedAt(this.index);
+    const i = this.index;
+    Transform._poseMoved[i] = 1;
+    Transform._poseTurned[i] = 1;
+    if (value) {
+      GameObject._putActive(i);
+      GameObject._entityBorn(this.constructor, i);
+    } else {
+      Transform.active[i] = 0;
+      if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
+      GameObject._typeListChanged(this.constructor);
+    }
+    staticSceneryChangedAt(i);
   }
 
   /** Entity type ID (read-only, set during registration) */
@@ -2838,8 +2825,7 @@ export class GameObject {
    * - Any thread can call lifecycle hooks (onDespawned)
    * - Any thread can deactivate components (unique index)
    * - Any thread can do atomic freeList push
-   * - List updates (activeEntities, perTypeActive, queries) are QUEUED
-   * - Only logic0 processes list updates (at start of each frame)
+   * - No list of the living is shared: each thread makes its own (livingList.js)
    */
   /**
    * Pools a slot holds besides its component flags: collider layer feeds,
@@ -2951,6 +2937,7 @@ export class GameObject {
    * @param {Function} EntityClass
    * @param {number} i
    * @param {GameObject|null} instance
+   * @returns {boolean} this call ended the entity, or called its spawn off
    */
   static _despawnAt(EntityClass, i, instance) {
     // Claim the slot once: of two despawns at once (logic0's of an orphaned child and its own on another worker, or
@@ -2959,11 +2946,13 @@ export class GameObject {
     // 0 = inactive: during spawn, onSpawned may reject before activate.
     const activeState = Atomics.compareExchange(Transform.active, i, 1, ACTIVE_DESPAWNING);
     if (activeState !== 1) {
-      if (activeState !== 0 || abortSpawnHere(i) || Messages.callOffHandedOff(i)) return;
-      if (Transform.active[i] === 1) GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
-      else if (instance !== null) instance._spawnAborted = true;
-      return;
+      if (activeState !== 0) return false;
+      if (abortSpawnHere(i) || Messages.callOffHandedOff(i)) return true;
+      if (Transform.active[i] === 1) return GameObject._despawnAt(EntityClass, i, instance); // set up between the two reads
+      if (instance !== null) instance._spawnAborted = true;
+      return false;
     }
+    if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
 
     const entityType = EntityClass.entityType;
     const hadPhysicsBody =
@@ -2981,6 +2970,7 @@ export class GameObject {
     // Active flags are already 0. The generation bump force-publishes lifecycle
     // even inside another spawn window, and the physics step destroys this body.
     if (hadPhysicsBody) bumpBodyGeneration(i);
+    GameObject._typeListChanged(EntityClass);
 
     // ========================================
     // FREE LIST PUSH (ATOMIC - any thread)
@@ -2989,19 +2979,8 @@ export class GameObject {
     // spawns/despawns from any worker or the main thread
     GameObject.writeForceProcessOnLogicWorker(i, entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
 
-    if (EntityClass.freeList && EntityClass.freeListTop) {
-      pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
-    }
-
-    // ========================================
-    // LIST UPDATES (QUEUED - processed by logic0)
-    // ========================================
-    // Queue list removal for logic0 to process at start of next frame
-    // This avoids race conditions in sorted list operations
-    const logicWorker = currentLogicWorker();
-    if (logicWorker) {
-      logicWorker.queueDespawnListUpdate(i, entityType, EntityClass);
-    }
+    if (EntityClass.freeList && EntityClass.freeListTop) giveSlot(EntityClass, i);
+    return true;
   }
 
   /**
@@ -3014,7 +2993,9 @@ export class GameObject {
    * inside its own onSpawned. On the page it is sent to logic0 and runs there.
    * @param {number|GameObject} entity
    * @returns {boolean} false when nothing was despawned or sent: not an entity
-   *   of this class, or (in a worker) not alive nor being spawned
+   *   of this class, or (in a worker) not alive nor being spawned. Of two logic
+   *   workers that despawn it at once, one gets true: `if (Coin.despawn(coin)) this.score++`
+   *   counts a coin that two players touch once.
    */
   static despawn(entity) {
     const i = typeof entity === 'number' ? entity : entity != null ? entity.index : -1;
@@ -3057,8 +3038,9 @@ export class GameObject {
       instance = GameObject._instanceOf(C, i);
       if (instance === undefined || instance === null) return false;
     }
-    if (instance !== undefined && instance !== null) instance.despawn();
-    else GameObject._despawnAt(C, i, null);
+    if (instance === undefined || instance === null) return GameObject._despawnAt(C, i, null);
+    if (instance.despawn === GameObject.prototype.despawn) return GameObject._despawnAt(C, i, instance);
+    instance.despawn(); // the class has its own, which may end it or not
     return true;
   }
 
@@ -3316,17 +3298,17 @@ export class GameObject {
    */
   static _takeFreeIndices(EntityClass, wanted) {
     const taken = new Set();
-    const top = EntityClass.freeListTop;
-    const links = EntityClass.freeList;
-    if (!top || !links || wanted.size === 0) return taken;
-    const start = EntityClass.startIndex;
-    const free = [];
-    for (let i = popEntity(top, links, start); i >= 0; i = popEntity(top, links, start)) free.push(i);
-    // Push back in reverse so the first one popped is on top again.
-    for (let k = free.length - 1; k >= 0; k--) {
-      const i = free[k];
-      if (wanted.has(i)) taken.add(i);
-      else pushEntity(top, links, i, start);
+    const { freeListTop, freeListTops, freeList: links, startIndex: start } = EntityClass;
+    if (!freeListTop || !links || wanted.size === 0) return taken;
+    for (const top of freeListTops ?? [freeListTop]) {
+      const free = [];
+      for (let i = popEntity(top, links, start); i >= 0; i = popEntity(top, links, start)) free.push(i);
+      // Push back in reverse so the first one popped is on top again.
+      for (let k = free.length - 1; k >= 0; k--) {
+        const i = free[k];
+        if (wanted.has(i)) taken.add(i);
+        else pushEntity(top, links, i, start);
+      }
     }
     return taken;
   }
@@ -3345,8 +3327,7 @@ export class GameObject {
    * THREAD-SAFE ARCHITECTURE:
    * - Any thread can do atomic freeList pop and get index IMMEDIATELY
    * - Any thread can set component data and call lifecycle hooks
-   * - List updates (activeEntities, perTypeActive, queries) are QUEUED
-   * - Only logic0 processes list updates (at start of each frame)
+   * - No list of the living is shared: each thread makes its own (livingList.js)
    *
    * @param {Object} [spawnConfig] - Initial configuration (position, velocity, etc.)
    * @returns {GameObject|null}
@@ -3428,7 +3409,10 @@ export class GameObject {
       return fail;
     }
 
-    const i = GameObject._takeSpawnSlot(EntityClass, preAssignedIndex);
+    const logicWorkerCtx = currentLogicWorker();
+    const totalLogic = logicWorkerCtx ? logicWorkerCtx.totalLogicWorkers : 1;
+    const forcedLogicWorker = spawnLogicWorker(EntityClass, spawnConfig, totalLogic);
+    const i = GameObject._takeSpawnSlot(EntityClass, preAssignedIndex, forcedLogicWorker);
     if (i < 0) return fail;
 
     // The slot's instance, made on its first use (E-209)
@@ -3452,18 +3436,6 @@ export class GameObject {
     }
     if (instance !== null) instance._spawnAborted = false;
 
-    const requestedForceProcessOnLogicWorker =
-      spawnConfig && typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : FORCE_PROCESS_ON_LOGIC_WORKER_NONE;
-    const logicWorkerCtx = currentLogicWorker();
-    const totalLogic = logicWorkerCtx ? logicWorkerCtx.totalLogicWorkers : 1;
-    const forcedLogicWorker = resolveForceProcessOnLogicWorker(
-      requestedForceProcessOnLogicWorker,
-      totalLogic,
-    );
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, forcedLogicWorker);
 
     // A spawn pinned to another logic worker is set up there: onSpawned writes
@@ -3592,9 +3564,10 @@ export class GameObject {
    * its new life reserved. Returns the index, or −1 when there is none (why is said).
    * @param {Function} EntityClass
    * @param {number} preAssignedIndex
+   * @param {number} pinned the logic worker the spawn is pinned to, or -1
    * @returns {number}
    */
-  static _takeSpawnSlot(EntityClass, preAssignedIndex) {
+  static _takeSpawnSlot(EntityClass, preAssignedIndex, pinned) {
     if (preAssignedIndex >= 0) {
       if (!Messages.isCalledOff(preAssignedIndex)) return preAssignedIndex;
       GameObject._undoSpawn(EntityClass, preAssignedIndex); // despawned before it got here
@@ -3606,7 +3579,7 @@ export class GameObject {
       );
       return -1;
     }
-    return GameObject._reserveSlot(EntityClass);
+    return GameObject._reserveSlot(EntityClass, pinned);
   }
 
   /**
@@ -3725,17 +3698,9 @@ export class GameObject {
   }
 
   /**
-   * Entity i is active, for every other thread, and with it all that its spawn wrote: a release store. N-744: physics may
-   * be looking at the slot already, by the mark its last entity left.
-   */
-  static _putActive(i) {
-    Atomics.store(Transform.active, i, 1);
-  }
-
-  /**
    * F11: entity i, set up, goes live (_spawnAt's last step): its body's life, Transform active, its generation live,
-   * its lifecycle published, the static scenery binned again, its list update queued for logic0. Returns whether it is
-   * still wanted (a despawn sent while it was reserved says not).
+   * its lifecycle published, the static scenery binned again, its type's version moved. Returns whether it is still
+   * wanted (a despawn sent while it was reserved says not).
    */
   static _activateSpawn(EntityClass, i, has) {
     // Activate the entity - this enables spatial_worker to add it to Grid
@@ -3769,15 +3734,7 @@ export class GameObject {
       }
     }
 
-    // ========================================
-    // LIST UPDATES (QUEUED - processed by logic0)
-    // ========================================
-    // Queue list update for logic0 to process at start of next frame
-    // This avoids race conditions in sorted list operations
-    const logicWorker = currentLogicWorker();
-    if (logicWorker) {
-      logicWorker.queueSpawnListUpdate(i, EntityClass.entityType, EntityClass);
-    }
+    GameObject._entityBorn(EntityClass, i);
 
     return stillWanted;
   }
@@ -3795,18 +3752,19 @@ export class GameObject {
     // N-507: and messages sent to it while it was being set up are dropped, as are the tweens it started.
     GameObject._deactivateSlotComponents(i);
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
-    if (EntityClass.freeList && EntityClass.freeListTop) {
-      pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
-    }
+    if (EntityClass.freeList && EntityClass.freeListTop) giveSlot(EntityClass, i);
   }
 
   /**
    * A slot of the class's pool for a new entity, on any thread (a logic worker's spawn, the page's, a custom worker's):
    * −1 with none left. The life of the entity begins here, reserved until a logic worker sets it up (N-507): what is sent
    * to it meanwhile waits for it, and what the slot's last entity is still sent is not for it (N-751).
+   * @param {Function} EntityClass
+   * @param {number} pinned the logic worker the entity is pinned to, or -1
+   * @returns {number}
    */
-  static _reserveSlot(EntityClass) {
-    const i = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
+  static _reserveSlot(EntityClass, pinned) {
+    const i = takeSlot(EntityClass, pinned);
     if (i < 0) {
       reportPoolExhausted(EntityClass); // one warning a type a scene, the rest are counted
       return -1;
@@ -3826,7 +3784,7 @@ export class GameObject {
   static _returnReservedSlot(EntityClass, i) {
     GameObject.writeForceProcessOnLogicWorker(i, EntityClass.entityType, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
     Messages.releaseGeneration(i);
-    pushEntity(EntityClass.freeListTop, EntityClass.freeList, i, EntityClass.startIndex);
+    giveSlot(EntityClass, i);
   }
 
   /**
@@ -3842,7 +3800,7 @@ export class GameObject {
 
     // If free list exists, use it for O(1) stats
     if (EntityClass.freeList && EntityClass.freeListTop) {
-      const available = getFreeListCount(EntityClass.freeListTop); // SAB-backed
+      const available = freeSlots(EntityClass);
       return {
         total: EntityClass.poolSize,
         active: EntityClass.poolSize - available,
@@ -3876,10 +3834,8 @@ export class GameObject {
    * Works from BOTH main thread and logic workers with the same syntax:
    *   Ball.despawnAll()
    *
-   * OPTIMIZED: logic0 uses batch removal methods instead of individual despawn() calls.
-   * Non-logic0 logic workers forward the request to logic0 so all shared list/query
-   * mutations still happen in the same place as normal spawn/despawn list updates.
-   * Complexity: O(N) instead of O(N²) for large pools
+   * One pass over the class's slots, and one exchange with its pool. The other logic workers
+   * and the page send it to logic0, which runs it.
    *
    * @returns {number|undefined} - Number of entities despawned when executed locally
    */
@@ -3943,6 +3899,7 @@ export class GameObject {
       // onDespawned, or another worker's despawn) is that despawn's, and one taken from the pool whose spawn is not set
       // up yet (the page's, another worker's) is the next entity's.
       if (transformActive[i] === 1 && Atomics.compareExchange(transformActive, i, 1, ACTIVE_DESPAWNING) === 1) {
+        if (GameObject._liveOwner !== null) GameObject._liveOwner[i] = 0;
         const hadPhysicsBody =
           !!(RigidBody.active?.[i] || Collider.active?.[i]);
 
@@ -3962,35 +3919,25 @@ export class GameObject {
     GameObject._despawnAllBuffer = indicesToDespawn;
     if (indicesToDespawn.size === 0) return 0;
 
-    // Phase 2: Batch remove from active lists (O(N) instead of O(N²))
-    GameObject._batchRemoveFromActiveEntities(indicesToDespawn);
+    GameObject._typeListChanged(EntityClass);
+    // Whoever asks from here on in this frame finds them gone.
+    EntityClass._living?.takeOut(indicesToDespawn);
 
-    // Phase 3: and from the per-type active list
-    GameObject._batchRemoveFromTypeActiveList(EntityClass, indicesToDespawn);
-
-    // This path mutates active/query lists immediately instead of routing through
-    // logic0's queued list-update pipeline, so it must invalidate fallback caches directly.
-    GameObject._bumpActiveQueryVersion();
-    GameObject._publishPrecomputedActiveQueries();
-
-    // Phase 4: these slots back to the pool in one exchange. The list is not made again whole: slots the page or
+    // These slots back to the pool in one exchange. The list is not made again whole: slots the page or
     // another worker took and has not set up yet are not in it, nor are the entities onDespawned spawned.
-    if (EntityClass.freeList) {
-      pushFreeSet(EntityClass.freeListTop, EntityClass.freeList, indicesToDespawn, EntityClass.poolSize, startIndex);
-    }
+    if (EntityClass.freeList) giveSlots(EntityClass, indicesToDespawn);
 
     return indicesToDespawn.size;
   }
 
   /**
-   * Get the first active entity index for this class
-   * Performance: O(1) - reads from pre-maintained SAB
+   * Get the first active entity index for this class, in getAllActive()'s list
    *
    * @returns {number|null} First active entity index, or null if none active
    */
   static getFirstActiveIndex() {
-    const activeList = this._activeList;
-    return (activeList && activeList[0] > 0) ? activeList[1] : null;
+    const { ids } = this._livingList().look();
+    return ids[0] > 0 ? ids[1] : null;
   }
 
   static getFirstActiveInstance() {
@@ -4000,28 +3947,20 @@ export class GameObject {
   }
 
   /**
-   * Get active entity indices for this entity type.
+   * The living entities of this class, or on GameObject itself of all of them, by index, going up.
    *
-   * When called on GameObject: returns ALL active entities from global list.
-   * When called on a subclass (e.g., Ball.getAllActive()): returns per-type active list.
+   * The list is this thread's, as of its frame (livingList.js): the same for the whole of it, so a loop over it may spawn
+   * and despawn, and asking again costs nothing. An entity spawned in the frame is in the next one's.
    *
-   * @returns {Uint16Array} Active entity indices (view into SAB, do not modify)
-   *
-   * Performance: O(1) - returns subarray view into pre-maintained SAB
+   * @returns {Uint16Array|Uint32Array} do not modify, nor keep for another frame
    */
   static getAllActive() {
-    // If called on GameObject itself, return all active entities from global list
-    if (this === GameObject) {
-      const data = GameObject.activeEntitiesData;
-      if (!data) return null;
-      const totalCount = data[0];
-      return data.subarray(1, 1 + totalCount);
-    }
+    return this._livingList().look().view;
+  }
 
-    // Called on a subclass - return per-type active list
-    const typeList = this._activeList;
-    const count = typeList[0];
-    return typeList.subarray(1, 1 + count);
+  /** This thread's list of the living entities of this class; on GameObject itself, of all. */
+  static _livingList() {
+    return this === GameObject ? livingEntities() : (this._living ?? NOBODY);
   }
 
   /**
@@ -4043,14 +3982,10 @@ export class GameObject {
   }
 
   /**
-   * Get count of active entities of this class
-   * Performance: O(1) - reads from pre-maintained SAB
-   *
-   * @returns {number} Number of currently active entities
+   * How many entities of this class getAllActive() lists.
    */
   static get activeCount() {
-    const activeList = this._activeList;
-    return activeList ? activeList[0] : 0;
+    return this._livingList().look().ids[0];
   }
 }
 

@@ -1,6 +1,8 @@
 # Logic0's entity lists kept by the particle worker (E-657): a plan
 
-Status: LTP-0 measured (2026-12-16, R-2875); nothing built. Register row E-657. Its split with the lighting worker
+Status: closed on 2026-12-28 by E-726, with nothing of it built: logic0 keeps no list of the living any more, so there is
+no merge to move. Each thread that wants a list looks at `Transform.active` itself (`src/core/livingList.js`). What follows is
+the plan as it stood. Register row E-657. Its split with the lighting worker
 (E-563) was decided on 2026-12-14: see "The MiscWorker and the lighting worker".
 
 **Where it stands (R-2875):** the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15,

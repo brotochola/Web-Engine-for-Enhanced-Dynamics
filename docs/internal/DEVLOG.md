@@ -6,6 +6,85 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 28 December 2026 — Every Entity Has One Thread
+
+**The want.** Two logic workers, twice the game code. The price, until today, was in the small print: with more than one, an entity had
+no thread of its own. Its tick ran on one worker, picked by its place in a list that logic0 was editing meanwhile; a bullet that hit it,
+on another; its contacts, on a third. A soldier could be hurt on two threads at once, and one of the two wounds was lost.
+
+**First, count it.** I made a scene that does nothing else: 100 000 entities, 2 000 born and 2 000 dead a frame, bullets, letters, touches,
+and every one of them keeps the books of what happened to it and where. With one worker the books of the ticks balanced. With four,
+62 316 entities had the wrong number of ticks after 451 frames.
+
+**The rule now.** Each entity has an owner, one byte, written before the entity exists and never changed while it lives. Shots, contacts,
+hits, broken joints and letters go to the owner. The two sides of a touch run each on its own thread. And the ticks: no worker asks a shared
+list for its share any more, each keeps a list of its own and makes it again when somebody was born or died. The books balance with four.
+
+**What that opens.** The other one of the touch may be gone when you hear of it: it was told first, on its thread, and it ended itself, as
+a coin does. You are told all the same, because you did touch it. And if two players touch one coin, `if (Coin.despawn(coin)) score++`
+counts it once: despawn had been telling every worker that it was the one, and 60 000 coins had been scored 74 252 times.
+
+**The kernel that did not look like a game.** Which worker owns which entity? I dealt them out in turns of 64 and a kernel said it cost
+nothing: every entity, every frame, two columns. Then Predator got slower with cheaper lists. Its people think once in four frames and read
+a dozen columns, so a turn of 64 had 16 of them to visit, and the processor, which fetches ahead of you, kept bringing the other worker's.
+Now each worker has one stretch of every pool, and you are born where the fewest live.
+
+**The one nobody was looking for.** The scene counted another thing, with one worker too: touches told to strangers. An entity dies, its slot
+goes to a new one, and physics, a step behind, tells the new one that it touched somebody at the other end of the world. 35 times a frame
+when 200 die at once and leave their slot. It had always been there. Now physics checks that both slots still have the body that touched.
+
+**And then the lists went.** Every type had a shared list of who is alive, and one worker, logic0, kept it in order for all the others:
+births merged in, deaths taken out, rings of news between the workers so that it knew. In a scene with 2 000 births and 2 000 deaths a frame
+that was 3 milliseconds of every frame. But the truth was already somewhere else: a byte an entity, alive or not. So nobody keeps a list for
+anybody now. A thread that wants one looks at the bytes, 16 at a time, and has its own: 100 000 places in 18 millionths of a second. More
+than 3 000 lines went with the shared ones.
+
+**What it costs, and where it is hidden.** I measured Predator first from a save where the battle was nearly over, and it looked 12 % cheaper.
+In full battle, with 20 000 bodies moving, it is not: the same, and physics a quarter of a millisecond dearer with two logic workers. I
+tried two explanations and both were wrong, so the number stays and the reason does not. A save is a scene too: look at what is in it.
+
+## Sunday 27 December 2026 (evening) — Two People Writing on the Same Page
+
+**The want.** I tell a soldier "take a step back" and he takes one. Not two. Not none.
+
+**What was wrong.** The game's logic and the physics run at the same time, each on its own core, and to go fast they shared one page: where
+each body is and how fast it goes. Logic writes "faster by 24" on it and also sends a note to physics, "faster by 24". Physics read the
+note, looked at the page to know how fast the body was going, and found the 24 already there. So it added them again: the kick counted
+double. Unless physics happened to write on the page in between, and then it counted once. The same game, the same kick, two strengths, and
+which one you got depended on which core was faster in that thousandth of a second.
+
+It was worse where somebody dies. His place goes at once to the next one who is born, and physics may still be finishing the dead one's
+step: it wrote where he had fallen over the place where the new one was standing.
+
+**Now physics writes on the page and never reads it.** It has its own memory of where everything is, which nobody else touches, and
+everything that is asked of a body arrives as a note, in order. One rule, and seven bugs went away with it, none of which anybody had
+reported: a car that took a third of a second to start, a turret that trembled on its tank, a platform that could be thrown off the map.
+
+**What it taught me.** I found the first one in a test that counts, not in a game: 100 000 entities that are born and die, and nine
+collisions told to somebody who was a thousand pixels away. Nine, in a minute. Nobody would ever have seen them. But a number that should be
+zero and is nine is a thread to pull, and the other six bugs were on it.
+
+**And two of my own.** The last of the seven looked like one line: give every life its own number, so that what a dead soldier still asks
+for is not done to the one who takes his place. Before writing it I asked who else reads that number. A child looks at its father's while he is
+still on his way: mine would have made orphans. And the drawing keeps a copy, so every newborn would have blinked when somebody else died.
+A test would have caught the first. For the second there was none, and now there is.
+
+**The price of asking.** Then I measured, and every birth had become dearer. For two cores to agree on a number there is a special way
+to read it, and in a browser each of those costs some twenty-five plain ones: a call to a little function, every time. I had put seven more of them
+in every birth. One is enough to line everybody up, and the rest can just look. And when a hundred die and a hundred are born in the same
+frame, physics is waited for once, not a hundred times.
+
+**A ruler with nothing on it.** I had also timed what each note costs physics, and the numbers were good. Too good: the balls in my test had
+no shape, so physics had never made them, and I had been timing letters sent to nobody. With real balls every note had become dearer. Looking
+for why, I found that physics used that special way of reading four times for each note it opened, and had for weeks. Once is enough. So now a
+note costs it half of what it did before I began. A test has to check first that the thing it measures is there.
+
+**The one who kept looking.** That same change had one more lesson. At the top of the pile of notes physics says "I have read up to here", and
+I had made it say so every time it looked, also with nothing new. On my computer nobody noticed. On the other kind of processor, ARM,
+to take your turn you read a number and write the next one, and if anybody touched that line in the meantime you start over.
+So the one who kept writing "still here" never let the others take their turn: from three million notes a second to half a million. The test
+said "no errors", and it was right. What was odd was how few notes there were. If you only came to look, do not write.
+
 ## Sunday 27 December 2026 (noon) — One Big Cloud, and the Grass Nobody Sees
 
 **The want.** A meadow with 300 000 tufts of grass, and somewhere in it one enormous thing: a cloud's shadow, a felled tree, a mural on the floor. The big

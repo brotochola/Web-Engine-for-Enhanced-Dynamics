@@ -121,7 +121,6 @@ async function logicWith(ringI32, generation) {
   lw.directionalTypes = [];
   lw.screenTypes = [];
   globalThis.self.Link = Link;
-  Link._activeList = new (EntityIdArray())(1 + n);
   lw.registeredClasses = [{ name: 'Link', poolSize: n, startIndex: 0, endIndex: n - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
   Transform.active.fill(1, 0, n);

@@ -18,7 +18,7 @@ test('sendDataToWorker returns success status and posts when port exists', { con
     };
 
     const sent = AbstractWorker.prototype.sendDataToWorker.call(workerContext, 'logic0', {
-      msg: 'listUpdates',
+      msg: 'hello',
     });
     const missing = AbstractWorker.prototype.sendDataToWorker.call(workerContext, 'renderer', {
       msg: 'noop',
@@ -26,72 +26,11 @@ test('sendDataToWorker returns success status and posts when port exists', { con
 
     assert.equal(sent, true);
     assert.equal(missing, false);
-    assert.deepEqual(postedMessages, [{ msg: 'listUpdates' }]);
+    assert.deepEqual(postedMessages, [{ msg: 'hello' }]);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /No port to worker "renderer"/);
   } finally {
     console.warn = previousWarn;
-  }
-});
-
-test('logic worker keeps pending list updates when forwarding to logic0 fails', { concurrency: false }, async () => {
-  const previousSelf = globalThis.self;
-  const previousWarn = console.warn;
-  const warnings = [];
-
-  globalThis.self = {
-    postMessage() {},
-    onmessage: null,
-  };
-  console.warn = (...args) => warnings.push(args.map(String).join(' '));
-
-  try {
-    await import(new URL('../../src/workers/logicWorker.js', import.meta.url).href);
-
-    const worker = globalThis.self.logicWorker;
-    class SpawnEntity {}
-    class DespawnEntity {}
-
-    worker._spawnN = 0;
-    worker._despawnN = 0;
-    worker._spawnSerializedBuffer.length = 0;
-    worker._despawnSerializedBuffer.length = 0;
-    worker.workerPorts = new Map();
-
-    worker.queueSpawnListUpdate(11, 2, SpawnEntity);
-    worker.queueDespawnListUpdate(17, 4, DespawnEntity);
-
-    const sent = worker.sendListUpdatesToLogic0();
-
-    assert.equal(sent, false);
-    assert.equal(worker._spawnN, 1);
-    assert.equal(worker._spawnIdx[0], 11);
-    assert.equal(worker._spawnType[0], 2);
-    assert.equal(worker._spawnClass[0], SpawnEntity);
-    assert.equal(worker._despawnN, 1);
-    assert.equal(worker._despawnIdx[0], 17);
-    assert.equal(worker._despawnType[0], 4);
-    assert.equal(worker._despawnClass[0], DespawnEntity);
-    assert.deepEqual(worker._spawnSerializedBuffer, [
-      {
-        entityIndex: 11,
-        entityType: 2,
-        className: 'SpawnEntity',
-      },
-    ]);
-    assert.deepEqual(worker._despawnSerializedBuffer, [
-      {
-        entityIndex: 17,
-        entityType: 4,
-        className: 'DespawnEntity',
-      },
-    ]);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /No port to worker "logic0"/);
-  } finally {
-    console.warn = previousWarn;
-    if (previousSelf === undefined) delete globalThis.self;
-    else globalThis.self = previousSelf;
   }
 });
 

@@ -10,7 +10,7 @@ import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { liveSceneConfig } from './sceneConfig.js';
 import { autoQualityMinFpsOf, renderScaleOf, resolveAtlasMipmapFilter } from './rendererControl.js';
 import { Messages } from './messages.js';
-import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
+import { spawnLogicWorker } from '../util/logicOwner.js';
 import { Transform } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
 import { Collider } from '../components/collider.js';
@@ -506,7 +506,6 @@ class Scene extends SceneCore {
     // Shared buffers
     this.buffers = {
       neighborData: null,
-      activeEntitiesData: null, // Active entity list for spatial worker load balancing
       inputData: null,
       cameraData: null,
       clockData: null,
@@ -540,9 +539,6 @@ class Scene extends SceneCore {
       customWorkerCounters: null,
       // LW-5: the lighting worker's (LIGHTING_STATS), only in a scene that has it.
       lightingStats: null,
-      // Query system SABs (for component-based entity queries)
-      queryResults: null,
-      queryVersion: null,
       bodyDirtyFlags: null,
       bodyDirtyWords: null,
       bodyGeneration: null,
@@ -1715,7 +1711,7 @@ class Scene extends SceneCore {
 
   /**
    * Called after create() and after the engine has applied a save payload
-   * (serializable entities restored + active lists flushed, camera/sun applied).
+   * (serializable entities restored, camera and sun applied).
    * Runs only after logic0 restoreSaveComplete — before play starts.
    * Override for load-only hooks (UI, quests, follow-up spawns).
    * payload.custom is what onSaveGame() returned (null for a save without it).
@@ -3199,9 +3195,9 @@ class Scene extends SceneCore {
   /**
    * Finish the spawns create() / createNewGame() made before the first frame.
    * Each worker that got pinned spawns by message confirms them (it handles
-   * messages in order) and hands over their list updates; then logic0 drains
-   * the ring once (the extras sidecar carries the non-x/y keys of ring spawns),
-   * adds those lists and confirms. Every entity is listed before frame 1.
+   * messages in order), and logic0 drains the ring once (the extras sidecar
+   * carries the non-x/y keys of ring spawns) and confirms. Every entity is alive
+   * before frame 1.
    */
   async _flushCreateSpawns() {
     const extras = this._createSpawnExtras;
@@ -3213,20 +3209,11 @@ class Scene extends SceneCore {
     if (logic0Spawns === 0 && extras.length === 0 && owners.size === 0) return;
     if (!this.workers.logicWorkers?.[0]) return;
 
-    const listUpdates = [];
-    await Promise.all(
-      Array.from(owners, async (w) => {
-        const reply = await this._awaitSpawnAck(w, { msg: 'spawnBarrier' });
-        if (reply.spawns.length > 0 || reply.despawns.length > 0) {
-          listUpdates.push({ spawns: reply.spawns, despawns: reply.despawns });
-        }
-      }),
-    );
+    await Promise.all(Array.from(owners, (w) => this._awaitSpawnAck(w, { msg: 'spawnBarrier' })));
     try {
       await this._awaitSpawnAck(0, {
         msg: 'drainSpawnCommands',
         extras: extras.length ? extras : undefined,
-        listUpdates: listUpdates.length ? listUpdates : undefined,
       });
     } catch (error) {
       throw namedCloneError(error, extras);
@@ -3261,7 +3248,8 @@ class Scene extends SceneCore {
       }
       return -1;
     }
-    const entityIndex = GameObject._reserveSlot(EntityClass);
+    const owner = spawnLogicWorker(EntityClass, spawnConfig, this.numberOfLogicWorkers);
+    const entityIndex = GameObject._reserveSlot(EntityClass, owner);
     if (entityIndex < 0) return -1;
 
     // Not active yet: the owner sets Transform.active after the setup (the
@@ -3272,14 +3260,6 @@ class Scene extends SceneCore {
     Transform.x[entityIndex] = x;
     Transform.y[entityIndex] = y;
 
-    const owner = resolveForceProcessOnLogicWorker(
-      typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : -1,
-      this.numberOfLogicWorkers,
-    );
     GameObject.writeForceProcessOnLogicWorker(entityIndex, EntityClass.entityType, owner);
 
     if (

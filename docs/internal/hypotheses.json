@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8123,7 +8123,8 @@
       "refs": [],
       "records": [
         "R-0603",
-        "R-0604"
+        "R-0604",
+        "R-3125"
       ],
       "id": "E-131",
       "title": "The contact stay loop reads the body generations plainly, not through Atomics.load",
@@ -31175,7 +31176,7 @@
       "id": "E-657",
       "kind": "speed",
       "area": "logic",
-      "status": "parked",
+      "status": "superseded",
       "date": "2026-12-14",
       "title": "Logic0's entity lists kept by the MiscWorker (the particle worker until v0.21.0): the merge of every logic worker's spawns and despawns, and the queries' publish, in one place, after the logic workers' frame",
       "aliases": [
@@ -31195,9 +31196,10 @@
         "R-2860",
         "R-2875",
         "R-3047",
-        "R-3048"
+        "R-3048",
+        "R-3122"
       ],
-      "result": "",
+      "result": "superseded 2026-12-28 by E-726: no list of the living is shared any more, so there is no merge to move",
       "statusText": "The owner's proposal, 2026-12-14: the particle worker will have little left after DX-GPUDECALS and DX-GPUDECO (bullets and navigation), so it takes logic0's list work. One path: the merge only in the particle worker, none left in logic0. Plan only, nothing built or measured. What moves: _drainListUpdateRings, processListUpdates and the precomputed queries' publish (serial, no game code, it grows with the frame's spawns and despawns), and the list part of despawnAll, clearAll, restoreSave and the start's spawns. What stays in logic0: the page's spawns' setup (onSpawned) and the orphaned children's despawn (onDespawned). On record logic0 had all 4 of 361 frames over 16.7 ms in Predator light3d by night (R-2497); R-2507 read the particle worker as starting about 16 ms late on a third of Predator's frames; R-2875 found that to be the critical-path tool's. R-2875 (LTP-0, no waits, 2026-12-16): the merge is 6.3 / 10.8 / 7.1 % of logic0's step in Predator calm / fight / night (0.15-0.54 ms a frame), over the 3 % bar; the particle worker starts on the vsync (R-2507's late start was criticalPath.mjs's slack, fixed 19e90e64), so LTP-1 is dropped.",
       "next": "The owner chooses how the merged lists reach logic with no wait inside the vsync (R-2869; E-661 is merged and released in v0.21.0, and the worker is named MiscWorker since 13b3dd71): (a) a bounded wait at F+1 for the MiscWorker's word, (b) no wait, the lists a frame later (a spawn of F ticks at F+2), (c) park with R-2875. Then LTP-2."
     },
@@ -34023,7 +34025,7 @@
       "id": "E-726",
       "kind": "refactor",
       "area": "logic",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "A fixed logic worker per entity: its ticks, shots, contacts, joint breaks and messages on one thread, and each worker keeps its own lists",
       "aliases": [
@@ -34034,8 +34036,11 @@
         "private active lists"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3121",
+        "R-3124"
+      ],
+      "result": "kept 2026-12-28: with 4 logic workers, 100 000 entities and 2 000 births and deaths a frame, wrong tick counts 62 316 → 0, lost writes 33 → 0, strangers' contacts 1 561 → 0; Cops & Crops' logic −6.4 % on GitHub; Predator in full battle the same but physics +2.4 % with 2 workers",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. With two or more logic workers a type's ticks are split by rank in a shared list logic0 rewrites at each birth and death: 9 255 of 96 000 long-lived entities got 351 to 425 ticks instead of 362 (100 000 entities, 40 births and deaths a frame, 2 workers; exact with 1 or with no births). Shots go by id % workers, contacts by the lower id, messages by id: one entity's code runs on several threads at once and hits are lost (3.9 % on one target from 3 workers).",
       "next": "An owner byte per entity (pins as now, else blocks of ids), every callback by it; each worker scans Transform.active for its own list; the other readers scan theirs; the shared lists, their ring and merge go. Closes E-657 if it holds."
     },
@@ -34124,7 +34129,7 @@
       "id": "N-736",
       "kind": "bug",
       "area": "physics",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-27",
       "title": "A contact is told to an entity born in the slot of the one that touched",
       "aliases": [
@@ -34133,8 +34138,10 @@
         "contact generation after a respawn"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-3123"
+      ],
+      "result": "kept 2026-12-28: strangers' contacts 11 520 → 0 with one logic worker (200 swaps a frame, 331 frames)",
       "statusText": "Found 2026-12-27 by fixedOwnerStressScene (stage 3 of the architecture review's plan). An event of physics' carries the generation its two slots have when it is published, after the step: an entity that dies and one born in its slot between the step's start and the publish make the old one's contact the new one's. One logic worker, 200 swaps a frame: 11 446 contacts told to a stranger in 332 frames, about 34 a frame.",
       "next": "Physics publishes a contact, a hit or a break only when the generation is the one the body was made with (stage 3's branch)."
     },
@@ -34223,13 +34230,14 @@
       "date": "2026-12-27",
       "refs": [],
       "records": [
-        "R-3114"
+        "R-3114",
+        "R-3120"
       ],
       "result": "One program takes 0.72 s alone, 0.44 without its walks on the floor; Hold the Barn links nine of them, seven with the whole shader",
       "id": "N-741",
       "kind": "bug",
       "area": "renderer",
-      "status": "open",
+      "status": "parked",
       "title": "On WebGL a first visit waits 2 to 3 s for the GPU particles' programs to compile before the scene starts",
       "aliases": [
         "gpu particles link time",
@@ -34278,6 +34286,186 @@
       ],
       "statusText": "Found 2026-12-27 reading decorationChunks.js for E-728; there since E-203. DecorationPool.spawn({ x: 200, y: NaN }) (or an x that is NaN) gives _chunkAt a chunk that does not exist, and DecorationChunks.update throws in Pixi's worker (\"Cannot read properties of undefined (reading 'length')\"). The loop goes on, but that frame is not drawn and the decorations that came after it in the same frame are never filed: they do not show until something marks them again. An infinite one was fine.",
       "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3116"
+      ],
+      "result": "Of 2 400 pairs of asks, columns that are not what is drawn 264 and 284 -> 0, two worlds by the moment 294 -> 0; a command costs physics 22 to 51 % less; a birth costs logic 2 to 5 % more",
+      "id": "N-744",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "An entity born in the slot of one that just died can take its pose and its velocity: a step still running ends by writing the dead body over the columns the new one starts from",
+      "aliases": [
+        "slot reuse during a step",
+        "newborn takes the dead one's place",
+        "contacts told between far bodies",
+        "spawn in a recycled slot",
+        "spawn velocity counted twice"
+      ],
+      "statusText": "Found 2026-12-27 by stage 3's stress scene (fixedOwnerStressScene: thousands of births and deaths a frame): with one owner thread an entity, 9 contacts a run were still told between entities that were nowhere near each other (780 to 1 662 px). The free list gives back the last slot at once, while Box2D still has the dead one's body, and the end of the step that is running writes that body's pose and velocity in the slot's columns. SST-17 and sendSpawnedMotion sent the spawn's pose and velocity as commands too, to be applied over it: that covered a command drained in the same step and not one that comes later, and the velocities the body was made with and the commands' then counted twice. A matrix of what a tick can ask of a body, 2 400 pairs of operations, each asked between two steps and during one: in 264 (between) and 284 (during) the columns were not what is drawn, and in 294 the two moments ended in two different worlds.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3116"
+      ],
+      "result": "Of 2 400 pairs of asks, columns that are not what is drawn 264 and 284 -> 0, two worlds by the moment 294 -> 0; a command costs physics 22 to 51 % less; a birth costs logic 2 to 5 % more",
+      "id": "N-745",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "addVelocity and scaleVelocity start from the column, where the setter has already made the change: most kicks count twice",
+      "aliases": [
+        "addVelocity doubled",
+        "kick counted twice",
+        "knockback strength depends on the step",
+        "ADJUST_VELOCITY"
+      ],
+      "statusText": "Found 2026-12-27 with N-744's matrix. The setter adds the kick to RigidBody.vx and sends ADJUST_VELOCITY (R-2869), whose handler read the velocity to change from the same column: addVelocity(24, 12) on a body at (60, 30) gave 108 when no step had written the column in between, 84 when one had. A setVelocity and an addVelocity in one tick, an impulse and an addVelocity, had the same two ends.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3116"
+      ],
+      "result": "Of 2 400 pairs of asks, columns that are not what is drawn 264 and 284 -> 0, two worlds by the moment 294 -> 0; a command costs physics 22 to 51 % less; a birth costs logic 2 to 5 % more",
+      "id": "N-746",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "A body whose rotation is locked after it turned is drawn turned, and turns back when it is let go",
+      "aliases": [
+        "fixedRotation keeps the turn",
+        "locked rotation drawn turned",
+        "body_set_fixed_rotation"
+      ],
+      "statusText": "Found 2026-12-27 with N-744's matrix; there since N-712. SET_FIXED_ROTATION wrote the upright cosine and sine in the shared columns only: Box2D's body kept its turn, and so did the pose that is drawn since N-712.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3116"
+      ],
+      "result": "Of 2 400 pairs of asks, columns that are not what is drawn 264 and 284 -> 0, two worlds by the moment 294 -> 0; a command costs physics 22 to 51 % less; a birth costs logic 2 to 5 % more",
+      "id": "N-747",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "A body moved and stopped in one tick says its old place in Transform for as long as it stands there, when a step was running",
+      "aliases": [
+        "Transform.x stale after setPosition",
+        "teleport lost in the columns",
+        "columns not what is drawn"
+      ],
+      "statusText": "Found 2026-12-27 with N-744's matrix; there since N-712. The step that runs meanwhile ends by writing the body's old pose over what the setter wrote, and since N-712 the teleport's command wrote nothing back. The body is where it was asked to be and is drawn there; whoever reads Transform.x (the spatial workers, the game) sees the old place until it moves. 155 of 2 166 pairs asked during a step, 135 asked between two.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3117"
+      ],
+      "result": "Car Scene's car leaves 20 to 32 ms after the key (47 to 384); the Buenos Aires game's traffic brakes: 52 people touched a minute (275)",
+      "id": "N-748",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "A velocity or a sleeping flag stored in RigidBody's columns never reaches the body, and a 0 in sleeping keeps a sleeping body asleep",
+      "aliases": [
+        "RigidBody.vx[i] = 0 does nothing",
+        "rigidBody.vx setter",
+        "RigidBody.sleeping = 0",
+        "car does not start",
+        "handbrake does nothing"
+      ],
+      "statusText": "Found 2026-12-27 fixing N-744: 21 demo files stored RigidBody.sleeping[i] = 0 to wake a body, three stored velocities to brake one. Box2D writes those columns and read only one of them: bodies_apply_accelerations woke a body with an acceleration when the sleeping column said asleep, so the 0 that was to wake it kept it asleep until something else painted the column. Car Scene's car left 47 to 384 ms after the key. The component's own setters (this.rigidBody.vx = v) stored the column too.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3118"
+      ],
+      "result": "A turret stays on its hull when logic is a frame ahead (it went 4 px ahead); a platform sent by moveKinematicTo and then set goes where it was set (it was thrown to -270)",
+      "id": "N-749",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "A kinematic body under a parent, and one sent with moveKinematicTo, are driven from the columns: when logic is a frame ahead they are put a frame ahead",
+      "aliases": [
+        "turret with a body shakes",
+        "kinematic child jitter",
+        "platform thrown off the map",
+        "moveKinematicTo then setPosition"
+      ],
+      "statusText": "Found 2026-12-27 fixing N-744. driveKinematicChildren and driveKinematicTargets read the parent's and the child's pose and velocity from the shared columns, where logic's next frame had already written its own (its commands wait: N-701). A hull moved 4 px a tick had its turret 4 px ahead whenever logic was a frame ahead (20, 24, 20, 20, 24, 20 px over six steps). A platform sent to 130 by moveKinematicTo and given setPosition(500) in the next frame was thrown to -270.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-750",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A kinematic child's local pose, and the pose of a parent without a body, are read live by physics: at times a frame early",
+      "aliases": [
+        "localX read live by physics",
+        "kinematic child of a body-less parent"
+      ],
+      "statusText": "Found 2026-12-27 with N-749, which left it: physics composes a kinematic child's target from localX, localY and localRotation, and from Transform when the parent has no body, both logic's columns, which may hold its next frame. Of the demos only parentTreeScene has kinematic children.",
+      "next": "Logic tells physics, as its frame ends, the pose of each driven child relative to its nearest ancestor with a body (or absolute), as a command (that body's index, x, y, angle), only when it changed. Physics then needs no ChildLinks of its own (bindChildLinks, buildDriveList, LINK_KINEMATIC go)."
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [
+        "R-3119"
+      ],
+      "result": "The next entity born in the slot no longer takes a velocity, an impulse or a query of the dead one's tick",
+      "id": "N-751",
+      "kind": "bug",
+      "area": "physics",
+      "status": "kept",
+      "title": "What a tick asks of its own entity's body after its despawn goes to the next entity born in that slot",
+      "aliases": [
+        "write after despawn",
+        "dead entity's velocity on the newborn"
+      ],
+      "statusText": "Found 2026-12-27 reading N-744's change again; there since the commands carry a life. Transform.life moves on when a life ends, and the next entity of the slot is born with that same number: a command sent between the two (a tick that despawns its entity and goes on to setVelocity) passes for the newborn's if it is born before physics takes it. The write of the column by the dead one's tick is as wrong, and is the game's.",
+      "next": ""
+    },
+    {
+      "date": "2026-12-27",
+      "refs": [],
+      "records": [],
+      "result": "",
+      "id": "N-752",
+      "kind": "bug",
+      "area": "physics",
+      "status": "open",
+      "title": "A velocity set back to the very one a running step has just written over the column sends nothing, and an earlier one still in the ring stays",
+      "aliases": [
+        "same velocity skip",
+        "setVx lost",
+        "N-170 skip"
+      ],
+      "statusText": "Found 2026-12-27 by reading. The setters send nothing for the value the column already has (N-170). A tick sets vx to 5 (sent), the step that is running writes the body's 3 over the column, and the tick sets vx to 3: nothing is sent, and the body gets the 5. Needs the exact value of the last step, so it is rare: a velocity toggled between two constants.",
+      "next": "Compare with the last velocity asked of the entity in this frame, not with the column; or drop the skip and price the commands it saves."
     }
   ],
   "records": [
@@ -63424,6 +63612,127 @@
       "text": "Cured (c0c8446a): DecorationChunks files a decoration whose place is not a number in the first chunk with key 0 (_chunkAt's tests turned round, so that what is no number falls at 0; _file's key checked). No view shows it, the others of its chunk stay in order, and once it is put somewhere it shows there. The test fails on the engine before (the TypeError) and passes on this one, one by one (3 beside them) and in a burst that files whole chunks (1 500).\n\nFiling costs the same (decorationGatherMicrobench, before, after, after, before): 300 000 at once 67.2, 70.6, 70.3, 70.4 ms; 64 taken out and 64 put in a frame 346, 361, 354, 359 us. Suites 5 579 tests, 0 failures, here.",
       "commits": [
         "c0c8446a"
+      ]
+    },
+    {
+      "id": "R-3116",
+      "date": "2026-12-27",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "What a tick asks of a body counts once, whatever the step is doing, and an entity born in a dead one's slot keeps its own place and speed",
+      "verdict": "kept",
+      "text": "**What was wrong.** Logic and physics run at once and both write a body's place, turn, velocity and sleep into the same columns. Physics also read them: to add a kick to the velocity \"there\", to make a body, to know what a parent does. What it found was its own last step, or what logic had just asked (whose command then counted again), or the last entity's of that slot, by which of the two threads got there first.\n\n**The rule now:** physics never takes as input a column it writes as output. (1) A body knows the life it was made for (Transform.life), and Box2D's exports look at the slot's life before they write a row. (2) That look and the writes are two moments, so each exporting thread has a word, odd while it writes and moved on every 64 bodies: a spawn in a slot whose last body physics may still have waits for each odd word to move once (columnWriters.js, tens of µs at the worst, nothing in most spawns); one wait does for every life that was over by then, so a tick that ends many and begins as many waits once. (3) The velocity a body starts with is what its spawn left (its keys, its onSpawned, a save), kept apart and handed over once; from then on every ask is a command that changes the velocity the body has. (4) In its own spawn an entity's setters send physics nothing. (5) A command whose entity another thread is still setting up waits for it, at most 8 steps.\n\n**Counted.** Every pair of 20 asks on a body in 6 states, asked between two steps and during one (`bodyAsksAnyMoment.test.js`, 2 400 pairs): columns that are not what is drawn 264 and 284 → 0 and 0; pairs whose two moments end in two different worlds 294 → 0. `addVelocity(24, 12)` on a body at (60, 30): 84 or 108 by the moment → 84 always. Slots that change hands while the exports run, on two real threads (`raceStress.mjs` slotReuse, 10 s here): 2 478 423 lives raced, none with the dead one's row; without the look at the life, main's way, 1 032 832 of 2 209 280. On GitHub, 40 s a case, x64 and three ARM machines: 47 386 904 lives raced and 322 671 553 with two logic threads, 0 bad; without the wait 23 and 334 bad, without the look at the life 6 % on x64 and 18 to 22 % on ARM.\n\n**What it costs physics to take a command** (`bodyCommandsMicrobench`, Node 24, 4 096 dynamic bodies with a shape, ns each, the lower quartile of 7 fresh processes a side, main ec128d78 → this): setVelocity 58.7 → 31.1, vx alone 59.6 → 30.9, addVelocity 61.1 → 29.9, position 112.9 → 83.8, rotation 110.9 → 85.1, setRotationCS 114.2 → 88.6, impulse 53.5 → 35.0, one of a life that is over 46.0 → 28.8; a life ended and another begun 1 090 → 1 078. What logic pays to ask: the same (±4 %).\n\nThe first version made each of them 9 to 13 % dearer, and the bench had not said so: its bodies had no shape, so physics had never made them (`BODY_COUNT` 0), and every figure before that was of commands thrown away. With real bodies the profile showed the cost, older than this change: four `Atomics` calls a command on physics' side, 7 to 10 ns each. One is enough (the command's own seq); READ is a local of the drain's loop, stored every 32 commands and at its end so that a full ring has room again. And before a step a velocity goes to the awake body alone, since that step writes the velocities and the sleeping flag of every awake body into the columns.\n\n**What only ARM showed.** That drain stored READ at every look, also when the ring was empty. READ is in the line where the writers take their counts, and on ARM an `Atomics` call is a load and a store that fails if the line was written in between, so a reader that looks in a loop starved them. Two writers and a reader that never rests, millions of commands a second (GitHub, 12 s, twice each), main / that version / this one: three Linux ARM machines 2.7 to 4.3 / 0.5 to 3.0 / 3.0 to 4.7; Windows ARM 4.0 to 4.4 / 1.7 to 2.4 / 3.8 to 4.1; x64 11 to 13 / 17.5 / 13 to 14. The races had said \"0 bad\" all along: what gave it away was how few commands had gone through (1.4 to 7.7 million in 40 s; now 115 to 198). READ is stored only when a command was taken (c097a00f). A game drains once a step, so nothing waited there. The rule that stays: who only looks at a ring writes nothing in its header.\n\n**The step itself**, dynamic bodies, ns a body: 4 000 that touch (15 622 contacts) 454.1 → 454.5; 8 000 apart 228.6 → 221.3. Its look at the life and the word of each thread cannot be told from the noise, with pieces of 16, 32, 64 or 128 bodies or with none.\n\n**Scenes**, pairs that alternate, main's engine against this one: here (GTX 1650, 4 pairs each, STEP less WAIT, ms): Boids' physics 4.024 → 4.028, heavy balls' 7.000 → 7.133 (+1.0 %), water's 5.428 → 5.361, water that carries bodies 4.812 → 4.879, Predator's 1.790 → 1.857 with every other worker equal or lower; parentStress's 1.470 → 1.472 and its logic 0.571 → 0.529. On GitHub (3 machines a kind, 4 pairs, nothing drawn), x64 and ARM: predatorCrowd's physics −0.5 and +1.3 %, its spatial −0.2 and +2.3; Boids' physics −2.7 and +2.1; balls' +0.8 and +0.5; Little City's −2.0 and +1.3; the Buenos Aires game's +0.01 and +0.05 ms; none past its limit.\n\n**What a birth costs.** The one scene that got dearer is spawnStorm, 1 800 deaths and births a frame: logic 2.927 → 2.980 ms here, 1.93 → 2.01 on x64 and 2.05 → 2.16 on ARM (+3.1 to 4.7 %, 7 and 7 machines, every one). Taken apart on GitHub, each part out by itself (4 and 4 machines): the release store of `Transform.active` 2.5 % on x64 and 1.1 on ARM, the life's beginning 1.4 and 0.5, the slot taken by a function of its own 0.6 and −0.2. The wait for physics, which I took for the cause, costs nothing that shows (+1.2 and −0.1 % with it against without). Stage 3 (E-726) needs the same release store.\n\n**Evidence:** Box2D fork cd2247d, b70398f, 8d74420, 00e40fe, adbeedd; WeedJS 834cc057, f417d0f1, 135cdc8f, c097a00f; da462132, 8aa3eae9 (the race); 28702f5d, da358289 (the bench). `spawnDuringStep`, `spawnBornVelocity`, `columnWriters`, `bodyAsksAnyMoment` (13 of the 17 tests of the first two fail on the engine before). Suites 5 614 tests, 0 failures, here and on Linux x64, Linux ARM and Windows; demos 348. Found by stage 3's stress scene: 9 contacts of a run told between entities 780 to 1 662 px apart.",
+      "commits": [
+        "834cc057",
+        "f417d0f1",
+        "135cdc8f",
+        "c097a00f"
+      ]
+    },
+    {
+      "id": "R-3117",
+      "date": "2026-12-27",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "The component's setters reach the body, and an accelerated body wakes by itself",
+      "verdict": "kept",
+      "text": "**What was wrong.** `this.rigidBody.vx = v`, `.vy`, `.angularVelocity` and `.sleeping` stored the column, as `RigidBody.vx[i] = v` does. Box2D writes those columns after each step and read none of them, but for one: it woke a body that has an acceleration only when its `sleeping` column said asleep. So the 0 that 21 demo files stored there to wake a body kept it asleep, until something else wrote the column.\n\n**Now** the component's setters do what the entity's do (RigidBody.setVx and its sisters: the column and a command), and Box2D asks itself who sleeps. By index the setters are the way, as the guide says; the columns are for reading.\n\n**Counted.** Car Scene, from the W key to the first movement, 8 starts: 119, 248, 168, 384, 47, 76, 96, 82 ms → 27, 27, 24, 20, 28, 32, 25, 31. The Buenos Aires game: the handbrake, a car nobody drives and the traffic's brakes wrote the velocity's column, so none of them braked; its 205 cars in a minute, touches of a person 275 → 52, mean speed 40.2 → 37.4 px/s, standing 50.3 → 55.6 % of the time, stuck over 12 s 0.0 % on both, somebody under a car 0.01 against 0.00. `bodyColumnsByHand.test.js`: 2 of its 6 pass on the engine before.\n\n**Evidence:** Box2D fork c9126ea; WeedJS f726cc58 (setters, grab, guide, types), 9ec3904c (24 demo files). The cost: N-744's record, measured together.",
+      "commits": [
+        "f726cc58",
+        "9ec3904c"
+      ]
+    },
+    {
+      "id": "R-3118",
+      "date": "2026-12-27",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "A driven kinematic body starts from where Box2D has it, and its parent",
+      "verdict": "kept",
+      "text": "**What was wrong.** Physics drives a kinematic body that hangs from a parent, and one sent with moveKinematicTo, by the velocity that takes it to its target in the step. It took where the parent, the child and the platform are from the shared columns, where logic's next frame had already written its own, whose commands wait (N-701). A hull moved 4 px a tick had its turret 4 px ahead whenever logic was a frame ahead of physics; a platform on its way to 130 and given setPosition(500) in the next frame flew to -270.\n\n**Now** both are driven from where Box2D has the bodies (bodies_read_state, one call for all of them). Left as it was: the pose of a parent without a body and the child's own local pose, both logic's columns (N-750, open).\n\n**Counted.** `kinematicChildAhead.test.js`: 0 of its 3 pass on the engine before.\n\n**Evidence:** WeedJS 73aa8fe1. The cost: N-744's record, measured together.",
+      "commits": [
+        "73aa8fe1"
+      ]
+    },
+    {
+      "id": "R-3119",
+      "date": "2026-12-27",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "Every life has a number of its own, so what a tick asks after its despawn is left out",
+      "verdict": "kept",
+      "text": "**What was wrong.** A body command, a next-frame physics query and a particle follower carry the life their entity is in, so that what was asked for a dead one is left out. But the number moved only when a life ended, so the next entity of the slot was born with the one that the dead entity's tick was already giving: an enemy whose tick went on to setVelocity after its despawn gave that velocity to the one born after it in the same frame (the pool hands the last slot out first).\n\n**Now** a life has a number of its own: odd from when its slot is taken, even once it is free. It begins where the slot is taken from the pool (`GameObject._reserveSlot`, one function for the logic workers, the page and the custom workers, which had a copy each) and not where the entity is set up: a child may be linked to a parent that is still on its way, and would have been an orphan. Logic's captures copy the lives only when one ended, so an entity born since has there the number before its own: pre-render compares them as the same life, or a newborn would have blinked for a frame whenever another died.\n\n**Left:** with several logic workers, a dead entity's tick that goes on after another worker has taken its slot still reads the newborn's number. The write of the column itself by the dead one's tick is the game's.\n\n**Evidence:** WeedJS 9fdb8f85; `spawnDuringStep.test.js` (a velocity and an impulse), `logicCapture.test.js` (born, then another dies, drawn).",
+      "commits": [
+        "9fdb8f85"
+      ]
+    },
+    {
+      "id": "R-3120",
+      "date": "2026-12-27",
+      "time": "19:59",
+      "timeFrom": "recorded",
+      "title": "The owner: a scene starts only once every program is compiled",
+      "verdict": "answered",
+      "text": "The owner, asked on 2026-12-27 whether a scene could start before every program is compiled (the first of the three ways of R-3114): \"I would rather wait until all the shaders are compiled before the scene starts.\" So that way is out for good: a scene that starts with some programs missing shows it, an effect that is not there the first time or a frame that stops.\n\nWhat stays possible without touching when a scene starts is to compile less: one walk on the floor for a particle and its tail (0.12 s of a program's 0.72), and fewer programs, with what differs between them in a uniform (nine of Hold the Barn's 38 links are the particles', seven with the same vertex shader). It is only worth it for a first visit on WebGL (6.6 s to ready in Hold the Barn, 4.3 on WebGPU; later visits find the programs in Chrome's cache). Parked: no work on it until he asks."
+    },
+    {
+      "id": "R-3121",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "One logic worker per entity all its life, and no shared list of the living: counts, kernels, games here and on GitHub",
+      "verdict": "kept",
+      "text": "**Claim:** with several logic workers an entity has no thread of its own: its ticks go by its rank in a list that changes, its shots, contacts and letters by other rules. One worker that owns it all its life ends the lost ticks, the doubled ones and the lost writes, and costs one worker nothing.\n\n**How:** a byte an entity (`GameObject._logicOwner`): the worker of its pin, or the one its slot is of: each has a stretch of every type's pool, and a birth takes a slot of the stretch with the fewest alive. Shots, contacts, hits, joint breaks and letters go by it. And no list of the living is shared: a birth and a death write one byte (`Transform.active`) and move their type's version; each thread that wants a list looks at the bytes, 16 a step in WebAssembly, in the frame after the version moved.\n\n**Counted** (`fixedOwnerCheck.mjs`: 100 000 entities, 2 000 births and 2 000 deaths a frame, bullets, letters, touches, queries, 451 frames; main ec128d78's engine → this one; WebGL, WebGPU says the same), with 1, 2, 3 and 4 logic workers: entities with another number of ticks than frames 0, 2 462, 42 157 and 62 316 → 0; fighters whose hooks ran on more than one worker 0, 3 500, 3 500 and 3 500 of 3 500 → 0; two hooks of one fighter at once 0, 2, 75 and 111 → 0; writes to its own column lost 0, 0, 34 and 33 → 0; lists read half made 0, 66, 224 and 416 → 0; a query's list that changed inside a frame 0, 355, 707 and 1 030 → 0. Contacts told to an entity born in a dead one's slot 0 (2 with WebGPU), 307, 965 and 1 561 → 0. What the check of physics' step left was N-744's: with 200 swaps a frame and 4 workers, 105, 79 and 85 of them in 3 runs of 11 without N-744, none in 11 with it.\n\n**One logic worker:** the same 2 156 508 hook calls in the same order in 48 000 frames, but for 72 `onCollisionEnter` that were lost with a stay hook in the scene. Kernels, main ec128d78 → this, four alternated rounds, the same checksums: contacts −14.5 % (0.064 → 0.054 ms; dense −9.1 %), with a stay hook −10.1 % (0.265 → 0.238; dense −23.3 %), shots −18.2 %, hits −33.1 %, letters −5.0 %; a spawn and its despawn, N-744's part in it too, a tie: 24 fresh processes a side, medians, ns, main ec128d78 → main with its lists' upkeep in the time → this: an index 492 → 566 → 498, an object 533 → 607 → 543, with a body 824 → 889 → 819 when all are born and then all die, 863 → 883 → 896 when each dies before the next is born; the tickAll loop −5 to −8 %, with a body −25 to −36 % (it reads the list, not a copy); buckets of a type with births and deaths −34 to −89 % (200 000 plants 0.78 → 0.11 ms a frame).\n\n**Dearer:** with one worker, a pool of 200 000 slots with 400 alive and births every frame, 7 → 16 µs a frame: every slot is looked at. With several, a birth and its death 45 to 60 ns more, of some 600: the choice of the stretch.\n\n**Several:** both workers together, hits −22.2 %, letters −3.1 %, shots +3.1 %. With a stay hook the slowest of two workers 0.208 → 0.192 ms, dense 0.944 → 1.025 (+8 %); of three 0.125 → 0.159 (+0.03 ms), dense 0.688 → 0.742 (+0.05 ms): a pair of two workers' entities is walked by both, each telling its own.\n\n**The split, twice.** First by turns of ids (one by one, by 16, by 64): a kernel that ticked every id of every frame, two to five columns, had 64 at 3.72 ns an entity beside 3.12 in one stretch a worker (`ownerBlocksMicrobench`, 100 000, 2 workers). Predator said otherwise, played from one save with crowd=2.5: its two logic workers 1.62 → 2.55 ms of STEP, 68 and 63 → 71 and 79 ms of CPU a second in two traces. What had grown was `Person.tickAll`: a dozen columns, one frame in four, so a turn of 64 has 16 ids to tick and the processor fetches ahead the other worker's lines. The kernel with that tick (10 000 every 4 frames, ns an entity on the slowest worker, two runs): stretches 11.9 and 13.7, turns of 16 18.9 and 19.4, of 64 18.0 and 15.8 with 2 workers; 13.4 and 15.1, 19.3 and 30.6, 24.2 and 27.0 with 3. With a stretch a worker Predator reads 1.61 ms and 67 and 64: main's.\n\n**The lists** (`tests/bench/chrome/liveList.mjs`, Chrome, 100 000 slots, µs a list, medians of three; a plain loop / four slots a step in JavaScript / the kernel): the last half of the pool alive 184 / 71 / 12.8, one in two at random 542 / 160 / 18.3, all 225 / 93 / 16.6; one of two workers, of its own 158 / 56 / 7.8, 338 / 106 / 10.4, 188 / 65 / 9.1. At 16 384 slots 2 to 3.3 with the kernel.\n\n**In the scene** (CPU traces with 2 000 births and 2 000 deaths a frame, d8f812e5's engine → this): what keeps or makes lists on the logic workers 165.7 → 10.0 ms a second with one (2.76 → 0.17 ms a frame), 171.4 → 25.5 with two; the spatial worker +3.5 and +4.4, pre-render +0.7 and +0.4. `STEP_MS − WAIT_MS` there, medians of four alternated rounds: one logic worker 10.10 → 7.89 ms (−22 %); two 7.48 and 5.66 → 5.45 and 5.18; three 7.73, 4.81 and 5.07 → 5.63, 6.83 and 6.22, the lists' work no longer logic0's alone. tickBucketChurn 3.88 → 0.94 with one worker, logic0 4.01 → 1.43 with two; spawnStorm 2.88 → 2.68 with one, logic1 2.80 → 2.61 with two.\n\n**Queries** (`querySystemMicrobench`, 16 384 alive): main publishes on logic0 every query a birth touches, 11.0 µs when a small type changed; now who asks pays, 1.0 µs on the only logic worker, 17.4 µs on another thread, once a frame with a birth or a death; asked again, 45 ns.\n\n**Evidence:** commits cc934197 to 189418a4 on review/stage-3-fixed-owner; `tests/node/tickOnce.test.js`, `contactOwners.test.js`, `logicOwner.test.js`, `entityPool.test.js`, `livingList.test.js`, `liveList.test.js`, `liveListKernel.test.js`, `tickAllView.test.js`; raceStress' `bornList` on ARM: 0 bad of 1 634 434 540, 28 444 of 1 287 156 117 without the release store and the fence.\n\n**In games, main 7640dc64 → this (189418a4), on this PC, ms of `STEP_MS − WAIT_MS`, pairs that alternate:**\n\n| Scene | Pairs | logic | physics | the rest |\n| --- | --- | --- | --- | --- |\n| Predator, crowd 2.5, from a save 3 s into the battle, 20 000 of 38 050 bodies awake, 2 logic workers | 4 | 1.89 → 1.83 | 10.16 → 10.42 (+2.4 %, more in 3) | spatial and renderer the same; CPU a frame 74.6 → 76.7 (+3.1 %, more in 3) |\n| Predator, the same crowd from a save with the battle nearly over, some 570 awake | 4 | 1.51 → 1.28 | 5.29 → 4.75 | spatial 6.56 → 5.79; CPU 46.7 → 40.9 |\n| Cops & Crops played by its bot from minute 10, 2 logic workers | 6 | 2.68 → 2.57 | 5.48 → 5.38 | pre-render 1.75 → 1.93 with 18 % more in view; CPU 48.0 → 47.6 |\n| Boids, 40 000 in a pool of 65 000, 4 logic workers | 4 | −3 % | 4.02 → 4.13 (+3.6 %, more in 4) | spatial +1.4 %; CPU 33.5 → 33.9 |\n| the same, the pool full | 4 | tie | +0.8 % | spatial −1 % |\n| the same 40 000, one logic worker | 4 | tie | 3.77 → 3.82 (+1.4 %, more in 3) | tie |\n| spawnStorm, 1 800 births and deaths a frame, one logic worker | 4 | 2.76 → 2.65 (−2.7 %) | 1.67 → 1.53 (−8 %) | tie |\n\n**The price that stays:** with several logic workers and room to spare in the pool, physics costs 0.1 to 0.25 ms more. Why is not known, and not looked for any further. It is not the order the bodies are born in (the same engine, born in the order of their slots or dealt among the four stretches: 4.30 and 4.23 ms), and it is not the empty slots (Box2D's copies skip each empty 64 by a bit).\n\n**Told of another's touch, what is left:** one in 28 runs of 4 workers on GitHub's ARM machines was told a contact at 893 px. The other worker had ended the ghost and given its slot to a newborn between the engine's look (`_tells`) and the hook, while this thread had no core. A stall of 0.3 ms put there on purpose makes 43 in 5 s, all of that kind; without it none. On 12 ARM machines, 10 runs each, 8 of them with 200 slots changing hands a frame (`swaps=200&swappers=1`): no stranger, and 2 of that kind in the 48 runs whose counts can be read (some 50 million begins). Closing it would take a lock around every hook; the guide says it instead (WORKERS_ARCHITECTURE.md, \"Collision callback partition\").\n\n**On GitHub** (bundles, 3 x64 and 3 ARM machines, 6 pairs each, nothing drawn): Cops & Crops in play, logic −6.4 % (less in 6 of 6), spatial +0.02 ms (it makes its own list now), the rest the same; spawnStorm, logic −5.3 % and physics −12.9 % (less in 6 of 6). N-744, on main since 0.24.169, had cost spawnStorm's logic +4.3 % there (more in 6 of 6) and +4.2 % here (2.80 → 2.98 ms, 6 of 6): the trace shows it spread over the atomics of a birth, with no function to mend.",
+      "commits": [
+        "1bac27e9",
+        "e7ab22d7",
+        "b5759fb8",
+        "0926c6c3"
+      ]
+    },
+    {
+      "id": "R-3122",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "The lists that were to move to the MiscWorker are gone (E-726)",
+      "verdict": "answered",
+      "text": "Closed by E-726 (one logic worker per entity), with nothing of this row built. The merge and the publish it wanted off logic0 are gone: a birth and a death write one byte, and each thread that wants a list of the living looks at the bytes itself, in the frame after one (100 000 slots 8 to 18 µs in WebAssembly). In a CPU trace with 2 000 births and 2 000 deaths a frame, what logic workers spend on lists went from 165.7 to 10.0 ms a second with one worker, 171.4 to 25.5 with two. No wait and no frame of delay, the two things the owner had to choose between."
+    },
+    {
+      "id": "R-3123",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "Physics tells a contact or a hit only when both slots still have the bodies that touched",
+      "verdict": "kept",
+      "text": "**Claim:** a contact or a hit is told only to the two entities that touched. Physics stamped each event with the generation its two slots had when it published, not with that of the bodies in the step, so an entity born in the slot of one that had just died heard of a contact it was never in, with any number of logic workers.\n\n**How:** `fixedOwnerStressScene` with `churn=0 queries=0 messages=0 coins=0 bullets=0 deaths=0 swaps=200`: 200 entities a frame die among 4 000 fighters and leave their slot, at once, to another born elsewhere; a contact told to a fighter more than 200 px from the other is a stranger's. `node tests/bench/fixedOwnerCheck.mjs --query ...`, about 331 frames, 1 to 4 logic workers.\n\n**Numbers:** strangers told, before → now: 1 worker 11 520 → 0 (35 a frame, 17 % of the swaps); 2: 5 042 → 0; 3: 2 850 → 0; 4: 2 143 → 0. With all the scene's loads at once (20 swaps a frame): 5, 232, 717 and 1 100 → 0.\n\n**Why:** physics now skips a begin or a hit when one of the two slots no longer has the generation it made the body with (`seenBodyGeneration`): two integer compares an event, inside the loops that publish them. An end needs no check: it is matched with the pair's own generations.\n\n**Evidence:** commit 7073e7ff; `tests/node/physicsStepMidLogic.test.js` (one despawns and the next takes its slot, one becomes a trigger: both failed before).",
+      "commits": [
+        "7073e7ff"
+      ]
+    },
+    {
+      "id": "R-3124",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "Of several workers that despawn one entity at once, one is told true",
+      "verdict": "kept",
+      "text": "**Claim:** of several logic workers that despawn one entity at once, one is told that it did. `Coin.despawn(coin)` answered true to all of them, so two players that touched one coin both scored.\n\n**How:** `tests/node/despawnClaimed.test.js`: three real threads despawn the same 2 000 coins over 30 frames, and each counts its trues.\n\n**Numbers:** 60 000 coins: 74 252 trues before (26 418 + 24 869 + 22 965), 60 000 now.\n\n**Why:** the claim inside was already a compare-and-exchange that one of them wins; the static form answered true whatever came of it. Now it returns what the claim said. A class with its own `despawn()` still gets true: what it does is its own.\n\n**Evidence:** commit a1072fd7.",
+      "commits": [
+        "a1072fd7"
+      ]
+    },
+    {
+      "id": "R-3125",
+      "date": "2026-12-28",
+      "time": "15:15",
+      "timeFrom": "recorded",
+      "title": "A contact's and a hit's generations read plainly, as in the stay loop",
+      "verdict": "kept-kernel",
+      "text": "**Claim:** the generation of an event's two bodies can be a plain read, as in the stay walk (E-131): TurboFan makes a call to a builtin of each `Atomics.load`, two for every event on every logic worker.\n\n**How:** `logicOwnerMicrobench` (4 096 hits of two bodies) and `contactsMicrobench --no-stays`, 4 alternated rounds a side, the same checksums; the machine code in d8.\n\n**Numbers:** hits, 1 worker 0.278 → 0.215 ms (−23 %), 2 workers 0.605 → 0.453 (−25 %); begins and ends, 1 worker 0.077 → 0.057 (contact) and 0.410 → 0.364 (dense), 3 workers 0.065 → 0.051 and 0.367 → 0.320. `_onHitRingEvent` 4 376 → 3 296 bytes of machine code, no builtin call left but the hook's.\n\n**Why:** an event is read after an atomic load of its ring, so a plain read already sees every body made or ended before physics told of it; one that ends just after is missed by both kinds of read.\n\n**Evidence:** commit 46296fd5.",
+      "commits": [
+        "46296fd5"
       ]
     }
   ],

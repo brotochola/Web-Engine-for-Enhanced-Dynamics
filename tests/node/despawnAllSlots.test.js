@@ -37,7 +37,6 @@ test('Ball.despawnAll() then Ball.spawn() from the page: the new entity\'s slot 
   Scene.prototype._despawnAllFromPage.call(scene, Ball);
   const wave = [1, 2].map((hp) => Scene.prototype._spawnFromPage.call(scene, Ball, { x: 5, y: 6, hp }));
   for (const m of posted) logic.handleCustomMessage(m);
-  logic.processListUpdates();
 
   assert.deepEqual(liveIndicesOf(Ball), [...wave].sort((a, b) => a - b), 'the old wave gone, the new one in');
   assert.equal(GameObject.getPoolStats(Ball).available, POOL - wave.length);
@@ -65,9 +64,7 @@ test("the page's Ball.despawnAll(); Ball.spawn({ x, y }): the new wave lives whe
 
   // logic0 waits for the page inside its frame (beforeUpdate), reads the ring, and hears the message after the frame.
   logic._drainSpawnCommandRing();
-  logic.processListUpdates();
   for (const m of posted) logic.handleCustomMessage(m);
-  logic.processListUpdates();
 
   assert.deepEqual(liveIndicesOf(Ball), [...wave].sort((a, b) => a - b), 'the old wave gone, the new one in its list');
   assert.deepEqual(wave.map((i) => Transform.x[i]), [1, 2]);
@@ -82,7 +79,6 @@ test("the page's Ball.spawn({ x, y }); Ball.despawnAll(): none is left when logi
   Scene.prototype._despawnAllFromPage.call(scene, Ball);
   for (const m of posted) logic.handleCustomMessage(m);
   logic._drainSpawnCommandRing();
-  logic.processListUpdates();
 
   assert.deepEqual(liveIndicesOf(Ball), []);
   assert.equal(fillPool(Ball).length, POOL, 'every slot back');
@@ -107,7 +103,6 @@ test('an entity of another logic worker that calls Ball.despawnAll() and spawns 
     delete logic.sendDataToWorker;
   }
   for (const m of posted) logic.handleCustomMessage(m);
-  logic.processListUpdates();
 
   assert.deepEqual(liveIndicesOf(Ball), wave.sort((a, b) => a - b));
   assert.equal(GameObject.getPoolStats(Ball).available, POOL - 2);
@@ -149,7 +144,7 @@ test('an onDespawned that calls its own class\'s despawnAll: one despawn each, n
   assert.deepEqual([...later].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
 
-test('an onDespawned that calls another class\'s despawnAll: both leave the active list', async () => {
+test('an onDespawned that calls another class\'s despawnAll: both leave their lists', async () => {
   class Turret extends GameObject {}
   class Ship extends GameObject {
     onDespawned() {
@@ -157,9 +152,9 @@ test('an onDespawned that calls another class\'s despawnAll: both leave the acti
     }
   }
   await buildWorld([{ class: Ship, pool: POOL, live: 4 }, { class: Turret, pool: POOL, live: 3 }]);
-  assert.equal(GameObject.activeEntitiesData[0], 7);
+  assert.deepEqual([Ship.getAllActive().length, Turret.getAllActive().length], [4, 3]);
   assert.equal(Ship.despawnAll(), 4);
-  assert.equal(GameObject.activeEntitiesData[0], 0, 'no dead entity in the list');
+  assert.deepEqual([Ship.getAllActive().length, Turret.getAllActive().length], [0, 0], 'no dead entity in the lists');
   assert.equal(GameObject.getPoolStats(Ship).available, POOL);
   assert.equal(GameObject.getPoolStats(Turret).available, POOL);
 });

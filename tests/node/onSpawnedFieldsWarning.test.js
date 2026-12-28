@@ -12,8 +12,8 @@ import { startWorld } from '../helpers/onSpawnedFieldsPage.mjs';
 
 const TAGGER_LINE =
   "WeedJS: Tagger's onSpawned (or its spawn config) sets this.field and this.late, plain fields: with 2 logic workers " +
-  'each worker has its own, and the worker that ticks an entity changes as entities of its class spawn and despawn, ' +
-  "so a tick on another worker reads the constructor's value or an earlier spawn's. Keep that state in a component " +
+  'each worker has its own, and an entity ticks on the worker that owns it, which need not be the one that spawned it: ' +
+  "there the tick reads the constructor's value or an earlier spawn's. Keep that state in a component " +
   'column, or pin the class to one worker (static forceProcessOnLogicWorker = 0).';
 
 /** The check's lines among what the workers warned, as [worker, text]. */
@@ -46,7 +46,7 @@ test('N-471: a field set in onSpawned is named once per worker that sets the cla
     Atomics.store(world.cmd, 0, 2);
     await world.frame();
     await world.frame();
-    assert.equal(world.blocks(Tagger).size, 7, 'every Tagger spawned');
+    assert.equal(world.owners(Tagger).size, 7, 'every Tagger spawned');
     assert.deepEqual(fieldLines(world), [[0, TAGGER_LINE], [1, TAGGER_LINE]]);
   } finally {
     await world.stop();
@@ -57,7 +57,7 @@ test('N-471: with one logic worker, nothing is said', { concurrency: false }, as
   const world = await startWorld({ classes: [[Tagger, 8]], logicWorkers: 1 });
   try {
     await spawnAtStart(world, [[Tagger, 4]]);
-    assert.equal(world.blocks(Tagger).size, 4);
+    assert.equal(world.owners(Tagger).size, 4);
     assert.deepEqual(fieldLines(world), []);
   } finally {
     await world.stop();
@@ -68,7 +68,7 @@ test('N-471: with debug.checks false, nothing is said', { concurrency: false }, 
   const world = await startWorld({ classes: [[Tagger, 8]], debug: { checks: false } });
   try {
     await spawnAtStart(world, [[Tagger, 4]]);
-    assert.equal(world.blocks(Tagger).size, 4);
+    assert.equal(world.owners(Tagger).size, 4);
     assert.deepEqual(fieldLines(world), []);
   } finally {
     await world.stop();

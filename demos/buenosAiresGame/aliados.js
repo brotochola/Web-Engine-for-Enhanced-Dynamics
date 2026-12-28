@@ -389,9 +389,9 @@ class JuntarPlata extends FSMState {
     const dy = Transform.y[b] - Transform.y[i];
     const distance = Math.sqrt(dx * dx + dy * dy);
     if (distance < PICK_PX) {
-      addMoney(PlataState.amount[b]);
-      PlataState.amount[b] = 0;
-      GameObject.despawn(b);
+      // Unless the player or a fellow took it first (plata.js).
+      const amount = PlataState.amount[b];
+      if (Plata.despawn(b)) addMoney(amount);
       return this.fsm.changeState(i, this.fsm.states.SEGUIR);
     }
     wayTo(Transform.x[i], Transform.y[i], Transform.x[b], Transform.y[b]);

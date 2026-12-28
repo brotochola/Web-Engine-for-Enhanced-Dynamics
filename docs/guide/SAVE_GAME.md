@@ -18,7 +18,7 @@ Trees, rocks, and other static props omit the flag. Decorations are never saved 
 An entity is included in a save only if:
 
 1. Its class (or an ancestor) has `static serializable === true`
-2. It is active (`Transform.active[i] === 1` / type active list)
+2. It is alive (`Transform.active[i] === 1`)
 3. Its class has no `static shouldSaveEntity(entityIndex)`, or that returns true for it
 
 A child that its parent's `onSpawned` creates (a tank's turret, [Transform.parent](./bible_of_weed_js.md)) does not get the flag. A load spawns the parent, whose `onSpawned` creates the child again: with the child in the save too, each save and load adds one more. Mark the parent alone and let it set its children up, or mark both and create the child outside `onSpawned` (in `createNewGame()`).
@@ -71,7 +71,7 @@ play starts              // only after the restore — workers stay paused until
 
 Base `Scene` defaults: empty `createNewGame()` / `onLoadGame()`.
 
-A load waits until logic worker 0 has spawned the saved entities and updated the active lists, then runs `onLoadGame`, then play starts.
+A load waits until logic worker 0 has spawned the saved entities, then runs `onLoadGame`, then play starts.
 
 **PredatorScene example:** static setup stays in `create()`; `spawnCivilians` / `spawnMySoldiers` live in `createNewGame()`.
 

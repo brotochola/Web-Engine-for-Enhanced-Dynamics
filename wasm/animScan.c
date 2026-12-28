@@ -174,7 +174,8 @@ __attribute__((export_name("clip_end_scan"))) uint32_t clip_end_scan(const uint3
    (a start of 2^32 - 1 is always fresh); the clock is animationClock.js clockUnits (animClock.h), lane by lane.
    lpc_event_scan is the one logic worker's form (a plain store: nobody else writes eventUnits meanwhile);
    lpc_event_scan_shared, several workers', moves eventUnits by a compare-exchange from the value it read, as
-   _lpcEventsAt's Atomics.compareExchange (a play the lists moved between two workers is told once). */
+   _lpcEventsAt's Atomics.compareExchange: the character is its owner's alone, but any entity's code may set its speed, on
+   its own worker, and the told range that setter carries over to the new clock (lpcAnimComponent.js) must stay. */
 
 /* The clock of four characters (clock_units lane by lane: a NaN or a product past the last unit is the last unit). */
 INLINE v128_t clock_units4(uint32_t now, v128_t start, v128_t rate) {
@@ -186,7 +187,7 @@ INLINE v128_t clock_units4(uint32_t now, v128_t start, v128_t rate) {
                              wasm_f32x4_lt(u, wasm_f32x4_splat(CLOCK_UNITS_MAX)));
 }
 
-/* A told range moved on from the value read, unless another worker moved it since (Atomics.compareExchange). */
+/* A told range moved on from the value read, unless a setter on another worker wrote it since (Atomics.compareExchange). */
 INLINE void move_from(uint32_t *units, uint32_t was, const uint32_t to) {
   __atomic_compare_exchange_n(units, &was, to, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }

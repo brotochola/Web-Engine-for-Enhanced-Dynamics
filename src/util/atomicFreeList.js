@@ -27,18 +27,21 @@ const FL4_INDEX_MASK = (1 << FL4_INDEX_BITS) - 1;
 const FL4_TAG_ONE = 1 << FL4_INDEX_BITS;
 
 /**
- * A full list: each slot links to the one before it, so pops hand them out one after another, from the last down (E-722).
- * A pool is mostly larger than what lives in it, and every pass over the living reads whole cache lines: slots handed out
- * 8 apart, as they were, left 2 of a line's 16 in use until an eighth of the pool was taken. Returns the head, as local + 1.
+ * A full list, of the slots from `first` to before `end`: each links to the one before it, so pops hand them out one
+ * after another, from the last down (E-722). A pool is mostly larger than what lives in it, and every pass over the living
+ * reads whole cache lines: slots handed out 8 apart, as they were, left 2 of a line's 16 in use until an eighth of the
+ * pool was taken. Returns the head, as local + 1; 0 with no slot.
  */
-function chainLinks(links, count) {
-  for (let i = 0; i < count; i++) links[i] = i;
-  return count;
+function chainLinks(links, end, first) {
+  if (first >= end) return 0;
+  links[first] = 0;
+  for (let i = first + 1; i < end; i++) links[i] = i;
+  return end;
 }
 
-export function resetU16(top, links, count) {
-  const headPlusOne = chainLinks(links, count);
-  Atomics.store(top, 1, count);
+export function resetU16(top, links, end, first = 0) {
+  const headPlusOne = chainLinks(links, end, first);
+  Atomics.store(top, 1, Math.max(0, end - first));
   Atomics.store(top, 0, headPlusOne);
 }
 
@@ -134,9 +137,9 @@ export function pushIndicesU16(top, links, indices, count, startIndex = 0) {
   }
 }
 
-export function resetFl4(top, links, count) {
-  const headPlusOne = chainLinks(links, count);
-  Atomics.store(top, 2, count);
+export function resetFl4(top, links, end, first = 0) {
+  const headPlusOne = chainLinks(links, end, first);
+  Atomics.store(top, 2, Math.max(0, end - first));
   Atomics.store(top, 0, headPlusOne & FL4_INDEX_MASK);
 }
 
@@ -231,33 +234,43 @@ export function resetFreeList(top, links, count) {
 }
 
 /**
- * Give many slots back in one exchange (despawnAll): chained among themselves in a fresh list's order (chainLinks), on
- * top of what is free now. Other threads pop and push meanwhile: what they took stays taken.
+ * Give many slots back in one exchange (despawnAll): those of `slots` from `from` to before `end`, chained among
+ * themselves in a fresh list's order (chainLinks), on top of what is free now. Other threads pop and push meanwhile: what
+ * they took stays taken.
  * @param {Int32Array} top
  * @param {Uint16Array|Uint32Array} links
- * @param {Set<number>} slots not empty; indices from startIndex, none of them free
- * @param {number} count the pool's size
+ * @param {Set<number>} slots indices from startIndex, none of them free
+ * @param {number} end
  * @param {number} startIndex
+ * @param {number} [from]
  */
-export function pushFreeSet(top, links, slots, count, startIndex) {
+export function pushFreeSet(top, links, slots, end, startIndex, from = 0) {
   const mask = links.BYTES_PER_ELEMENT === 4 ? FL4_INDEX_MASK : 0xffff;
   let first = 0; // local + 1, as a head; `last` is the chain's end, which will link to what is free
   let last = -1;
-  for (let i = 0; i < count; i++) {
+  let count = 0;
+  for (let i = from; i < end; i++) {
     if (!slots.has(startIndex + i)) continue;
     if (last < 0) last = i;
     links[i] = first;
     first = i + 1;
+    count++;
   }
+  if (count === 0) return;
   for (;;) {
     const head = Atomics.load(top, 0);
     links[last] = head & mask;
     const newHead = ((((head + mask + 1) << 1) >> 1) & ~mask) | first;
     if (Atomics.compareExchange(top, 0, head, newHead) === head) break;
   }
-  Atomics.add(top, top.length >= 3 ? 2 : 1, slots.size);
+  Atomics.add(top, top.length >= 3 ? 2 : 1, count);
 }
 
 export function getFreeListCount(top) {
   return Atomics.load(top, top.length >= 3 ? 2 : 1);
+}
+
+/** The same count read plainly, to choose a list by: it may be a moment old. (An Atomics call is 7 to 10 ns in Chrome.) */
+export function freeListCountHint(top) {
+  return top[top.length >= 3 ? 2 : 1];
 }
