@@ -33973,9 +33973,10 @@
       "refs": [],
       "records": [
         "R-3103",
-        "R-3106"
+        "R-3106",
+        "R-3127"
       ],
-      "result": "Fixed; the README's bunnyMark number and kernel count wait for the end of the plan's stages",
+      "result": "Fixed; bunnyMark's capacity 770 000 (README said 250 000), 26 kernels (18)",
       "statusText": "Filed 2026-12-27 from the architecture review of 2026-12-26 (main at e276303f); the owner approved its plan that day. getMemoryUsageReport counts the whole engine block as BulletComponent's; badPiggies and the LiquidFun demo compare ms with seconds, so they pour every frame; SoundManager.play of an undeclared name says nothing; lightingWorkerBind's shadowResolution (0.25) and the day's minutes (1 440) are not the declared defaults (0.5, 5); the README says 250,000 bunnies and 18 kernels; physics at 30 drawn at 60 is a sentence in two pages; the races and WebGPU run on GitHub on demand only.",
       "next": "A commit each."
     },
@@ -63750,6 +63751,15 @@
         "87fc3580",
         "4489a96d"
       ]
+    },
+    {
+      "id": "R-3127",
+      "date": "2026-12-28",
+      "time": "15:47",
+      "timeFrom": "recorded",
+      "title": "bunnyMark holds 770 000 sprites at 60 on this PC, and the engine has 26 kernels",
+      "verdict": "answered",
+      "text": "The README's two numbers, the last piece of this row. `runCapacity.mjs --scene bunnyMark` on this PC (Ryzen 7 4800H, GTX 1650, WebGL, Chrome 159, main 0.24.183, 11 runs, nothing else running): 770 000 bunnies with every worker's p99 under 16.7 ms and 59.8 frames a second presented and drawn, held in 2 runs; 805 000 breaks first in logic0 (p99 20.1 ms). At 770 000: logic 9.6 ms a frame, pre-render 7.2, renderer 4.05. The README said 250 000. `wasm/` holds 26 kernels, all in `engine.wasm`; it said 18."
     }
   ],
   "leads": [
