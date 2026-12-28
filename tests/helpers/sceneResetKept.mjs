@@ -92,7 +92,6 @@ kept('core/staticScenery.js', `${LOAD_BINDING} (transform.js hands it over)`, 'T
 // Render.
 kept('render/atlasPages.js', 'a 1x1 white texture source every renderer uploads for itself, as Pixi\'s Texture.WHITE', 'whiteAtlas');
 kept('render/colliderFillBatch.js', SCRATCH, '_instanceEntity', '_packEntity', '_packOutU32', '_zeroZ', '_uvIndexCount');
-kept('render/gpuQueueLayout.js', WEAK_BY_SCENE, '_identityRows');
 kept('render/instancedSpriteBatch.js', WEAK_BY_SCENE, 'LUT_TEXELS', 'LUT_SOLID', 'LUT_RECTS');
 kept('render/meshTriangulate.js', SCRATCH, '_prev', '_next');
 kept('render/sharedCopy.js', `${REALM_CACHE} (the copy kernel)`, 'copyModule');

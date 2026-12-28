@@ -2,15 +2,13 @@
 // main queue's sort keys and the sorting worker keeps its painter state (renderQueueMemoryRegions' painter
 // spec, wasmMemoryMap.js painterStateRegions). A state made here has the JS painter state's shape
 // (createPainterState, tests/reference/painterJs.mjs) with its arrays as views on the memory, and carries the
-// kernel: packSpriteLayer sorts such a state with
-// orderPainterSlotsWasm and radixSortIndicesWasm, which pass the keys and the slot list by their byte offsets
-// and leave the order, prevKey, slotMoved, runHeads, runLen and moved arrays the JS sort left (its copy is
-// tests/reference/painterJs.mjs), bit for bit. Keys or a slot list outside the memory, or more rows than the state
-// holds, are drawn in queue order, said once (painterRefused). The order is an index list the packs read; nothing
-// uploads it.
+// kernel: packSpriteLayer sorts such a state with orderPainterSlotsWasm and radixSortIndicesWasm, which pass the
+// keys and the slot list by their byte offsets and leave the order the JS sort leaves. Keys or a slot list outside
+// the memory, or more rows than the state holds, are drawn in queue order, said once (painterRefused). The order is
+// an index list the packs read; nothing uploads it.
 //
-// The workers bind PAINTER_VARIANT (the others: tests/reference/painterVariants.mjs). Browser-safe (no node: imports), so a
-// Chrome kernel module can load it.
+// The workers bind PAINTER_VARIANT (the others: tests/reference/painterVariants.mjs). Browser-safe (no node: imports),
+// so a Chrome kernel module can load it.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { PAINTER_HIST_WORDS } from '../util/wasmMemoryMap.js';
@@ -18,45 +16,10 @@ import { engineWasmUrl } from '../wasm/engine.js';
 import { onSceneReset } from '../util/sceneReset.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 
-/**
- * Is `state.order` (last frame's permutation) still a valid slot set for this
- * frame? `idxE === null` means the dense range [0, ne) with no type filter
- * (a custom layer's queue is never split by type): same `ne` implies the same
- * integer set, no scan needed. A real `idxE` (the main queue's type-filtered
- * slot list, glow excluded) needs the O(n) stamp check since it is a proper
- * subset of [0, count) whose membership can shift frame to frame.
- * @param {ReturnType<typeof wasmPainterState>} state
- * @param {Uint32Array|null} idxE
- * @param {number} ne
- */
-export function painterSameSet(state, idxE, ne) {
-  if (!state.ready || state.n !== ne) return false;
-  if (!idxE) return true;
-  let gen = (state.gen + 1) | 0;
-  if (gen === 0) {
-    state.stamp.fill(0);
-    gen = 1;
-  }
-  state.gen = gen;
-  const stamp = state.stamp;
-  for (let i = 0; i < ne; i++) stamp[idxE[i]] = gen;
-  const order = state.order;
-  for (let i = 0; i < ne; i++) {
-    if (stamp[order[i]] !== gen) return false;
-  }
-  return true;
-}
-
 export { PAINTER_HIST_WORDS };
-/**
- * What the workers bind. Chrome chose simd's radix (predator-rebuild +247 %, stress-rebuild +163 %, stress-move
- * +54 %, reinsert +95 %; inplace's reinsert +102 %); simd_inplace is that radix with inplace's merge, which
- * writes no `merge` and copies nothing back. Both halves are bit-exact on their own; the pair is untimed.
- */
-export const PAINTER_VARIANT = 'simd_inplace';
-/** The radix PAINTER_VARIANT's rebuild and radix exports use. */
-const PAINTER_CORE = 'simd';
-const PAINTER_EXPORTS = [`radix_sort_${PAINTER_CORE}`, `painter_order_${PAINTER_CORE}`, `reinsert_${PAINTER_VARIANT}`];
+/** What the workers bind: the fastest of them in Chrome (E-76 W10; every row again +247 % against the scalar one). */
+export const PAINTER_VARIANT = 'simd';
+const PAINTER_EXPORTS = [`radix_sort_${PAINTER_VARIANT}`, `painter_order_${PAINTER_VARIANT}`, 'painter_same_frame'];
 
 /** The kernel's exports on `memory`: the shipped variant's, or `exportNames`. */
 export function loadPainterRadix(memory, url = engineWasmUrl, exportNames = PAINTER_EXPORTS) {
@@ -64,48 +27,35 @@ export function loadPainterRadix(memory, url = engineWasmUrl, exportNames = PAIN
 }
 
 /**
- * A variant's functions in the shipped functions' shapes, for states on `buffer` (the kernel memory's).
- * Arrays are byte offsets into the memory (`idxEByte` 0 for the JS `null`); `keysByte` is the float32 sort
- * key column. A state's `kernel` is this object.
+ * A variant's functions, for states on `buffer` (the kernel memory's). Arrays are byte offsets into the memory
+ * (`rowsByte` 0: every row, without a list); `keysByte` is the float32 sort key column. A state's `kernel` is this
+ * object.
  * @param {Record<string, Function>} kernel loadPainterRadix's exports
  * @param {string} variant
  * @param {SharedArrayBuffer | ArrayBuffer | null} [buffer]
- * @param {string} [core] the radix the variant sorts with
  */
-export function painterRadixVariant(kernel, variant, buffer = null, core = PAINTER_CORE) {
-  const radix = kernel[`radix_sort_${core}`];
-  const order = kernel[`painter_order_${core}`];
-  const reinsert = kernel[`reinsert_${variant}`];
+export function painterRadixVariant(kernel, variant, buffer = null) {
   return {
     variant,
     buffer,
-    radix,
-    order,
-    reinsert,
-    /** radixSortIndicesBySortKey(idx, n, keys, state.scratch, state.hist). */
-    radixSort: (state, idxByte, n, keysByte) => radix(state.table, idxByte, n, keysByte),
-    /** radixPainterOrder(state, idxE, ne, keys): the order, n and ready. */
-    painterOrder(state, idxEByte, ne, keysByte) {
-      const live = order(state.table, idxEByte, ne, keysByte);
-      state.n = ne;
-      state.ready = live !== 0;
-      return state.order;
-    },
-    /** reinsertChangedSlots(state.order, n, keys, state.prevKey, …): the changed count or -1. */
-    reinsertChanged: (state, n, keysByte) => reinsert(state.table, n, keysByte),
+    /** radix(table, idxByte, n, keysByte): the stable radix of idx[0, n) by key, in place. */
+    radix: kernel[`radix_sort_${variant}`],
+    /** order(table, rowsByte, n, keysByte): the painter's order of those rows into the state, and what it sorted. */
+    order: kernel[`painter_order_${variant}`],
+    /** sameFrame(table, rowsByte, n, keysByte): 1 when the rows and their keys are the ones `order` sorted last. */
+    sameFrame: kernel.painter_same_frame,
   };
 }
 
 function slotBytes(slot, rows) {
-  if (slot === 'slotMoved') return rows;
   if (slot === 'hist') return PAINTER_HIST_WORDS * 4;
   return rows * 4;
 }
 
 /**
  * A cold painter state on the regions `layout` names (wasmMemoryMap.js painterStateLayout): createPainterState's
- * fields in its order, its arrays views on `buffer` and zeroed, `stamp` a private array (painterSameSet reads it
- * here), the table written, and `kernel` the variant that sorts it.
+ * fields in its order, its arrays views on `buffer` and zeroed, the table written, and `kernel` the variant that sorts
+ * it.
  * @param {SharedArrayBuffer | ArrayBuffer} buffer
  * @param {{ rows: number, tableByte: number } & Record<string, number>} layout
  * @param {ReturnType<typeof painterRadixVariant> | null} [kernel]
@@ -123,21 +73,13 @@ export function wasmPainterState(buffer, layout, kernel = null) {
   return {
     order: u32('order'),
     scratch: u32('scratch'),
-    moved: u32('moved'),
-    merge: u32('merge'),
     prevKey: u32('prevKey'),
-    stamp: new Int32Array(n),
-    slotMoved: new Uint8Array(buffer, layout.slotMovedByte, n),
+    prevRows: u32('prevRows'),
     runHeads: u32('runHeads'),
     runLen: u32('runLen'),
     hist: u32('hist', PAINTER_HIST_WORDS),
-    ready: false,
     n: 0,
-    gen: 0,
-    frame: 0,
-    // Moves whenever the order may have changed (a full sort, or a reinsert that moved a key): a pack whose
-    // statics follow the order keeps them while it holds (preRenderWorker._sortedStaticGen).
-    orderGen: 0,
+    listed: false,
     kernel,
     table: layout.tableByte,
   };
@@ -166,12 +108,14 @@ export function painterSlotList(binding, which, rows) {
 }
 
 /**
- * orderPainterSlots(state, idxE, ne, keysU32) through the state's kernel: the same order, the same arrays, the
- * same return. `idxE` is the slot list's view (null: the dense [0, ne)).
+ * The painter's order of a frame's rows, through the state's kernel (orderPainterSlots, tests/reference/painterJs.mjs):
+ * by sort key, rows with one key in the order they come. With last frame's rows and keys the order stands; with any
+ * other every row is sorted again (N-740).
  * @param {ReturnType<typeof wasmPainterState>} state
- * @param {Uint32Array | null} idxE
+ * @param {Uint32Array | null} idxE the slot list's view (null: every row, [0, ne))
  * @param {number} ne
  * @param {Uint32Array} keysU32
+ * @returns {Uint32Array | null} state.order; idxE where there is nothing to sort or the kernel cannot take the call
  */
 export function orderPainterSlotsWasm(state, idxE, ne, keysU32) {
   const k = state.kernel;
@@ -180,26 +124,15 @@ export function orderPainterSlotsWasm(state, idxE, ne, keysU32) {
     return idxE;
   }
   if (ne <= 0) return idxE;
-  if (ne < 2) {
-    state.orderGen = (state.orderGen + 1) | 0;
-    if (idxE) return idxE;
-    state.order[0] = 0;
-    return state.order;
-  }
-  state.frame = (state.frame + 1) | 0;
+  const listed = idxE !== null;
+  const rowsByte = listed ? idxE.byteOffset : 0;
   const keysByte = keysU32.byteOffset;
-  const idxEByte = idxE !== null ? idxE.byteOffset : 0;
-  if (painterSameSet(state, idxE, ne)) {
-    const changed = k.reinsert(state.table, ne, keysByte);
-    // No key changed on the same set: the order is last frame's.
-    if (changed === 0) return state.order;
-    if (changed > 0) {
-      state.orderGen = (state.orderGen + 1) | 0;
-      return state.order;
-    }
+  if (state.n !== ne || state.listed !== listed || k.sameFrame(state.table, rowsByte, ne, keysByte) === 0) {
+    k.order(state.table, rowsByte, ne, keysByte);
+    state.n = ne;
+    state.listed = listed;
   }
-  state.orderGen = (state.orderGen + 1) | 0;
-  return k.painterOrder(state, idxEByte, ne, keysByte);
+  return state.order;
 }
 
 let painterRefusedWarned = false;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spriteYSortKey, orderSortKey, zSortBand } from '../../src/util/sortIndexByKey.js';
 import { depthFromSortKey } from '../helpers/zBufferDepth.mjs';
-import { createPainterState, floatBitsToOrd, orderPainterSlots, painterSameSet, radixSortIndicesBySortKey, reinsertChangedSlots } from '../reference/painterJs.mjs';
+import { createPainterState, floatBitsToOrd, orderPainterSlots, painterSameFrame, radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 function cmpFloat(a, b) {
   if (a < b) return -1;
@@ -49,42 +49,6 @@ test('radix sort indices by float sortKey', () => {
   sortCheck([0, -1, 2, 2, 100.5, -100.5]);
 });
 
-test('reinsert a slot index above the list length', () => {
-  const keys = new Float32Array(8);
-  keys[0] = 1;
-  keys[5] = 3;
-  const keysU32 = new Uint32Array(keys.buffer);
-  const order = new Uint32Array([0, 5]);
-  const prev = new Uint32Array(keysU32);
-  keys[5] = 0;
-  const n = 2;
-  const slotMoved = new Uint8Array(8);
-  const movedList = new Uint32Array(8);
-  const merge = new Uint32Array(8);
-  assert.equal(
-    reinsertChangedSlots(order, n, keysU32, prev, slotMoved, movedList, merge, new Uint32Array(8), new Uint32Array(256)),
-    1,
-  );
-  assert.deepEqual(Array.from(order.subarray(0, n)), [5, 0]);
-});
-
-test('reinsert only the slot whose key changed', () => {
-  const keys = new Float32Array([1, 2, 3, 4]);
-  const keysU32 = new Uint32Array(keys.buffer);
-  const n = 4;
-  const order = new Uint32Array([0, 1, 2, 3]);
-  const prev = new Uint32Array(keysU32);
-  const slotMoved = new Uint8Array(n);
-  const movedList = new Uint32Array(n);
-  const merge = new Uint32Array(n);
-  const scratch = new Uint32Array(n);
-  const hist = new Uint32Array(256);
-  keys[2] = 0;
-  assert.equal(reinsertChangedSlots(order, n, keysU32, prev, slotMoved, movedList, merge, scratch, hist), 1);
-  assert.deepEqual(Array.from(order), [2, 0, 1, 3]);
-  assert.equal(reinsertChangedSlots(order, n, keysU32, prev, slotMoved, movedList, merge, scratch, hist), 0);
-});
-
 function orderCheck(keysU32, ne, idxE, state) {
   const order = orderPainterSlots(state, idxE, ne, keysU32);
   const slots = idxE ? Array.from(idxE.subarray(0, ne)) : Array.from({ length: ne }, (_, i) => i);
@@ -126,7 +90,7 @@ test('orderPainterSlots: dense layer queue (idxE=null) sorts by key every frame'
   orderCheck(keysU32, 6, null, state);
 });
 
-test('orderPainterSlots: reinsert stays a valid permutation; radix when the set changes', () => {
+test('orderPainterSlots: a valid permutation whatever changes, the keys or how many', () => {
   const cap = 10;
   const keys = new Float32Array(cap);
   const keysU32 = new Uint32Array(keys.buffer);
@@ -141,12 +105,25 @@ test('orderPainterSlots: reinsert stays a valid permutation; radix when the set 
   orderCheck(keysU32, 2, null, state);
 });
 
-test('painterSameSet: dense set (idxE=null) needs only a matching count', () => {
-  const state = createPainterState(8);
-  state.ready = true;
-  state.n = 4;
-  assert.equal(painterSameSet(state, null, 4), true);
-  assert.equal(painterSameSet(state, null, 5), false);
+test('painterSameFrame: the same rows, the same keys, and told the same way', () => {
+  const keys = new Float32Array([40, 10, 30, 20, 50, 60]);
+  const keysU32 = new Uint32Array(keys.buffer);
+  const state = createPainterState(6);
+  assert.equal(painterSameFrame(state, null, 4, keysU32), false, 'nothing sorted yet');
+  orderPainterSlots(state, null, 4, keysU32);
+  assert.equal(painterSameFrame(state, null, 4, keysU32), true);
+  assert.equal(painterSameFrame(state, null, 5, keysU32), false, 'one row more');
+  assert.equal(painterSameFrame(state, new Uint32Array([0, 1, 2, 3]), 4, keysU32), false, 'as a list');
+  keys[4] = 1;
+  assert.equal(painterSameFrame(state, null, 4, keysU32), true, 'the key of a row past the last');
+  keys[2] = 31;
+  assert.equal(painterSameFrame(state, null, 4, keysU32), false, 'a key');
+  const list = new Uint32Array([0, 2, 3]);
+  orderPainterSlots(state, list, 3, keysU32);
+  assert.equal(painterSameFrame(state, list, 3, keysU32), true);
+  keys[1] = 99;
+  assert.equal(painterSameFrame(state, list, 3, keysU32), true, 'the key of a row the list leaves out');
+  assert.equal(painterSameFrame(state, new Uint32Array([0, 2, 4]), 3, keysU32), false, 'as many rows, another one');
 });
 
 test('spriteYSortKey: half a pixel is the same key, crossing it changes once', () => {
@@ -158,7 +135,7 @@ test('spriteYSortKey: half a pixel is the same key, crossing it changes once', (
   assert.equal(spriteYSortKey(pixel - 0.6, k), (pixel - 1) * k);
 });
 
-test('reinsert: sub-pixel jitter does not permute quantized keys', () => {
+test('sub-pixel jitter leaves the quantized keys, and so the order, as they are', () => {
   const n = 8;
   const state = createPainterState(n);
   const base = new Float32Array(n);
@@ -167,25 +144,15 @@ test('reinsert: sub-pixel jitter does not permute quantized keys', () => {
   for (let i = 0; i < n; i++) base[i] = 100 + i;
   const rawU = new Uint32Array(raw.buffer);
   const quantU = new Uint32Array(quant.buffer);
-  for (let i = 0; i < n; i++) {
-    raw[i] = base[i] * 128;
-    quant[i] = spriteYSortKey(base[i], 128);
-  }
+  for (let i = 0; i < n; i++) quant[i] = spriteYSortKey(base[i], 128);
   orderPainterSlots(state, null, n, quantU);
-  const before = Array.from(state.order.subarray(0, n));
-  for (let i = 0; i < n; i += 2) {
-    raw[i] = (base[i] + 0.2) * 128;
-    quant[i] = spriteYSortKey(base[i] + 0.2, 128);
+  for (let i = 0; i < n; i++) {
+    const y = base[i] + (i % 2 ? 0 : 0.2);
+    raw[i] = y * 128;
+    quant[i] = spriteYSortKey(y, 128);
   }
-  const changed = reinsertChangedSlots(
-    state.order, n, quantU, state.prevKey, state.slotMoved, state.moved, state.merge, state.scratch, state.hist,
-  );
-  assert.equal(changed, 0);
-  assert.deepEqual(Array.from(state.order.subarray(0, n)), before);
-  const rawChanged = reinsertChangedSlots(
-    state.order, n, rawU, state.prevKey, state.slotMoved, state.moved, state.merge, state.scratch, state.hist,
-  );
-  assert.ok(rawChanged > 0);
+  assert.equal(painterSameFrame(state, null, n, quantU), true);
+  assert.equal(painterSameFrame(state, null, n, rawU), false);
 });
 
 test('equal keys: a left insert that repacks two sprites flips their draw order', () => {
@@ -228,20 +195,6 @@ test('painter on each id-half then concat is not the global Y order', () => {
   assert.notDeepEqual(concat, Array.from(global.subarray(0, 4)));
 });
 
-test('painterSameSet: filtered set (real idxE) needs matching integers, not just count', () => {
-  const cap = 8;
-  const keys = new Float32Array(cap);
-  const keysU32 = new Uint32Array(keys.buffer);
-  const state = createPainterState(cap);
-  keys.set([10, 20, 30, 40]);
-  const idxE = new Uint32Array([0, 1, 2, 3]);
-  orderPainterSlots(state, idxE, 4, keysU32);
-  // Same count, different integer set (2 swapped for 4) — must not be "same set".
-  const shiftedIdxE = new Uint32Array([0, 1, 3, 4]);
-  assert.equal(painterSameSet(state, shiftedIdxE, 4), false);
-  assert.equal(painterSameSet(state, idxE, 4), true);
-});
-
 // --- negative sort keys (anything above the world origin) -------------------
 
 test('floatBitsToOrd orders negatives before positives, as an unsigned value', () => {
@@ -260,30 +213,21 @@ test('floatBitsToOrd orders negatives before positives, as an unsigned value', (
   assert.ok(ord(-1) >= 0 && ord(-1) < 0x80000000, 'negative key ordinal must fit below 2^31');
 });
 
-test('reinsert: a negative key stays behind a positive one', () => {
-  const n = 2;
+test('orderPainterSlots: a negative key stays behind a positive one', () => {
   const keys = new Float32Array([-128, 128]); // world y = -1 and y = +1
   const keysU32 = new Uint32Array(keys.buffer);
-  const order = new Uint32Array([0, 1]);
-  const prev = new Uint32Array(keysU32);
-  const slotMoved = new Uint8Array(n);
-  const movedList = new Uint32Array(n);
-  const merge = new Uint32Array(n);
-  const scratch = new Uint32Array(n);
-  const hist = new Uint32Array(256);
-  // Nudge slot 0 so it has to travel back through the merge.
+  const state = createPainterState(2);
+  orderCheck(keysU32, 2, null, state);
   keys[0] = -1024;
-  assert.equal(reinsertChangedSlots(order, n, keysU32, prev, slotMoved, movedList, merge, scratch, hist), 1);
-  assert.deepEqual(Array.from(order), [0, 1], 'y=-8 must still draw before y=+1');
+  orderCheck(keysU32, 2, null, state);
+  assert.deepEqual(Array.from(state.order), [0, 1], 'y=-8 must still draw before y=+1');
 });
 
-test('orderPainterSlots: mixed-sign keys stay sorted across many reinsert frames', () => {
+test('orderPainterSlots: mixed-sign keys stay sorted frame after frame', () => {
   const n = 512;
   const keys = new Float32Array(n);
   const keysU32 = new Uint32Array(keys.buffer);
   const state = createPainterState(n);
-  // Fixed count every frame, so painterSameSet always approves and every frame
-  // after the first goes through the incremental merge, never a radix rebuild.
   for (let i = 0; i < n; i++) keys[i] = spriteYSortKey(i < n / 2 ? -(1 + (i % 120)) : 100 + (i % 120), 128);
   orderCheck(keysU32, n, null, state);
   for (let frame = 1; frame < 200; frame++) {

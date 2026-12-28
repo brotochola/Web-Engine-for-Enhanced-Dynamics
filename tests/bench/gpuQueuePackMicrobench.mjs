@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Kernel: packInstancedRows + makePackContext + fillQueueIndices, the pixi
+ * Kernel: packInstancedRows + makePackContext + splitGlowQueueIndices, the pixi
  * entity pack, on a 16k-row render queue built from the Predator fixture
  * (positions, rotations), painter order = foot-Y order, world space.
  *   - sprites: entity rows through the painter index list (Pixi entitiesBatch).
@@ -9,7 +9,7 @@
  *   node tests/bench/gpuQueuePackMicrobench.mjs
  *   node tests/bench/gpuQueuePackMicrobench.mjs --output out.json
  */
-import { GPU_CASTER_FLOATS, GPU_SPACE_WORLD, GPU_SPRITE_FLOATS, fillQueueIndices, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import { GPU_CASTER_FLOATS, GPU_SPACE_WORLD, GPU_SPRITE_FLOATS, makePackContext, splitGlowQueueIndices } from '../../src/render/gpuQueueLayout.js';
 import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import { loadPredatorFixture } from './predatorFixture.mjs';
 import { packInstancedRows } from '../reference/gpuPackJs.mjs';
@@ -120,12 +120,15 @@ function runCase(name, variant, rows, queueOrder) {
     const checksum = checksumFloats(dst, out * GPU_CASTER_FLOATS);
     return { rows: out, checksum, result: timeIt(`packInstancedRows ${variant} casters (${out} rows)`, run, { iterations: 50, warmup: 50 }) };
   }
-  const fillIdx = new Uint32Array(n);
-  const count = fillQueueIndices(q.type, n, -1, 3, fillIdx);
+  const idxE = new Uint32Array(n);
+  const idxG = new Uint32Array(n);
+  const counts = new Int32Array(2);
+  const split = () => splitGlowQueueIndices(q.type, n, idxE, idxG, counts);
+  split();
   return {
-    rows: count,
-    checksum: count,
-    result: timeIt('fillQueueIndices exclude glow', () => fillQueueIndices(q.type, n, -1, 3, fillIdx), { iterations: 200, warmup: 50 }),
+    rows: counts[0],
+    checksum: counts[0],
+    result: timeIt('splitGlowQueueIndices', split, { iterations: 200, warmup: 50 }),
   };
 }
 
@@ -139,7 +142,7 @@ async function main() {
   const cases = {};
   const counts = {};
   let checksum = 2166136261;
-  for (const name of ['sprites', 'casters', 'fillQueueIndices']) {
+  for (const name of ['sprites', 'casters', 'splitGlowQueueIndices']) {
     const res = await new Promise((resolve, reject) => {
       const w = new Worker(new URL(import.meta.url), { workerData: { role: 'case', name, variant, rows, queueOrder } });
       w.once('message', resolve);
@@ -151,7 +154,7 @@ async function main() {
   }
   const report = {
     feature: 'gpu-queue-pack',
-    functions: ['packInstancedRows', 'makePackContext', 'fillQueueIndices'],
+    functions: ['packInstancedRows', 'makePackContext', 'splitGlowQueueIndices'],
     variant,
     n: rows,
     seed: 0x9ac4,
