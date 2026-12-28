@@ -14,6 +14,13 @@ function growBox(box, floats, c) {
   if (floats[c + GPU_CALL.MAX_Y_F] > box[3]) box[3] = floats[c + GPU_CALL.MAX_Y_F];
 }
 
+/** The words of particles [from, to) of the call in `row` into `words` from `at` on; the count after them. */
+function writeWords(words, at, row, from, to) {
+  const high = row << GPU_WORD_INDEX_BITS;
+  for (let i = from; i < to; i++) words[at++] = high | i;
+  return at;
+}
+
 export class RingCalls {
   /** @param {object} ring one of GpuParticles' rings */
   constructor(ring) {
@@ -143,11 +150,33 @@ export class RingCalls {
 
   /** The words of the first `n` calls of `_seen`, less the `left` oldest particles. */
   _list(n) {
+    this.changedFrom = -1;
+    const count = this._listCalls(n);
+    if (this.changedFrom < 0) this.changedFrom = count;
+    this.count = count;
+    const max = this.words.length;
+    if (count > max) {
+      // N-658: a call's count read larger than `_look` summed it (the writer came round to it in between): the words past
+      // the end were not written, and the next list is written whole.
+      this.count = max;
+      if (this.changedFrom > max) this.changedFrom = max;
+      this._listedCount = 0;
+    }
+  }
+
+  /**
+   * _list's calls, into `_listed` and, from the first that is not the last frame's on (`changedFrom`; left as it is when all are),
+   * `words`; how many words the list has. Nothing after the loop, which V8 may compile before that has run once: it left the
+   * code there in every frame the list held, until the function had code of its own (N-738).
+   */
+  _listCalls(n) {
     const { callRows, callBits: bits } = this.ring;
     const seen = this._seen;
     const listed = this._listed;
     const listedFrom = this._listedFrom;
     const words = this.words;
+    const before = this._listedCount;
+    this._listedCount = 0;
     let skip = this.left;
     let out = 0;
     let count = 0;
@@ -162,7 +191,7 @@ export class RingCalls {
       }
       const from = skip;
       skip = 0;
-      if (same && (out >= this._listedCount || listed[out] !== call || listedFrom[out] !== from)) {
+      if (same && (out >= before || listed[out] !== call || listedFrom[out] !== from)) {
         same = false;
         this.changedFrom = count;
       }
@@ -171,20 +200,10 @@ export class RingCalls {
       } else {
         listed[out] = call;
         listedFrom[out] = from;
-        const high = row << GPU_WORD_INDEX_BITS;
-        for (let i = from; i < end; i++) words[count++] = high | i;
+        count = writeWords(words, count, row, from, end);
       }
-      out++;
+      this._listedCount = ++out;
     }
-    if (same) this.changedFrom = count;
-    if (count > words.length) {
-      // N-658: a call's count read larger than `_look` summed it (the writer came round to it in between): the words past
-      // the end were not written, and the next list is written whole.
-      count = words.length;
-      if (this.changedFrom > count) this.changedFrom = count;
-      out = 0;
-    }
-    this._listedCount = out;
-    this.count = count;
+    return count;
   }
 }
