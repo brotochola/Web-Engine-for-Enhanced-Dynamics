@@ -106,6 +106,20 @@ In the next release (since v0.24.0):
 - **The Buenos Aires game brakes.** The handbrake, a car nobody drives and the traffic's brakes wrote the velocity's column, so none of them
   braked. The traffic now touches 52 people a minute where it touched 275.
 - **What a tick asks of a body costs the physics worker less** (N-744): a velocity 59 → 31 ns, an impulse 54 → 35, a position 113 → 84.
+- **One logic worker runs an entity's code** (E-726). With `logic.numberOfLogicWorkers` above 1, `tick`, `onGotShot`, `onCollisionEnter`,
+  `Stay`, `Exit` and `Hit`, `onJointBreak`, `onMessage` and the screen and animation hooks run on the logic worker that owns the entity, the same
+  one all its life, one tick a frame. They ran on two or three, sometimes at once, and while others were born and died some entities had two ticks
+  in a frame and some none. A hit that writes another entity's number still needs `Atomics.sub`, or a message. The two of a contact are told each
+  on its own worker, so do not end or change `other` in that hook because you touched it; who takes a thing is said by the call that takes it,
+  `if (Coin.despawn(coin))`, in ONE of the two hooks. With one logic worker nothing changes.
+- **`Coin.despawn(coin)` says whether this call ended it** (E-726). When several logic workers despawn one entity at once, one gets `true`:
+  `if (Coin.despawn(coin)) score++` counts a coin that two players touch once. All of them got `true`.
+- **No list of the living is shared any more** (E-726). A worker that asks who is alive (`getAllActive()`, a query, the spatial grid, the
+  sprites) lists them for itself in the frame after a birth or a death, 16 slots a step in WebAssembly on the threads that do it every frame.
+  A list holds for the whole frame of the thread, so a loop over it may spawn and despawn; a newborn shows in it from the next frame.
+  `active = false` takes an entity out of the lists, the queries and the spatial grid from the next frame, and `true` puts it back.
+- With `onCollisionStay` in the scene, an entity born in a slot in the frame its last one died in, that touches what that one was touching,
+  hears its `onCollisionEnter`: it was lost.
 
 In v0.24.0 (since v0.23.0):
 
