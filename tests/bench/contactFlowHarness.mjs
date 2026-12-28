@@ -1,6 +1,6 @@
 /**
- * Shared setup for the contact-flow kernel and its parity test: a real
- * LogicWorker (workerHarness) with the Box2D contact ring bound the way
+ * Shared setup for the contact-flow kernel and the contact tests: real
+ * LogicWorkers (workerHarness) with the Box2D contact ring bound the way
  * `box2dReady` binds it, plus callback-recording game objects.
  */
 import { Transform } from '../../src/components/transform.js';
@@ -9,6 +9,7 @@ import {
   bindContactRing,
   createContactRingSab,
 } from '../../src/box2d/box2dContactRing.js';
+import { bindLogicOwners, sceneOwners } from '../helpers/logicOwners.mjs';
 import { contactStep } from '../helpers/physicsEvents.mjs';
 import { coreComponentData, initWorker, loadWorker, quietly } from './workerHarness.mjs';
 
@@ -41,40 +42,60 @@ export async function logicWorkerClass() {
 }
 
 /**
- * @param {{ n: number, workerIndex?: number, totalWorkers?: number, Ctor?: Function, log?: string[] | null, types?: Uint16Array | null }} opts
+ * The logic workers `indices` of a scene of `totalWorkers`, over one set of columns and one contact ring, each with its
+ * own cursor on it. `owners[i]` is entity i's worker (a scene's, with none pinned, unless given); `logs[k]` gets what
+ * the entities of `workers[k]` hear.
+ * @param {{ n: number, totalWorkers?: number, indices?: number[], owners?: ArrayLike<number>, Ctor?: Function,
+ *   logs?: (string[] | null)[], types?: ArrayLike<number> | null }} opts
  */
-export async function createContactWorker(opts) {
+export async function createContactWorkers(opts) {
   const n = opts.n;
-  const Base = await logicWorkerClass();
-  const Ctor = opts.Ctor || Base;
-  const worker = await quietly(() => new Ctor(globalThis.self));
-  const bodyGeneration = new SharedArrayBuffer(n * 4);
-  await initWorker(worker, {
-    config: { logic: { numberOfLogicWorkers: opts.totalWorkers ?? 3 } },
-    globalEntityCount: n,
-    buffers: { componentData: coreComponentData(n), bodyGeneration },
-    extra: { workerIndex: opts.workerIndex ?? 0 },
-  });
+  const totalWorkers = opts.totalWorkers ?? 3;
+  const indices = opts.indices ?? Array.from({ length: totalWorkers }, (_, k) => k);
+  const Ctor = opts.Ctor || (await logicWorkerClass());
+  const buffers = { componentData: coreComponentData(n), bodyGeneration: new SharedArrayBuffer(n * 4) };
   const ring = createContactRingSab(65536);
   bindContactRing(ring);
-  worker.box2dContactRingI32 = new Int32Array(ring);
-  worker.box2dContactCursor = 0;
-  worker.useBox2dContacts = true;
-  worker.anyTypeNeedsCollisions = true;
+  const types = opts.types ?? new Uint8Array(n);
   let maxType = 0;
-  for (let i = 0; i < n; i++) {
-    Transform.active[i] = 1;
-    const t = opts.types ? opts.types[i] : 0;
-    Transform.entityType[i] = t;
-    if (t > maxType) maxType = t;
+  for (let i = 0; i < n; i++) if (types[i] > maxType) maxType = types[i];
+
+  const workers = [];
+  for (const [k, workerIndex] of indices.entries()) {
+    const worker = await quietly(() => new Ctor(globalThis.self));
+    await initWorker(worker, {
+      config: { logic: { numberOfLogicWorkers: totalWorkers } },
+      globalEntityCount: n,
+      buffers,
+      extra: { workerIndex },
+    });
+    worker.box2dContactRingI32 = new Int32Array(ring);
+    worker.box2dContactCursor = 0;
+    worker.useBox2dContacts = true;
+    worker.anyTypeNeedsCollisions = true;
+    // Listens, with enter and exit methods of its own (1 | 16 | 32, as _collisionFlagOf sets it for ContactRecorder).
+    worker.collisionListenerByType = new Uint8Array(maxType + 1).fill(1 | 16 | 32);
+    // The recorders define onCollisionStay: every type gets its stays (E-146).
+    worker.collisionStayByType = new Uint8Array(maxType + 1).fill(1);
+    worker.jointBreakListenerByType = new Uint8Array(maxType + 1);
+    const objects = worker.gameObjects;
+    for (let i = 0; i < n; i++) objects[i] = new ContactRecorder(i, opts.logs?.[k] ?? null);
+    workers.push(worker);
   }
-  // Listens, with enter and exit methods of its own (1 | 16 | 32, as _collisionFlagOf sets it for ContactRecorder).
-  worker.collisionListenerByType = new Uint8Array(maxType + 1).fill(1 | 16 | 32);
-  // The recorders define onCollisionStay: every type gets its stays (E-146).
-  worker.collisionStayByType = new Uint8Array(maxType + 1).fill(1);
-  const objects = worker.gameObjects;
-  for (let i = 0; i < n; i++) objects[i] = new ContactRecorder(i, opts.log || null);
-  return { worker, gen: new Int32Array(bodyGeneration), ring };
+  Transform.active.fill(1);
+  Transform.entityType.set(types);
+  bindLogicOwners(opts.owners ?? sceneOwners(types, totalWorkers));
+  return { workers, gen: new Int32Array(buffers.bodyGeneration), ring };
+}
+
+/**
+ * One logic worker of a scene of `totalWorkers` (createContactWorkers).
+ * @param {{ n: number, workerIndex?: number, totalWorkers?: number, owners?: ArrayLike<number>, Ctor?: Function,
+ *   log?: string[] | null, types?: ArrayLike<number> | null }} opts
+ */
+export async function createContactWorker({ workerIndex = 0, log = null, ...opts }) {
+  const { workers, gen, ring } = await createContactWorkers({ ...opts, indices: [workerIndex], logs: [log] });
+  return { worker: workers[0], gen, ring };
 }
 
 export function begin(a, b, gen) {

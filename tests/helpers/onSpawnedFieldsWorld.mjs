@@ -1,7 +1,7 @@
 // N-471: the entity classes of tests/node/onSpawnedFieldsAcrossWorkers.test.js and onSpawnedFieldsWarning.test.js,
-// imported by the page (the test) and by each logic worker's thread (onSpawnedFieldsWorker.mjs). Each realm has its own copy of these classes and their
-// instances; what the realms share is the scene's memory, and `seen`, a block of it where every onSpawned and tick
-// writes what it did and read.
+// imported by the page (the test) and by each logic worker's thread (logicThread.mjs). Each realm has its own copy of
+// these classes and their instances; what the realms share is the scene's memory, and `seen`, a block of it where every
+// onSpawned and tick writes what it did and read.
 import { GameObject } from '../../src/core/gameObject.js';
 import { Component } from '../../src/core/component.js';
 
@@ -25,11 +25,11 @@ export const SEEN = {
 /** This realm's view of the shared rows, and which logic worker it is. */
 export const seen = { rows: null, cmd: null, worker: -1 };
 
-/** @param {SharedArrayBuffer} sab ROW words per entity, then one command word @param {number} n entities */
-export function bindSeen(sab, n, worker) {
-  seen.rows = new Int32Array(sab, 0, n * ROW);
-  seen.cmd = new Int32Array(sab, n * ROW * 4, 1);
-  seen.worker = worker;
+/** Each logic worker's thread: `sab` holds ROW words per entity, then one command word. */
+export function bindWorld(sab, { workerIndex, globalEntityCount }) {
+  seen.rows = new Int32Array(sab, 0, globalEntityCount * ROW);
+  seen.cmd = new Int32Array(sab, globalEntityCount * ROW * 4, 1);
+  seen.worker = workerIndex;
 }
 
 /** What onSpawned writes for slot i in its life `life` (1, 2, …): the declared field, the late one, the column. */

@@ -1,5 +1,5 @@
 // Query.js — static gameplay facade over the thread's QuerySystem: the page's, built from the scene, or a worker's,
-// QuerySystem.fromSerialized over the shared snapshots (N-303 CR-26: one class, one receiver on every thread).
+// QuerySystem.fromSerialized of it (N-303 CR-26: one class, one receiver on every thread).
 // QuerySystem stays internal. Box2d.queryAABB is fixtures; Query.query is ECS.
 
 import { QuerySystem } from './querySystem.js';
@@ -33,20 +33,8 @@ export class Query {
     return this.ensureSystem().definePrecomputedQueries(componentClasses, sceneQueries);
   }
 
-  static createSharedBuffers() {
-    return this.ensureSystem().createSharedBuffers();
-  }
-
   static serialize() {
     return this.ensureSystem().serialize();
-  }
-
-  static get queryResultViews() {
-    return this._system?.queryResultViews;
-  }
-
-  static get queryEntityCapacity() {
-    return this._system?.queryEntityCapacity || 0;
   }
 
   static getPrecomputedQueryCount() {
@@ -61,7 +49,7 @@ export class Query {
     return this._system ? this._system.queryActiveEntities(componentClasses) : EMPTY;
   }
 
-  /** Logic frame that last published this precomputed active query. -1 if unknown. */
+  /** This thread's frame in which it last made the list queryActiveEntities() gives. -1 if the query is not precomputed. */
   static queryPublishedFrame(componentClasses) {
     return this._system?.queryPublishedFrame ? this._system.queryPublishedFrame(componentClasses) : -1;
   }

@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// Kernel: the SAB spawn ring's push, drain and merge into the active list.
+// Kernel: the SAB spawn ring's push and drain.
 //
 //   node tests/bench/spawnCommandRingMicrobench.mjs
 //   pnpm bench:micro:spawn-ring
 
 import assert from 'node:assert/strict';
 
-import { mergeSortedIntoActiveList } from '../../src/util/gameObjectActiveState.js';
 import {
   createSpawnCommandRingSab,
   bindSpawnCommandRing,
@@ -22,12 +21,10 @@ const N = Number(args.n ?? 2048);
 const sab = createSpawnCommandRingSab(N);
 bindSpawnCommandRing(sab);
 const incoming = new Uint16Array(N);
-const list = new Uint16Array(1 + N);
-const mergeScratch = new Uint16Array(1 + N);
 
 let checksum = 0;
 
-function ringPushDrainMerge(iters) {
+function ringPushDrain(iters) {
   for (let r = 0; r < iters; r++) {
     let k = 0;
     let xor = 0;
@@ -38,16 +35,15 @@ function ringPushDrainMerge(iters) {
       incoming[k++] = entityIndex;
       xor ^= entityIndex;
     });
-    mergeSortedIntoActiveList(list, incoming, k, mergeScratch);
-    checksum += xor + (list[0] | 0);
+    checksum += xor + k + incoming[k - 1];
   }
 }
 
-ringPushDrainMerge(1);
+ringPushDrain(1);
 assert.ok(checksum !== 0);
 
 const cases = {
-  ringPushDrainMerge: timeIt('ring_push_drain_merge', ringPushDrainMerge, {
+  ringPushDrain: timeIt('ring_push_drain', ringPushDrain, {
     iterations: Number(args.iters ?? 40),
   }),
 };
@@ -60,7 +56,7 @@ const report = {
 };
 if (OUTPUT) writeReport(OUTPUT, report);
 console.log(
-  `ring push, drain, merge of ${N}: ${cases.ringPushDrainMerge.opsPerSec.toFixed(0)} ops/s (checksum ${checksum})`,
+  `ring push and drain of ${N}: ${cases.ringPushDrain.opsPerSec.toFixed(0)} ops/s (checksum ${checksum})`,
 );
 
 bindSpawnCommandRing(null);

@@ -9,6 +9,7 @@ import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { AbstractWorker } from './abstractWorker.js';
+import { countOutOfPools } from '../core/livingList.js';
 import { Query as QueryImport } from '../core/query.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { NavGrid as NavGridImport } from '../core/navGrid.js';
@@ -238,6 +239,8 @@ class PathRequestQueue {
 class MiscWorker extends AbstractWorker {
   constructor(selfRef) {
     super(selfRef);
+    /** The scene's entity classes, whose pools the detailed stats count. */
+    this._entityClasses = [];
 
     this.needsGameScripts = false;
 
@@ -300,6 +303,7 @@ class MiscWorker extends AbstractWorker {
 
     this.maxBullets = data.maxBullets || 0;
     this.globalEntityCount = data.globalEntityCount || 0;
+    this._entityClasses = this.registeredClasses.map(({ name }) => self[name]).filter(Boolean);
 
     if (data.impactBuffer && this.maxBullets > 0) {
       this._maxImpactsPerFrame = data.config.bullet.maxImpactsPerFrame;
@@ -788,7 +792,7 @@ class MiscWorker extends AbstractWorker {
     this.stats[MISC_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
     if (!this.collectDetailedStats) return;
     this.stats[MISC_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
-    this.stats[MISC_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
+    this.stats[MISC_STATS.ACTIVE_ENTITIES] = countOutOfPools(this._entityClasses);
     this.stats[MISC_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
     this.stats[MISC_STATS.MSG_MS] = this.messageTimeThisFrame;
   }

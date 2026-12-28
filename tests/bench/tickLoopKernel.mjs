@@ -65,7 +65,7 @@ export async function run({ frames = 600, rounds = 5 } = {}) {
       gameObjects[start + k] = new C();
       activeList[1 + k] = start + k;
     }
-    infos.push({ info: { entityType: t, hasRigidBody: true }, activeList, interval, C });
+    infos.push({ info: { living: { made: 0 }, entityType: t, hasRigidBody: true }, activeList, interval, C });
   }
   const reset = () => {
     for (let i = 0; i < total; i++) gameObjects[i].n = 0;
@@ -78,8 +78,8 @@ export async function run({ frames = 600, rounds = 5 } = {}) {
   const shipped = (frame) => {
     for (let t = 0; t < infos.length; t++) {
       const x = infos[t];
-      lw._tickIntervalBucket(x.info, x.activeList, PER_TYPE, x.interval, frame, 1, 16.6, frame * 16.6, transformActive,
-        gameObjects, rbAx, rbAy, rbAa, 1, 0);
+      lw._tickIntervalBucket(x.info, x.activeList, PER_TYPE, x.interval, frame, 1, 16.6, frame * 16.6, transformActive, 1,
+        gameObjects, rbAx, rbAy, rbAa);
     }
   };
   const candidate = (frame) => {

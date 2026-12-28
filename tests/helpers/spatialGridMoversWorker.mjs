@@ -85,9 +85,7 @@ setDevChecks(false);
 const movedSab = createMovedBodiesSab(N);
 if (!noPhysics) bindMovedBodies(movedSab);
 const movedHeader = viewsFromSab(movedSab).hdrI32;
-const queryVersion = new Int32Array(new SharedArrayBuffer(4));
 for (const w of workers) {
-  w.queryVersionData = queryVersion;
   w._gridMoversMode = mode;
   // E-503: shorter retime and probe intervals, so a short run takes every transition of the timed choice.
   if (retimeEvery > 0) w._mvRetimeEvery = retimeEvery;
@@ -185,14 +183,8 @@ for (let i = 0; i < N; i++) {
   Transform.active[i] = present[i];
 }
 
-const activeList = workers[0].activeEntitiesData;
-function writeActiveList() {
-  let c = 0;
-  for (let i = 0; i < N; i++) if (present[i]) activeList[1 + c++] = i;
-  activeList[0] = c;
-  Atomics.add(queryVersion, 0, 1);
-}
-writeActiveList();
+const listLiving = () => k.living.set(Array.from(present.keys()).filter((i) => present[i]));
+listLiving();
 
 /** Share of the bodies awake, by frame: low, high (the full rebuild in auto), low, half, low. */
 function awakeShare(f) {
@@ -297,8 +289,8 @@ function frameWorld(f) {
       population = true;
       if (isBody(i)) list1(i);
     }
-    // A pooled index despawned and spawned again elsewhere between two frames: the active list
-    // does not change, the query version does.
+    // A pooled index despawned and spawned again elsewhere between two frames: the list of the
+    // living is made again, the same.
     for (let t = 0; t < 2; t++) {
       const i = pick(true);
       if (i < 0) continue;
@@ -428,7 +420,7 @@ function frameWorld(f) {
     Collider.offsetX[9] = -0;
   }
 
-  if (population) writeActiveList();
+  if (population) listLiving();
   if (!physicsIdle) {
     // Physics' order is not the id order.
     for (let a = listCount - 1; a > 0; a--) {

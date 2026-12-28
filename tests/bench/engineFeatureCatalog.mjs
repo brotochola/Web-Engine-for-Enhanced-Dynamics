@@ -328,7 +328,7 @@ export const ENGINE_FEATURES = [
     id: 'queryPublish',
     name: 'QuerySystem publish',
     module: 'src/core/querySystem.js',
-    kernel: { script: 'tests/bench/querySystemMicrobench.mjs', opsKey: 'cases.publish.opsPerSec' },
+    kernel: { script: 'tests/bench/querySystemMicrobench.mjs', opsKey: 'cases.smallTypeChanged.opsPerSec' },
     scene: {
       key: 'queryChurn',
       path: '/tests/bench/stressScenes/queryChurnScene.js',
@@ -636,16 +636,6 @@ export const ENGINE_FEATURES = [
     module: 'src/core/tween.js',
     // tick = tweenStressScene's slot i -> entity i; scattered = the same tweens on shuffled entities (E-275).
     kernel: { script: 'tests/bench/tweenPoolMicrobench.mjs', opsKey: 'cases.tick.opsPerSec' },
-    scene: null,
-    primary: ['logic0_STEP_MS'],
-    load: [],
-  },
-  {
-    id: 'despawnLists',
-    name: 'Despawn pass over the shared active lists',
-    module: 'src/workers/logicWorker.js',
-    // logic0's _processDespawnSoA on a real LogicWorker: 57344 listed entities, batches of 8, 64, 512 (E-344).
-    kernel: { script: 'tests/bench/despawnBatchMicrobench.mjs', opsKey: 'cases.d64.opsPerSec' },
     scene: null,
     primary: ['logic0_STEP_MS'],
     load: [],

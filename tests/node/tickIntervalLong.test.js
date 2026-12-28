@@ -35,16 +35,14 @@ test('tickInterval 300 on a type with CameraInOutListener: each entity ticks eve
       config: { ...scene.config, logic: { staggeredUpdates: true } }, globalEntityCount: N, gameObjects: new Array(N).fill(null),
       totalLogicWorkers: 1, workerIndex: 0, nonDecimatedTypes: [], decimatedTypes: [], tickAllTypes: [], tickAllBucketTypes: [],
       directionalTypes: [], previousScreenVisibility: new Uint8Array(N),
-      _drainSpawnCommandRing() {}, processListUpdates() {}, checkScreenVisibility() {},
+      _drainSpawnCommandRing() {}, checkScreenVisibility() {},
     });
     globalThis.self.Lighthouse = Lighthouse;
-    Lighthouse._activeList = new (EntityIdArray())(1 + N);
     lw.registeredClasses = [{ name: 'Lighthouse', poolSize: N, startIndex: 0, endIndex: N - 1, entityType: 0 }];
     await quietly(() => lw.createGameObjectInstances());
     assert.equal(lw.decimatedTypes[0].needsScreenCallbacks, true, 'the countdown path');
     for (const i of [3, 7]) {
       Transform.active[i] = 1;
-      Lighthouse._activeList[++Lighthouse._activeList[0]] = i;
       GameObject.nextTick[i] = (i % INTERVAL) + 1; // as a spawn sets it
     }
     for (let f = 1; f <= 2 * INTERVAL + 10; f++) {

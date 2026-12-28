@@ -94,11 +94,7 @@ export async function setupRebuild({ alive = 40000, shape = 'point', seed = 0xb0
     vx[i] = ((rng() - 0.5) * 800) / 60;
     vy[i] = ((rng() - 0.5) * 800) / 60;
   }
-  const list = k.workers[0].activeEntitiesData;
-  for (let i = 0; i < alive; i++) list[1 + i] = i;
-  const setAlive = (count) => {
-    list[0] = count;
-  };
+  const setAlive = (count) => k.living.set(Array.from({ length: count }, (_, i) => i));
   setAlive(alive);
 
   function drift(count) {

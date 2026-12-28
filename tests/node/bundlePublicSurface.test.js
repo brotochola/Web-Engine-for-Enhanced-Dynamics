@@ -24,7 +24,7 @@ const ENGINE_INTERNALS = [
   'DEBUG_SELECTED_ENTITY_OFFSET',
   'ENTITY_GLOW_SORT_BIAS',
   'FORCE_PROCESS_ON_LOGIC_WORKER_NONE',
-  'logicWorkerThatShouldTick',
+  'unpinnedLogicWorker',
   'resolveForceProcessOnLogicWorker',
   'decorationNoParent',
   'setupWorkerCommunication',
