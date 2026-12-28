@@ -6,6 +6,39 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 28 December 2026 (evening) — How Many Lamps
+
+**The want.** To know where the lights give up. Not "it is fast": a number, and the scene that reaches it.
+
+**So I built the scene that breaks them.** Lamps, people who cast shadows, walls, lamps that swing, one knob up at a time until the
+lighting worker's step passes 16 ms. As the engine comes, with fifteen shadows a lamp, twenty lamps never get there: 400 000 people in view,
+11 ms. You have to take the cap off, and then it takes 350 lamps over a crowd of 20 000 (300 000 shadows a frame), or 165 000 people under
+twenty lamps. Walls are dearer than people: 870 lamps that move among a thousand walls. If the lamps stand still, what they light is kept,
+and I ran out of lamps at 12 800.
+
+**And the card?** It waits for the worker, not the other way round: 3 to 9 ms at those same loads. It gives up later, at 8 000 lamps.
+
+**What I learned from being wrong.** My first numbers were too kind and too harsh. The average lied, because a renderer that is late makes
+the lighting worker skip its work, and a skipped step is a very fast step. And the timers I had left on cost more than what they timed. The
+median, and the timers off.
+
+## Monday 28 December 2026 (late afternoon) — What the Browser Throws Away
+
+**The want.** The browser watches our code run, writes a fast version of it for what it saw, and throws that away when something else comes.
+Once is fine. Again and again is a leak nobody sees: no error, no garbage, a function that never gets to be fast. After a week of changes to
+the engine's insides I wanted to know if we had made one of those.
+
+**So every scene was read**, 135 of them, before and after. In play nothing repeats, but for one burst in a hundred and forty runs, while the
+browser was still writing the fast version of a long loop. But four loops of the renderer did it in the first seconds after a load, and all for the same reason: there was something to do after
+the loop, in the same function. The fast version had been written while the loop was running, by somebody who had never seen what comes next.
+Each is now alone in its function, or it is the last thing there.
+
+**And one box.** I had made a function a little longer, two days ago, to count how far a leaning tree reaches. It grew past the size the
+browser is willing to copy into the caller, and from then on each answer came back in a small box of its own: one kilobyte a frame, in the
+trees that sway. Now it answers in whole pixels, which need no box.
+
+These are microseconds, not frames. The point is that nothing is thrown away over and over, and that somebody looked.
+
 ## Monday 28 December 2026 (afternoon) — Who Stands in Front
 
 **The want.** Two people on the same line of the floor. One covers the other. It should always be the same one.
