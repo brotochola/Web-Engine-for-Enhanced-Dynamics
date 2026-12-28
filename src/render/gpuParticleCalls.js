@@ -82,6 +82,7 @@ export class RingCalls {
       while (k < n && ((calls - seen[k]) >>> 0) > readableCalls) k++;
       seen.copyWithin(0, k, n);
       n -= k;
+      this._seenCount = n; // here, not after the loop: V8 left the loop's code there (N-738)
       let particles = 0;
       for (let j = 0; j < n; j++) particles += bits[(seen[j] & (callRows - 1)) * GPU_CALL_WORDS + GPU_CALL.COUNT];
       this.left = Math.max(0, particles - capacity);
@@ -89,7 +90,6 @@ export class RingCalls {
       this._list(n);
       calls = Atomics.load(header, GPU_RING.CALLS);
     }
-    this._seenCount = n;
   }
 
   /** DX-GPCLEAR: the calls before `cleared` (an absolute count) leave the live ones and are not taken any more. */
