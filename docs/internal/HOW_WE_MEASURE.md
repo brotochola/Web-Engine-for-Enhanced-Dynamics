@@ -264,6 +264,7 @@ pair for a claim near the bar.
 | **Replay** (`replayWorker.mjs`) | Is this worker's own work cheaper on the same frames? A real scene's inputs, recorded once, replayed into the worker's real code in Node or d8, two revisions alternated: minutes, no browser. | One thread runs it: no traffic between cores, no contention. It records the spatial worker only. |
 | **Multi-arm** (`runMultiArm.mjs`, N-239) | Which of several changes pay in one scene? Each round runs the base and every arm once in a rotated order: k changes cost k + 1 runs a round, not 2k. `--arm-queries` makes the arms switches of one build. | Three or four arms at most; no `--append`, no `--early`. |
 | **Capacity** (`runCapacity.mjs`; `scripts/nightlyCapacity.mjs` keeps a history) | How many entities does the scene hold at 60 frames presented and drawn, with every worker's p99 inside 16.7 ms? It names the worker that breaks first. | One search moves about 10 % between sittings: a verdict needs several a side. No night runs it on its own yet. |
+| **The lighting worker's limit** (`lightingWorkerLimit.mjs`, N-753) | In which situations does its step pass 16 ms? Lamps, sprites and walls turned up one at a time in lightingLimitStressScene. | One worker, one scene: what a game's own light costs is read in the game. |
 | **Frame phase and critical path** (`runFramePhase.mjs`, `criticalPath.mjs`, E-223) | Which worker finishes last in each frame, and by how much over the next? The one to make cheaper. A frame whose step the page read too late is `not seen`; `skipped` is a worker still in its previous step. | A reading of one run, not a pair. |
 | **Load waterfall** (`loadWaterfall.mjs`) | Where does the time to the first drawn frame go? ([Load time](#load-time)) | Nothing about the frames after it. |
 | **measure:all** (`npm run measure:all`, [CI_MEASURE.md](./CI_MEASURE.md)) | What moved between two revisions, kernel by kernel and scene by scene, on CPUs we do not have? Run for every release and merged performance commit, and kept (`scripts/measures.mjs`). | No GPU: its scenes run without drawing. It says which way and where to look; the size wants a window on a GPU (R-2021). |
@@ -863,6 +864,7 @@ node tests/bench/runPredatorAbab.mjs --name gate-batch --vs <rev-before-the-batc
 # Several changes in one scene against one base; a scene's capacity; a worker's recorded frames, two revisions
 node tests/bench/runMultiArm.mjs --name batch1 --vs main --hyp-revs <rev1>,<rev2> --owner spatial --pairs 4 --pool
 node tests/bench/runCapacity.mjs --scene predator [--rev main --pool capacity]
+node tests/bench/lightingWorkerLimit.mjs [--only walls,terrain]
 node tests/bench/replayWorker.mjs --replay <dir> --vs <base> --rev <rev> --pairs 4
 
 # GPU: the real frame's draws (WebGL, WebGPU), one pass between two revisions, Chrome's GPU process

@@ -109,7 +109,8 @@ export const NOT_SWEPT = {
     'volumeReceiveScene', 'wallShadowScene', 'ySortOverlayScene',
   ].map(stressPath),
   'a check with its own runner': [
-    'bootFailureScene', 'colliderRotationScene', 'inputsTogetherScene', 'sunOverrideScene', 'toolTruthScene',
+    'bootFailureScene', 'colliderRotationScene', 'inputsTogetherScene', 'lightingLimitStressScene', 'sunOverrideScene',
+    'toolTruthScene',
   ].map(stressPath),
   'the load of a scene in STRESS, at another size or setting': [
     'ballsEntityIdWidth32Scene', 'bunnyMarkEntityIdWidth32Scene', 'bunnyMarkFpsHuntScene', 'bunnyMarkN1HuntScene',
