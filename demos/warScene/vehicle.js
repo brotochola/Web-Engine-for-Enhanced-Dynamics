@@ -5,7 +5,7 @@ import { veil, watched } from './fog.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
-import { BLUE, BODIES, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
+import { BLUE, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
@@ -79,7 +79,7 @@ export class Turret extends GameObject {
 }
 
 export class Vehicle extends GameObject {
-  static components = BODIES ? [RigidBody, Collider, DirectionalSprite, LightEmitter, Unit, Wheels] : [Collider, DirectionalSprite, LightEmitter, Unit, Wheels];
+  static components = [RigidBody, Collider, DirectionalSprite, LightEmitter, Unit, Wheels];
 
   static onSpawned(i, { side = BLUE, vehicle = 0, goalX = NaN, goalY = NaN, order = ORDER.GUARD, facing = 0, health = 1, rank = 0 } = {}) {
     heedKnobs();
@@ -106,11 +106,9 @@ export class Vehicle extends GameObject {
     DirectionalSprite.setFacing(i, facing);
     SpriteRenderer.setAnimation(i, 'move');
     SpriteRenderer.setAnimationSpeed(i, 0);
-    if (BODIES) {
-      RigidBody.setKinematic(i, 1);
-      RigidBody.fixedRotation[i] = 1;
-      shape(i, facing, is.size);
-    } else Collider.setRadius(i, HULL_RADIUS * is.size);
+    RigidBody.setKinematic(i, 1);
+    RigidBody.fixedRotation[i] = 1;
+    shape(i, facing, is.size);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, steelLayer(side));
     // Its headlights, by night.
@@ -354,15 +352,11 @@ function drive(i, s) {
   if (!isFree(x, y + r * 0.6)) y -= 40 * s;
   x = x < 90 ? 90 : x > WORLD_W - 90 ? WORLD_W - 90 : x;
   y = y < 120 ? 120 : y > WORLD_H - 70 ? WORLD_H - 70 : y;
-  if (!BODIES) {
-    Transform.setPosition(i, x, y);
-    return;
-  }
   if (Math.abs(near0(Wheels.heading[i] - shaped[i - Vehicle.startIndex])) > 0.1) shape(i, Wheels.heading[i], is.size);
   RigidBody.moveKinematicTo(i, x, y);
 }
 
-/** With Box2D: the hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
+/** The hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
 const shaped = new Float32Array(MOST_VEHICLES);
 const HULL = [[44, 10], [38, 17], [-38, 17], [-44, 10], [-44, -10], [-38, -17], [38, -17], [44, -10]];
 const FLOOR = 0.62;
@@ -388,22 +382,11 @@ function roll(i, x, y, c, n, speed, s, is) {
       if (rng() < 0.4) ParticleEmitter.withScaleFactor(0.7).emitPreset(ROCKET_SMOKE, x - c * 34 * is.size, y - n * 20 * is.size, 3, 1, -c, -n);
     }
     const side = Unit.side[i];
-    const count = Math.min(_near.length, Grid.overlapCircle(x + c * (BODIES ? 32 * is.size : 10), y + n * (BODIES ? 20 * is.size : 6), (BODIES ? 24 : 21) * is.size, _near, MEN_MASK[0] | MEN_MASK[1], QUERY_BIT));
+    const count = Math.min(_near.length, Grid.overlapCircle(x + c * 32 * is.size, y + n * 20 * is.size, 24 * is.size, _near, MEN_MASK[1 - side], QUERY_BIT));
     for (let k = 0; k < count; k++) {
       const j = _near[k];
       if (Unit.alive[j] !== 1) continue;
-      const dx = Transform.x[j] - x;
-      const dy = Transform.y[j] - y;
-      if (Unit.side[j] !== side) {
-        if (speed > 22) hurt(j, 1e4, ARM.CRUSH, c * speed * 1.6, n * speed * 1.6, CAUSE.CRUSH);
-        continue;
-      }
-      if (BODIES) continue;
-      // Its own get out of the way, to the side they are on.
-      const off = dx * -n + dy * c >= 0 ? 1 : -1;
-      Unit.kickX[j] += -n * off * 58;
-      Unit.kickY[j] += c * off * 46;
-      if (Unit.flashMs[j] <= 0) Unit.flashMs[j] = 1;
+      if (speed > 22) hurt(j, 1e4, ARM.CRUSH, c * speed * 1.6, n * speed * 1.6, CAUSE.CRUSH);
     }
   }
 }

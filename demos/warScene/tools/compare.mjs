@@ -1,7 +1,7 @@
 // compare.mjs: ?mode=bench of the game in some ways, by turns, there and back (A B, B A), and one table of all of them: the frames a
 // second, the ms of each thread, and how the crowd walks. In the installed Chrome, in a window behind the others.
 //
-//   node demos/warScene/tools/compare.mjs "maze=1&army=10000&armies=1000,5000,10000" now: separation:bodies=0 [--rounds 2] [--out file.json] [--shot name]
+//   node demos/warScene/tools/compare.mjs "maze=1&army=10000&armies=1000,5000,10000" now: again: [--rounds 2] [--out file.json] [--shot name]
 //
 // The first text goes in every page's address; each `name:query` is a way, with what it adds. --shot takes a picture of each turn
 // halfway through, into tests/results/war.

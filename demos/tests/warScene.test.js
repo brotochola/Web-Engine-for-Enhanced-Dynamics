@@ -468,8 +468,8 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     const { damage } = rifle.weapon;
     const veteran = rifle.weapon.ranks[2].damage / damage;
     assert.equal(asText(), '');
-    assert.equal(fromText('rifle.weapon.damage:20,rifle.train:3,crowd.push:500,no.such:4,rifle.speed:,rifle.health:x'), 3);
-    assert.equal(asText(), 'rifle.train:3,rifle.weapon.damage:20,crowd.push:500'.split(',').sort((a, b) => knobOf(a.split(':')[0]).at - knobOf(b.split(':')[0]).at).join(','));
+    assert.equal(fromText('rifle.weapon.damage:20,rifle.train:3,crowd.leash:500,no.such:4,rifle.speed:,rifle.health:x'), 3);
+    assert.equal(asText(), 'rifle.train:3,rifle.weapon.damage:20,crowd.leash:500'.split(',').sort((a, b) => knobOf(a.split(':')[0]).at - knobOf(b.split(':')[0]).at).join(','));
     let told = 0;
     onKnobs(() => told++);
     publish();
@@ -479,7 +479,7 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     // A worker, whose tables are still as they come: it takes them once, and looks no further until the next.
     for (const { of, prop, first } of turned()) of[prop] = first;
     heedKnobs();
-    assert.deepEqual([rifle.weapon.damage, CROWD.push, told], [20, 500, 2]);
+    assert.deepEqual([rifle.weapon.damage, CROWD.leash, told], [20, 500, 2]);
     heedKnobs();
     assert.equal(told, 2);
     for (const one of turned()) turn(one, one.first);

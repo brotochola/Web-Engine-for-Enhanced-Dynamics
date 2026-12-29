@@ -26,7 +26,7 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
@@ -45,7 +45,7 @@ const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
 const CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
 const IMG = '/demos/warScene/img/';
 const SPEEDS = [0.5, 1, 1.5, 2, 3];
-const ARMIES = [500, 2000, 5000, 10000, 20000, 50000];
+const ARMIES = [500, 2000, 5000, 10000, 20000];
 const MAPS = [[1, 'Small'], [2, 'Large'], [3, 'Huge']];
 /**
  * The misty field's, for its fires and fireflies, but the carpet of mist; and the blasts' fire and smoke in two of them, drawn
@@ -96,10 +96,10 @@ export class WarScene extends Scene {
     worldHeight: WORLD_H,
     seed: 1996,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
-    // Without bodies a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
-    physics: BODIES ? { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 } : { enabled: false },
-    // A soldier's list holds only who pushes it (soldier.js, `list: false`), so 128 are plenty. The lists, and the enemies named,
-    // stand for some frames, longer in the greatest armies.
+    // Soldiers and tanks are bodies: nobody stands on anybody. What is drawn goes smoothly from one step to the next.
+    physics: { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 },
+    // No soldier has a list of neighbours (soldier.js, `list: false`), so 128 are plenty. The enemies named stand for some frames,
+    // longer in the greatest armies.
     spatial: {
       cellSize: 32, maxNeighbors: 128, maxEntitiesPerCell: 200, neighborTickInterval: ARMY_SIZE > 12000 ? 12 : 6, numberOfSpatialWorkers: CORES >= 8 ? 2 : 1,
     },
@@ -962,7 +962,7 @@ export class WarScene extends Scene {
     row.append(
       this.button(`Campaign<small>${won === 0 ? 'Five missions; the first one teaches you' : `${won} of ${MISSIONS.length} missions won`}</small>`, () => this.showCampaign(), 'rh-go'),
       this.button('Skirmish<small>Harvest, build a base, and take theirs</small>', () => this.showPicks(false), 'rh-go'),
-      this.button('Battle<small>Two armies, up to 50,000 a side</small>', () => this.showPicks(true), 'rh-go'),
+      this.button('Battle<small>Two armies, up to 20,000 a side</small>', () => this.showPicks(true), 'rh-go'),
     );
     const more = el('div', 'rh-row');
     more.append(this.button('How to play', () => this.titleScreen([WarScene.keysTable(), this.button('Back', () => this.showTitle())])));

@@ -76,10 +76,7 @@ for (const [name, arm] of Object.entries(ARM)) {
 
 const all = (group, name, of, names) => Object.entries(names).forEach(([prop, [what, more]]) => knob(group, `${name}.${prop}`, what, of, prop, more));
 all('crowd', 'crowd', CROWD, {
-  push: ['Push apart'], givesIn: ['Gives in to it'], aside: ['Steps aside, share of its pace', { max: 1.5, step: 0.01 }], slows: ['Push that slows it by half'],
-  least: ['Slowest, share of its pace', { max: 1, step: 0.01 }], room: ['Slows with so many round it', { max: 40, step: 1 }], full: ['Slowest with so many', { max: 60, step: 1 }],
-  takesTo: ['Takes to a new way'], stops: ['Stops'], stirs: ['Push that stirs one that stands'], stirsFiring: ['And one that fires'], settles: ['Settles under'],
-  shuffles: ['Pace it makes room at'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], leash: ['A guard chases, px'], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],
+  takesTo: ['Takes to a new way'], stops: ['Stops'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], leash: ['A guard chases, px'], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],
 });
 all('steel', 'steel', STEEL, {
   turretTurn: ['Turret turns, rad/s', { step: 0.1 }], leash: ['A guard chases, px'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],

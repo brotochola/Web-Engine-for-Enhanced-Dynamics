@@ -10,9 +10,9 @@ import { ORDER } from './unit.js';
 
 const { Camera, Transform } = WEED;
 
-const STEPS = ARMIES.length > 0 ? ARMIES : COMPARE ? [4, 2, 1].map((part) => Math.round(ARMY / part)) : [500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 50000, 75000, 100000].filter((n) => n <= ARMY);
+const STEPS = ARMIES.length > 0 ? ARMIES : COMPARE ? [4, 2, 1].map((part) => Math.round(ARMY / part)) : [500, 1000, 2000, 5000, 10000, 15000, 20000].filter((n) => n <= ARMY);
 /** ?compare=1: what each turn of the page adds to its address. */
-const WAYS = [['As now', {}], ['No Box2D', { bodies: '0' }], ['No pixelDepth', { depth: '0' }], ['As now, again', {}]];
+const WAYS = [['As now', {}], ['No pixelDepth', { depth: '0' }], ['As now, again', {}]];
 const KEPT = 'rh-compare';
 /** Ms from the start of a battle till it is thick; to get used to a view; and measured. */
 const WARM_MS = 5000;
@@ -175,7 +175,7 @@ export class Bench {
     found.push({ way: WAYS[turn][0], rows: this.rows });
     if (turn + 1 < WAYS.length) {
       sessionStorage.setItem(KEPT, JSON.stringify(found));
-      for (const key of ['bodies', 'depth']) url.searchParams.delete(key);
+      url.searchParams.delete('depth');
       for (const [key, value] of Object.entries(WAYS[turn + 1][1])) url.searchParams.set(key, value);
       url.searchParams.set('turn', turn + 1);
       location.replace(url);
