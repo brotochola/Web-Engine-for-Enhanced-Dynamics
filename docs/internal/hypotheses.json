@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -34598,6 +34598,25 @@
       "statusText": "Found 2026-12-28 by the closing suites of the architecture plan, on main 0.24.194: one failure in the whole run, then 16 of 16 exact on repeats of the same commit.",
       "result": "",
       "next": "Nothing until it fails again: then keep the picture that failed (which 93 pixels, one edge or many) before the repeat overwrites it."
+    },
+    {
+      "id": "N-758",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-29",
+      "refs": [],
+      "records": [
+        "R-3135"
+      ],
+      "title": "A standing caster's shadow appears all at once inside the view: the cull counts its picture, not where its shadow lands (a tree under a low sun)",
+      "aliases": [
+        "tree shadow pops in",
+        "standing caster shadow culled"
+      ],
+      "statusText": "Found 2026-12-29 by the owner in Red Harvest's film (1:19). The case N-541 left out: what stands on the floor.",
+      "result": "",
+      "next": ""
     }
   ],
   "records": [
@@ -63969,6 +63988,18 @@
         "b3d15590c",
         "78c9f68dd",
         "c8bb2eb0f"
+      ]
+    },
+    {
+      "id": "R-3135",
+      "date": "2026-12-29",
+      "time": "14:07",
+      "timeFrom": "recorded",
+      "title": "A caster past the view is kept while its shadow falls in it, standing or in the air",
+      "verdict": "kept",
+      "text": "Fixed (19232f330, on the branch fix/standing-caster-shadows). Found by the owner in Red Harvest's film at 1:19. The caster rows are the queue's rows, and the collect left out a sprite by its picture plus the margin; N-541 kept only what has a Transform.z. A tree under a low sun casts several times its size, and its silhouette is a frame of its own, bigger than its sprite. Now each caster the cull leaves out is asked whether its shadow, foot to top, meets the view plus 32 px, by the sun and by the lamps past the view whose light meets it; sprites, characters of pieces and the static grid's walk.\n\nReplay of the film, frames 4490 to 4850: v0.25.0 pops at 4596 and 4769, the fix at neither. Four new tests fail on v0.25.0. Node suite 5 640 of 5 640 (4 skipped), demos 349, ASan 34 cases.\n\nKernel, 100 000 sprites, 3 rounds in turns: without shadows -1.1 to +2.4 % (inside the rounds' spread; the casting test merged in the plain walk had cost up to +10 %, so the casting walks are copies). Every sprite a caster, a tenth in view: 0.48 -> 0.74 ms; one in four with a frame of its own: 1.48.\n\nScenes, ABAB, 4 pairs, --pool, Chrome headed, GTX 1650, both under the 6 ms floor (not judged), 60 fps on both sides: Buenos Aires pre-render 1.10 -> 1.25 ms (4 of 4 pairs), Predator 1.91 -> 2.01 (4 of 4, 2.7 % more rows). Timed by parts in Buenos Aires: 0.022 ms looking at 13 310 lamps, 0.018 in the screen, 0.005 in the walk; the other 0.1 has no cause yet (an A/A was stopped by the owner: 0.1 ms does not matter).\n\nNot covered: from above, a height-map caster much taller than its picture (its height is not in pre-render's tables). Not measured on GitHub.",
+      "commits": [
+        "19232f330"
       ]
     }
   ],
