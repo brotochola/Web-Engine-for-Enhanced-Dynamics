@@ -82,7 +82,7 @@ for (const { army } of turns[0].rows) {
   for (const { name } of ways) {
     const row = { 'a side': army, way: name, fps: view(name, army, (v) => v.fps) };
     for (const worker of ['spatial', 'logic', 'physics', 'preRender', 'renderer']) row[worker] = view(name, army, (v) => v.ms[worker]);
-    for (const [title, read] of [['steps/s', (v) => v.rates.physics], ['walking %', (v) => v.walking], ['stuck %', (v) => v.stuck], ['back %', (v) => v.back], ['in wall %', (v) => v.inWall]]) row[title] = view(name, army, read);
+    for (const [title, read] of [['steps/s', (v) => v.rates.physics], ['on top %', (v) => v.onTop], ['walking %', (v) => v.walking], ['stuck %', (v) => v.stuck], ['back %', (v) => v.back], ['in wall %', (v) => v.inWall]]) row[title] = view(name, army, read);
     if (turns[0].rows[0].there) row['there %, each 15 s'] = turns[0].rows[0].there.map((_, k) => mean(name, army, (r) => r.there[k])).join(' ');
     table.push(row);
   }

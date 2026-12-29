@@ -1,5 +1,5 @@
-// crowd.js: how a crowd walks, for whoever measures it (bench.js): who gets nowhere, who goes backwards, who is inside a wall,
-// and how many are where they were sent. It only looks, from the page.
+// crowd.js: how a crowd walks, for whoever measures it (bench.js): who gets nowhere, who goes backwards, who is inside a wall, who
+// stands on somebody else, and how many are where they were sent. It only looks, from the page.
 
 import { isFree } from './nav.js';
 import { ARMY, Man } from './soldier.js';
@@ -15,6 +15,8 @@ const STUCK_MS = 2000;
 const STUCK_PX = 12;
 /** This near to where it was sent, px, it is there. */
 const NEAR = 400;
+/** A soldier is 12 px wide: two that are nearer than this, middle to middle, stand one on the other. */
+const ON_TOP = 6;
 
 const share = (n, of) => Math.round((1000 * n) / Math.max(1, of)) / 10;
 const walks = (i) => Man.wayX[i] !== 0 || Man.wayY[i] !== 0;
@@ -85,9 +87,38 @@ export class Crowd {
     return share(this.men.filter((i) => (Transform.x[i] - Unit.goalX[i]) ** 2 + (Transform.y[i] - Unit.goalY[i]) ** 2 < NEAR * NEAR).length, this.men.length);
   }
 
-  /** All in %: walking, of those looked at; backwards, of the walkers; stuck, of who walked for two seconds; inside a wall, of all. */
+  /** How many of those looked at stand on somebody, %: by squares as wide as ON_TOP, so only the nine round one are looked through. */
+  onTop() {
+    const square = (v) => Math.floor(v / ON_TOP);
+    const places = new Map();
+    for (const army of ARMY) {
+      for (const i of army.getAllActive()) {
+        if (Unit.alive[i] !== 1) continue;
+        const key = square(Transform.y[i]) * 65536 + square(Transform.x[i]);
+        const there = places.get(key);
+        if (there) there.push(i);
+        else places.set(key, [i]);
+      }
+    }
+    const touched = (i) => {
+      const x = Transform.x[i];
+      const y = Transform.y[i];
+      for (let r = -1; r <= 1; r++) {
+        for (let c = -1; c <= 1; c++) {
+          for (const j of places.get((square(y) + r) * 65536 + square(x) + c) ?? []) {
+            if (j !== i && (Transform.x[j] - x) ** 2 + (Transform.y[j] - y) ** 2 < ON_TOP * ON_TOP) return true;
+          }
+        }
+      }
+      return false;
+    };
+    const alive = this.men.filter((i) => Unit.alive[i] === 1);
+    return share(alive.filter(touched).length, alive.length);
+  }
+
+  /** All in %: on top of somebody; walking, of those looked at; backwards, of the walkers; stuck, of who walked for two seconds; inside a wall, of all. */
   result() {
     const { looks, walking, back, stuck, stuckOf, inWall } = this.sum;
-    return { walking: share(walking, looks), back: share(back, walking), stuck: share(stuck, stuckOf), inWall: share(inWall, looks) };
+    return { onTop: this.onTop(), walking: share(walking, looks), back: share(back, walking), stuck: share(stuck, stuckOf), inWall: share(inWall, looks) };
   }
 }

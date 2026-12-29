@@ -186,21 +186,42 @@ how they steer were not tuned.
 `pixelDepth` puts the people round a tank in their order, and costs the renderer's CPU nothing; but the grass comes out over the
 walls, the tanks and the gold (`tools/tankOrder.js`).
 
-On the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1536 × 738), `?mode=bench&compare=1&army=20000`, one run, near / far. "Now" is
-the mean of the first turn and the last, which differ by up to 21 % in the renderer's ms:
+On the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1536 × 738), 28 and 29 December 2026, each way run there and back
+(`tools/compare.mjs`). `?maze=1` fills the world with a maze (`maze.js`), `?armies=` says how many a side, `?substeps=` and
+`?physicsfps=` how Box2D steps. Physics, ms a step, from near / from far; 60 frames a second drawn in every row:
 
-| Soldiers in all | Physics, ms | Spatial, now → Box2D | Renderer, now | Renderer, `pixelDepth` |
-|---|---|---|---|---|
-| 10 000 | 6.6 / 5.8 | 2.6 → 2.8 | 31.3 / 59.7 | 32.3 / 59.8 |
-| 20 000 | 12.1 / 12.0 | 3.7 → 4.0 | 24.1 / 62.8 | 24.8 / 66.1 |
-| 40 000 | 26.7 / 32.2 | 6.0 → 6.9 | 22.0 / 41.9 | 21.8 / 40.3 |
+| Soldiers in all | Maze, 4 substeps | Maze, 2 | Open field, 4 | Open field, 2 | Maze, 2, 30 steps a second |
+|---|---|---|---|---|---|
+| 1 000 | 1.6 / 1.6 | 1.4 / 1.4 | 1.2 / 1.3 | 1.1 / 1.2 | |
+| 2 500 | 2.6 / 2.6 | 2.4 / 2.3 | 2.5 / 2.4 | 2.1 / 2.2 | |
+| 5 000 | 4.1 / 4.2 | 3.8 / 3.8 | 4.2 / 4.2 | 3.6 / 3.8 | |
+| 10 000 | 7.1 / 7.5 | 6.5 / 6.8 | 7.1 / 7.2 | 6.5 / 6.5 | 5.9 to 9.2 |
+| 20 000 | 13.5 / 14.9 | 11.8 / 13.7 | 12.9 / 13.8 | 11.5 / 12.0 | 14.5 to 16.4 |
+| 30 000 | | 20 / 23, 43 to 50 steps a second | | | 22 to 28, all 30 steps |
+| 40 000 | 35 / 41, 24 to 28 steps a second | 31 to 37 | | | 30 to 35, 23 to 28 steps |
 
-So `pixelDepth` costs less than this can tell, and Box2D does not fit in a frame at 40 000. Two things not to read in it: the
-renderer's ms are not those of the table further down (7 to 18, with the frames capped at 60), though a frame draws as much as then
-(54 draws and 53): with no cap it waits for the GPU, or something else was using it, and which is not known. And with Box2D the
-renderer was quicker because it draws less, some 160 000 instances a frame against 260 000 (10 000 soldiers, from near).
+A maze costs what an open field does. One substep gains nothing over two (10 000: 6.5 to 7.8; 20 000: 11.7 to 13.7). A step at 60
+a second has 16.7 ms and one at 30 has 33, so 20 000 fit either way, 30 000 only at 30 (drawn between steps,
+`preRender.interpolation`), and 40 000 do not.
 
-`?mode=bench&compare=1&army=20000` runs the three ways one after another on this machine, and gives one table.
+What it is for, 10 000 in the maze, one run, near / far. On top: nearer than half a body to another. Stuck: walked for two seconds
+and got nowhere:
+
+| | On top of another, % | Stuck, % |
+|---|---|---|
+| The separation | 68.6 / 72.2 | 4.0 / 7.5 |
+| Box2D, 4 substeps | 0.1 / 0.1 | 15.1 / 24.4 |
+| 2 substeps | 0.3 / 0.6 | 13.5 / 22.9 |
+| 1 substep | 2.1 / 2.8 | 12.0 / 15.5 |
+| 2 substeps, 30 steps a second | 3.0 / 2.0 | 11.7 / 20.2 |
+| 1 substep, 30 steps a second | 18.5 / 16.4 | 7.2 / 12.5 |
+
+What it costs is the way: nobody goes through anybody. Sent across the maze (`?march=`), there after a minute, the separation →
+Box2D: an army of 2 500 alone, 89 → 81 %; one of 10 000, 76 → 42 %; two that come head on, 2 500 in all, 77 → 35 %, 10 000, 34 →
+10 %, and 20 000, 24 → 2 %. Without tanks it is the same: men against men. How they step aside was not tuned for bodies.
+
+`?mode=bench&compare=1&army=20000` runs the ways one after another on one page. It takes the cap off the frames, and then the
+renderer's ms are its wait for the GPU (22 to 63); with the cap they are 6 from near and 14 from far with 20 000.
 
 ## How the rest goes
 
