@@ -192,7 +192,6 @@ class Soldier extends GameObject {
     Transform.setZ(i, 0);
     Collider.setRadius(i, BODY);
     RigidBody.fixedRotation[i] = 1;
-    RigidBody.setLinearDamping(i, 1);
     Collider.visualRange[i] = SEES[kind];
     ghost(i, false);
     if (order !== ORDER.GATHER) return;
