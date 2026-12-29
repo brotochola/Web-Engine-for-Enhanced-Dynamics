@@ -3,6 +3,16 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.25.0):
+
+- **A shadow comes into the view from its edge, not all at once** (N-758). A tree past the edge of the screen under a low sun was
+  left out by its picture alone, so its long shadow appeared of a sudden, well inside the view, when the tree came near enough.
+  Now what casts is drawn on while its shadow, from its foot to its top, may fall in the view: sprites, characters of pieces and
+  static scenery, with the frame a caster casts for its own (`shadowCaster.setSprite({ frame })`) and its `heightMultiplier`; and
+  by a lamp past the edge too. A scene with shadows has a few more rows for it (Predator 2.7 %) and pre-render costs 0.1 to 0.15 ms
+  more a frame (Buenos Aires 1.10 → 1.25 ms, Predator 1.91 → 2.01); one without shadows costs as before. One case is still short:
+  in a camera from above, a caster by its height map that is much taller than its picture. No API change.
+
 In v0.25.0 (since v0.24.0):
 
 The engine reviewed from one end to the other, and what the review found put right. With several logic workers each entity has its own:

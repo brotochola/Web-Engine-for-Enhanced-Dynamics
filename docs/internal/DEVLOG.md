@@ -6,6 +6,22 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 — The Shadow Comes In With the Camera
+
+**The want.** I was watching the film of Red Harvest, the war at sunset, and at 1:19 the shadow of a tree appears on the left of the screen.
+All of it, at once. The camera was moving slowly, so it should have come in slowly too.
+
+**Why.** The engine draws only what is near the screen, and it decided that by the picture of the tree. But at sunset a tree has a shadow
+several times its own size: the tree was still outside, left out, and its shadow already belonged in the middle of the grass. When the tree
+came near enough it was let in, and the shadow with it. I had fixed this once, for things that fly, and never thought of a tree standing still.
+
+**Now** the engine asks one more question of what it is about to leave out: does your shadow reach the screen? From where the foot lands to
+where the top does, for the sun and for the lamps outside. The answer costs 0.15 ms a frame in a city of thirteen thousand
+lamps, and nothing where there are no shadows.
+
+**What I learned.** That no test was going to tell me. Every number was fine, every suite was green, and it took a minute and nineteen
+seconds of film and somebody looking.
+
 ## Monday 28 December 2026 (late night) — v0.25.0: Somebody Looked at Everything
 
 **The want.** I asked for a review of the whole engine and I asked for it brutal: tell me what is bad, I can take it. v0.25.0 is that review,

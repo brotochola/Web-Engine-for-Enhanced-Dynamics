@@ -23,6 +23,9 @@
  *                      the published poses interpolated, the Y-sort on the foot line, and the two
  *   far10Turned        10 %, the camera turned 0.4 rad
  *   all                every sprite in view, the cull on
+ *   far10Sun, far10SunOwn, far10SunBoth, far10SunTurned
+ *                      far10, far10Both and far10Turned under a low sun, every sprite a caster (in Own, one in four of a
+ *                      frame of its own): the sprites past the view are asked for their shadows too
  *
  *   js    the JS collect (collectVisibleEntitiesJs) on the worker
  *   wasm  the shipped collectVisibleEntities, the kernel bound (_collectVisibleEntitiesWasm)
@@ -39,7 +42,7 @@ import { Query } from '../../src/core/query.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 import { loadWorker, quietly } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
-import { bindCollect, collectMemory, useBodies, useSortY } from './preRenderCollectKernel.mjs';
+import { bindCollect, castShadows, collectMemory, useBodies, useFrameSizes, useSortY } from './preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 
 const ARGS = parseArgs();
@@ -71,6 +74,10 @@ const CASES = {
   far50Both: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 1.6, list: true, bodies: true, sortY: true },
   far10Turned: { middle: true, skipCull: false, rot: 0.4, zoom: 1, world: 3.6, list: true },
   all: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 1, list: true },
+  far10Sun: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, sun: true },
+  far10SunOwn: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, sun: true, own: true },
+  far10SunBoth: { middle: true, skipCull: false, rot: 0, zoom: 1, world: 3.6, list: true, bodies: true, sortY: true, sun: true },
+  far10SunTurned: { middle: true, skipCull: false, rot: 0.4, zoom: 1, world: 3.6, list: true, sun: true },
 };
 
 /** Predator's anchors: boids and clouds at the centre, people near the feet, rocks, grass at the feet. */
@@ -156,6 +163,22 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
     }
     useSortY(pre, m, (i) => i % frames);
   }
+  if (c.sun) {
+    v.casts.fill(1);
+    v.castH.fill(1);
+    v.castAnchorX.fill(NaN);
+    v.castAnchorY.fill(NaN);
+    if (c.own) {
+      v.frameW.fill(60);
+      v.frameH.fill(120);
+      v.scaleX.fill(1);
+      v.scaleY.fill(1);
+      useFrameSizes(pre, m);
+      for (let i = 0; i < N; i++) v.castFrame[i] = rng() < 0.25 ? 1 + (i % 64) : 0;
+    }
+    // Two px a px of height, to the right and down; the view narrower than the cull's box as preRender.cullingRatio 0.05 leaves it.
+    castShadows(pre, [1.8, 0.8, 0, 0, 1.4, 64, 22]);
+  }
   // BunnyMark's sprite query lists every bunny (32-bit ids past 65 535); the other cases scan every index. A query
   // hands back an empty list, never null (the worker reads its length): with no ids both collects scan every index.
   const alive = mulberry32(seed ^ 0xdead);
@@ -216,7 +239,8 @@ async function main() {
     checksum = Math.imul(checksum ^ s.hash(), 16777619) >>> 0;
     // Normal compiles, not OSR: short calls over the first 64 entities.
     if (variant === 'wasm') {
-      const fn = CASES[name].rot ? s.k.collectSpritesTurned : s.k.collectSprites;
+      const casting = CASES[name].sun ? 'Casting' : '';
+      const fn = s.k[CASES[name].rot ? `collectSpritesTurned${casting}` : `collectSprites${casting}`];
       tier = await warmWasm(fn, () => run(64));
     }
     else warmNormalCompile(() => run(64));

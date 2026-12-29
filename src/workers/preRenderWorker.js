@@ -45,7 +45,9 @@ import {
 import { bindGpuPack } from '../render/gpuPackClient.js';
 import { bindPainterRadix } from '../render/painterRadixClient.js';
 import { keyedCastersLive } from '../render/shadowPack.js';
-import { bindPreRenderCollect, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns } from './preRenderCollectClient.js';
+import {
+    bindPreRenderCollect, LAND, screenCollectList, writeCollectColumns, writeCollectList, writeRootColumns, writeShadowLanding,
+} from './preRenderCollectClient.js';
 import { bindChildPlace, writeComposeColumns, writeRowColumns } from './childPlaceClient.js';
 import { PLACE_ALOFT, PLACE_ANGLE, PLACE_ANGLE_CHILD, PLACE_MARKED, PLACE_MOVED, PLACE_TURNED } from '../core/childPlaceLayout.js';
 import {
@@ -83,6 +85,7 @@ import { DrawnPoseLists } from './preRender/drawnPoseLists.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
+import { LIGHT_FOLLOW_MAX_PX } from '../core/lightingControl.js';
 import { staticBlocks, staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
@@ -386,9 +389,11 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._flatRows = [0, 0];
         this._collectFlatRows = 0;
-        /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
-        this._castAloft = false;
-        this._land = new Float64Array(4);
+        /** Whether a shadow may fall in the view this frame from past it, and how far shadows land (_findShadowReach). */
+        this._shadowsLand = false;
+        this._land = new Float64Array(LAND.LENGTH);
+        /** How far past each side of the cull's box the static scenery's walk reaches (_sceneryPads). */
+        this._pads = new Float64Array(4);
         // Whether this frame's sprite walk wrote the collect kernel's table, which the piece roots' walk goes on with.
         this._collectTableWritten = false;
         /**
@@ -1045,6 +1050,7 @@ class PreRenderWorker extends AbstractWorker {
         this.animationNameToIndex = data.textureMetadata.animationNameToIndex;
         this.frameWidth = data.textureMetadata.frameWidth;   // Uint16Array[textureId]
         this.frameHeight = data.textureMetadata.frameHeight; // Uint16Array[textureId]
+        this._staticGrid.bindFrameSizes(this.frameWidth, this.frameHeight);
         // E-112: the kernel's copy of it, in the region the page sized from this metadata (DX-ONEPATH decision 2).
         if (this._emitWasm !== null && !writeEmitTextures(this._emitWasm, data.textureMetadata)) {
             const L = this._emitWasm.layout;
@@ -1332,7 +1338,7 @@ class PreRenderWorker extends AbstractWorker {
         if (detail) started = performance.now();
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
-        this._findFlyers();
+        this._findShadowReach();
         this._stampDrawFrame();
         this.collectVisibleEntities();
         // ADOBE_MS: the Adobe characters' cull and collect, a part of COLLECT_MS.
@@ -1503,55 +1509,98 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * Whether something is off the floor (a Transform.z) in a frame that casts shadows (_castAloft), and how far those land
-     * from under their casters (_land, world px a px of z: the sun's shift in x and y, then the most a lamp throws one, and
-     * the farthest it can). The caster rows come from the collected rows alone, so the collect keeps a flyer past the view
-     * whose shadow falls in it. A lamp's shadow ends where its reach does: a caster z px up under a lamp h px high lands
-     * reach · z / h further out at most, and never more than the reach. Every lamp of the scene counts, in view or not: the
-     * bound only keeps a few flyers more.
+     * Whether a shadow may fall in the view from a caster past it (_shadowsLand), and how far shadows land from their casters'
+     * feet (_land, by LAND). The caster rows come from the collected rows alone, so the collect keeps a sprite the cull leaves
+     * out whose shadow, from its foot to its top, meets the view: a tree under a low sun, a flyer. The view here goes
+     * LIGHT_FOLLOW_MAX_PX past the screen, as far as the camera may leave the one the light was computed for, and not the cull's
+     * whole margin.
      */
-    _findFlyers() {
-        this._castAloft = false;
+    _findShadowReach() {
+        this._shadowsLand = false;
         const b = this._collectWasm;
-        const z = Transform.z;
         const caps = this.gpuQueueCaps;
-        if (b === null || this.skipCull || !this.shadowsEnabled || !caps || !(caps.maxSun > 0) || !ShadowCaster.active
-            || !z || z.buffer !== b.buffer || ShadowCaster.active.buffer !== b.buffer
-            || b.anyNonzero(z.byteOffset, this.globalEntityCount) === 0) return;
-        this._castAloft = true;
+        if (b === null || !this.shadowsEnabled || !caps || !(caps.maxSun > 0) || !ShadowCaster.active
+            || ShadowCaster.active.buffer !== b.buffer) return;
+        const cb = this.calculateCameraBounds();
+        if (!cb || this.skipCull) return;
         const land = this._land;
         land.fill(0);
-        if (Sun.isInitialized && Sun.enabled) {
+        const heightScaleY = cameraHeightScaleY(this.config);
+        land[LAND.TOP] = heightScaleY > 0 ? 1 / heightScaleY : 1;
+        const margin = this.cullingRatio * (cb.zoom < 1 ? cb.zoom : 1);
+        land[LAND.INSET_X] = Math.max(0, this.canvasWidth * margin - LIGHT_FOLLOW_MAX_PX);
+        land[LAND.INSET_Y] = Math.max(0, this.canvasHeight * margin - LIGHT_FOLLOW_MAX_PX);
+        // As the sun's map draws (shadowMaps.js _drawMaps).
+        if (Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0) {
             // shadowLengthRatio is measured on the floor, whose y the screen draws floorScaleY tall.
             const x = Sun.shadowDirX;
             const y = Sun.shadowDirY;
             const floorY = y / cameraFloorScaleY(this.config);
             const k = Sun.shadowLengthRatio / (Math.sqrt(x * x + floorY * floorY) || 1);
-            land[0] = x * k;
-            land[1] = y * k;
+            land[LAND.SUN_X] = x * k;
+            land[LAND.SUN_Y] = y * k;
         }
-        if (!LightEmitter.active || !this._queryLightEmitter) return;
+        if (LightEmitter.active && this._queryLightEmitter) this._findLampReach(cb, land);
+        this._shadowsLand = land[LAND.SUN_X] !== 0 || land[LAND.SUN_Y] !== 0 || land[LAND.LAMP_REACH] > 0;
+    }
+
+    /**
+     * _findShadowReach's lamps. One in the view throws no shadow into it from past it (the view is convex); one past the view
+     * whose light meets it does. Its shadow ends where its reach does, so the top of a caster z px high under a lamp h px high
+     * lands reach · z / h further out at most; and of what falls in the view, the caster is no farther from it than the lamp.
+     */
+    _findLampReach(cb, land) {
         const lights = Query.queryActiveEntities(this._queryLightEmitter);
-        // N-701: the drawn frame's (a light spawned since logic captured it has no height in it yet).
-        const entityActive = Transform.active;
-        for (let i = 0; i < lights.length; i++) {
-            const id = lights[i];
-            if (!LightEmitter.active[id] || entityActive[id] !== 1 || !LightEmitter.castShadows[id]) continue;
-            const height = LightEmitter.elevation[id] + z[id];
+        const { active, castShadows, elevation, shadowRange, radius, brightness, offsetX, offsetY } = LightEmitter;
+        // N-701: the drawn frame's (a light spawned since logic captured it has no pose in it yet).
+        const { active: entityActive, x, y, z, rotC, rotS } = Transform;
+        const { zoom, cameraOffsetX, cameraOffsetY } = cb;
+        const halfCw = this.canvasWidth * 0.5;
+        const halfCh = this.canvasHeight * 0.5;
+        const margin = this.cullingRatio * (zoom < 1 ? zoom : 1);
+        const halfW = halfCw + this.canvasWidth * margin - land[LAND.INSET_X];
+        const halfH = halfCh + this.canvasHeight * margin - land[LAND.INSET_Y];
+        const rot = this._frameCameraRot || 0;
+        const rc = Math.cos(rot);
+        const rs = Math.sin(rot);
+        for (let l = 0; l < lights.length; l++) {
+            const i = lights[l];
+            if (!active[i] || entityActive[i] !== 1 || !castShadows[i] || brightness[i] === 0) continue;
+            const height = elevation[i] + z[i];
             if (!(height > 0)) continue;
-            const range = LightEmitter.shadowRange[id];
-            const radius = LightEmitter.radius[id];
-            const reach = range > 0 && range < radius ? range : radius;
-            if (reach / height > land[2]) land[2] = reach / height;
-            if (reach > land[3]) land[3] = reach;
+            const range = shadowRange[i];
+            const reach = range > 0 && range < radius[i] ? range : radius[i];
+            // The lamp from the view's middle, on the view's axes, and how far it is past its edges.
+            const dx = (x[i] + offsetX[i] * rotC[i] - offsetY[i] * rotS[i]) * zoom - cameraOffsetX - halfCw;
+            const dy = (y[i] + offsetX[i] * rotS[i] + offsetY[i] * rotC[i]) * zoom - cameraOffsetY - halfCh;
+            const pastX = Math.max(0, Math.abs(rc * dx - rs * dy) - halfW);
+            const pastY = Math.max(0, Math.abs(rs * dx + rc * dy) - halfH);
+            const past = Math.sqrt(pastX * pastX + pastY * pastY) / zoom;
+            if (!(past > 0) || !(past < reach)) continue;
+            if (reach / height > land[LAND.LAMP_K]) land[LAND.LAMP_K] = reach / height;
+            if (past > land[LAND.LAMP_REACH]) land[LAND.LAMP_REACH] = past;
         }
     }
 
-    /** How far (world px) from under a caster `z` px off the floor its shadow may land this frame (0: nothing is in the air). */
-    _shadowShift(z) {
-        if (!this._castAloft || !(z > 0)) return 0;
+    /**
+     * How far past the cull's box a static entity it draws may stand: _pads, in world px on the view's axes (turned by rc, rs), at
+     * the box's left, top, right and bottom. As far as the farthest reaches, or as the tallest one's shadow lands from.
+     */
+    _sceneryPads(grid, zoom, rc, rs) {
+        const pads = this._pads;
+        pads.fill(grid.maxHalf);
+        if (!this._shadowsLand) return pads;
         const land = this._land;
-        return Math.max(z * Math.sqrt(land[0] * land[0] + land[1] * land[1]), Math.min(z * land[2], land[3]));
+        const { maxTop, maxDeep } = grid;
+        const lamp = Math.min(Math.max(maxTop, maxDeep) * land[LAND.LAMP_K], land[LAND.LAMP_REACH]);
+        for (let axis = 0; axis < 2; axis++) {
+            const sun = axis === 0 ? rc * land[LAND.SUN_X] - rs * land[LAND.SUN_Y] : rs * land[LAND.SUN_X] + rc * land[LAND.SUN_Y];
+            const reach = grid.maxCast - land[LAND.INSET_X + axis] / zoom;
+            // A shadow that lands to the right comes in from the left.
+            pads[axis] = Math.max(pads[axis], reach + Math.max(maxTop * sun, -maxDeep * sun, lamp));
+            pads[axis + 2] = Math.max(pads[axis + 2], reach + Math.max(-maxTop * sun, maxDeep * sun, lamp));
+        }
+        return pads;
     }
 
     /**
@@ -1647,37 +1696,31 @@ class PreRenderWorker extends AbstractWorker {
         const alpha = this._poseAlpha;
         // DX-WORLD3D: the screen px a px of height lifts a sprite, so the cull keeps one drawn above its floor point.
         const liftK = cameraHeightScaleY(this.config) * zoom;
-        // A frame with something in the air takes the walks that keep its shadow's caster too (the plain ones leave the
-        // last four arguments out).
-        const aloft = this._castAloft;
+        // A frame where a shadow may fall in the view from past it takes the walks that keep its caster too.
+        const casting = this._shadowsLand;
+        if (casting) writeShadowLanding(b, this._land, zoom, turned ? rc : 1, turned ? rs : 0);
         if (listed > 0 && !this.skipCull) {
             const kept = turned
                 ? screenCollectList(b, count, zoom, cb.cameraOffsetX + halfCw, cb.cameraOffsetY + halfCh, limW, limH, rc, rs,
-                    liftK, aloft)
+                    liftK)
                 : screenCollectList(b, count, zoom, cb.cameraOffsetX + (cb.minX + cb.maxX) * 0.5,
                     cb.cameraOffsetY + (cb.minY + cb.maxY) * 0.5, (cb.maxX - cb.minX) * 0.5, (cb.maxY - cb.minY) * 0.5, 1, 0,
-                    liftK, aloft);
+                    liftK);
             if (kept >= 0) {
                 walk = b.kept;
                 count = kept;
             }
         }
-        const collect = aloft ? b.collectSpritesAloft : b.collectSprites;
-        const collectTurned = aloft ? b.collectSpritesTurnedAloft : b.collectSpritesTurned;
-        const sunX = this._land[0] * zoom;
-        const sunY = this._land[1] * zoom;
-        const lampK = this._land[2] * zoom;
-        const lampReach = this._land[3] * zoom;
+        const collect = casting ? b.collectSpritesCasting : b.collectSprites;
+        const collectTurned = casting ? b.collectSpritesTurnedCasting : b.collectSpritesTurned;
         let visible = 0;
         let from = 0;
         for (;;) {
             const stop = turned
                 ? collectTurned(b.tableByte, from, count, maxItems, keyY, zoom, cb.cameraOffsetX,
-                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK,
-                    sunX, sunY, lampK, lampReach)
+                    cb.cameraOffsetY, halfCw, halfCh, rc, rs, limW, limH, mode, alpha, Y_SORT_K, liftK)
                 : collect(b.tableByte, from, count, maxItems, this.skipCull ? 1 : 0, keyY, zoom,
-                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK,
-                    sunX, sunY, lampK, lampReach);
+                    cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, mode, alpha, Y_SORT_K, liftK);
             if (stop >= count) break;
             this._renderableCount = res[0];
             this.collectRenderable(0, listed > 0 ? walk[stop] : stop);
@@ -1701,9 +1744,9 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * E-127. The collect's walk with the static scenery culled by its grid: the published sprite list's moving
-     * entities and the static ones in the cells that meet the view (widened by the largest static half extent and the
-     * farthest a static entity in the air casts), in entity order, in this._staticGrid.list. Returns its length, or -1
-     * when the collect walks the list as given (no static types, the cull off, or no published list). When the static
+     * entities and the static ones in the cells that meet the view (widened by the largest static half extent and by how far
+     * the tallest static caster's shadow lands: _sceneryPads), in entity order, in this._staticGrid.list. Returns its length,
+     * or -1 when the collect walks the list as given (no static types, the cull off, or no published list). When the static
      * counter moved, the grid looks again at the blocks of ids whose count did (E-721); the counter is read after the
      * list, so a static entity the list holds was binned, and before the blocks. With a logic frame held (N-701) the counter
      * and the blocks are that frame's, as its copy began: the grid reads the held frame's columns, so a static entity
@@ -1720,7 +1763,6 @@ class PreRenderWorker extends AbstractWorker {
                 this.config?.worldHeight || 0, heightScaleY);
         }
         const zoom = cb.zoom;
-        const half = grid.maxHalf + this._shadowShift(grid.maxZ);
         const rot = this._frameCameraRot || 0;
         let minX;
         let maxX;
@@ -1728,26 +1770,31 @@ class PreRenderWorker extends AbstractWorker {
         let maxY;
         if (rot) {
             // The turned camera's test (collectVisibleEntities) in view space, its box turned back into the world.
-            const rc = Math.abs(Math.cos(rot));
-            const rs = Math.abs(Math.sin(rot));
+            const rc = Math.cos(rot);
+            const rs = Math.sin(rot);
+            const pads = this._sceneryPads(grid, zoom, rc, rs);
             const marginScale = zoom < 1 ? zoom : 1;
             const halfCw = this.canvasWidth * 0.5;
             const halfCh = this.canvasHeight * 0.5;
-            const w = halfCw + this.canvasWidth * this.cullingRatio * marginScale + half * zoom;
-            const h = halfCh + this.canvasHeight * this.cullingRatio * marginScale + half * zoom;
-            const cx = (cb.cameraOffsetX + halfCw) / zoom;
-            const cy = (cb.cameraOffsetY + halfCh) / zoom;
-            const hx = (rc * w + rs * h) / zoom + 1;
-            const hy = (rs * w + rc * h) / zoom + 1;
+            // The padded box: half its size, and its middle's place from the view's.
+            const w = (halfCw + this.canvasWidth * this.cullingRatio * marginScale) / zoom + (pads[0] + pads[2]) * 0.5;
+            const h = (halfCh + this.canvasHeight * this.cullingRatio * marginScale) / zoom + (pads[1] + pads[3]) * 0.5;
+            const u = (pads[2] - pads[0]) * 0.5;
+            const v = (pads[3] - pads[1]) * 0.5;
+            const cx = (cb.cameraOffsetX + halfCw) / zoom + rc * u + rs * v;
+            const cy = (cb.cameraOffsetY + halfCh) / zoom - rs * u + rc * v;
+            const hx = Math.abs(rc) * w + Math.abs(rs) * h + 1;
+            const hy = Math.abs(rs) * w + Math.abs(rc) * h + 1;
             minX = cx - hx;
             maxX = cx + hx;
             minY = cy - hy;
             maxY = cy + hy;
         } else {
-            minX = (cb.minX + cb.cameraOffsetX) / zoom - half - 1;
-            maxX = (cb.maxX + cb.cameraOffsetX) / zoom + half + 1;
-            minY = (cb.minY + cb.cameraOffsetY) / zoom - half - 1;
-            maxY = (cb.maxY + cb.cameraOffsetY) / zoom + half + 1;
+            const pads = this._sceneryPads(grid, zoom, 1, 0);
+            minX = (cb.minX + cb.cameraOffsetX) / zoom - pads[0] - 1;
+            maxX = (cb.maxX + cb.cameraOffsetX) / zoom + pads[2] + 1;
+            minY = (cb.minY + cb.cameraOffsetY) / zoom - pads[1] - 1;
+            maxY = (cb.maxY + cb.cameraOffsetY) / zoom + pads[3] + 1;
         }
         return grid.walk(spriteEntities, spriteEntities.length, minX, minY, maxX, maxY);
     }
@@ -1855,11 +1902,8 @@ class PreRenderWorker extends AbstractWorker {
         }
         writeCollectList(b, entities, count, true);
         const cb = this._cameraBounds;
-        const aloft = this._castAloft;
-        const land = this._land;
-        const sunK = aloft ? Math.sqrt(land[0] * land[0] + land[1] * land[1]) : 0;
-        const lampK = aloft ? land[2] : 0;
-        const lampReach = aloft ? land[3] : 0;
+        // Its cull tests the screen's axes, a turned camera's too.
+        if (this._shadowsLand) writeShadowLanding(b, this._land, cb.zoom, 1, 0);
         const lift = cameraHeightScaleY(this.config);
         // The sprite-queue layers that take a root elsewhere than the main collector (collectRenderable).
         const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
@@ -1872,7 +1916,7 @@ class PreRenderWorker extends AbstractWorker {
         for (;;) {
             const stop = b.collectRoots(b.tableByte, from, count, this.renderQueueMaxItems, this.skipCull ? 1 : 0, cb.zoom,
                 cb.cameraOffsetX, cb.cameraOffsetY, cb.minX, cb.maxX, cb.minY, cb.maxY, b.mode, this._poseAlpha, Y_SORT_K,
-                lift, sunK, lampK, lampReach, elsewhere);
+                lift, elsewhere);
             if (stop >= count) break;
             this._renderableCount = res[0];
             this.collectRenderable(6, entities[stop]);
