@@ -3,7 +3,7 @@
 // controls (netControls.js); a client's, whose packets go into a ring (NetReceiver) that logic0 reads at the start of its
 // frame (NetPuppets). Which units there are goes with it: netSpawns.js.
 
-import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '../../util/logicCapture.js';
+import { CAPTURE_SYNC, bindCapture, capturedLife, captureSlotOf } from '../../util/logicCapture.js';
 import { POSE_SYNC, poseSlotOf, poseTimeOf } from '../../util/poseSlots.js';
 import { HostClock } from './hostClock.js';
 import { ControlsSender, ControlsTaker, ControlsUsed, ControlsWatcher, controlsUsedAt, heardPacket } from './netControls.js';
@@ -246,7 +246,7 @@ class ClientLink {
     this.fields = new FieldTeller(host.strips);
     this.taker = new ControlsTaker(host.seats, seat, host.predicted.length > 0);
     /** Whether the client was told of the unit that is at a place now. */
-    this._knows = (i) => host.now.active[i] === 1 && (this.kernel.keyOf(i) & 3) !== 0 && this.kernel.keyOf(i) >> 2 === host.now.life[i];
+    this._knows = (i) => host.now.active[i] === 1 && (this.kernel.keyOf(i) & 3) !== 0 && this.kernel.keyOf(i) >> 2 === capturedLife(host.now, i);
     /** What it was last told: the controls the game reads, and the newest change of them that is here. */
     this.wanted = 0;
     this.controls = 0;
@@ -338,7 +338,7 @@ class ClientLink {
     for (let k = 0; lives !== null && k < host.spans.length; k += 2) {
       for (let i = host.spans[k]; i < host.spans[k + 1]; i++) {
         const has = same[Math.floor(i / BLOCK_UNITS)];
-        const life = has === MADE ? made.life[i - first] : has === 1 && lives.active[i] === 1 ? lives.life[i] : -1;
+        const life = has === MADE ? made.life[i - first] : has === 1 && lives.active[i] === 1 ? capturedLife(lives, i) : -1;
         if (life < 0) continue;
         const p = (i - first) * 4;
         const began = has === MADE ? made.pose : pose;
@@ -554,7 +554,7 @@ class ClientLink {
       spawns.begin();
       for (; k < found; k++) {
         const i = list[k];
-        if (!book.has(i, lives.life[i])) {
+        if (!book.has(i, capturedLife(lives, i))) {
           this.behind = true;
           continue;
         }
@@ -562,7 +562,7 @@ class ClientLink {
         // One larger than a packet goes in one of its own, as long as the browser takes it.
         if (count > 0 && bytes + more > size) break;
         bytes += more;
-        spawns.add(book, i, lives.life[i], fields);
+        spawns.add(book, i, capturedLife(lives, i), fields);
         list[count++] = i;
         if (bytes - STATE_HEADER_BYTES > room) {
           k++;

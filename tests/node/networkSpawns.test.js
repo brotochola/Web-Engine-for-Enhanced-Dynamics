@@ -9,7 +9,7 @@ class Man {}
 class Tank {}
 
 function transformOf(n) {
-  const t = { life: new Int32Array(n), x: new Float32Array(n), y: new Float32Array(n), rotC: new Float32Array(n).fill(1), rotS: new Float32Array(n), active: new Uint8Array(n) };
+  const t = { life: new Int32Array(n).fill(1), x: new Float32Array(n), y: new Float32Array(n), rotC: new Float32Array(n).fill(1), rotS: new Float32Array(n), active: new Uint8Array(n) };
   t.at = (i, x, y) => {
     t.x[i] = x;
     t.y[i] = y;
@@ -90,7 +90,7 @@ test('the book holds the last life of each place, through thousands of them', ()
   for (let frame = 0; frame < 400; frame++) {
     for (let k = 0; k < 40; k++) {
       const i = Math.floor(rnd() * n);
-      t.life[i]++;
+      t.life[i] += 2; // its end and the next one's beginning
       t.at(i, rnd() * 100, rnd() * 100);
       const config = rnd() < 0.5 ? { x: t.x[i], text: 'a'.repeat(Math.floor(rnd() * 60)) } : { a: frame, b: [k, i] };
       workers[k & 1].record(Man, config, i, t);

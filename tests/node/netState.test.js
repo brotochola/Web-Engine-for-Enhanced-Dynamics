@@ -83,6 +83,7 @@ function crowd(n, rnd) {
     u.a[i] = (rnd() - 0.5) * 2 * Math.PI;
     u.v[i] = rnd() < 0.3 ? 0 : rnd() * 0.12;
     u.active[i] = rnd() < 0.9 ? 1 : 0;
+    u.life[i] = u.active[i];
     u.spin[i] = rnd() < 0.2 ? 1 : 0; // its rotation is its heading; the rest face 0
   }
   u.step = (ms) => {
@@ -92,7 +93,7 @@ function crowd(n, rnd) {
       else if (r < 0.03) u.v[i] = rnd() < 0.5 ? 0 : rnd() * 0.12;
       else if (r < 0.032) {
         u.active[i] = 1 - u.active[i];
-        if (u.active[i] === 0) u.life[i]++;
+        u.life[i]++; // odd while it lives (Transform.beginLife, endLife)
       } else if (r < 0.033) u.x[i] = rnd() * WORLD.width;
       // Past the edge it turns back: a position is told up to an eighth of the world outside it.
       if (u.x[i] < 0 || u.x[i] > WORLD.width || u.y[i] < 0 || u.y[i] > WORLD.height) {

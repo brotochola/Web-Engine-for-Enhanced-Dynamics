@@ -66,6 +66,9 @@ class Side {
     this.transform.rotC.fill(1);
     this.capture = bindCapture(buffer, header, slots, n);
     this.frames = 0;
+    /** As Transform.links counts them, and what the count was at each capture slot's copy of life. */
+    this.livesEnded = 0;
+    this.livesEndedAt = new Map();
     this.seats = new Seats(createSeats(KEYS, players));
     Atomics.store(this.seats.ints, SEATS.ME, me);
     Atomics.store(this.seats.ints, SEATS.CATCHING_UP, me > 0 ? 1 : 0);
@@ -117,6 +120,7 @@ class Side {
     t.rotation[i] = config.rotation ?? 0;
     t.rotC[i] = Math.cos(t.rotation[i]);
     t.rotS[i] = Math.sin(t.rotation[i]);
+    t.life[i] = (t.life[i] + 1) | 1; // Transform.beginLife
     t.active[i] = 1;
     this.given[i] = config;
     this.spawned(this, i, config);
@@ -125,7 +129,8 @@ class Side {
 
   despawn(i) {
     this.transform.active[i] = 0;
-    this.transform.life[i]++;
+    this.transform.life[i] = (this.transform.life[i] | 1) + 1; // Transform.endLife
+    this.livesEnded++;
     this.given[i] = null;
   }
 
@@ -134,7 +139,10 @@ class Side {
     this.misc.takeSpawns({ made: this.recorder.flush(), worker: 0, all: true });
     const frame = ++this.frames;
     const slot = this.capture.slots[captureSlotOf(frame)];
-    for (const name of ['x', 'y', 'rotC', 'rotS', 'life', 'active']) slot[name].set(this.transform[name]);
+    for (const name of ['x', 'y', 'rotC', 'rotS', 'active']) slot[name].set(this.transform[name]);
+    // As logicCapture.js: a slot's copy of life is kept while no life ended, so it has not the births since.
+    if (this.livesEndedAt.get(slot) !== this.livesEnded) slot.life.set(this.transform.life);
+    this.livesEndedAt.set(slot, this.livesEnded);
     this.capture.sync[CAPTURE_SYNC.TIME_0 + captureSlotOf(frame)] = poseTimeOf(now);
     Atomics.store(this.capture.sync, CAPTURE_SYNC.READY, frame);
   }

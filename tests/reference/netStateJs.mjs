@@ -66,7 +66,7 @@ export function measure(h, args, from, to, now, acked) {
     if (h.active[i] === 0) continue;
     h.keepX[i] = h.x[i];
     h.keepY[i] = h.y[i];
-    const seen = h.life[i] << 2;
+    const seen = (h.life[i] | 1) << 2;
     const told = h.sentkey[i] === (seen | TOLD);
     let m = 0;
     if (!told && h.sentkey[i] !== (seen | THERE)) {

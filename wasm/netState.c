@@ -142,7 +142,8 @@ INLINE uint32_t measure4(const Measure *m, uint32_t e, v128_t lanes, const int a
   wasm_v128_store(keep + 4, all ? y : wasm_v128_bitselect(y, wasm_v128_load(keep + 4), lanes));
   const v128_t at = FOUR(sent, S_AT);
   const v128_t key = FOUR(sent, S_KEY);
-  const v128_t seen = wasm_i32x4_shl(wasm_v128_load(m->life + e), 2);
+  /* A life's own number is odd; one born since the slot's copy of them has the one before (logicCapture.js capturedLife). */
+  const v128_t seen = wasm_i32x4_shl(wasm_v128_or(wasm_v128_load(m->life + e), wasm_i32x4_splat(1)), 2);
   const v128_t there = wasm_i32x4_eq(key, wasm_v128_or(seen, wasm_i32x4_splat(THERE)));
   const v128_t told = wasm_i32x4_eq(key, wasm_v128_or(seen, wasm_i32x4_splat(TOLD)));
   const v128_t known = wasm_v128_or(there, told);

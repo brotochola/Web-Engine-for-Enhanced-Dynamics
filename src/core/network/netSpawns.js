@@ -7,6 +7,7 @@
 // places and only the blocks that differ are told.
 
 import { warnOnce } from '../../util/dxWarn.js';
+import { capturedLife } from '../../util/logicCapture.js';
 import { MessageReader, MessageWriter } from './messageCodec.js';
 import { BLOCK_UNITS } from './statePacket.js';
 
@@ -150,7 +151,7 @@ export class SpawnBook {
   /** Every spawn of create()'s is here: those alive in `lives` are who it made. */
   keepMade(spans, lives) {
     const life = this.life.slice();
-    for (let e = 0; e < life.length; e++) if (lives.active[e + this.first] !== 1 || lives.life[e + this.first] !== life[e]) life[e] = -1;
+    for (let e = 0; e < life.length; e++) if (lives.active[e + this.first] !== 1 || capturedLife(lives, e + this.first) !== life[e]) life[e] = -1;
     this.made = { life, pose: this.pose.slice(), blocks: this.blockHashes(spans, lives) };
   }
 
@@ -244,7 +245,7 @@ export class SpawnBook {
         if (lives.active[i] !== 1) continue;
         const block = Math.floor(i / BLOCK_UNITS);
         const e = i - this.first;
-        if (this.life[e] !== lives.life[i]) {
+        if (this.life[e] !== capturedLife(lives, i)) {
           out[block] = NaN;
           continue;
         }

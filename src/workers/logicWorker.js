@@ -1166,7 +1166,9 @@ class LogicWorker extends AbstractWorker {
       }
     };
     return {
+      // As GameObject._reserveSlot leaves a slot that it takes from the pool.
       spawn: byHand((EntityClass, i, config) => {
+        Transform.beginLife(i);
         Messages.reserveGeneration(i);
         DecorationPool.clearAttachedAndDespawnAll(i);
         GameObject._spawnAt(EntityClass, config, i, false);

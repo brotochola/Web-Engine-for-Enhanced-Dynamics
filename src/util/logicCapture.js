@@ -787,6 +787,16 @@ export function livesEndedSince(capture, frame, livesEnded) {
 }
 
 /**
+ * The life of entity i, active in a captured slot. One born since the slot's copy of life was taken has there the number
+ * before its own (Transform.beginLife), and every life's own is odd.
+ * @param {{ life: Int32Array }} slot
+ * @param {number} i
+ */
+export function capturedLife(slot, i) {
+  return slot.life[i] | 1;
+}
+
+/**
  * Pre-render's side, when a life ended since the held frame (livesEndedSince): the held slot's entities that are gone
  * since (no longer active, or another entity in the slot: another life) are not drawn: their columns there are the
  * last frame's, their components the new one's. Only clears (the same slot held again is merged again). An entity a
