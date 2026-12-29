@@ -94,6 +94,7 @@ test('a throwing tick names the entity and the rest of the type still ticks', as
   w.nonDecimatedTypes = [{ activeList, needsScreenCallbacks: false, entityType: 0 }];
   w.decimatedTypes = [];
   w.tickAllTypes = [];
+  w.allScreensTypes = [];
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};

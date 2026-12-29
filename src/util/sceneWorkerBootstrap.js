@@ -242,7 +242,7 @@ export function buildSceneSharedBuffers(scene) {
     liveOwnerData: scene.buffers.liveOwnerData || null,
     mouseData: scene.buffers.mouseData,
     gamepadData: scene.buffers.gamepadData,
-
+    networkSeats: scene.buffers.networkSeats,
     bodyDirtyFlags: scene.buffers.bodyDirtyFlags,
     bodyDirtyWords: scene.buffers.bodyDirtyWords,
     bodyGeneration: scene.buffers.bodyGeneration,

@@ -190,6 +190,144 @@ export interface GameEngineConfig {
    * workers load from /src/). The first visit reloads once. false never registers one.
    */
   isolationServiceWorker?: string | false;
+  /** A game of several pages, through {@link Network}. */
+  network?: GameNetworkConfig;
+}
+
+/** A room over WebRTC: one of its pages hosts and runs the game, the others draw it ({@link Network}). */
+export interface GameNetworkConfig {
+  /**
+   * The scenes played over the network, classes or module URLs, the same list on every page: a client loads nothing
+   * else, whatever the host says.
+   */
+  scenes: ReadonlyArray<typeof Scene | string>;
+  /** The most who may play, the host among them (4; at most 64). */
+  maxPlayers?: number;
+  /**
+   * Where the pages find each other: 'firebase' (the default with `firebase`), 'local' (tabs of one browser, to develop
+   * and to test), or a store of one's own.
+   */
+  signaling?: 'firebase' | 'local' | object;
+  /** The Firebase project's web config, with its databaseURL (Realtime Database). */
+  firebase?: Record<string, unknown>;
+  /** STUN and TURN servers. Google's STUN by default; two networks that block direct connections need a TURN server. */
+  iceServers?: RTCIceServer[];
+  /** 'relay': only through the TURN server, to see that it works; 'all' by default. */
+  iceTransportPolicy?: 'all' | 'relay';
+  /** How long a join waits for the host, ms (20000). */
+  joinTimeoutMs?: number;
+  /** Each step of the connection to the console. */
+  log?: boolean;
+}
+
+/** What a player presses ({@link Network.getPlayerInput}). The same object for as long as the scene lasts, whoever sits there. */
+export interface NetworkPlayerInput {
+  /** 0, the host's. The lowest free one when it came, and its own until it leaves. -1: nobody's. */
+  readonly playerId: number;
+  /**
+   * Its keyboard, used as {@link Keyboard}, on any thread: `keyboard.w`, `keyboard.isPressed('e')`. On the host, every
+   * player's; on the rest, this page's own (another's has nothing pressed).
+   */
+  readonly keyboard: typeof Keyboard;
+  /** Its mouse, used as {@link Mouse}: x and y in the world, wherever its own camera looks. */
+  readonly mouse: typeof Mouse;
+  /** Its gamepads, used as {@link Gamepad}. */
+  readonly gamepad: typeof Gamepad;
+}
+
+/** How a component's field travels, in a class's `networkSync`: `{ Turret: { aim: { smooth: 'angle' } } }`. */
+export interface NetworkFieldOptions {
+  /** How far (in the field's own units) the others may have it from what it is before it is sent again. 0: any change. */
+  tolerance?: number;
+  /**
+   * It goes to each new value over the time between sends, and not at once: true, or 'angle' for radians that go round. For
+   * what changes all the time and is seen, as a turret's aim. Of a Float32Array or a Float64Array. A client whose camera does not
+   * see the entity is told of it once it does (config.network.offScreenTolerance).
+   */
+  smooth?: boolean | 'angle';
+}
+
+/**
+ * What {@link Network.connectionState} says. 'connected', a client's. 'waiting', a client's: nothing comes from its host for a moment, which paused the game, sleeps (a phone's hidden page) or is out
+ * of reach; it goes on by itself when something does. 'disconnected': the host is gone.
+ */
+export type NetworkConnectionState = 'alone' | 'connecting' | 'hosting' | 'connected' | 'waiting' | 'disconnected';
+
+/**
+ * All a game says to the network, on any thread. The host's page runs the game; the entities of a class with
+ * `static networkSync` are on the others by themselves, and what each player presses is on the host. On a page alone the same
+ * calls are a game for one.
+ */
+export declare class Network {
+  /** Make a room and host it; resolves with its code. From then on loadScene loads the scene on every page. The page's. */
+  static createRoom(options?: { roomCode?: string }): Promise<string>;
+  /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. The page's. */
+  static joinRoom(roomCode: string): Promise<void>;
+  /** Leave the room. The scene stays as it is. The page's. */
+  static leaveRoom(): Promise<void>;
+  /** The room's code, as K7F2-Q9MX; '' outside one. */
+  static readonly roomCode: string;
+  /** How many are in the room, this page's player among them: some may have no scene yet, so they are not in playerIds. */
+  static readonly playerCountInRoom: number;
+  static readonly connectionState: NetworkConnectionState;
+  /** What went and came since the scene started; null in a scene of one page. The page's. */
+  static getStats(): Promise<{ channel: Record<string, any> | null; puppets: Record<string, number> | null } | null>;
+
+  /** Whether this page runs the game: the room's host, or a page alone. */
+  static readonly isHost: boolean;
+  /**
+   * On a client, from its scene's start until it has all that there was on the host when it came. What spawns and despawns
+   * meanwhile did not happen now: `if (!Network.isCatchingUp)` before the noise and the smoke of an onSpawned or an onDespawned.
+   */
+  static readonly isCatchingUp: boolean;
+  /** The id of this page's player: 0 on the host. */
+  static readonly myPlayerId: number;
+  /**
+   * The ids of everyone who plays, this page's player's too, from the lowest. The same list every frame, until one comes or goes.
+   * In a loop over many entities go through it by its places: a `for...of` makes an object each time it begins.
+   */
+  static readonly playerIds: readonly number[];
+  /**
+   * What a player presses. On the host, any player's; on the others this page's own, and nothing pressed of the rest. For one who
+   * is not there (it left; -1, nobody), one with nothing pressed.
+   */
+  static getPlayerInput(playerId: number): NetworkPlayerInput;
+  /** The round trip between a player's page and the host's, ms: 0 for the host, NaN when it is not known. */
+  static getPlayerPing(playerId: number): number;
+  /** Whether a player plays now. */
+  static isPlayerConnected(playerId: number): boolean;
+  /**
+   * Whether a player's page is hidden (another tab, a phone's other app) or, on the host, out of reach for the moment: it is in
+   * the game still, with nothing pressed until it is back.
+   */
+  static isPlayerAway(playerId: number): boolean;
+
+  /**
+   * From this page's player to the host, whose Network.onMessage(name) runs once, on its next frame. On the host, and on a page
+   * alone, it is to itself. From any thread.
+   * @param data numbers, strings, booleans, lists, typed arrays, entities, and plain objects of them
+   */
+  static sendToHost(name: string, data?: unknown): void;
+  /** From the host to every page, its own too. From any thread. */
+  static sendToAllPlayers(name: string, data?: unknown): void;
+  /** From the host to one player's page. From any thread. */
+  static sendToPlayer(playerId: number, name: string, data?: unknown): void;
+  /**
+   * What to do when a message of that name comes, `playerId` the one who sent it. In the scene, not in a worker. Returns what
+   * stops hearing it; asked for while there is a scene, it goes with the scene. So do the four below.
+   */
+  static onMessage(name: string, listener: (data: any, playerId: number) => void): () => void;
+  /**
+   * Somebody comes to play: on the host's page, and on a page alone. It is told of those already there too, its own player among
+   * them, so what each one needs is made here: `Sheep.spawn({ playerId, x, y })`.
+   */
+  static onPlayerJoined(listener: (playerId: number) => void): () => void;
+  /** A player left: on the host's page. */
+  static onPlayerLeft(listener: (playerId: number) => void): () => void;
+  /** Another connectionState, or somebody came into the room or left it: for the page's menu. */
+  static onConnectionStateChanged(listener: (connectionState: NetworkConnectionState, playerCountInRoom: number) => void): () => void;
+  /** The pages found something in each other, as another version of the scene. */
+  static onError(listener: (error: Error) => void): () => void;
 }
 
 /** Main-thread camera snapshot synced from {@link Camera} static state. */
@@ -610,6 +748,37 @@ export type SceneConfig = Record<string, unknown> & {
   lighting?: SceneLightingConfig;
   /** The renderer: the backend, the painter and pixel depth ({@link SceneRendererConfig}). */
   renderer?: SceneRendererConfig;
+  /** A scene played over the network (GameEngineConfig.network): the same on every page. */
+  network?: {
+    /** Sends a second (10). The client fills the frames between them. */
+    sendsPerSecond?: number;
+    /** The most times a second a client says what its player pressed and where its mouse is (60); nothing changed, none. */
+    inputsPerSecond?: number;
+    /**
+     * How far the client may have a unit from where the host has it before it is sent again (1): px of its screen, and of the
+     * world when it looks from nearer than zoom 1.
+     */
+    tolerance?: number;
+    /**
+     * The same, px of the world, for a unit that the client's camera does not see, and the most for one that it sees from afar
+     * (8). As `tolerance` to have every unit as finely as those on the screen.
+     */
+    offScreenTolerance?: number;
+    /** The most a send may take, as kbit/s (3000); a link that bears less gets less. */
+    maxKbps?: number;
+    /** How far behind the host the client draws, ms (100). */
+    delayMs?: number;
+    /** The fastest a synced unit goes, px a second (1000). */
+    maxSpeed?: number;
+    /** A correction past this (px) is a jump: the unit does not walk there (200). */
+    snapDistance?: number;
+    /**
+     * An entity with a {@link PlayerInput} answers its own player at once: on that player's page its tick() runs too, with that
+     * page's controls, and what the host says of it later puts it right (true). False: it is drawn where the host has it, as all the
+     * rest: a round trip and `delayMs` late.
+     */
+    predictOnClient?: boolean;
+  };
   /** The spatial grid and its neighbour lists (the rest of the keys are in SPATIAL_DEFAULTS, src/util/configDefaults.js). */
   spatial?: Record<string, unknown> & {
     /**
@@ -819,6 +988,7 @@ export interface QuerySystemPrecomputeComponentMap {
   CameraInOutListener: typeof CameraInOutListener;
   CollisionListener: typeof CollisionListener;
   Grab: typeof Grab;
+  PlayerInput: typeof PlayerInput;
 }
 
 
@@ -1961,6 +2131,19 @@ export declare class SharedResource {
     entries: Array<{ className?: string; scriptUrl?: string; buffer: SharedArrayBuffer; schema: Record<string, unknown> }>,
     scope?: unknown,
   ): void;
+  /**
+   * In a scene played over the network, the fields that go to the other pages, by name: `{ amount: { width: 128, tolerance: 0.02 },
+   * material: true }`. What create() makes of them is the same on every page and does not go. `width`: the cells of a row, of
+   * one that is a grid (what changed() counts by). One way, from the host. `false` says that nothing goes.
+   */
+  static networkSync?: false | string[] | Record<string, true | { width?: number; tolerance?: number }>;
+  /**
+   * Where a field has changed since this thread last asked, whoever wrote it (this thread, another, the network): for what is
+   * made from it, as a mesh or its bodies. It compares the whole field (a million cells, about a ms): once a frame, in one place.
+   * @param width the cells of a row, of one that is a grid; networkSync's when it says it
+   * @returns the cells that hold every change, the same object every time; the first time, all of it; null when none changed
+   */
+  static changed(name: string, width?: number): { x: number; y: number; width: number; height: number } | null;
 }
 
 /**
@@ -2013,6 +2196,15 @@ export declare class GameObject {
    * 1 = every frame. >1 = every N frames when logic.staggeredUpdates is on (tick() and tickAll alike).
    */
   static tickInterval: number;
+  /**
+   * In a scene played over the network the other players see this class's entities: which there are, what each one's spawn was
+   * given, where they are and which way they turn go by themselves. `true`, or the fields of its components that go too:
+   * `{ Health: ['hp'], Turret: { aim: { smooth: 'angle' } } }`. A class without it is each page's own (scenery, the mark of a
+   * click).
+   */
+  static networkSync?: boolean | Record<string, string[] | Record<string, true | NetworkFieldOptions>>;
+  /** The classes a network client's host thinks for (the engine's). */
+  static networkPuppets: Set<typeof GameObject>;
   /** False if the type has no tick override or tickInterval is 0. */
   static typeNeedsLogicTick(EntityClass?: typeof GameObject): boolean;
   /**
@@ -2025,6 +2217,8 @@ export declare class GameObject {
    * this way, by {@link FSM.tickAll}; a tickAll of its own can call that too.
    */
   static tickAll?(list: ArrayLike<number>, count: number, dtRatio: number): void;
+  /** {@link GameObject.tickOnAllScreens} for a crowd: once with the indices of its entities. Not called when there is that one. */
+  static tickAllOnAllScreens?(list: ArrayLike<number>, count: number, dtRatio: number): void;
   static typeHasTickAll(EntityClass?: typeof GameObject): boolean;
   /**
    * True when the logic workers run this type's FSMs through {@link FSM.tickAll}:
@@ -2093,6 +2287,7 @@ export declare class GameObject {
   get lightEmitter(): LightEmitter | null;
   get flashComponent(): FlashComponent | null;
   get shadowCaster(): ShadowCaster | null;
+  get playerInput(): PlayerInput | null;
   get active(): number;
   set active(value: number);
   get entityType(): number;
@@ -2501,6 +2696,12 @@ export declare class GameObject {
    * @param frameNumber the logic worker's frame, from 1
    */
   tick(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
+  /**
+   * What is only seen or heard: a flame's flicker, smoke, the noise of a shot. After every entity's tick(), every frame (whatever the
+   * tickInterval). In a scene played over the network it runs on every player's page, the host's too, while tick(), which decides
+   * what happens, runs on the host's alone. It does not move the entity: where it is comes from the host.
+   */
+  tickOnAllScreens?(dtRatio?: number, deltaTime?: number, accumulatedTime?: number, frameNumber?: number): void;
 }
 
 export declare class GameEngine {
@@ -6057,6 +6258,28 @@ export declare class JointBreakListener extends Component {}
 /** Marker: enables main-thread mouse grab on the entity class. No SoA schema. */
 export declare class Grab extends Component {}
 
+/**
+ * Which player drives an entity, and what that player presses. Said in the spawn, `Sheep.spawn({ playerId, x, y })`, and read in
+ * tick(): `this.playerInput.keyboard.d`. On a page alone the player is 0, and its keyboard this computer's. In a scene played over
+ * the network the host reads every player's, and on the page of the player who drives it the entity runs its tick() too, at once
+ * (config.network.predictOnClient; not one with a RigidBody). What that tick spawns, despawns or says to the network there is left
+ * to the host's, which does the same; before it writes what is of everybody (a door, the ground, another's health) it asks
+ * Network.isHost.
+ */
+export declare class PlayerInput extends Component {
+  static readonly ARRAY_SCHEMA: { playerId: typeof Int8Array };
+  /** By entity: 0 to 63, as {@link Network.playerIds}; -1, nobody. */
+  static playerId: Int8Array;
+  /** Who drives it. Write it on the host to give it to another (a car somebody gets into); -1, nobody. */
+  get playerId(): number;
+  set playerId(value: number);
+  /** That player's keyboard: `keyboard.w`, `keyboard.isPressed(' ')`. */
+  get keyboard(): typeof Keyboard;
+  /** That player's mouse: x and y in the world, wherever its own camera looks. */
+  get mouse(): typeof Mouse;
+  get gamepad(): typeof Gamepad;
+}
+
 export declare class BulletComponent extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
@@ -6866,6 +7089,7 @@ export interface WeedNamespace extends WeedEnums {
   DebugDraw: typeof DebugDraw;
   Mouse: typeof Mouse;
   Gamepad: typeof Gamepad;
+  Network: typeof Network;
   Camera: typeof Camera;
   Time: typeof Time;
   Tween: typeof Tween;
@@ -6909,6 +7133,7 @@ export interface WeedNamespace extends WeedEnums {
   CollisionListener: typeof CollisionListener;
   JointBreakListener: typeof JointBreakListener;
   Grab: typeof Grab;
+  PlayerInput: typeof PlayerInput;
   ParticleEmitter: typeof ParticleEmitter;
   LiquidFun: typeof LiquidFun;
   LIQUIDFUN_FLAGS: typeof LIQUIDFUN_FLAGS;

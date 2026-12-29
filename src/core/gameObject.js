@@ -64,6 +64,7 @@ import { ShadowCaster, restoreCasterWall } from '../components/shadowCaster.js';
 import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaster.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { SpriteSheetRegistry } from './spriteSheetRegistry.js';
 import { Layer } from './layer.js';
@@ -108,6 +109,8 @@ import { FORCE_PROCESS_ON_LOGIC_WORKER_NONE, spawnLogicWorker, unpinnedLogicWork
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from './staticScenery.js';
 import { isSpawnCommandRingBound, tryPushSpawn } from '../util/spawnCommandRing.js';
+import { setEntityCodec } from './network/messageCodec.js';
+import { Network } from './network/network.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from './messages.js';
@@ -785,6 +788,14 @@ export function bindRemoteRealm(realm) {
   remoteRealm = realm || null;
 }
 
+/** On a logic worker of a scene played over the network, who hears of each spawn of a class with networkSync set up here. */
+let spawnNoted = null;
+
+/** @param {((EntityClass: Function, spawnConfig: Record<string, any>, i: number) => void) | null} heard */
+export function noteNetworkSpawns(heard) {
+  spawnNoted = heard;
+}
+
 /**
  * N-98: class → the spawn config keys that name a read-only property of its instances (a getter without a setter, such
  * as `speed`). The first spawn's write throws; the key is warned about once and skipped from then on. Null until then,
@@ -851,6 +862,28 @@ export class GameObject {
   static tickInterval = 1;
 
   /**
+   * On a network client, the classes the host thinks for (`static networkSync`): their FSMs do not run either
+   * (src/core/network/netSync.js bindNetworkTicks).
+   * @type {Set<Function>}
+   */
+  static networkPuppets = new Set();
+  /**
+   * On a network client, once the scene's create() is over: which entities of those classes there are is the host's to say,
+   * so a spawn, a despawn or a despawnAll here is none (netWorker.js NetPuppets does the host's, with _puppetHand up).
+   */
+  static _puppetsClosed = false;
+  static _puppetHand = false;
+
+  /** Whether EntityClass's entities come and go by the host's word alone now, said once for each class. */
+  static _isHostsToDo(EntityClass, what) {
+    if (GameObject._puppetHand || !GameObject.networkPuppets.has(EntityClass)) return false;
+    if (Network._predicting) return true; // the host's tick of the same entity does it
+    const { name } = EntityClass;
+    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what === 'spawn' ? 'spawned' : 'despawned'} on the host, and appears and goes here by itself. Ask for it with Network.sendToHost, or do it only where Network.isHost`);
+    return true;
+  }
+
+  /**
    * False if the logic workers have no tick to run for this type.
    * tickInterval 0, or tick still GameObject.prototype.tick.
    * CameraInOutListener still visits even when this is false.
@@ -876,7 +909,7 @@ export class GameObject {
    */
   static typeRunsFsmTickAll(EntityClass) {
     const Type = EntityClass || this;
-    if ((Type.tickInterval | 0) === 0) return false;
+    if ((Type.tickInterval | 0) === 0 || GameObject.networkPuppets.has(Type)) return false;
     if (Type.prototype.tick !== GameObject.prototype.tick || typeof Type.tickAll === 'function') return false;
     const components = collectComponents(Type, GameObject, Transform);
     for (let c = 0; c < components.length; c++) {
@@ -2940,6 +2973,7 @@ export class GameObject {
    * @returns {boolean} this call ended the entity, or called its spawn off
    */
   static _despawnAt(EntityClass, i, instance) {
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'despawn')) return false;
     // Claim the slot once: of two despawns at once (logic0's of an orphaned child and its own on another worker, or
     // two workers) one runs, and the other finds ACTIVE_DESPAWNING, as does a despawn from inside onDespawned. A plain
     // read let both through, and the free list then had the slot twice.
@@ -3346,6 +3380,7 @@ export class GameObject {
       return null;
     }
     if (spawnConfig === null) spawnConfig = {};
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return null;
 
     if (isMainThread()) {
       // The page reserves the index; a logic worker sets the entity up.
@@ -3382,6 +3417,7 @@ export class GameObject {
       return -1;
     }
     if (spawnConfig === null) spawnConfig = {};
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return -1;
     if (isMainThread()) {
       const scene = window.scene;
       if (!scene) {
@@ -3407,6 +3443,7 @@ export class GameObject {
    */
   static _spawnAt(EntityClass, spawnConfig, preAssignedIndex, wantInstance = true) {
     const fail = wantInstance ? null : -1;
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'spawn')) return fail; // a custom worker's
     // Validate EntityClass has required metadata
     if (EntityClass.startIndex === undefined || EntityClass.poolSize === undefined) {
       console.error(
@@ -3475,6 +3512,7 @@ export class GameObject {
 
     // F11: the rows of every component the class has, at their spawn defaults (spawnRows.js).
     resetSpawnRows(i, has);
+    if (has.PlayerInput) PlayerInput._spawned(i, spawnConfig.playerId, EntityClass);
 
     // Save markBodyDirty from setters/onSpawned. Physics must not
     // see want=1 with spawn-reset Box 0×0. The outermost window publishes the
@@ -3561,6 +3599,8 @@ export class GameObject {
       GameObject._despawnAt(EntityClass, i, GameObject._instanceOf(EntityClass, i));
       return fail;
     }
+    // In a scene played over the network: what it was given goes with it to the other pages.
+    if (spawnNoted !== null && EntityClass.networkSync) spawnNoted(EntityClass, spawnConfig, i);
     return wantInstance ? instance : i;
   }
 
@@ -3607,6 +3647,7 @@ export class GameObject {
           className: EntityClass.name,
           spawnConfig: postableSpawnConfig(spawnConfig),
           entityIndex: i,
+          puppetHand: GameObject._puppetHand,
         });
     } catch (error) {
       GameObject._returnReservedSlot(EntityClass, i); // its config does not clone
@@ -3876,6 +3917,7 @@ export class GameObject {
    * @returns {number} how many were despawned
    */
   static _despawnAllHere(EntityClass, lives) {
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'despawnAll')) return 0;
     if (EntityClass.startIndex === undefined || EntityClass.poolSize === undefined) {
       return 0;
     }
@@ -4001,6 +4043,8 @@ GameObject.prototype.config = EMPTY_CONFIG;
 // E-533: an entity's component bits for a type no registration noted (entityTypes.js).
 GameObject.prototype._componentBits = 0;
 setEntityClassLookup((entityType) => GameObject.classByType[entityType]);
+// An entity in a message goes as its index: the two pages have the same ones (network/messageCodec.js).
+setEntityCodec((v) => (v instanceof GameObject ? v.index : -1), (index) => (index < GameObject.instances.length ? GameObject._at(index) : null));
 GameObject.prototype.logicWorker = null;
 
 // The scene ends: its tables, views, types and the scene itself go with it (every static back to its load value), and
@@ -4014,6 +4058,7 @@ onSceneReset(() => {
   typePlans.length = 0;
   logicWorkerRef = null;
   remoteRealm = null;
+  spawnNoted = null;
   readOnlySpawnKeys = null;
   _warnedDespawnOtherClass.clear();
 });

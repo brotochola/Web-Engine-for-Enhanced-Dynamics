@@ -35,6 +35,7 @@ That layout is intentional for hot components such as `Transform`, `RigidBody`, 
 | The walls' columns (`shadowCaster.setWall`) | `lighting.walls: true` with lighting on, any camera. No class lists them. Shape from the entity's `Collider`. |
 | The volumes' columns (`shadowCaster.setBox`, `addLevel`, `setHull`) | `lighting.maxVolumes` above 0 with a class that lists `ShadowCaster`. No class lists them; 4 bytes an entity. |
 | `FlashComponent` | Entity lists it, or `maxFlashes > 0` |
+| `PlayerInput` | Any registered entity lists it (a byte an entity) |
 
 Scenes that never use lighting/Adobe (e.g. BallsScene) should show those components absent from `buffers.componentData` (or 0 bytes), so Memory tab waste shrinks.
 

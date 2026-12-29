@@ -289,6 +289,9 @@ class MiscWorker extends AbstractWorker {
     this._maxImpactsPerFrame = 0;
     // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a bullet that hits waits for the next frame).
     this._impactCapWarned = false;
+
+    // The network's side of this scene (core/network/netWorker.js NetSender or NetReceiver), null in a scene of one page.
+    this._net = null;
   }
 
   /**
@@ -385,8 +388,34 @@ class MiscWorker extends AbstractWorker {
 
     this.cellSleeping = data.config?.spatial?.cellSleeping === true;
 
+    if (data.config?.network?.role > 0) {
+      kernelBinds.push(import('../core/network/netWorker.js').then((m) => m.createNetChannelSide(data, self)).then((net) => {
+        this._net = net;
+      }));
+    }
+
     await Promise.all(kernelBinds);
     // console.log('[MISC WORKER] ✅ Initialize() completed!');
+  }
+
+  handleCustomMessage(data) {
+    if (data.msg === 'networkChannel') {
+      // The scene's state channel, in the task that brought it here.
+      if (this._net !== null) this._net.attach(data.channel, data.scene, data.seat);
+    } else if (data.msg === 'networkGone') {
+      if (this._net !== null) this._net.detach(data.seat);
+    } else if (data.msg === 'networkStats') {
+      data.port.postMessage(this._net !== null ? this._net.report() : null);
+      data.port.close();
+    } else {
+      super.handleCustomMessage(data);
+    }
+  }
+
+  /** The scene ended: its channels close with it, on every page. */
+  async releaseSceneResources() {
+    if (this._net !== null) this._net.close();
+    this._net = null;
   }
 
   /**
@@ -404,6 +433,16 @@ class MiscWorker extends AbstractWorker {
 
       case 'REQUEST_PATH': {
         this._requestPathCells(data.fromCell, data.toCell);
+        break;
+      }
+
+      case 'NETWORK_CONTROLS': {
+        if (this._net !== null) this._net.controlsChanged(performance.now());
+        break;
+      }
+
+      case 'NETWORK_SPAWNS': {
+        if (this._net !== null) this._net.takeSpawns(data);
         break;
       }
 
@@ -436,6 +475,8 @@ class MiscWorker extends AbstractWorker {
 
     // RigidBody.speed and sleeping come from Box2D's exports (E-353).
     if (this.cellSleeping) this.updateCellSleepingStates();
+
+    if (this._net !== null) this._net.frame(performance.now());
   }
 
   // ========================================

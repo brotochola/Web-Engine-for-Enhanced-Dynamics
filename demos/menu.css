@@ -77,6 +77,13 @@
   font: 700 16px/50px system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+#for_two {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  color: #8cc4ff;
+  font: 600 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 #games_grid .scene_chooser_button:hover {
   background: #3a3014;
   border-color: #d9ad3a;

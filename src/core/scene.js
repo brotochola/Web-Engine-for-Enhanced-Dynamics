@@ -41,6 +41,7 @@ import { DirectionalSprite } from '../components/directionalSprite.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
@@ -101,6 +102,7 @@ import {
   VOLUME_LAYER,
   VOLUME_LAYER_Z,
   NAVIGATION_DEFAULTS,
+  NETWORK_DEFAULTS,
   DEBUG_DEFAULTS,
   SUN_DEFAULTS,
   ASSETS_DEFAULTS,
@@ -133,6 +135,8 @@ import {
 import { sceneUsesLightingWorker } from '../util/lightingWorkerRule.js';
 import { CustomWorker } from './customWorker.js';
 import { parseCustomWorkers } from './customWorkerRoutes.js';
+import { Network } from './network/network.js';
+import { NET_ROLE } from './network/netStateLayout.js';
 import { ParticleEmitter } from './particleEmitter.js';
 import { Joint } from './joint.js';
 import { SoundManager } from './soundManager.js';
@@ -194,6 +198,7 @@ const SECTION_DEFAULTS = [
   ['preRender', PRE_RENDER_DEFAULTS],
   ['lighting', LIGHTING_DEFAULTS],
   ['navigation', NAVIGATION_DEFAULTS],
+  ['network', NETWORK_DEFAULTS],
   ['debug', DEBUG_DEFAULTS],
 ];
 
@@ -287,6 +292,7 @@ class Scene extends SceneCore {
      * name, posted with its ready message (Pixi's again after its first drawn frame). tests/bench/loadWaterfall.mjs.
      */
     this._loadMarks = { main: [], workers: {} };
+
 
     // Merge static config with any runtime config
     this.config = { ...declaredSceneConfig(this.constructor) };
@@ -593,6 +599,8 @@ class Scene extends SceneCore {
     FlashComponent.clearArrays();
     LightOccluder.componentId = null;
     LightOccluder.clearArrays();
+    PlayerInput.componentId = null;
+    PlayerInput.clearArrays();
 
     // Typed array views
     this.views = {
@@ -717,6 +725,9 @@ class Scene extends SceneCore {
     this.animationFrameId = null; // Store RAF ID so we can cancel it
     // E-219: the frame chain (Int32Array, null without one): main adds one at [1] once a frame's inputs are in.
     this._inputChain = null;
+    /** The page's frame, and whether it goes on while nobody sees the page (_playUnseen). */
+    this._mainLoop = null;
+    this._unseen = false;
     // DX-IGPUWARN: the GPU the browser gave the page ({ backend, name, vendor, kind }, gpuClass.js), from the renderer worker
     // before it reports ready, so it is set by preload() and create(); null before.
     this.gpu = null;
@@ -1027,6 +1038,11 @@ class Scene extends SceneCore {
     for (const [key, defaults] of SECTION_DEFAULTS) {
       this.config[key] = { ...defaults, ...(this.config[key] || {}) };
     }
+
+    // The host has the physics: the client's units go where it says.
+    this.config.network.role = this.game?._network?.sceneRole ?? 0;
+    this.config.network.players = this.game?._network?.maxPlayers ?? 1;
+    if (this.config.network.role === NET_ROLE.CLIENT) this.config.physics.enabled = false;
 
     // particle: its decal tile in px
     this.config.particle.decalsTilePixelSize = Math.floor(
@@ -1796,6 +1812,7 @@ class Scene extends SceneCore {
       this.weedPose = collect
         ? createWeedPosePayload(this.totalEntityCount, this.renderQueueMemory.buffer, collect.poseByte)
         : createWeedPosePayload(this.totalEntityCount);
+      if (this.config.network?.role === NET_ROLE.CLIENT && collect) this.weedPose.netStateByte = collect.netStateByte;
       initWeedPoseDefaults(this.weedPose);
     } else {
       this.weedPose = null;
@@ -2115,6 +2132,10 @@ class Scene extends SceneCore {
         clearTimeout(waiter.timer);
         waiter.resolve();
       }
+    } else if (e.data.msg === 'beat') {
+      if (!this._unseen || this.animationFrameId === null) return;
+      cancelAnimationFrame(this.animationFrameId);
+      this._mainLoop(performance.now());
     } else if (e.data.msg === 'workerReady') {
       debugWorkerLog(`[Scene] 📬 Received 'workerReady' message from ${e.currentTarget.name}`);
       loadMark(`ready ${e.currentTarget.name}`);
@@ -2140,6 +2161,8 @@ class Scene extends SceneCore {
       this._workerFailed(workerName, title, message);
     } else if (e.data.msg === SCENE_SEND_MSG) {
       this._deliverMessage(e.data.data);
+    } else if (e.data.msg === 'networkSend') {
+      Network._route(e.data.how, e.data.to, e.data.bytes);
     } else if (e.data.msg === 'entityError' || e.data.msg === 'entityErrorCount') {
       this._onEntityError(e.data, e.currentTarget.name);
     } else if (e.data.msg === 'box2dReady') {
@@ -2848,7 +2871,8 @@ class Scene extends SceneCore {
       }
 
       if (!this.state.pause) {
-        if (this._framePaused) {
+        const resuming = this._framePaused;
+        if (resuming) {
           this._framePaused = false;
           dropPausedPresses();
         }
@@ -2860,7 +2884,7 @@ class Scene extends SceneCore {
         Time._stepSimFrame(frameAbs);
 
         const t0 = performance.now();
-        this.updateInternal(deltaTime);
+        this.updateInternal(deltaTime, resuming);
         this.mainStepMs = performance.now() - t0;
         if (totals) addFrame(totals, mainSlot, this.mainStepMs, 0, 0);
 
@@ -2895,11 +2919,13 @@ class Scene extends SceneCore {
       this.animationFrameId = requestAnimationFrame(loop);
     };
 
+    this._mainLoop = loop;
     this.lastFrameTime = performance.now(); // the load is no frame
     this.animationFrameId = requestAnimationFrame(loop);
   }
 
-  updateInternal(deltaTime) {
+  /** @param {boolean} [resuming] the first frame after a pause */
+  updateInternal(deltaTime, resuming = false) {
     // Sim dt for scene gameplay and the sun. Free-cam keeps the wall clock
     // (input). mainStepMs / mainFPS are measured around this call, unscaled.
     const simMs = Time.scaleSimMs(deltaTime);
@@ -2922,6 +2948,10 @@ class Scene extends SceneCore {
     Mouse.updateEdgeFlags();
     Gamepad.updateEdgeFlags();
 
+    // Who came and who left the room, and the messages.
+    Network._beginFrame(resuming, TIME_ORIGIN + performance.now());
+    Network._hear();
+
     // Call user's update hook
     try {
       this.update(dtRatio, simMs, performance.now(), this.mainFrameNumber);
@@ -2942,6 +2972,7 @@ class Scene extends SceneCore {
     // Reset per-frame input state (after update so devs can read it)
     Mouse._publishWheel();
     Mouse.snapshotPreviousFrame();
+    Network._endFrame();
   }
 
   /**
@@ -3143,6 +3174,20 @@ class Scene extends SceneCore {
     if (!on) Time._stopSimClock();
     const worker = this.workers.renderer;
     if (worker) worker.postMessage({ msg: 'presenting', value: !!on });
+  }
+
+  /**
+   * The page is hidden and the game goes on, as a room's host does for the others (networkPage.js): the browser gives a hidden
+   * page no animation frames, and its timers one a second. The workers that play take theirs from their own timers, which it
+   * does not hold back, and the page's loop from the misc worker's frames. What only draws waits to be seen.
+   */
+  _playUnseen(on) {
+    if (on === this._unseen) return;
+    this._unseen = on;
+    const { renderer, preRender, lighting, misc } = this.workers;
+    for (const worker of this.getAllWorkers()) {
+      if (worker !== renderer && worker !== preRender && worker !== lighting) worker.postMessage({ msg: 'unseen', value: on, beats: worker === misc });
+    }
   }
 
   rebindSurface() {

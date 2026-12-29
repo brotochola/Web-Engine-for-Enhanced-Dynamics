@@ -1,6 +1,6 @@
 // Bind Transform / RigidBody hot views. Two boot paths, one loop:
 //   physics on  — bindBox2dHotFields (HEAP after box2dReady); also vx/vy/ω/sleeping and speed (E-353)
-//   physics off — bindWeedPoseFields (Weed SAB at init); pose only, no vel, a speed of 0
+//   physics off — bindWeedPoseFields (Weed SAB at init); pose only, no vel, a speed of 0 (a network client: the host's)
 // After bind, Transform.x is a Float32Array. Hot loops do not branch on which SAB.
 // Units: px, px/s, rad, rad/s.
 
@@ -10,6 +10,7 @@ import { STATE_CHANNELS } from './box2dConstants.js';
 import { bindColumnWriters } from './columnWriters.js';
 import { setRotCSFromAngle } from '../util/utils.js';
 import { layChannels } from '../util/schemaLayout.js';
+import { NET_ROLE, netStateViews } from '../core/network/netStateLayout.js';
 
 export { STATE_CHANNELS };
 
@@ -102,6 +103,16 @@ export function bindWeedPoseFields(payload) {
   Transform.rotS = new Float32Array(sab, off[4] << 2, n);
   // E-353: without physics no body moves, and RigidBody.speed (Box2D's channel with physics) reads 0.
   RigidBody.speed = new Float32Array(n);
+  if (payload.netStateByte > 0) {
+    // A network client: its bodies move on the host, whose word on each one's velocity comes with where it is. The same
+    // class then reads this.vx, or faces its velocity, on both pages.
+    const views = netStateViews(sab, payload.netStateByte, NET_ROLE.CLIENT, n);
+    RigidBody.vx = views.bodyVx;
+    RigidBody.vy = views.bodyVy;
+    RigidBody.speed = views.bodySpeed;
+    RigidBody.angularVelocity = views.bodySpin;
+    RigidBody.sleeping = views.bodySleeping;
+  }
 }
 
 export function initWeedPoseDefaults(payload) {

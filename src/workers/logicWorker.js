@@ -7,10 +7,11 @@ self.postMessage({
 // Runs GameObject.tick / AI; steering writes RigidBody accel fields for Box2D
 
 // Import engine dependencies
-import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable } from '../core/gameObject.js';
+import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable, noteNetworkSpawns } from '../core/gameObject.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages, MESSAGE_HOLD_FRAMES, MESSAGE_STAMP_PENDING } from '../core/messages.js';
+import { DecorationPool } from '../core/decorationPool.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
@@ -44,6 +45,8 @@ import {
 } from '../components/transform.js';
 import { Collider } from '../components/collider.js';
 import { ChildLinks } from '../core/childLinks.js';
+import { NET_ROLE } from '../core/network/netStateLayout.js';
+import { Network } from '../core/network/network.js';
 import {
   COMPOSE_LATE,
   beginCompose,
@@ -170,6 +173,48 @@ function existingInstanceAt(index) {
 // E-262: the frame's dtRatio, deltaTime and accumulated time as heap numbers, boxed once a frame (update). A tagged array:
 // what is stored stays the value a load gives back, so every tick call passes the same three.
 const TICK_ARGS = [null, null, null];
+
+/** A tickAll type's ticker for the entities of a class with tickOnAllScreens(): each one's, on its instance. */
+class EachOnAllScreens {
+  constructor(worker) {
+    this.worker = worker;
+  }
+
+  tickAll(list, count) {
+    const { worker } = this;
+    const { gameObjects, frameNumber } = worker;
+    const alive = worker._alive;
+    const mine = worker._mine;
+    const dtRatio = TICK_ARGS[0];
+    const deltaTime = TICK_ARGS[1];
+    const accumulatedTime = TICK_ARGS[2];
+    let k = 0;
+    for (;;) {
+      try {
+        for (; k < count; k++) {
+          const i = list[k];
+          if (alive[i] !== mine) continue; // one before it despawned it
+          (gameObjects[i] ?? worker._makeInstance(i)).tickOnAllScreens(dtRatio, deltaTime, accumulatedTime, frameNumber);
+        }
+        return;
+      } catch (error) {
+        worker._entityThrew(error, list[k], 'tickOnAllScreens');
+        k++;
+      }
+    }
+  }
+}
+
+/** And for a class with a static tickAllOnAllScreens. */
+class AllOnAllScreens {
+  constructor(EntityClass) {
+    this.EntityClass = EntityClass;
+  }
+
+  tickAll(list, count, dtRatio) {
+    this.EntityClass.tickAllOnAllScreens(list, count, dtRatio);
+  }
+}
 
 // E-282: the contact pair table (LogicWorker._pairFind). An empty row has min = PAIR_EMPTY; a lookup that finds
 // nothing returns NO_PAIR, a Smi under 31-bit Smis below every foreign value -(slot + 1).
@@ -507,6 +552,9 @@ class LogicWorker extends AbstractWorker {
     this.tickAllTypes = [];      // static tickAll, no tick() override (or FSMs and neither: FSM.tickAll, E-526)
     // E-527: the tickAll types with tickInterval > 1 (logic.staggeredUpdates): tickAll gets one bucket a frame.
     this.tickAllBucketTypes = [];
+    // The types with a tickOnAllScreens() or a static tickAllOnAllScreens: what is only seen, after every tick, each frame.
+    this.allScreensTypes = [];
+    this._eachOnAllScreens = new EachOnAllScreens(this);
     // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections); DX-LPCFACING: and
     // those with an LpcAnimComponent, which faces on the same core.
     this.directionalTypes = [];
@@ -532,6 +580,13 @@ class LogicWorker extends AbstractWorker {
     this._pendingDrainExtras = null;
     // SST-20: the extras' positions + 1 by entity index during a drain (0: none), in place of a Map.
     this._drainExtraAt = new Int32Array(0);
+    // The network's side of logic0 (core/network/netWorker.js createNetLogicSide), in a scene played over it; null in any other.
+    this._net = null;
+    // What this worker's spawns of the synced classes were given, for the misc worker (netSpawns.js SpawnRecorder), in a scene
+    // played over the network; a client's until the first frame's end, when what create() made is all there.
+    this._netSpawns = null;
+    this._netMade = false;
+    this._closePuppets = null;
     // E-165: GameObject's spawn and despawn read this worker through a module reference, not self.logicWorker.
     bindLogicWorkerRef(this);
   }
@@ -602,6 +657,20 @@ class LogicWorker extends AbstractWorker {
     // Note: ParticleEmitter and DecorationPool are now initialized by AbstractWorker.initializeCommonBuffers()
     // with shared free lists, enabling any worker to spawn particles/decorations
 
+    // On a network client the host thinks for the synced classes: before their ticks are looked up below.
+    const netRole = data.config?.network?.role | 0;
+    const netClient = netRole === NET_ROLE.CLIENT;
+    if (netClient) {
+      const { bindNetworkTicks, closeNetworkPuppets } = await import('../core/network/netSync.js');
+      bindNetworkTicks(data.registeredClasses.map((info) => self[info.name]), data.config.network);
+      this._closePuppets = closeNetworkPuppets;
+    }
+    if (netRole > 0) {
+      const { SpawnRecorder } = await import('../core/network/netSpawns.js');
+      const spawns = (this._netSpawns = new SpawnRecorder());
+      noteNetworkSpawns((EntityClass, spawnConfig, i) => spawns.record(EntityClass, spawnConfig, i, Transform));
+    }
+
     // E-540: no instance table until an instance is made (createGameObjectInstances and _makeInstance).
     this.gameObjects = emptyInstanceTable();
     this._gameObjectInstancesCreated = false;
@@ -628,6 +697,13 @@ class LogicWorker extends AbstractWorker {
     if (this._capture !== null) bindCaptureKernel(this._capture, await loadCaptureMarksKernel(data.renderQueueMemory));
     // N-714: the children's local poses it copies, in the scene's buffer of them.
     if (this._capture !== null) bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
+    if (netRole > 0 && this.workerIndex === 0) {
+      const { createNetLogicSide } = await import('../core/network/netWorker.js');
+      const changed = { type: 'NETWORK_CONTROLS' };
+      this._net = await createNetLogicSide(data, self, Transform, {
+        ...this._puppetLives(), controlsChanged: () => this.sendDataToWorker('misc', changed),
+      });
+    }
     // E-721: the static scenery's blocks.
     if (this._capture !== null) bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
   }
@@ -870,6 +946,19 @@ class LogicWorker extends AbstractWorker {
           // FSM.tickAll (its FSMs, components order; no instance: states get the index, E-532).
           const fsmTickAll = !needsTick && GameObject.typeRunsFsmTickAll(EntityClass);
           const hasTickAll = fsmTickAll || GameObject.typeHasTickAll(EntityClass);
+          const eachOnAllScreens = definesMethodBelow(EntityClass, GameObject, 'tickOnAllScreens');
+          if (eachOnAllScreens || typeof EntityClass.tickAllOnAllScreens === 'function') {
+            // As a tickAll type, with a ticker that runs those: so in this worker's part of its list, and with no body to reset.
+            this.allScreensTypes.push({
+              EntityClass,
+              ticker: eachOnAllScreens ? this._eachOnAllScreens : new AllOnAllScreens(EntityClass),
+              activeList: listed().ids,
+              startIndex,
+              entityType,
+              hasRigidBody: false,
+              view: listed().ids.subarray(1),
+            });
+          }
           // The class whose static tickAll runs; it is given the entity class too (FSM.tickAll's fourth argument).
           const ticker = fsmTickAll ? FSM : EntityClass;
           // E-528: a type without tick() that lists CameraInOutListener hears onScreenEnter / onScreenExit from a pass
@@ -1035,6 +1124,8 @@ class LogicWorker extends AbstractWorker {
   }
 
   afterUpdate() {
+    if (this._netSpawns !== null) this._tellNetSpawns();
+    if (this._net !== null) this._net.frameEnd(TIME_ORIGIN + this.frameVsyncStart());
     // E-197: the input this frame acted on, before the frame's capture below, which copies it (its picture shows it).
     if (this._latency !== null && this.workerIndex === 0) Atomics.store(this._latency.i32, STAMP_LOGIC, this._latencyActing);
     // N-711: the children where their parents are, before the frame is out (the chain's add below: spatial and the
@@ -1060,6 +1151,42 @@ class LogicWorker extends AbstractWorker {
       Atomics.add(chain, 2, 1);
       Atomics.notify(chain, 2);
     }
+  }
+
+  /** How a network client's units come and go, at the host's word: at the host's index, whatever the free lists say. */
+  _puppetLives() {
+    const byHand = (run) => (i, config) => {
+      GameObject._puppetHand = true;
+      try {
+        run(GameObject.classByType[Transform.entityType[i]], i, config);
+      } catch (error) {
+        this._entityThrew(error, i, 'spawn');
+      } finally {
+        GameObject._puppetHand = false;
+      }
+    };
+    return {
+      // As GameObject._reserveSlot leaves a slot that it takes from the pool.
+      spawn: byHand((EntityClass, i, config) => {
+        Transform.beginLife(i);
+        Messages.reserveGeneration(i);
+        DecorationPool.clearAttachedAndDespawnAll(i);
+        GameObject._spawnAt(EntityClass, config, i, false);
+      }),
+      despawn: byHand((EntityClass, i) => GameObject.despawn(i)),
+    };
+  }
+
+  /** This frame's spawns of synced entities, and once that the ones before the first frame are all told. */
+  _tellNetSpawns() {
+    const made = this._netSpawns.flush();
+    if (made !== null || !this._netMade) this.sendDataToWorker('misc', { type: 'NETWORK_SPAWNS', made, worker: this.workerIndex, all: !this._netMade });
+    if (this._netMade) return;
+    this._netMade = true;
+    if (this.config.network.role !== NET_ROLE.CLIENT) return;
+    this._closePuppets();
+    noteNetworkSpawns(null);
+    this._netSpawns = null;
   }
 
   update(deltaTime, dtRatio, resuming) {
@@ -1103,6 +1230,12 @@ class LogicWorker extends AbstractWorker {
     if (this.workerIndex === 0) {
       this._drainOrphanedChildren();
       this._drainSpawnCommandRing();
+      // In a scene played over the network: what this frame reads of the players' controls; on a client, the units there are on
+      // the host and where it has them, before anything of this frame reads them.
+      if (this._net !== null) {
+        const began = TIME_ORIGIN + this.frameVsyncStart();
+        this._net.frame(began, poseTimeOf(began));
+      }
     }
     GameObject._tellTypesMoved();
     this._listOwnEntities();
@@ -1271,10 +1404,11 @@ class LogicWorker extends AbstractWorker {
       }
     }
 
-    activeCount += this._runTickAllTypes(dtRatio, alive, mine, rbAx, rbAy, rbAa);
+    activeCount += this._runTickAllTypes(this.tickAllTypes, dtRatio, alive, mine, rbAx, rbAy, rbAa);
     if (this.tickAllBucketTypes.length > 0) {
       activeCount += this._runTickAllBucketTypes(frameNum, tickDtRatio, alive, mine, rbAx, rbAy, rbAa);
     }
+    if (this.allScreensTypes.length > 0) this._runTickAllTypes(this.allScreensTypes, dtRatio, alive, mine, rbAx, rbAy, rbAa);
     if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(Transform.active);
     if (this.directionalTypes.length > 0) this._resolveDirections(frameNum);
     if (this.animEndTypes.length > 0) this._scanAnimationEnds(frameNum);
@@ -1308,6 +1442,7 @@ class LogicWorker extends AbstractWorker {
     GameObject._typesMoved = null;
 
     Mouse.snapshotPreviousFrame();
+    Network._endFrame();
   }
 
   /** Its lists are those of the last frame until _listOwnEntities, after the frame's spawn commands. */
@@ -1339,11 +1474,11 @@ class LogicWorker extends AbstractWorker {
   }
 
   /**
-   * The tickAll types that tick every frame: each one's list, looked through for the first that died since the list was
-   * made or is another worker's by now. (`| 0` keeps the count and the flag integers for V8: 8 % less at 200 000.)
+   * Types whose ticker runs every frame (tickAllTypes, allScreensTypes): each one's list, looked through for the first that
+   * died since the list was made or is another worker's by now. (`| 0` keeps the count and the flag integers for V8: 8 %
+   * less at 200 000.)
    */
-  _runTickAllTypes(dtRatio, alive, mine, rbAx, rbAy, rbAa) {
-    const types = this.tickAllTypes;
+  _runTickAllTypes(types, dtRatio, alive, mine, rbAx, rbAy, rbAa) {
     const typeCount = types.length;
     if (typeCount === 0) return 0;
     const own = mine | 0;
@@ -3724,6 +3859,11 @@ class LogicWorker extends AbstractWorker {
     const { msg } = data;
 
     switch (msg) {
+      case 'networkStats':
+        data.port.postMessage(this._net !== null ? { ...this._net.stats } : null);
+        data.port.close();
+        break;
+
       case 'box2dReady': {
         // The hot fields, the command ring, the query buffers, the moved list and LiquidFun's heap: AbstractWorker's
         // binders, as every worker binds them (N-303 CR-21). Logic adds the event rings it drains.
@@ -3958,11 +4098,17 @@ class LogicWorker extends AbstractWorker {
       );
       return;
     }
-    // E-534: by index: the page holds its own instance; this worker makes one on its first use, if ever.
-    if (GameObject._spawnAt(EntityClass, spawnConfig, entityIndex, false) < 0) {
-      // The index was reserved on main (an empty pool is reported there), so a
-      // null here is onSpawned despawning its own entity: a choice, not an error.
-      debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${className}[${entityIndex}] spawn did not complete`);
+    // A network client's, which logic0 makes at the host's word (_puppetLives).
+    GameObject._puppetHand = entry.puppetHand === true;
+    try {
+      // E-534: by index: the page holds its own instance; this worker makes one on its first use, if ever.
+      if (GameObject._spawnAt(EntityClass, spawnConfig, entityIndex, false) < 0) {
+        // The index was reserved on main (an empty pool is reported there), so a
+        // null here is onSpawned despawning its own entity: a choice, not an error.
+        debugWorkerLog(`LOGIC WORKER ${this.workerIndex}: ${className}[${entityIndex}] spawn did not complete`);
+      }
+    } finally {
+      GameObject._puppetHand = false;
     }
   }
 

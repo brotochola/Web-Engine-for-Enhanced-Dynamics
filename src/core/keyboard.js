@@ -79,7 +79,8 @@ export class Keyboard {
       configurable: true,
       enumerable: true,
       get() {
-        const data = Keyboard._inputData;
+        // this: another player's keyboard is this one over its own table (network/networkPlayers.js).
+        const data = this._inputData;
         return !!(data && data[idx] === 1);
       },
     });

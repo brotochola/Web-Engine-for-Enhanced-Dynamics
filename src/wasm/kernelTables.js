@@ -452,3 +452,71 @@ export const LPC_EVENT_SLOTS = [
   'eventUnits', // u32: its eventUnits (the told range's end), which the scan moves on
   'eventNext', // u32: its eventNext (the next step with an event; 0 not known)
 ];
+
+/**
+ * wasm/netState.c's (docs/internal/MULTIPLAYER_PLAN.md): the host's half and the client's, a table each in the netState
+ * region (src/core/network/netStateLayout.js). Byte offsets into the engine block.
+ *
+ * What a side keeps of its units is in blocks of four of them, each field's four values side by side (NET_SENT_FIELDS,
+ * NET_PATH_FIELDS): one pointer for all of it, where a column a field took more than the registers there are and a
+ * third of a loop's instructions went on loading them again.
+ */
+export const NET_HOST_SLOTS = [
+  'args', // f32: NET_HOST_ARGS
+  // This send's poses, where logic's capture or physics' ring has them.
+  'x', 'y', 'c', 's', // f32
+  'life', // i32: the capture's
+  'active', // u8: the capture's
+  'keep', 'kept', // f32: x and y in blocks of four, this send's and the last one's
+  'sent', // NET_SENT_FIELDS in blocks of four: what the client was last sent, as it reads it
+  // u8: 0, or how far off it is (1 to NET_BUCKETS), + 32 for a near record with a fine velocity, + 64 for a near one, + 128 when
+  // it turned; + 32 + 128 for one that the client may not have yet; a new one, NET_BUCKETS + 32
+  'mark',
+  'known', // u8: 1 where the client was told of one, and not that it is gone
+  'histogram', // u32: how many of each mark (net_rank)
+  'results', // i32: NET_RESULTS
+];
+/**
+ * A unit's key is life * 4 and how far the client is with that life: 0, seen here and not told yet (at: the send that first
+ * saw it); 1, told (at: when), and not known to be there; 2, there: it can be told that it moved.
+ */
+export const NET_SENT_FIELDS = ['x', 'y', 'vx', 'vy', 'c', 's', 'at', 'key'];
+/** The host's floats. */
+export const NET_HOST_ARGS = [
+  'originX', 'originY', 'stepX', 'stepY', // a position's 0 and its step
+  'invStepX', 'invStepY',
+  'maxSpeed', // px a ms: a velocity's 127
+  'invDt', // 1 over the ms between the two poses
+  'invTol2', // 1 over the tolerance squared
+  'cosTol', // the cosine of the angle's tolerance
+  // A near record's position: its step, the inverse, and the last one there is (netStateLayout.js positionScale).
+  'nearStepX', 'nearStepY', 'invNearX', 'invNearY', 'nearMostX', 'nearMostY',
+  // What the client looks at, a rectangle of the world; and for a unit out of it, 1 over its tolerance squared.
+  'viewLeft', 'viewTop', 'viewRight', 'viewBottom', 'invOutTol2',
+];
+/** What net_pack leaves: the units it wrote, the first one's index, the bytes, the units of the least mark it may still take. */
+export const NET_RESULTS = ['count', 'first', 'bytes', 'quota'];
+
+export const NET_CLIENT_SLOTS = [
+  'args', // f32: NET_CLIENT_ARGS
+  'synced', // u8: 1 where the entity's class has networkSync
+  'state', // u8: NET_MOVES and NET_TURNS, 0 for a unit that stands where it is drawn
+  'path', // NET_PATH_FIELDS in blocks of four
+  'aRot', 'dRot', // f32: the angle at t0, and how far it turns until te
+  'bodyVx', 'bodyVy', 'bodySpeed', // f32: RigidBody's, px a second: the host's last word on each (0: no class has a body)
+  // Transform's.
+  'x', 'y', 'rotation', 'rotC', 'rotS', // f32
+  'active', 'moved', 'turned', // u8
+];
+/**
+ * The path a unit goes to (b, as sent, at tb), which it reaches at te; the send it came in (seq; 0: none); and the path it
+ * was on (a, from t0), which only a unit on its way reads: the block's third cache line. Times are the host's clock.
+ */
+export const NET_PATH_FIELDS = ['bx', 'by', 'bvx', 'bvy', 'tb', 'te', 'seq', 't0', 'ax', 'ay', 'avx', 'avy'];
+/** The client's floats. */
+export const NET_CLIENT_ARGS = [
+  'originX', 'originY', 'stepX', 'stepY',
+  'maxSpeed',
+  'snap2', // px squared: a correction past it is a jump, not a path
+  'nearStepX', 'nearStepY', 'invNearX', 'invNearY',
+];

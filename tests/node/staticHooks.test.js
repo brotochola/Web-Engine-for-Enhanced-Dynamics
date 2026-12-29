@@ -52,6 +52,7 @@ async function setup(classes) {
   lw.nonDecimatedTypes = [];
   lw.decimatedTypes = [];
   lw.tickAllTypes = [];
+  lw.allScreensTypes = [];
   lw.tickAllBucketTypes = [];
   lw.directionalTypes = [];
   lw.screenTypes = [];

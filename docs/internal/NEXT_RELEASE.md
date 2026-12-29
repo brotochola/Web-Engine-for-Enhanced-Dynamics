@@ -12,6 +12,16 @@ In the next release (since v0.25.0):
   by a lamp past the edge too. A scene with shadows has a few more rows for it (Predator 2.7 %) and pre-render costs 0.1 to 0.15 ms
   more a frame (Buenos Aires 1.10 → 1.25 ms, Predator 1.91 → 2.01); one without shadows costs as before. One case is still short:
   in a camera from above, a caster by its height map that is much taller than its picture. No API change.
+- **Multiplayer**, new and optional: `new GameEngine({ network: { scenes, … } })` and the static class
+  `Network`. One player's page hosts and runs the game, the others are connected to it by WebRTC. On a class, `static networkSync`
+  (its entities are on every page); on a `SharedResource`, `networkSync` and `changed(field)`, which works in any scene. The guide's
+  `MULTIPLAYER.md`, and `demos/network/`. A game with no `network` runs as before.
+- **`PlayerInput`**, a new component: which player drives an entity (`Sheep.spawn({ playerId })`) and what that player presses
+  (`this.playerInput.keyboard`). In a game for one the player is 0 and the keyboard this computer's. Over the network one's own answers
+  at once (`config.network.predictOnClient`).
+- **`tickOnAllScreens()`** and `static tickAllOnAllScreens(list, count, dtRatio)`, new and optional: a second tick, after every
+  `tick()`, for what is only seen or heard. In a scene played over the network it runs on every player's page. A class of a game that
+  has a method of that name already will find it called each frame.
 
 In v0.25.0 (since v0.24.0):
 

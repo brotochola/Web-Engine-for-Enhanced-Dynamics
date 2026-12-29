@@ -296,6 +296,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
     if (collect) new Uint8Array(memory.buffer, r.logicPoseHeader.byte, r.logicPoseHeader.bytes).fill(0);
     // WS-5: every entity off screen, as a scene's buffer of its own starts (the same reason).
     if (collect) new Uint8Array(memory.buffer, r.screenSeen.byte, r.screenSeen.bytes).fill(0);
+    // Nothing sent and nothing heard yet, in a scene played over the network.
+    if (collect) new Uint8Array(memory.buffer, r.netState.byte, r.netState.bytes).fill(0);
     // WS-7: and no child's local pose copied in any frame.
     if (collect) new Uint8Array(memory.buffer, r.captureLocals.byte, r.captureLocals.bytes).fill(0);
     // E-726: nobody alive on any logic worker, and the table the scan of the living reads.
@@ -610,6 +612,8 @@ function collectLayout(r, collect) {
     liveOwnerByte: block(r.liveOwner),
     liveListByte: block(r.liveList),
     liveList: collect.liveList || null,
+    // The network's (core/network/netStateLayout.js), -1 in a scene of one page.
+    netStateByte: block(r.netState),
   };
 }
 

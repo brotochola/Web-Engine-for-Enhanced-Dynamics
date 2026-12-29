@@ -8,6 +8,7 @@
 import { assertSharedBytes } from './layerTextureUpload.js';
 import { laySchema } from '../util/schemaLayout.js';
 import { onSceneReset } from '../util/sceneReset.js';
+import { WordSpan, nextChange } from '../util/changedWords.js';
 
 const TYPED_ARRAYS = Object.freeze({
   Int8Array,
@@ -68,6 +69,60 @@ export class SharedResourceMailbox {
 
   compareExchange(expected, replacement, index = 0) {
     return Atomics.compareExchange(this.view, index | 0, expected, replacement);
+  }
+}
+
+/** What changed() last saw on this thread: each class's fields, by name. @type {Map<Function, Map<string, Seen>>} */
+const seen = new Map();
+
+/** A field as this thread last asked about it, and where it has changed since. */
+class Seen {
+  constructor(view, width) {
+    this.view = view;
+    this.width = width > 0 ? width : view.length;
+    this.span = new WordSpan(view);
+    this.copy = null;
+    this.area = { x: 0, y: 0, width: 0, height: 0 };
+  }
+
+  look() {
+    const { span, view, width } = this;
+    if (this.copy === null) {
+      this.copy = span.copy();
+      return this._area(0, 0, Math.min(width, view.length) - 1, Math.ceil(view.length / width) - 1);
+    }
+    const { words } = span;
+    const { words: had, cells } = this.copy;
+    const perWord = span.size < 4 ? 4 / span.size : 1;
+    let left = width;
+    let top = 0;
+    let right = -1;
+    let bottom = -1;
+    for (let w = nextChange(words, had, 0, words.length); w < words.length; w = nextChange(words, had, w + 1, words.length)) {
+      const from = span.cellOf(w);
+      for (let c = Math.max(0, from); c < Math.min(view.length, from + perWord); c++) {
+        const now = view[c];
+        if (now === cells[c - span.base]) continue;
+        cells[c - span.base] = now;
+        const y = Math.floor(c / width);
+        const x = c - y * width;
+        if (bottom < 0) top = y;
+        bottom = y;
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+      had[w] = words[w];
+    }
+    return bottom < 0 ? null : this._area(left, top, right, bottom);
+  }
+
+  _area(left, top, right, bottom) {
+    const { area } = this;
+    area.x = left;
+    area.y = top;
+    area.width = right - left + 1;
+    area.height = bottom - top + 1;
+    return area;
   }
 }
 
@@ -239,6 +294,25 @@ export class SharedResource {
     return fieldBytes(rec.class[name]);
   }
 
+  /**
+   * Where a field has changed since this thread last asked, whoever wrote it (this thread, another, the network): for what
+   * is made from it, as a mesh or its bodies. It compares the whole field (a million cells, about a ms), so ask once a
+   * frame, in one place; what reads the field itself needs none of this.
+   * @param {string} name
+   * @param {number} [width] the cells of a row, of one that is a grid; networkSync's when it says it
+   * @returns {{ x: number, y: number, width: number, height: number } | null} the cells that hold every change, the same object
+   *   every time; the first time, all of it; null when none changed
+   */
+  static changed(name, width = this.networkSync?.[name]?.width ?? 0) {
+    const view = fieldBytes(this[name]);
+    if (view === null) throw new Error(`${this.name}.changed('${name}'): ${this._fieldNames ? `it has no such field, but ${this._fieldNames.join(', ')}` : 'it is in no scene now'}`);
+    let fields = seen.get(this);
+    if (fields === undefined) seen.set(this, (fields = new Map()));
+    let field = fields.get(name);
+    if (field === undefined || field.view !== view) fields.set(name, (field = new Seen(view, width)));
+    return field.look();
+  }
+
   /** Drop views so a later scene cannot read stale arrays. */
   static reset() {
     const names = this._fieldNames;
@@ -258,6 +332,7 @@ export class SharedResource {
     for (let i = 0; i < live.length; i++) live[i].reset();
     live.length = 0;
     bound.length = 0;
+    seen.clear();
   }
 
   /**

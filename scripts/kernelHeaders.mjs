@@ -32,6 +32,14 @@ export const KERNEL_HEADERS = [
   { header: 'animScanTable.h', list: 'ANIM_SCAN_SLOTS', prefix: 'A_', count: 'A_SLOT_COUNT' },
   // WS-6: the .lpc event scan, in animScan.c beside the end scans (its kernel named: not lpcEvent.c).
   { header: 'lpcEventTable.h', list: 'LPC_EVENT_SLOTS', prefix: 'V_', count: 'V_SLOT_COUNT', kernel: 'animScan.c' },
+  // The network's (netState.c): a table each side, and the names of its floats and of what it leaves.
+  { header: 'netHostTable.h', list: 'NET_HOST_SLOTS', prefix: 'H_', count: 'H_SLOT_COUNT', kernel: 'netState.c' },
+  { header: 'netHostArgs.h', list: 'NET_HOST_ARGS', prefix: 'HA_', count: 'HA_COUNT', kernel: 'netState.c' },
+  { header: 'netResults.h', list: 'NET_RESULTS', prefix: 'R_', count: 'R_SLOT_COUNT', kernel: 'netState.c' },
+  { header: 'netSentFields.h', list: 'NET_SENT_FIELDS', prefix: 'S_', count: 'S_COUNT', kernel: 'netState.c' },
+  { header: 'netPathFields.h', list: 'NET_PATH_FIELDS', prefix: 'P_', count: 'P_COUNT', kernel: 'netState.c' },
+  { header: 'netClientTable.h', list: 'NET_CLIENT_SLOTS', prefix: 'C_', count: 'C_SLOT_COUNT', kernel: 'netState.c' },
+  { header: 'netClientArgs.h', list: 'NET_CLIENT_ARGS', prefix: 'CA_', count: 'CA_COUNT', kernel: 'netState.c' },
 ];
 
 /** A JS slot name as C: 'bRotC' -> 'B_ROT_C'. */
