@@ -97,7 +97,11 @@ export class WarScene extends Scene {
     seed: 1996,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // Soldiers and tanks are bodies: nobody stands on anybody. What is drawn goes smoothly from one step to the next.
-    physics: { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 },
+    // The greatest armies take twice the threads, where there are: 25 to 28 steps a second become 28 to 30 (README.md).
+    physics: {
+      enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: 256 + Math.round(ARMY_SIZE * 0.012), commandRingCapacity: 65536,
+      ...(ARMY_SIZE > 12000 && CORES >= 16 ? { numberOfPhysicsWorkers: 8 } : {}),
+    },
     // No soldier has a list of neighbours (soldier.js, `list: false`), so 128 are plenty. The enemies named stand for some frames,
     // longer in the greatest armies.
     spatial: {

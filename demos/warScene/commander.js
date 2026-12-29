@@ -295,7 +295,7 @@ export class Commander {
     const spots = slots(squad, toX, toY, toX - doorX, toY - doorY || 1, MAN_ROOM);
     for (let k = 0; k < squad; k++) {
       ARMY[this.side].spawn({
-        x: doorX + ((k % 5) - 2) * 9, y: doorY + Math.floor(k / 5) * 9, kind,
+        x: doorX + ((k % 5) - 2) * 13, y: doorY + Math.floor(k / 5) * 13, kind,
         ...(node >= 0 ? { order: ORDER.GATHER, aim: node } : { order: ORDER.HUNT, goalX: spots[k][0], goalY: spots[k][1] }),
       });
     }

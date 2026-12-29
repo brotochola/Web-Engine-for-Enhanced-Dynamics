@@ -8,6 +8,21 @@ export const CROWD = {
   takesTo: 5.5,
   /** And stops: nobody slides to where it aims from. */
   stops: 16,
+  /** The hardest it leans on whoever is before it, px/s2. */
+  leans: 240,
+  /** How it gets by the others (dodge.js), rad: to its right of who comes; round who stands; round a tank. */
+  toRight: 0.9,
+  roundOne: 1.1,
+  roundSteel: 1.35,
+  /** One that meets somebody, or does not get on, turns a shoulder: its circle's radius then, px (6 at ease). */
+  slim: 3.8,
+  /** Behind somebody it goes this much faster, px/s, to close up. */
+  closes: 40,
+  /** Ms that one steps aside when it is asked to. */
+  yieldMs: 260,
+  /** With this much of a crowd on both sides there is no way through; and how far to each side it looks for the end of it, px. */
+  shut: 1.3,
+  flankPx: 70,
   /** Ms from one thought to the next, by the war's clock: a fast screen or a slow one changes nothing. */
   thinkMs: 165,
   /** A guard chases this far from its place, px. */

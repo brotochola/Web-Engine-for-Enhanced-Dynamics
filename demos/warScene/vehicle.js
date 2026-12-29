@@ -2,10 +2,12 @@
 // turns by itself. They steer with their wheels, keep off one another, and drive over whoever is in the way.
 
 import { veil, watched } from './fog.js';
+import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
 import { BLUE, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
+import { ask } from './dodge.js';
 import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
@@ -32,6 +34,10 @@ const LOOKS_EVERY = 4; // thinks
 const PRINT_PX = 13;
 /** Its guns are over a wall this near, px. */
 const LEANS = 78;
+/** The floor is seen this much shorter. */
+const FLOOR = 0.62;
+/** Its own that stand in its way walk aside for so long, ms. */
+const MAKES_WAY_MS = 340;
 const _way = new Float64Array(2);
 const _via = new Float64Array(2);
 const _near = new Int32Array(1024);
@@ -273,6 +279,7 @@ function think(i) {
   wy /= w;
   Wheels.wayX[i] = wx;
   Wheels.wayY[i] = wy;
+  makeWay(i, x, y, is.size);
   const on = (x - Wheels.wasX[i]) ** 2 + (y - Wheels.wasY[i]) ** 2;
   Wheels.wasX[i] = x;
   Wheels.wasY[i] = y;
@@ -286,6 +293,16 @@ function think(i) {
     Unit.onField[i] = 16;
     Unit.round[i] = Unit.round[i] > 0 ? -8 : 8;
     if (Wheels.still[i] > 200) Wheels.still[i] = 12;
+  }
+}
+/** Its own that are where it is about to pass step aside, each to the side it is on. */
+function makeWay(i, x, y, size) {
+  const c = Math.cos(Wheels.heading[i]);
+  const n = Math.sin(Wheels.heading[i]);
+  const count = Math.min(_near.length, Grid.overlapCircle(x + c * 62 * size, y + n * 62 * FLOOR * size, 34 * size, _near, MEN_MASK[Unit.side[i]], QUERY_BIT));
+  for (let k = 0; k < count; k++) {
+    const j = _near[k];
+    if (Unit.alive[j] === 1) ask(j, c, n, (Transform.y[j] - y) * c - (Transform.x[j] - x) * n > 0 ? 1 : -1, MAKES_WAY_MS);
   }
 }
 const tooNear = (target, x, y, weapon) => weapon.least !== undefined && gapTo(target, x, y) < weapon.least;
@@ -359,7 +376,6 @@ function drive(i, s) {
 /** The hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
 const shaped = new Float32Array(MOST_VEHICLES);
 const HULL = [[44, 10], [38, 17], [-38, 17], [-44, 10], [-44, -10], [-38, -17], [38, -17], [44, -10]];
-const FLOOR = 0.62;
 function shape(i, heading, size) {
   shaped[i - Vehicle.startIndex] = heading;
   const c = Math.cos(heading) * size;
@@ -372,6 +388,8 @@ const PRINT = { texture: '_whiteCircle_64x64', x: 0, y: 0, scaleX: 0.13, scaleY:
 function roll(i, x, y, c, n, speed, s, is) {
   if ((Wheels.printPx[i] += speed * s) > PRINT_PX) {
     Wheels.printPx[i] = 0;
+    // The crops go down under it, seen or not.
+    flatten(x + c * 26 * is.size, y + n * 26 * FLOOR * is.size, 19 * is.size);
     if (watched(x, y, 60)) {
       for (const side of [-1, 1]) {
         PRINT.x = x - n * side * 13 * is.size - c * 26 * is.size;

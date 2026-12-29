@@ -13,6 +13,7 @@ import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { CHIPS, DRIP, SHOT, SPARKS, bleed, fireStraight, flame, lob, shoot, takeBullet } from './arms.js';
 import { BLUE, CELL, GHOST_LAYER, MEN_MASK, QUERY_BIT, RED, WALL_MASK, menLayer } from './params.js';
 import { BUILDINGS } from './buildings.js';
+import { look, openSide, seen } from './dodge.js';
 import { heedKnobs, onKnobs } from './knobs.js';
 import { Building } from './base.js';
 import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
@@ -84,6 +85,8 @@ const TURNS_PAST = 0.32;
 /** Near enough to its place; and how far it is pushed off it before it walks back. */
 const THERE = 7;
 const OFF = 17;
+/** Thinks that it gets on before it takes its whole room again. */
+const SLIM_FOR = 5;
 const DYING_MS = 1500;
 const GRAVITY = 720;
 /** A worker's blow lands this long after it starts, ms; and with its tool it reaches over what the grid keeps free of a building, px. */
@@ -105,6 +108,18 @@ export class Man extends Component {
     vz: Float32Array,
     wayX: Float32Array, // where it wants to go, a unit vector; 0, 0 to stand
     wayY: Float32Array,
+    /** How it gets by the others (dodge.js): the share of its pace it goes at; the way and for how long it steps aside, ms, and whether it did. */
+    pace: Float32Array,
+    yieldX: Float32Array,
+    yieldY: Float32Array,
+    yieldMs: Float32Array,
+    gave: Uint8Array,
+    /** It squeezes through: thinks till it takes its whole room again, 0 when it has it. */
+    slim: Uint8Array,
+    /** Thinks in a row that it found no way through; and thinks it still waits, or goes along who shuts it (to its left, under 0). */
+    shut: Uint8Array,
+    waits: Uint8Array,
+    flank: Int8Array,
     coolMs: Float32Array,
     ms: Float32Array,
     size: Float32Array,
@@ -175,6 +190,8 @@ class Soldier extends GameObject {
     Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = Man.barred[i] = 0;
     Man.aside[i] = i % 2 === 0 ? 1 : -1;
     Man.vx[i] = Man.vy[i] = Man.vz[i] = Man.wayX[i] = Man.wayY[i] = Man.ms[i] = 0;
+    Man.pace[i] = 1;
+    Man.yieldMs[i] = Man.gave[i] = Man.shut[i] = Man.waits[i] = Man.flank[i] = Man.slim[i] = 0;
     Man.coolMs[i] = rng() * 500;
     Man.node[i] = Man.depot[i] = Man.patient[i] = -1;
     Man.good[i] = WOOD;
@@ -228,7 +245,7 @@ class Soldier extends GameObject {
     gibs = 0;
     heedKnobs();
     const { thinkMs, wades } = CROWD;
-    const { act, wet, sinceMs, fights, wayX, wayY, coolMs } = Man;
+    const { act, wet, sinceMs, fights, wayX, wayY, coolMs, pace, yieldX, yieldY, yieldMs, gave } = Man;
     const { alive, flashMs, health, kickX, kickY, kind, ask, done } = Unit;
     for (let k = 0; k < count; k++) {
       const i = list[k];
@@ -266,7 +283,12 @@ class Soldier extends GameObject {
       }
       if (fights[i] === 1) attack(i, ms);
       else if (coolMs[i] > 0) coolMs[i] -= ms;
-      push(i, wayX[i], wayY[i], SPEEDS[kind[i]] * (wet[i] === 1 ? wades : 1));
+      const own = SPEEDS[kind[i]] * (wet[i] === 1 ? wades : 1);
+      if (yieldMs[i] > 0) {
+        yieldMs[i] -= ms;
+        gave[i] = 1;
+        push(i, yieldX[i], yieldY[i], own * 0.75);
+      } else push(i, wayX[i], wayY[i], own * pace[i]);
     }
   }
 }
@@ -291,8 +313,16 @@ function push(i, wx, wy, pace) {
     if (treads(side, x + toX * 0.08, y)) toY = 0;
     else if (treads(side, x, y + toY * 0.08)) toX = 0;
   }
-  RigidBody.ax[i] = (toX - vx) * CROWD.takesTo;
-  RigidBody.ay[i] = (toY - vy) * CROWD.takesTo;
+  let ax = (toX - vx) * CROWD.takesTo;
+  let ay = (toY - vy) * CROWD.takesTo;
+  // It leans on whoever is before it, and no harder; what threw it, it brakes with all it has.
+  const a = Math.sqrt(ax * ax + ay * ay);
+  if (a > CROWD.leans && vx * vx + vy * vy < 9000) {
+    ax *= CROWD.leans / a;
+    ay *= CROWD.leans / a;
+  }
+  RigidBody.ax[i] = ax;
+  RigidBody.ay[i] = ay;
 }
 const SPEEDS = Float32Array.from(SOLDIERS, (is) => is.speed);
 onKnobs(() => SPEEDS.set(SOLDIERS.map((is) => is.speed)));
@@ -309,9 +339,19 @@ function stand(i) {
   Man.wayY[i] = 0;
 }
 
-/** Sets off for (x, y), and says how far it is. It takes a turn in two or three thoughts. */
+/** Sets off for (x, y), and says how far it is. It takes a turn in two or three thoughts, and gets by who is in its way. */
 function goTo(i, x, y, viaX, viaY, pose = POSE.GO) {
-  const d = wayTo(i, Transform.x[i], Transform.y[i], x, y, viaX, viaY, _way);
+  const atX = Transform.x[i];
+  const atY = Transform.y[i];
+  const d = wayTo(i, atX, atY, x, y, viaX, viaY, _way);
+  seen.arrived = false;
+  if (Man.waits[i] > 0) {
+    Man.waits[i]--;
+    stand(i);
+    setPose(i, pose === POSE.GO ? POSE.STAND : pose);
+    if (pose !== POSE.GO) LpcAnimComponent.setPlaybackRate(i, 0);
+    return d;
+  }
   let [wx, wy] = _way;
   const ox = Man.wayX[i];
   const oy = Man.wayY[i];
@@ -322,11 +362,58 @@ function goTo(i, x, y, viaX, viaY, pose = POSE.GO) {
     wx /= w;
     wy /= w;
   }
+  if (d > 14) {
+    look(i, atX, atY, wx, wy, SPEEDS[Unit.kind[i]]);
+    Man.pace[i] = seen.pace;
+    if (seen.comes) squeeze(i);
+    if (Man.flank[i] !== 0) [wx, wy] = along(i, atX, atY, wx, wy);
+    else {
+      if (seen.shut) searches(i, atX, atY, wx, wy);
+      else Man.shut[i] = 0;
+      wx = seen.wayX;
+      wy = seen.wayY;
+    }
+  } else Man.pace[i] = 1;
   Man.wayX[i] = wx;
   Man.wayY[i] = wy;
-  LpcAnimComponent.setFacing(i, Math.atan2(wy, wx));
-  setPose(i, pose);
+  const vx = RigidBody.vx[i] / SPEEDS[Unit.kind[i]];
+  const vy = RigidBody.vy[i] / SPEEDS[Unit.kind[i]];
+  LpcAnimComponent.setFacing(i, Math.atan2(wy + vy, wx + vx));
+  legs(i, pose, Math.sqrt(vx * vx + vy * vy));
   return d;
+}
+
+/** Its legs go as it does, `share` of its pace; and one that is held stands. */
+function legs(i, pose, share) {
+  if (share < 0.15 && Man.still[i] > 1) {
+    setPose(i, pose === POSE.GO ? POSE.STAND : pose);
+    if (pose !== POSE.GO) LpcAnimComponent.setPlaybackRate(i, 0);
+    return;
+  }
+  setPose(i, pose);
+  LpcAnimComponent.setPlaybackRate(i, (SPEEDS[Unit.kind[i]] / POSES[Unit.kind[i]][pose][2]) * Math.min(1.2, Math.max(0.3, share)));
+}
+
+/** Along a line that shuts its way, a think more. */
+function along(i, x, y, wx, wy) {
+  const to = Math.sign(Man.flank[i]);
+  Man.flank[i] -= to;
+  const c = 0.94;
+  const s = 0.34;
+  const ax = -wy * to * c + wx * s;
+  const ay = wx * to * c + wy * s;
+  if (isFree(x + ax * 20, y + ay * 20)) return [ax, ay];
+  Man.flank[i] = 0;
+  return [wx, wy];
+}
+
+/** Nobody lets it through: after a moment it goes round by the end of the line, if it sees one, or waits a while. */
+function searches(i, x, y, wx, wy) {
+  if (++Man.shut[i] < 3) return;
+  Man.shut[i] = 0;
+  const to = openSide(x, y, wx, wy);
+  if (to !== 0) Man.flank[i] = to * 9;
+  else Man.waits[i] = 4 + Math.floor(rng() * 6);
 }
 
 /** A new order: it does not wait for its next thought. */
@@ -429,6 +516,19 @@ function think(i, ms) {
   const dx = Unit.goalX[i] - x;
   const dy = Unit.goalY[i] - y;
   const d2 = dx * dx + dy * dy;
+  // It made room for somebody: where it is now is as good.
+  if (!walks && Man.gave[i] === 1 && order === ORDER.GUARD && d2 < 70 * 70) {
+    if (Man.yieldMs[i] > 0) setPose(i, POSE.GO);
+    else {
+      Man.gave[i] = 0;
+      if (isFree(x, y)) {
+        Unit.goalX[i] = x;
+        Unit.goalY[i] = y;
+      }
+      setPose(i, POSE.STAND);
+    }
+    return;
+  }
   if (d2 < (walks ? THERE * THERE : OFF * OFF) || order === ORDER.HOLD) {
     if (isFree(x, y)) arrive(i);
     else {
@@ -441,8 +541,8 @@ function think(i, ms) {
     return;
   }
   goTo(i, Unit.goalX[i], Unit.goalY[i], Unit.viaX[i], Unit.viaY[i], Man.load[i] > 0 ? POSE.CARRY : tool && order !== ORDER.MOVE ? TOOLED[Man.good[i]] : POSE.GO);
-  // Somebody has its place, or the way is full: near enough is there.
-  if (!getsOn(i, x, y) && Man.still[i] > 5 && d2 < 170 * 170) {
+  // Somebody has its place, or the way is full: near enough is there; and behind those who are there, it is too.
+  if (!getsOn(i, x, y) && ((Man.still[i] > 5 && d2 < 170 * 170) || (seen.arrived && d2 < 300 * 300))) {
     Unit.goalX[i] = x;
     Unit.goalY[i] = y;
     arrive(i);
@@ -487,6 +587,8 @@ function findLine(i, x, y, target, weapon) {
   const dy = ty - y;
   const d = Math.sqrt(dx * dx + dy * dy) || 1;
   const nearer = d > weapon.range * 0.5 ? 0.5 : 0;
+  // By the side where its own are thinner.
+  if (Man.barred[i] === 3) Man.aside[i] = openSide(x, y, dx / d, dy / d) || Man.aside[i];
   const side = Man.aside[i];
   let wx = -dy * side + dx * nearer;
   let wy = dx * side + dy * nearer;
@@ -617,6 +719,13 @@ function cure(j, amount, what) {
   if (rng() < 0.4) SoundManager.play('metal', x, y);
 }
 
+/** It turns a shoulder: narrower for some thoughts, it gets through where it would not. */
+function squeeze(i) {
+  if (CROWD.slim >= BODY) return;
+  if (Man.slim[i] === 0) Collider.setRadius(i, CROWD.slim);
+  Man.slim[i] = SLIM_FOR;
+}
+
 /** Whether it moved since its last thought. One that does not for a while tries the field, and the other side. */
 function getsOn(i, x, y) {
   const on = (x - Man.wasX[i]) ** 2 + (y - Man.wasY[i]) ** 2;
@@ -624,8 +733,10 @@ function getsOn(i, x, y) {
   Man.wasY[i] = y;
   if (on > 9) {
     Man.still[i] = 0;
+    if (Man.slim[i] > 0 && --Man.slim[i] === 0) Collider.setRadius(i, BODY);
     return true;
   }
+  if (Man.still[i] > 0) squeeze(i);
   if (++Man.still[i] % 9 === 0) {
     Unit.onField[i] = 14;
     Unit.round[i] = Unit.round[i] > 0 || (Unit.round[i] === 0 && rng() < 0.5) ? -6 : 6;
@@ -703,6 +814,10 @@ function ride(i) {
 
 function arrive(i) {
   stand(i);
+  if (Man.slim[i] > 0) {
+    Man.slim[i] = 0;
+    Collider.setRadius(i, BODY);
+  }
   Man.still[i] = 0;
   if (Unit.order[i] === ORDER.MOVE || Unit.order[i] === ORDER.HUNT) Unit.order[i] = ORDER.GUARD;
   setPose(i, POSE.STAND);
@@ -858,7 +973,7 @@ function work(i, ms) {
     viaNear(_spot[0], _spot[1], _via);
     const d = goTo(i, _spot[0], _spot[1], _via[0], _via[1], TOOLED[good]);
     const on = getsOn(i, x, y);
-    if (d > 12 && (on || Man.still[i] < 4 || away > 70)) return;
+    if (d > 12 && (on || Man.still[i] < 2 || away > 70)) return;
     Man.still[i] = 0;
     Man.phase[i] = 1;
     Man.good[i] = good;
@@ -935,7 +1050,8 @@ function bring(i, x, y) {
   const toX = doorX + (((i * 37) % 100) / 50 - 1) * spread;
   const d = goTo(i, toX, doorY, doorX, doorY, POSE.CARRY);
   const on = getsOn(i, x, y);
-  if (d > 16 && (d > 60 || on || Man.still[i] < 4)) return;
+  // It hands it over from behind who is at the door.
+  if (d > 34 && (d > 90 || on || Man.still[i] < 2)) return;
   const good = Man.good[i];
   War.stock.add(Man.load[i], side * GOODS.length + good);
   War.earned.add(Man.load[i], side * GOODS.length + good);

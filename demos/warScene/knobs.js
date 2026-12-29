@@ -76,7 +76,9 @@ for (const [name, arm] of Object.entries(ARM)) {
 
 const all = (group, name, of, names) => Object.entries(names).forEach(([prop, [what, more]]) => knob(group, `${name}.${prop}`, what, of, prop, more));
 all('crowd', 'crowd', CROWD, {
-  takesTo: ['Takes to a new way'], stops: ['Stops'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], leash: ['A guard chases, px'], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],
+  takesTo: ['Takes to a new way'], stops: ['Stops'], leans: ['Hardest it pushes, px/s2'], closes: ['Closes up, px/s'], yieldMs: ['Ms it steps aside'],
+  toRight: ['Turns from who comes, rad', { max: 1.5, step: 0.05 }], roundOne: ['Round who stands, rad', { max: 1.5, step: 0.05 }], roundSteel: ['Round a tank, rad', { max: 1.5, step: 0.05 }],
+  slim: ['Half its width when it squeezes by, px', { min: 2, max: 6, step: 0.1 }], shut: ['A crowd that shuts the way', { max: 4, step: 0.1 }], flankPx: ['Looks for its end so far, px'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], leash: ['A guard chases, px'], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],
 });
 all('steel', 'steel', STEEL, {
   turretTurn: ['Turret turns, rad/s', { step: 0.1 }], leash: ['A guard chases, px'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],

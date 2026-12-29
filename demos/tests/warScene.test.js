@@ -28,7 +28,8 @@ const { CROWD } = await import('../warScene/tuning.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { pick } = await import('../warScene/aim.js');
 const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
-const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
+const { ARMY, BlueSoldier, Man, RedSoldier } = await import('../warScene/soldier.js');
+const { look, seen } = await import('../warScene/dodge.js');
 const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
@@ -182,7 +183,7 @@ test('with no field ready one walks round what is in the way, and out of what it
       let d = Infinity;
       while (d > 12 && steps++ < 260) {
         d = wayTo(1, x, y, 1900, 1000, 1900, 1000, out);
-        // As soldier.js's step: along what is solid, never into it.
+        // Along what is solid, never into it.
         const [tx, ty] = [x + out[0] * 9, y + out[1] * 9];
         if (isFree(tx, ty) || !isFree(x, y)) [x, y] = [tx, ty];
         else if (isFree(tx, y)) x = tx;
@@ -572,6 +573,52 @@ test('a soldier fights whom the engine names to it, alive and in sight; a tank a
     Grid.overlapCircle = overlapCircle;
     [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList] = kept;
     [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots] = row;
+  }
+});
+
+test('a soldier keeps to its right of who comes, goes round who stands, asks its own to step aside, and does not turn into a wall', () => {
+  const { Grid, RigidBody, Transform } = WEED;
+  const { overlapCircle } = Grid;
+  const columns = { Unit: ['side', 'kind', 'alive', 'order', 'viaX', 'viaY'], Man: ['wayX', 'wayY', 'fights', 'phase', 'aside', 'yieldX', 'yieldY', 'yieldMs'], RigidBody: ['vx', 'vy'], Transform: ['x', 'y'] };
+  const of = { Unit, Man, RigidBody, Transform };
+  const kept = Object.entries(columns).flatMap(([name, keys]) => keys.map((key) => [of[name], key, of[name][key]]));
+  // 0 goes east; 1 is the other.
+  const meet = (other, solid = () => false) => {
+    for (const [name, keys] of Object.entries(columns)) for (const key of keys) of[name][key] = new Float32Array(2);
+    Unit.kind.fill(RIFLES);
+    Unit.alive.fill(1);
+    Man.aside.fill(1);
+    Transform.x.set([1000, 1000 + other.dx]);
+    Transform.y.set([1000, 1000 + other.dy]);
+    Man.wayX[0] = 1;
+    Man.wayX[1] = other.wayX ?? 0;
+    RigidBody.vx[1] = 60 * (other.wayX ?? 0);
+    Unit.viaX.set([5000, other.viaX ?? 0]);
+    Unit.order[1] = other.order ?? 0;
+    Man.fights[1] = other.fights ?? 0;
+    onGrid(solid, () => look(0, 1000, 1000, 1, 0, 60));
+    return { ...seen, asked: Man.yieldMs[1] > 0 ? Math.sign(Man.yieldY[1]) : 0 };
+  };
+  try {
+    Grid.overlapCircle = (x, y, reach, out) => {
+      out.set([0, 1]);
+      return 2;
+    };
+    const comes = meet({ dx: 20, dy: 0, wayX: -1 });
+    assert.ok(comes.comes && comes.wayX > 0 && comes.wayY > 0.3, 'to its right, which is down the screen');
+    const walled = meet({ dx: 20, dy: 0, wayX: -1 }, (c, r) => r === 31);
+    assert.deepEqual([walled.wayX, walled.wayY], [1, 0], 'a wall on that side: straight on');
+    // Who stands to its right is passed by the left, and steps to its own right.
+    const stands = meet({ dx: 14, dy: 5 });
+    assert.ok(stands.wayY < -0.3 && !stands.comes);
+    assert.equal(stands.asked, 1);
+    assert.equal(meet({ dx: 14, dy: 5, fights: 1 }).asked, 0, 'who fires is not asked');
+    assert.equal(meet({ dx: 14, dy: 5, viaX: 5000 }).arrived, true, 'who was sent to the same place stands there already');
+    // Behind somebody it does not turn; beside somebody neither.
+    assert.deepEqual([meet({ dx: 16, dy: 0, wayX: 1 }).wayY, meet({ dx: 8, dy: 16 }).wayY], [0, 0]);
+  } finally {
+    Grid.overlapCircle = overlapCircle;
+    for (const [component, key, column] of kept) component[key] = column;
   }
 });
 
