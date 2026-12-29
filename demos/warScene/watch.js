@@ -22,6 +22,9 @@ export const SHOWS = MOST_REACH + SIGHT_PAST_REACH + 130;
 const LASTS = 3;
 
 export class Watch extends SharedResource {
+  /** Each page works out its own. */
+  static networkSync = false;
+
   static schema = {
     /** Set by whoever stands there, blue's cells then red's. */
     here: { type: Uint8Array, length: 2 * CELLS },

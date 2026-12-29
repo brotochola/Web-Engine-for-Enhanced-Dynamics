@@ -1,5 +1,6 @@
 // director.js: what nobody commands: the fields that grow back, who is where (watch.js), and what the players ask of the sky. One
-// entity, on one logic worker.
+// entity, on one logic worker. Each page of a war for two has its own: the bombs it drops are for that page to see, and only the
+// host's hurt anybody.
 
 import { feedFire, lightFireflies } from '../mistyFieldScene/mist.js';
 import { SHOT, Shot, explode, setFire } from './arms.js';
@@ -13,7 +14,7 @@ import { ARM, FOOD } from './units.js';
 import { Nodes, ORDERS, War, playing } from './war.js';
 import { CELLS, MOST_STEEL, Watch, gather, showSteel } from './watch.js';
 
-const { GameObject, SoundManager, Sun, Transform, rng } = WEED;
+const { GameObject, Network, SoundManager, Sun, Transform, rng } = WEED;
 
 /** Ms between two rounds of the watch: more than a soldier takes from one thought to the next. */
 const ROUND_MS = 240;
@@ -35,7 +36,8 @@ export class Director extends GameObject {
   seen = new Uint8Array(2 * CELLS);
 
   tick(dtRatio, deltaTimeMs) {
-    if (this.round !== War.round[0]) {
+    // Who comes in the middle does not see again the bombs that fell before.
+    if (this.round !== War.round[0] || Network.isCatchingUp) {
       this.round = War.round[0];
       this.done = War.asked.load();
       this.falling.length = 0;

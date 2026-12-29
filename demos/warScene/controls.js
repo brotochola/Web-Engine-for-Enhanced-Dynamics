@@ -27,7 +27,7 @@ import { FIRST_BUILDING, FIRST_VEHICLE, FOOD, OIL, VEHICLES, WORKER } from './un
 import { Wheels, seated } from './vehicle.js';
 import { Nodes, War } from './war.js';
 
-const { Camera, SoundManager, Transform } = WEED;
+const { Camera, Network, SoundManager, Transform } = WEED;
 
 /** Whether `i` takes people in. */
 export const carries = (i) => (VEHICLES[Unit.kind[i] - FIRST_VEHICLE]?.seats ?? 0) > 0;
@@ -465,9 +465,13 @@ export class Controls {
   /** Whoever is inside the selected carriers gets out. */
   unload() {
     const cars = this.units.filter((i) => carries(i) && seated(i) > 0);
-    for (const i of cars) {
-      Wheels.opens[i]++;
-      command([i], ORDER.GUARD, 0, 0, -2);
+    // The host opens them, whoever's they are (room.js).
+    if (cars.length > 0 && !Network.isHost) Network.sendToHost('unload', Int32Array.from(cars));
+    else {
+      for (const i of cars) {
+        Wheels.opens[i]++;
+        command([i], ORDER.GUARD, 0, 0, -2);
+      }
     }
     if (cars.length > 0) SoundManager.play('order');
   }

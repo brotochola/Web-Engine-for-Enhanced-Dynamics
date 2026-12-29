@@ -12,7 +12,7 @@ import { carries } from './controls.js';
 import { Fog, FogPicture, shown } from './fog.js';
 import { drawLand } from './map.js';
 import { Marks } from './marks.js';
-import { SIDE_NAMES, WORLD_H, WORLD_W } from './params.js';
+import { FOR_TWO, SIDE_NAMES, WORLD_H, WORLD_W } from './params.js';
 import { ARMY } from './soldier.js';
 import { Unit } from './unit.js';
 import { FIRST_BUILDING, FIRST_VEHICLE, GOODS, SOLDIERS } from './units.js';
@@ -127,6 +127,8 @@ export class Hud {
     this.speed = el('button', '', '1x');
     this.speed.title = 'How fast it goes (+ and -)';
     this.speed.addEventListener('click', act.speed);
+    // For two the war runs at its own pace.
+    this.speed.hidden = FOR_TWO;
     this.top.append(this.info, this.truce, this.speed, this.pause);
     // The side bar.
     this.bar = el('div', 'rh-side');

@@ -18,7 +18,7 @@ import { Vehicle } from './vehicle.js';
 import { Wall, WallState, Walls, gateLine, wallLine, wholeOf } from './walls.js';
 import { Nodes, ORDERS, War, inWorld, nearestNode } from './war.js';
 
-const { Transform } = WEED;
+const { Network, Transform } = WEED;
 
 /** Without power everything takes this much longer. */
 const DARK = 2;
@@ -561,10 +561,15 @@ export function slots(n, x, y, dx, dy, room, back = 0) {
 
 /**
  * Sends `units` (indices) to (x, y) with `order`, or at `aim` (an enemy, or a node to harvest). The vehicles go ahead, the
- * soldiers behind them, each to the place of the formation it has the shortest way to.
+ * soldiers behind them, each to the place of the formation it has the shortest way to. From the other page of a war for two, the
+ * host is asked to (room.js, obey).
  */
 export function command(units, order, x, y, aim = -1) {
   if (units.length === 0) return;
+  if (!Network.isHost) {
+    Network.sendToHost('command', { units: Int32Array.from(units), order, x, y, aim });
+    return;
+  }
   freeNear(x, y, _spot);
   const [viaX, viaY] = _spot;
   let cx = 0;

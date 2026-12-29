@@ -1,24 +1,27 @@
 // vehicle.js: the vehicles: the APC of demos/apcScene in the side's colour, with one of five turrets that is its child and
 // turns by itself. They steer with their wheels, keep off one another, and drive over whoever is in the way.
+//
+// In a war for two (room.js) the other page is told where each is, where its hull points and at whom it aims; its turret, its shots,
+// its prints and its end are made there from that, by the same functions.
 
 import { veil, watched } from './fog.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
-import { BLUE, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
+import { BLUE, GHOST_LAYER, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { ask } from './dodge.js';
 import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
 import { STEEL } from './tuning.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen, mend } from './unit.js';
+import { CAUSE, ORDER, TOLD, Unit, enlist, gapTo, hurt, isEnemy, learn, leave, leaves, listen, mend, wasHurt } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
 import { mark } from './watch.js';
 
 const {
-  Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Sun,
+  Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, Network, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Sun,
   Transform, rng,
 } = WEED;
 
@@ -86,6 +89,7 @@ export class Turret extends GameObject {
 
 export class Vehicle extends GameObject {
   static components = [RigidBody, Collider, DirectionalSprite, LightEmitter, Unit, Wheels];
+  static networkSync = { Unit: TOLD, Wheels: { heading: { smooth: 'angle', tolerance: 0.02 } } };
 
   static onSpawned(i, { side = BLUE, vehicle = 0, goalX = NaN, goalY = NaN, order = ORDER.GUARD, facing = 0, health = 1, rank = 0 } = {}) {
     heedKnobs();
@@ -117,6 +121,9 @@ export class Vehicle extends GameObject {
     shape(i, facing, is.size);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, steelLayer(side));
+    Collider.setCollisionMask(i, 0xffffffff);
+    Wheels.wasX[i] = Transform.x[i];
+    Wheels.wasY[i] = Transform.y[i];
     // Its headlights, by night.
     LightEmitter.color[i] = 0xffe2b0;
     LightEmitter.radius[i] = 330;
@@ -152,7 +159,10 @@ export class Vehicle extends GameObject {
     heedKnobs();
     for (let k = 0; k < count; k++) {
       const i = list[k];
-      if (Unit.alive[i] !== 1) continue;
+      if (Unit.alive[i] !== 1) {
+        leaves(i, ms);
+        continue;
+      }
       if (Unit.health[i] <= 0) {
         wreck(i);
         continue;
@@ -175,8 +185,46 @@ export class Vehicle extends GameObject {
       gun(i, ms, s);
     }
   }
+
+  /** On a page that is told of them, every frame: what is seen and heard of each. The host's own tick does it as it goes. */
+  static tickAllOnAllScreens(list, count, dtRatio) {
+    if (Network.isHost) return;
+    heedKnobs();
+    const ms = dtRatio * 16.667;
+    for (let k = 0; k < count; k++) if (Unit.goneMs[list[k]] === 0) appear(list[k], ms, ms * 0.001);
+  }
 }
 ROLL.vehicles = Vehicle;
+
+/** Vehicle `i` as the host's word leaves it. */
+function appear(i, ms, s) {
+  if (Unit.health[i] <= 0 || Unit.alive[i] === 0) {
+    wreck(i);
+    return;
+  }
+  if (wasHurt(i)) Unit.flashMs[i] = 90;
+  if (Unit.flashMs[i] > 0) SpriteRenderer.setTint(i, (Unit.flashMs[i] -= ms) > 0 ? 0xffc8b8 : 0xffffff);
+  if (!playing()) return;
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  if ((Wheels.sinceMs[i] += ms) >= STEEL.thinkMs) {
+    Wheels.sinceMs[i] = 0;
+    surroundings(i, x, y);
+  }
+  // How fast it goes, by where it was: the floor is seen shorter than it is.
+  const dx = x - Wheels.wasX[i];
+  const dy = (y - Wheels.wasY[i]) / 0.86;
+  Wheels.wasX[i] = x;
+  Wheels.wasY[i] = y;
+  const speed = Wheels.speed[i] + (Math.min(200, Math.sqrt(dx * dx + dy * dy) / Math.max(s, 0.001)) - Wheels.speed[i]) * Math.min(1, 8 * s);
+  Wheels.speed[i] = speed;
+  turnWheels(i, speed);
+  const heading = Wheels.heading[i];
+  DirectionalSprite.setFacing(i, heading);
+  if (LightEmitter.brightness[i] > 0) LightEmitter.setDirection(i, heading);
+  if (speed > 4) roll(i, x, y, Math.cos(heading), Math.sin(heading), speed, s, VEHICLES[Unit.kind[i] - FIRST_VEHICLE]);
+  gun(i, ms, s);
+}
 
 /** How many are inside. */
 export const seated = (i) => War.seats.load(i - Vehicle.startIndex);
@@ -189,9 +237,8 @@ function headlights(i, x, y) {
   if (on) LightEmitter.setDirection(i, Wheels.heading[i]);
 }
 
-function think(i) {
-  const x = Transform.x[i];
-  const y = Transform.y[i];
+/** Where it is: whether it is seen, wades, or needs its lights. */
+function surroundings(i, x, y) {
   const side = Unit.side[i];
   mark(side, x, y);
   veil(i, side, x, y);
@@ -199,6 +246,13 @@ function think(i) {
   headlights(i, x, y);
   if (Wheels.wet[i] === 1 && Wheels.speed[i] > 8 && watched(x, y)) ParticleEmitter.emitPreset(SPLASH, x, y, 0, 5);
   if (Wheels.turret[i] >= 0) veil(Wheels.turret[i], side, x, y);
+}
+
+function think(i) {
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  const side = Unit.side[i];
+  surroundings(i, x, y);
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   const { weapon } = is;
   const order = Unit.order[i];
@@ -315,6 +369,14 @@ function arrive(i) {
   if (Unit.order[i] === ORDER.MOVE || Unit.order[i] === ORDER.HUNT) Unit.order[i] = ORDER.GUARD;
 }
 
+/** Its wheels go round as fast as it goes. */
+function turnWheels(i, speed) {
+  const rolls = Math.round((speed / 130) * 9) / 18;
+  if (rolls === Wheels.rolls[i]) return;
+  Wheels.rolls[i] = rolls;
+  SpriteRenderer.setAnimationSpeed(i, rolls);
+}
+
 const near0 = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 function drive(i, s) {
@@ -337,11 +399,7 @@ function drive(i, s) {
   }
   const speed = Wheels.speed[i] + (wants - Wheels.speed[i]) * Math.min(1, (wants > Wheels.speed[i] ? 2.6 : 7) * s);
   Wheels.speed[i] = speed;
-  const rolls = Math.round((speed / 130) * 9) / 18;
-  if (rolls !== Wheels.rolls[i]) {
-    Wheels.rolls[i] = rolls;
-    SpriteRenderer.setAnimationSpeed(i, rolls);
-  }
+  turnWheels(i, speed);
   const r = 17 * is.size;
   if (speed > 1.5) {
     const c = Math.cos(heading);
@@ -399,6 +457,7 @@ function roll(i, x, y, c, n, speed, s, is) {
       }
       if (rng() < 0.4) ParticleEmitter.withScaleFactor(0.7).emitPreset(ROCKET_SMOKE, x - c * 34 * is.size, y - n * 20 * is.size, 3, 1, -c, -n);
     }
+    if (!Network.isHost) return;
     const side = Unit.side[i];
     const count = Math.min(_near.length, Grid.overlapCircle(x + c * 32 * is.size, y + n * 20 * is.size, 24 * is.size, _near, MEN_MASK[1 - side], QUERY_BIT));
     for (let k = 0; k < count; k++) {
@@ -446,7 +505,7 @@ function gun(i, ms, s) {
   if (weapon.arm === ARM.GUN && barrier(i, target, LEANS) >= 0) {
     // One of its own before it: it waits a moment, or finds another.
     Wheels.coolMs[i] = 140;
-    if (rng() < 0.3) Unit.target[i] = -1;
+    if (rng() < 0.3 && Network.isHost) Unit.target[i] = -1;
     return;
   }
   Wheels.coolMs[i] = weapon.every * (0.9 + rng() * 0.2);
@@ -512,7 +571,7 @@ function wreck(i) {
   const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   Unit.alive[i] = 0;
   LightEmitter.brightness[i] = 0;
-  War.lostSteel.add(1, side);
+  if (Network.isHost) War.lostSteel.add(1, side);
   explode(x, y - 4, 26 * is.size, 0, side);
   // The sheet's rows go the other way round from the directions': east is its row 6 (apcScene's hull.json).
   const row = (((6 - Math.round((((Wheels.heading[i] % TAU) + TAU) % TAU) / (TAU / 16))) % 16) + 16) % 16;
@@ -523,5 +582,8 @@ function wreck(i) {
   Decal.stamp(HUSK);
   setFire(x, y, 20, 0, 7000, side);
   if (watched(x, y, 100)) Camera.shake(4, 200);
-  GameObject.despawn(i);
+  Collider.setCollisionLayer(i, GHOST_LAYER);
+  Collider.setCollisionMask(i, 0);
+  if (Wheels.turret[i] >= 0) SpriteRenderer.setVisible(Wheels.turret[i], false);
+  leave(i);
 }

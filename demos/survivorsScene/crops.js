@@ -15,6 +15,9 @@ export const MAX_DECORATIONS = GRASS + MAX_PLANTS + 6000;
 
 /** What each decoration is, by its pool index: CROP.NONE for the grass and the rest. */
 export class Crops extends SharedResource {
+  /** In a scene for two (warScene) each page's own steps and blasts flatten its plants. */
+  static networkSync = false;
+
   static schema = { state: { type: Uint8Array, length: MAX_DECORATIONS } };
 }
 

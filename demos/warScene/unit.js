@@ -6,7 +6,7 @@ import { onKnobs } from './knobs.js';
 import { War } from './war.js';
 import { ARMOR, ARMORS, RANKS, VERSUS } from './units.js';
 
-const { Component, Transform, rng } = WEED;
+const { Component, GameObject, Network, SpriteRenderer, Transform, rng } = WEED;
 
 /** What one has been told to do. */
 export const ORDER = Object.freeze({
@@ -25,6 +25,12 @@ export const ORDER = Object.freeze({
   /** Gets into the vehicle `askAim`. */
   BOARD: 6,
 });
+
+/**
+ * What the other page of a war for two (room.js) is told of a unit besides where it is: from these it makes what is seen and heard
+ * of it, by itself (each class's tickAllOnAllScreens). What only the host thinks with does not go.
+ */
+export const TOLD = Object.freeze(['alive', 'health', 'full', 'cause', 'rank', 'order', 'aim', 'target']);
 
 /** What killed it: how it falls. */
 export const CAUSE = Object.freeze({ SHOT: 0, BLAST: 1, FIRE: 2, BOLT: 3, CRUSH: 4 });
@@ -77,6 +83,10 @@ export class Unit extends Component {
     bars: Uint8Array,
     /** How far from its middle it is hit, px. */
     radius: Float32Array,
+    /** Of one that is gone and keeps its place (leave): ms till that is another's. */
+    goneMs: Float32Array,
+    /** The health it was last seen with, on a page that is told it. */
+    was: Int32Array,
   };
 }
 
@@ -93,9 +103,12 @@ export const hundredths = (points) => Math.round(points * 100);
  * Two workers may hit it in the same instant. With `health[i] -= damage` both would read the same health, and one hit would
  * be lost; Atomics.sub reads and writes in one step, so both count. It takes whole numbers only: hence the hundredths. The
  * push is a plain +=: nobody sees one that is lost.
+ *
+ * It is the one place where anybody is hurt, and only the host does it: so on the other page the same shots, blasts and fires are
+ * made as here, to be seen and heard, and decide nothing.
  */
 export function hurt(i, damage, arm, kickX, kickY, cause) {
-  if (Unit.alive[i] !== 1) return;
+  if (Unit.alive[i] !== 1 || !Network.isHost) return;
   const armor = Unit.armor[i];
   Atomics.sub(Unit.health, i, hundredths(damage * VS[arm * ARMORS + armor] * War.takes[Unit.side[i]]));
   Unit.kickX[i] += kickX;
@@ -112,6 +125,7 @@ export function hurt(i, damage, arm, kickX, kickY, cause) {
 
 /** Gives `i` `points` of its health back, up to its best: from any logic worker. */
 export function mend(i, points) {
+  if (!Network.isHost) return;
   const lacks = Unit.full[i] - Unit.health[i];
   if (lacks > 0) Atomics.add(Unit.health, i, Math.min(lacks, hundredths(points)));
 }
@@ -171,11 +185,43 @@ export function enlist(i, side, kind, armor, health, radius, rank = 0) {
   Unit.fought[i] = RANKS[rank].after;
   Unit.onField[i] = Unit.round[i] = Unit.lost[i] = 0;
   Unit.done[i] = Unit.ask[i];
+  Unit.goneMs[i] = 0;
+  Unit.was[i] = 0;
   Unit.alive[i] = 1;
+}
+
+/** Ms that the place of one who is gone is kept while there is another page: time for it to hear that it died, and to see it. */
+const KEPT_MS = 900;
+
+/**
+ * `i` is no more: what was seen of its end is done. With nobody else to tell, its place is another's at once. In a war for two the
+ * host keeps it for a moment, out of sight; and on the other page it is only out of sight, till the host says that it is gone.
+ */
+export function leave(i) {
+  if (Network.isHost && Network.playerIds.length === 1) {
+    GameObject.despawn(i);
+    return;
+  }
+  Unit.goneMs[i] = KEPT_MS;
+  SpriteRenderer.setVisible(i, false);
+}
+
+/** The host's, each tick of one that is not alive: its place is another's when it is time. */
+export function leaves(i, ms) {
+  if (Unit.goneMs[i] > 0 && (Unit.goneMs[i] -= ms) <= 0) GameObject.despawn(i);
+}
+
+/** On a page that is told: whether `i` was hurt since the last time. */
+export function wasHurt(i) {
+  const health = Unit.health[i];
+  const less = health < Unit.was[i];
+  Unit.was[i] = health;
+  return less;
 }
 
 /** It has fired for `ms` more: those that live through enough of it are worth more. Returns whether it rose. */
 export function learn(i, ms) {
+  if (!Network.isHost) return false;
   const fought = Unit.fought[i] + ms * 0.001;
   Unit.fought[i] = fought;
   const next = RANKS[Unit.rank[i] + 1];

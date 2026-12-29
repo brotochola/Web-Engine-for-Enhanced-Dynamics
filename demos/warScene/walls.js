@@ -32,6 +32,9 @@ const _near = new Int32Array(8);
 
 /** By cell of the navigation: one more than the side whose wall stands there, 0 for none; and that piece. */
 export class Walls extends SharedResource {
+  /** Each page has it from the walls themselves. */
+  static networkSync = false;
+
   static schema = {
     of: { type: Uint8Array, length: COLUMNS * ROWS },
     entity: { type: Int32Array, length: COLUMNS * ROWS },

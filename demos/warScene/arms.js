@@ -3,6 +3,9 @@
 //
 // Bullets are the engine's: they fly, and hit the first thing on their way. They know no sides, so nobody fires with one of its
 // own before it (aim.js's `barrier`); whoever crosses later is hit.
+//
+// In a war for two (room.js) nothing here goes over the network: each page makes its own shots, blasts and fires from what it is told
+// of the units, and only the host's hurt anybody.
 
 import { BUILDINGS } from './buildings.js';
 import { watched } from './fog.js';
@@ -19,7 +22,7 @@ import { CAUSE, Unit, hurt } from './unit.js';
 import { ARM, ARMOR, SOLDIERS, VEHICLES, VERSUS } from './units.js';
 
 const {
-  BulletPool, Camera, Component, Flash, GameObject, Grid, LightEmitter, ParticleEmitter, SoundManager, SpriteRenderer, Time, Transform, rng,
+  BulletPool, Camera, Component, Flash, GameObject, Grid, LightEmitter, Network, ParticleEmitter, SoundManager, SpriteRenderer, Time, Transform, rng,
 } = WEED;
 
 const TAU = Math.PI * 2;
@@ -146,6 +149,8 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
   }
   flatten(x, y, radius * 1.5, false);
   flatten(x, y, radius * 0.8, true);
+  // Whom it hurts is the host's to say (unit.js, hurt).
+  if (!Network.isHost) return;
   const reach = radius * 2.2;
   const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, SIDE_MASK[1 - side], QUERY_BIT));
   for (let k = 0; k < count; k++) {
@@ -396,9 +401,10 @@ function burn(i, ms) {
   const { damage } = { damage: FireState.damage[i] };
   if (damage <= 0 || (FireState.hurtMs[i] -= ms) > 0) return;
   FireState.hurtMs[i] = FIRE_HURTS_MS;
+  flatten(x, y, FireState.area[i] * 0.8, true);
+  if (!Network.isHost) return;
   const found = Math.min(_near.length, Grid.overlapCircle(x, y, FireState.area[i], _near, SIDE_MASK[1 - FireState.side[i]], QUERY_BIT));
   for (let k = 0; k < found; k++) hurt(_near[k], damage, ARM.FLAME, 0, 0, CAUSE.FIRE);
-  flatten(x, y, FireState.area[i] * 0.8, true);
 }
 
 /** A pool of fire `radius` px wide round (x, y), `side`'s. `damage` 0: only to be seen. */

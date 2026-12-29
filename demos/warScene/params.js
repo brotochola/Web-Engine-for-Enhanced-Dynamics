@@ -26,6 +26,8 @@
 //   ?march=1           with ?mode=bench: nobody fights: the blue army crosses to the other side, and with ?march=2 the red one too, the
 //                      other way: how many get there, and when
 //   ?steel=0           a battle with no tanks
+//   ?room=new          a war for two over the network: this page makes a room and plays blue (room.js); ?join=<code>, another's page goes into
+//                      it and plays red; ?db=<url> the Firebase database where two computers' pages find each other (play.js)
 //   ?depth=0           no pixelDepth in the renderer: whole pictures sorted by their feet, not each pixel by its place on the floor
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
@@ -79,6 +81,8 @@ export const MAZE = param('maze') === '1' && (MODE === 'battle' || BENCH);
 /** The armies ?mode=bench tries, soldiers a side; none: its own. */
 export const ARMIES = Object.freeze((param('armies') ?? '').split(',').map(Number).filter((n) => n > 0 && n <= ARMY));
 export const MARCH = BENCH ? Math.round(numberParam('march', 0, 0, 2)) : 0;
+/** Two play, each on a page: who joins has the host's parameters, this one too. */
+export const FOR_TWO = param('room') === 'new';
 export const NO_STEEL = param('steel') === '0';
 export const PANEL = param('panel') === '1';
 export const ZOOM = numberParam('zoom', 0, 0, 2.6);
