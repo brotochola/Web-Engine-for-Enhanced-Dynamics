@@ -380,6 +380,12 @@ class PreRenderWorker extends AbstractWorker {
          * collector (buildRenderQueue).
          */
         this._poseSeen = 0;
+        /**
+         * How many of each queue buffer's first rows hold no turn and no z, by its last frame's _poseSeen, and the count for
+         * the buffer this frame's collect writes (_bindCollectPoses).
+         */
+        this._flatRows = [0, 0];
+        this._collectFlatRows = 0;
         /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
         this._castAloft = false;
         this._land = new Float64Array(4);
@@ -2035,6 +2041,10 @@ class PreRenderWorker extends AbstractWorker {
         this._collectRotC = this.renderQueueRotC;
         this._collectRotS = this.renderQueueRotS;
         this._collectZ = this.renderQueueZ;
+        // The rows of the buffer about to be written whose turn and z its last frame left at (1, +0) and +0: the collect
+        // leaves those words be. None from here on, until this frame's rows are all written (_flatRows).
+        this._collectFlatRows = this._flatRows[this._queueBuf];
+        this._flatRows[this._queueBuf] = 0;
     }
 
     /**
@@ -2802,6 +2812,7 @@ class PreRenderWorker extends AbstractWorker {
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             // E-687, E-688: no row of this buffer has a z, or a turn, when none of the frame's pose writers wrote one.
             const seen = this._poseSeen;
+            this._flatRows[this._queueBuf] = (seen & POSE_SEEN) === 0 ? writeCount : 0;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.POSE0 + this._queueBuf,
                 ((seen & POSE_SEEN_ALOFT) === 0 ? PIXI_KEYED_POSE.FLAT : 0) | ((seen & POSE_SEEN_TURNED) === 0 ? PIXI_KEYED_POSE.UPRIGHT : 0));
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);

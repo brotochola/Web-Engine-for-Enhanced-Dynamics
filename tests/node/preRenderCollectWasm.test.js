@@ -578,6 +578,60 @@ test('the collect sees one changed pose word in any lane of a run, by its bits',
   }
 });
 
+// The rows of the buffer known to hold no turn and no z (_collectFlatRows): a run whose sprites have none either leaves the
+// three columns be, unread; a turned or lifted one is written, and so is every row past them.
+test('the collect leaves a flat row of a flat buffer as it is, and writes every other', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const realQuery = Query.queryActiveEntities;
+  try {
+    const m = collectMemory(pre, N, N, {});
+    const v = m.views;
+    fill(m, 79, { masked: null });
+    plain(m);
+    v.z.fill(0);
+    v.rotC.fill(1);
+    v.rotS.fill(0);
+    camera(pre, { skipCull: true, rot: 0 });
+    const ids = Uint32Array.from({ length: N }, (_, i) => i);
+    Query.queryActiveEntities = () => ids;
+    const kernel = await bindCollect(m);
+    pre.renderQueueX = pre._collectPx;
+    const collect = (flatRows) => {
+      pre._collectFlatRows = flatRows;
+      pre._renderableCount = 0;
+      pre.visibleEntitiesCount = 0;
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      assert.equal(pre._renderableCount, N);
+    };
+    const poses = () => ['oRc', 'oRs', 'oZ'].map((c) => [...v[c].subarray(0, N)]);
+    collect(0);
+    collect(N);
+    assert.deepEqual(poses(), [Array(N).fill(1), Array(N).fill(0), Array(N).fill(0)]);
+    assert.equal(pre._collectSame, true, 'the same poses');
+    // Marks in the rows say which were left alone.
+    for (const c of ['oRc', 'oRs', 'oZ']) v[c].fill(9);
+    v.z[21] = 4;
+    v.rotC[42] = 0.6;
+    v.rotS[42] = 0.8;
+    const known = 402;
+    collect(known);
+    assert.equal(pre._collectSame, false);
+    const [c, s, z] = poses();
+    for (let i = 0; i < N; i++) {
+      const run = i & ~3;
+      const left = run !== 20 && run !== 40 && run + 4 <= known;
+      assert.deepEqual([c[i], s[i], z[i]], left ? [9, 9, 9] : [Math.fround(v.rotC[i]), Math.fround(v.rotS[i]), v.z[i]], `row ${i}`);
+    }
+  } finally {
+    Query.queryActiveEntities = realQuery;
+    Layer.reset();
+  }
+});
+
 // DX-DUALPATH: preRender.skipCull picks the collect's path (the viewport test, or every sprite queued). On the same world
 // the two paths queue the same sprites wherever the test keeps one: the culled frame's rows are the skipping frame's rows
 // of the same entities, in the same order, word for word; the rows only the skipping frame has are sprites the test

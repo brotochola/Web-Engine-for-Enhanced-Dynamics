@@ -171,6 +171,7 @@ export const COLLECT_SLOTS = [
   // E-702: per entity, the row the collect wrote for its sprite or piece root this frame (int32), stored beside the row:
   // pre-render's _spriteRowOf, which its _drawnPose reads (the collectRowOf region).
   'oRowOf',
+  'oFlatRows', // a value: how many of the collector's first rows hold a turn of (1, +0) and a z of +0 already
 ];
 
 /** wasm/preRenderEmit.c's. */
