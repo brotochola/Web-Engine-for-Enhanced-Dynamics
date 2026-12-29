@@ -136,7 +136,9 @@ export class Room {
     hud.openScreen([
       el('h1', '', 'RED HARVEST'),
       el('h2', '', `The room: ${Network.roomCode}`),
-      el('p', '', 'Send the link to whoever plays the red. The war begins when they come in.'),
+      el('p', '', new URL(link).searchParams.has('db')
+        ? 'Send the link to whoever plays the red. The war begins when they come in.'
+        : 'The link is for another tab of this browser: for another computer, open the game with ?db= and a Firebase database.'),
       row,
     ], true);
   }

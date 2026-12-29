@@ -38,6 +38,11 @@ try {
   const joins = params.get('join');
   const makes = params.get('room') === 'new';
   const db = database();
+  if (makes && db && !params.has('db')) {
+    // In the address, so that the link for the other player has it too (room.js, pageFor).
+    params.set('db', db);
+    history.replaceState(null, '', `?${params}`);
+  }
   // A game for one has no network, and loads none of it.
   const network = joins || makes ? { scenes: [scene], maxPlayers: 2, ...(db ? { firebase: { databaseURL: db } } : { signaling: 'local' }) } : undefined;
   const game = new WEED.GameEngine({ autoResize: false, debug: false, isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href, ...(network ? { network } : {}) });
