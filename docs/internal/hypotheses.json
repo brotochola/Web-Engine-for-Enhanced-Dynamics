@@ -34106,6 +34106,29 @@
       "next": "Branch proto/queue-by-entity, plain sprites only, WebGL first: a row is an entity id, its pose and statics are read at the entity's place, pre-render writes the ids in painter order and marks what moved. bunnyMarkRoam at 100 000, 300 000 and 480 000, ySort 0 and 1, still camera, still=0.9, most movers off screen: pre-render, renderer, bytes uploaded, GPU time on both GPUs, the same picture. It answers one question: is the real change worth a plan."
     },
     {
+      "id": "E-730",
+      "kind": "speed",
+      "area": "pre-render",
+      "status": "open",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3132"
+      ],
+      "title": "Pre-render with less work a visible row: the emit by blocks of 256 rows, flat rows in the collect, a piece character's root written only where it changed",
+      "aliases": [
+        "rows by four",
+        "trial/rows-by-four",
+        "emit by blocks",
+        "flat rows",
+        "drop_gone",
+        "piece roots"
+      ],
+      "statusText": "The owner, 2026-12-28: try to lower pre-render's work in bunnyMark, ecosystem, Predator with many people, LPC Crowd and Red Harvest, with no change of the API, of the DX or of how the demos look. On its own branch, nothing in main without the owner's word.",
+      "result": "Pre-render, main against the branch: bunnyMark 500 000 6.43 to 4.90 ms, LPC Crowd 20 000 2.69 to 2.23, ecosystem 2.84 to 2.41, Predator with 37 900 in view 4.25 to 3.83, Red Harvest 4.19 to 3.88; no pixel differs in the four that repeat themselves (Red Harvest does not on main either)",
+      "next": "The owner decides whether branch trial/rows-by-four (five commits, 72ec09f56 to 78c9f68dd) goes to main. Left out, each with its cost: bunnyMark's persist walk compares again the ids and types the collect compared (about 0.6 of 4.9 ms); ecosystem's grid of still scenery is binned again in JS (about 0.55 ms); in a big crowd the time goes in reading columns that no longer fit the cache, which only a queue of thin rows would take away (E-729)."
+    },
+    {
       "id": "N-735",
       "kind": "bug",
       "area": "physics",
@@ -34533,8 +34556,8 @@
         "GPU particle list upload",
         "particle ring list"
       ],
-      "statusText": "Found 2026-12-28 by the CPU sweep of the 140 scenes: the heaviest worker of the 53 demos is gpuGalaxy's renderer, 6.5 ms a frame, 4.0 of them in writeWords and 1.9 in the upload. gpuParticleCalls.js keeps the part of the list before the first change; in a galaxy whose oldest particles die in every frame that part is empty, so all of it is written and uploaded again.",
-      "next": "Nobody but that demo has a list that long. If a game needs it: keep the list as a ring and write only what was born or died, or write it in WASM with SIMD."
+      "statusText": "Found 2026-12-28 by the CPU sweep of the 140 scenes: the heaviest worker of the 53 demos is gpuGalaxy's renderer, 6.5 ms a frame, 4.0 of them in writeWords and 1.9 in the upload. gpuParticleCalls.js keeps the part of the list before the first change; in a galaxy whose oldest particles die in every frame that part is empty, so all of it is written and uploaded again. Red Harvest (demos/warScene) pays it in a game: with 40 000 soldiers fighting, about 4 of its renderer's 11.7 ms are the lists of its smoke and blood (_look, lit and _listCalls in gpuParticleCalls.js).",
+      "next": "Red Harvest is the scene that would gain. Keep the list as a ring and write only what was born or died, or write it in WASM with SIMD."
     },
     {
       "id": "N-756",
@@ -34555,6 +34578,25 @@
       "statusText": "The owner, 2026-12-27: measure the bundles since the last pull requests were merged, at the end of the plan, here and on GitHub.",
       "result": "+0.6 % of weight, the same start, and speed within the noise in nearly everything: the logic of Predator and Cops & Crops 6 to 7 % less on GitHub. Dearer: bunnyMark's logic with 500 000 bunnies here, 6.40 → 7.03 ms (half with the pull requests, half with the plan), and the boids' logic, 0.04 ms.",
       "next": "bunnyMark's 0.6 ms has no cause yet: first the commits between fb0bf4c1 and 05cbf10c, then those of the plan, if a scene ever needs it."
+    },
+    {
+      "id": "N-757",
+      "kind": "tests",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-28",
+      "refs": [],
+      "records": [
+        "R-3133"
+      ],
+      "title": "test:visual: vispoly differed from its reference once, in 93 of 921 600 pixels, and never again in 16 runs",
+      "aliases": [
+        "vispoly flake",
+        "vispoly 93 pixels"
+      ],
+      "statusText": "Found 2026-12-28 by the closing suites of the architecture plan, on main 0.24.194: one failure in the whole run, then 16 of 16 exact on repeats of the same commit.",
+      "result": "",
+      "next": "Nothing until it fails again: then keep the picture that failed (which 93 pixels, one edge or many) before the repeat overwrites it."
     }
   ],
   "records": [
@@ -63892,6 +63934,24 @@
       "title": "The bundles of 0.24.36, 0.24.89 and 0.24.191: 0.6 % heavier, the same start, nearly all ties, bunnyMark's logic 0.6 ms dearer here",
       "verdict": "answered",
       "text": "**The question (the owner, 2026-12-27):** the production bundles before the pull requests of 2026-12-26 and 27 (P1, fb0bf4c1, 0.24.36), before the architecture plan (P2, 05cbf10c, 0.24.89) and with it (P3, d1ce5350, 0.24.191): weight, start, speed; here and on GitHub.\n\n**Weight**, the production ESM bundle, bytes: raw 1 721 927 → 1 726 835 → 1 736 931 (+0.29 %, +0.58 %); gzip 1 292 958 → 1 296 399 → 1 304 228. P2 to P3: logicWorker −14.8 KB (−16 %: the shared list and its merges are gone), engine.wasm +9.9, box2dWasm +5.2, physics' glue +4.2, pixiWorker +3.1, shared +2.3, page −1.1, spatial −0.8.\n\n**Start**, ms to the first frame drawn, medians of 6 rounds here: Predator cold 3 117 → 3 128 → 3 176, warm 1 035 → 1 038 → 1 012; Cops & Crops cold 6 041 → 5 681 → 5 521, warm 1 330 → 1 341 → 1 285. GitHub, 9 machines (x64, ARM, Windows), P2 → P3: Predator cold +0.6 % (limit 2.3), Cops & Crops cold −1.9 % (1.6). No start got slower past its limit.\n\n**Speed on GitHub**, 9 machines, 4 pairs each, ten scenes, each worker's own ms a frame, P2 → P3. Better: Predator's logic −6.4 % (0 of 9 with more), Cops & Crops' logic −6.6 %, the LPC crowd demo's renderer −5.1 %, spawnStorm's physics −5.1 %. Worse: the boids' logic +10.5 % (8 of 9), 0.04 ms: asked a step of the plan at a time (6 machines, 8 pairs each), it is stage 3's fixed owner thread (7640dc64 → 189418a4: 0.30 → 0.33 on x64, 0.33 → 0.42 on ARM, 6 of 6), not the stages before it (−7.0 %, limit 32.6) nor N-744 (+7.5 %, limit 24.0). Its physics rose 6.6 % with that commit and is a tie in P3 (−0.5 %). Which part of the owner thread costs it was not taken apart. Here, with cores to spare, the boids' logic is a tie (0.464 → 0.479 ms, 3 runs a side). Everything else inside its limit; the big ones: predatorCrowd's spatial −1.3 % and physics −1.0 %, balls' physics −0.2 %, the boids' spatial +0.4 % and physics −0.5 %, bulletStorm's renderer −0.0 %.\n\n**Speed here** (GTX 1650, Chrome, 8 rounds in turn), ms a frame, P2 → P3. Predator with 38 050 bodies: logic 1.80 → 1.76, spatial 9.24 → 9.01, physics 11.16 → 10.87, pre-render 5.24 → 5.28, lighting 1.26 → 1.21, renderer 4.18 → 4.36 (+2.2 %, 4 of 8 rounds with more): ties. Cops & Crops: logic 2.35 → 2.14 (−6.6 %), spatial 0.93 → 0.93, physics 4.98 → 4.74, pre-render 1.81 → 1.86, renderer 10.9 → 9.9 (2 of 8), 59.5 → 59.9 frames a second. LPC Crowd (20 001 entities, 59 287 rows): logic 2.88 → 3.05 (+5.4 %, 6 of 8), pre-render 7.06 → 6.74 (−5.1 %, 1 of 8), renderer 5.45 → 5.39 (−4.2 %, 1 of 8), spatial 0.22 → 0.21. bunnyMark: 500 000 bunnies, 60 frames a second in all: logic 6.40 → 6.82 → 7.03 ms (P1 → P3 +5.7 %, 8 of 8 rounds with more, past the spread: worse; +2.8 % in each half, 7 of 8, under the bar by itself), pre-render 5.52 → 5.74 → 5.87 (P2 → P3 +1.5 %, 5 of 8), renderer 3.19 → 3.41 → 3.25 (P2 → P3 −4.5 %, 1 of 8). On GitHub, with fewer bunnies (0.7 to 1.0 ms of logic), that logic is a tie in both comparisons (−0.7 %, −0.4 %, limits 3.5 to 3.8). The cause of the 0.6 ms here was not looked for: two halves of 0.2 to 0.4 ms from two different sets of commits, each inside the noise of one sitting, in a worker that ends in 7 of 16.7 ms."
+    },
+    {
+      "id": "R-3132",
+      "date": "2026-12-28",
+      "time": "22:36",
+      "timeFrom": "recorded",
+      "title": "Less work a visible row: bunnyMark -24 %, LPC Crowd -17, ecosystem -15, Predator -10, Red Harvest -7, the same pictures",
+      "verdict": "answered",
+      "text": "Measured, waiting for the owner's word: pre-render does less work in the five scenes, the picture is the same, and Predator gains 10 %, not the 30 % that was asked before making it any bigger.\n\nMain f598b0b5f against 78c9f68dd (branch trial/rows-by-four), ABAB with both sides from worktrees, installed Chrome, GTX 1650, WebGL, 8 s a run, nothing else running. Pre-render's own ms a frame:\n\n- bunnyMark, 500 000 bunnies: 6.43 -> 4.90 (-23.9 %), stopped after two pairs. CPU a frame -11.3 %.\n- LPC Crowd, 20 000 people: 2.69 -> 2.23 (-17 %), 4 pairs of 4.\n- ecosystem, 200 000 plants and 20 000 rabbits: 2.84 -> 2.41 (-15 %) in pairs 2 to 4. Pair 1 is out: main's side ran with half of the animals.\n- Predator, crowd 2.5, 37 900 in view: 4.25 -> 3.83 (-10 %), 4 of 4.\n- Red Harvest, army 20 000, 15 800 in view: 4.19 -> 3.88 (-7 %), 4 of 4.\n\nOnly bunnyMark is over the 6 ms floor; the other four are pairs that agree under it. No other worker is out of its noise.\n\nGitHub, 23 machines, 6 pairs each, smaller loads: pre-render LPC Crowd -32 % (x64) and -38 % (ARM), Red Harvest -14 and -12 %, Predator with a crowd -7 and -5 %, bunnyMark -7 and -5 %, ecosystem -2 and -10 %. No worker worse than its limit. Suites green on Linux, ARM and Windows (node 5 633, demos 349).\n\nPictures: each scene stepped frame by frame with seeded randomness, 8 pictures, main twice and then the branch. No pixel differs in bunnyMark and LPC Crowd (WebGL and WebGPU, GTX and Radeon), Predator (both backends, GTX) and ecosystem (WebGL, the only backend it has shaders for). Red Harvest does not repeat itself on main either, so Predator with LPC characters stands for that mix.\n\nWhat it is, a commit each: the held frame's walk for the entities gone since is a kernel (ecosystem, 0.86 -> 0.07 ms); an empty sprite list walks nothing; a collected row known to hold no turn and no z keeps those words (bunnyMark, collect 4.67 -> 3.15 ms); the emit takes a keyed frame's sprites by blocks of 256 rows and looks closely only at a block that changed (Predator, emit 3.21 -> 2.36); a piece character's frame is no longer worked out on the CPU, only the GPU uses it, and its root is written only where it changed (LPC Crowd, emit 2.62 -> 1.43). engine.wasm grows from 468 785 to 491 301 bytes (+7.8 KB gzipped).\n\nWhy it is not more in a crowd: a visible row costs memory, not arithmetic. Red Harvest's rows cost about 180 ns against LPC Crowd's 74, because its 40 000 soldiers' columns (about 107 bytes each) do not fit the 4 MB cache and only a third of them are in view.\n\nTried and dropped: a collect of four ids at a time with SIMD, a tie in Predator by turns within a run (2.28 -> 2.28 ms and 2.18 -> 2.24). Not settled: bringing a block's cache lines ahead of its passes, one run a version, inside what the same code varies from run to run (2.5 to 3.5 ms); it is not in the branch.\n\nHow it was measured: the same code gives 2.5 to 3.5 ms from one run to the next, so versions were compared by turns of 32 frames within a run, and only the finished branch by ABAB."
+    },
+    {
+      "id": "R-3133",
+      "date": "2026-12-28",
+      "time": "22:36",
+      "timeFrom": "recorded",
+      "title": "test:visual's vispoly: 93 pixels off once, 16 of 16 exact after",
+      "verdict": "note",
+      "text": "Seen once and never again: the closing test:visual of main 0.24.194 failed only in vispoly, 93 of 921 600 pixels off its reference; 16 repeats of the same commit were exact. The picture that failed was not kept, so its cause is unknown."
     }
   ],
   "leads": [
