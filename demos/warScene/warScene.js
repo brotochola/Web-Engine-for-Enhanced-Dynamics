@@ -26,7 +26,7 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
@@ -97,7 +97,7 @@ export class WarScene extends Scene {
     seed: 1996,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
     // No bodies: a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
-    physics: BODIES ? { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 } : { enabled: false },
+    physics: BODIES ? { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 } : { enabled: false },
     // A soldier's list holds only who pushes it (soldier.js, `list: false`), so 128 are plenty. The lists, and the enemies named,
     // stand for some frames, longer in the greatest armies.
     spatial: {
@@ -108,7 +108,7 @@ export class WarScene extends Scene {
     logic: { numberOfLogicWorkers: CORES >= 8 ? 3 : 2, staggeredUpdates: true },
     particle: { maxParticlesPerThread: 32768, decals: true, decalsTileSize: 256, decalsResolution: 0.75 },
     decoration: { maxDecorations: MAX_DECORATIONS, maxAttachedDecorationsPerEntity: 8 },
-    preRender: { startFadingDecorationsAtZoom: 0.3, hideDecorationsAtZoom: 0.2 },
+    preRender: { startFadingDecorationsAtZoom: 0.3, hideDecorationsAtZoom: 0.2, interpolation: PHYSICS_FPS > 0 },
     audio: {
       channels: {
         main: { volume: 1, pan: 0, maxVoices: 8 },

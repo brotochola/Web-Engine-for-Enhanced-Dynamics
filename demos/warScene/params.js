@@ -17,6 +17,8 @@
 //   ?knobs=<key>:<n>,… numbers of the game turned (knobs.js): the debug panel's "Copy link"
 //   ?panel=1           the debug panel, open (debug.js; F2 opens it any time)
 //   ?bodies=1          soldiers and tanks are Box2D's bodies, not kept apart by the separation: to measure one against the other
+//   ?substeps=<n>      with ?bodies=1: Box2D's own steps in each of the physics' (4); ?physicsfps=30: so many of the physics' a second, and
+//                      what is drawn goes smoothly from one to the next
 //   ?compare=1         with ?mode=bench: a fourth, a half and all of ?army=, as it is now, with ?bodies=1, with ?depth=1 and as it is now
 //                      again, the page opening itself for each; the renderer draws with no limit of frames; and one table at the end
 //   ?maze=1            with ?mode=battle or bench: the field is a maze of walls that stand anything, with no trees nor rocks (maze.js)
@@ -68,6 +70,8 @@ export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
 export const KNOBS_TEXT = param('knobs') ?? '';
 export const BODIES = param('bodies') === '1';
 export const SUBSTEPS = Math.round(numberParam('substeps', 4, 1, 8));
+/** 0: one each frame. */
+export const PHYSICS_FPS = Math.round(numberParam('physicsfps', 0, 0, 120));
 export const COMPARE = param('mode') === 'bench' && param('compare') === '1';
 export const DEPTH = param('depth') === '1';
 export const MAZE = param('maze') === '1' && (MODE === 'battle' || BENCH);
