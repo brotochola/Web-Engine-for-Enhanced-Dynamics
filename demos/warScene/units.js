@@ -94,5 +94,10 @@ export const MAN_ROOM = 15;
 export const VEHICLE_ROOM = 72;
 /** How wide a vehicle is on the floor (its circle's radius), px, for a size of 1. */
 export const HULL_RADIUS = 25;
+/** Its place on the floor for a size of 1, px along it and across, corner by corner; and how much shorter the floor is seen up the screen. */
+export const HULL = [[44, 10], [38, 17], [-38, 17], [-44, 10], [-44, -10], [-38, -17], [38, -17], [44, -10]];
+export const HULL_FLOOR = 0.62;
+/** The corners, one after another, of a hull that points along (c, s): a body's that does not turn. */
+export const hullOnFloor = (c, s, size) => HULL.flatMap(([along, across]) => [(along * c - across * s) * size, (along * s + across * c) * HULL_FLOOR * size]);
 /** The farthest a soldier's weapon reaches: past it somebody else has to see for who shoots (aim.js). */
 export const MOST_REACH = Math.max(...SOLDIERS.map((s) => s.weapon?.range ?? 0));

@@ -40,6 +40,24 @@ export const STEEL = {
   wades: 0.68,
 };
 
+/** What is left of a tank (wreck.js). */
+export const WRECK = {
+  /** How hard the floor holds it, 1/s: what shoves it moves it a little, and it stops. And its weight, in soldiers. */
+  drag: 6,
+  weight: 90,
+  /** Ms it is on fire, and then ms it smokes, less and less. It lies there for good. */
+  burnsMs: 9000,
+  smokesMs: 40000,
+  /** Its turret: how hard it is thrown up, px/s; and where it falls, px of its blast and what it does to the people there, of any side. */
+  throws: 560,
+  fallArea: 17,
+  fallDamage: 320,
+  /** Ms it burns there, blacker and blacker. */
+  charsMs: 1800,
+  /** Pieces on fire that fly off it. */
+  pieces: 7,
+};
+
 /** The workers. */
 export const WORK = {
   /** What one takes at a time, how much it carries home, and how often it takes, ms, by good (units.js). */

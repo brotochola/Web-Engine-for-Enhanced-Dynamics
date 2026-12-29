@@ -17,6 +17,7 @@ import { ARM, FIRST_BUILDING, FIRST_VEHICLE, GOODS, MAN_ROOM, RANKS, VEHICLE_ROO
 import { Vehicle } from './vehicle.js';
 import { Wall } from './walls.js';
 import { War } from './war.js';
+import { LooseTurret, Piece, Wreck } from './wreck.js';
 
 const { Camera, GameObject, Sun, Transform } = WEED;
 
@@ -504,6 +505,8 @@ export class Debug {
     const clear = (side) => {
       scene.endless = true;
       this.remove(everybody(side));
+      // What is left of the tanks is nobody's.
+      if (side < 0) for (const Class of [Wreck, LooseTurret, Piece]) Class.despawnAll();
     };
     return [
       this.line(

@@ -5,17 +5,18 @@
 //   who goes the same way      behind it, at its pace
 //   who stands                 round it, by the side with more room; one of its own that has nothing to do steps aside
 //   everybody stands           it goes round by the end of the line when it sees one, or waits, and does not push
-//   a tank that stands         round its nearer end
+//   a tank that stands         round its nearer end; and what is left of one, the same
 //
 // Nobody is pushed from here: what comes out is a way and a pace (soldier.js walks them).
 
-import { MEN_MASK, QUERY_BIT, STEEL_MASK } from './params.js';
+import { MEN_MASK, QUERY_BIT, STEEL_MASK, WRECK_MASK } from './params.js';
 import { isFree } from './nav.js';
 import { Man } from './soldier.js';
 import { CROWD } from './tuning.js';
 import { ORDER, Unit } from './unit.js';
-import { FIRST_VEHICLE, HULL_RADIUS } from './units.js';
+import { FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { Wheels } from './vehicle.js';
+import { WreckState, isWreck } from './wreck.js';
 
 const { Grid, RigidBody, Transform, rng } = WEED;
 
@@ -25,7 +26,7 @@ const LOOKS = 19;
 const WIDTH = 13;
 /** From here on it no longer minds, px. */
 const FAR = 2 * LOOKS;
-const ALL = MEN_MASK[0] | MEN_MASK[1] | STEEL_MASK[0] | STEEL_MASK[1];
+const ALL = MEN_MASK[0] | MEN_MASK[1] | STEEL_MASK[0] | STEEL_MASK[1] | WRECK_MASK;
 /** Half a hull's length and width, px (vehicle.js). */
 const HULL_LONG = 44;
 const HULL_WIDE = 17;
@@ -70,15 +71,17 @@ export function look(i, x, y, wx, wy, pace) {
   seen.arrived = false;
   for (let k = 0; k < count; k++) {
     const j = _near[k];
-    if (j === i || Unit.alive[j] !== 1) continue;
+    const burnt = isWreck(j);
+    if (j === i || (!burnt && Unit.alive[j] !== 1)) continue;
     const dx = Transform.x[j] - x;
     const dy = Transform.y[j] - y;
     const along = dx * wx + dy * wy;
     const across = dy * wx - dx * wy;
-    if (Unit.kind[j] >= FIRST_VEHICLE) {
+    if (burnt || Unit.kind[j] >= FIRST_VEHICLE) {
       // How wide it is from here, as it points.
-      const turned = Math.abs(Math.sin(Wheels.heading[j] - Math.atan2(wy, wx)));
-      const half = (HULL_LONG * turned + HULL_WIDE * (1 - turned)) * (Unit.radius[j] / HULL_RADIUS) + 8;
+      const turned = Math.abs(burnt ? WreckState.pointsS[j] * wx - WreckState.pointsC[j] * wy : Math.sin(Wheels.heading[j] - Math.atan2(wy, wx)));
+      const size = burnt ? VEHICLES[WreckState.vehicle[j]].size : Unit.radius[j] / HULL_RADIUS;
+      const half = (HULL_LONG * turned + HULL_WIDE * (1 - turned)) * size + 8;
       if (along > 0 && Math.abs(across) < half) hull = across > 0 ? -1 : 1;
       continue;
     }

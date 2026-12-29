@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 (afternoon) — A Tank Should Not Just Disappear
+
+**The want.** In Red Harvest a tank that died was a puff of smoke and a dark picture on the grass. I wanted it to blow up: the turret flying
+off into the air and coming down on somebody, pieces of steel on fire, sparks, and a burnt hull that stays there in everybody's way.
+
+**So a tank is now three things when it ends** (`demos/warScene/wreck.js`). The hull stays where it was, burnt black: a
+body that the floor holds hard, on fire for nine seconds and smoking for forty more. Soldiers go round it, bullets stop at it. Forty men
+walked past one and moved it two pixels; a tank shoved another eighty to one side and went through. The turret is an entity of its own, with a
+height and a fall and no body, and where it lands there is a second blast that does not ask whose side you are on. It burns there for two seconds,
+turns black, and is a stain. The hull never is: it lies there for good, a thing in the way. And the bullets throw sparks
+off steel and off concrete, which they should have done from the first day.
+
+**What I learned** came from looking at it, one frame at a time. First the hull turned into one of the burnt cars
+I had from Buenos Aires, and anybody could see that it was another vehicle. A dark tint did not do either: blue made dark is dark blue. So a
+script burns the paint off the tank's own pictures. The fire was inside the hull, and the hull knows how high each of its pixels is, so it hid its
+own fire: the flames stand in front now, and higher by as much. By night the fire was blue, because the night's light was on it too. And the
+turret fell on people and only bruised them. It also came down at any angle, like a cut-out somebody dropped: now it turns over exactly once
+in the time it flies, and lands on its base. And the burnt picture went behind the dust that the painted one was before, because it had no heights
+of its own. All the tests were green for every one of those.
+
 ## Tuesday 29 December 2026 — The Shadow Comes In With the Camera
 
 **The want.** I was watching the film of Red Harvest, the war at sunset, and at 1:19 the shadow of a tree appears on the left of the screen.

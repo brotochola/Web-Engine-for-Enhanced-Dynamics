@@ -46,6 +46,12 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   and do not walk up to the enemy. The workers have nothing to shoot with, but hit with the tool in their hands.
 - **Tanks:** one hull under five turrets: the APC, a light and a heavy tank, the titan (two guns, and it mends itself) and the
   rocket launcher. They drive over whoever is in the way. The APC carries twelve soldiers; when it burns, some of them get out.
+- **What is left of a tank** (`wreck.js`): the hull stays, burnt black, on fire for nine seconds and smoking for forty more. It is
+  a body still, one that the floor holds hard: soldiers go round it and bullets stop at it, a tank pushes it out of its way and a
+  blast moves it. It lies there for good: past some four hundred the oldest goes, out of sight. The turret flies off by itself, and
+  where it comes down there is another blast, on whoever is under it, of either side. It lands upright, burns for two seconds and turns
+  black, and when the dust is gone it is a picture on the floor. Pieces of steel on fire fly all round. Three wrecks from rail to rail of
+  a bridge do not shut it: of forty soldiers sixteen were across in twenty seconds, and a tank clears the way.
 - **Rank:** who lives through half a minute of fighting hits harder, and after a minute and a half harder still, and mends. The
   gold stripes tell.
 - **Buildings:** headquarters, power plant, barracks, depot, oil pump, factory, radar, lab, guard tower, gun bunker and coil
@@ -82,7 +88,7 @@ F2, the pause menu or `?panel=1` opens it, in any mode and while the war goes on
 - **War:** the clock stands still or goes at any speed, nobody wins, the fog; which side one plays; everything free or at once;
   goods; how much damage each side takes; the field cleared.
 - **Rival:** asleep, attacking now, its truce, its level and each number of the level.
-- **Numbers:** the crowd, the tanks, the work, the bullets, the ranks, the gore and the view.
+- **Numbers:** the crowd, the tanks and what is left of them, the work, the bullets, the ranks, the gore and the view.
 - **Light:** the hour, and the sun's shadows.
 
 A number that was turned is yellow, and a click on its name puts it back. *Copy link* gives the page with every one that was
@@ -218,7 +224,7 @@ renderer's ms are its wait for the GPU (22 to 63); with the cap they are 6 from 
   tanks' sheets bring how high each pixel is (`img/apc_h.png`, `img/turret_*_h.png`): `tools/tanks.py` cuts the shape out of a block
   by the sixteen outlines of its pictures. So a wall hides a tank's wheels and not its gun, and people stand before and behind it.
   A bunker's turret has no heights: it stands on a roof. No grass is sown on the gold, and the tall one is low enough not to come out
-  through a tank's roof. The corn is not, and a tank lays down what it drives over (`vehicle.js`, `flatten`). `tools/tankWalls.js` and `tools/tankOrder.js` set it all up to be looked at.
+  through a tank's roof. The corn is not, and a tank lays down what it drives over (`vehicle.js`, `flatten`). `tools/tankWalls.js` and `tools/tankOrder.js` set it all up to be looked at, and `tools/tankEnd.js` blows one of each up.
   With 20 000 soldiers on the owner's laptop, there and back, the renderer takes 5.4 → 5.6 ms from near and 13.5 → 14.2 from far.
 
 ## The page's parameters
@@ -236,9 +242,10 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `map.js` | the land, both halves alike; what is harvested, and how it grows back |
 | `war.js`, `unit.js` | the war's numbers in shared memory; what a soldier, a tank and a building have in common |
 | `soldier.js`, `vehicle.js`, `base.js` | the three of them at work |
+| `wreck.js` | a tank's end: the burnt hull, the turret that flies off, the pieces on fire |
 | `aim.js` | whom to fight |
 | `watch.js` | who is where, on a coarse map: for the fog, and for whoever has a tank or a building near |
-| `arms.js` | the weapons, the blasts and the fires |
+| `arms.js` | the weapons, what a bullet does where it hits, the blasts and the fires |
 | `nav.js`, `dodge.js` | the way there, and round whoever is on it |
 | `crowd.js` | how people walk, stand and turn |
 | `maze.js` | `?maze=1`: a battlefield of walls, to measure on |
@@ -255,7 +262,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `film.js`, `tools/film.mjs` | the war as a film: its shots, what falls and when; and what records it |
 | `tools/play.mjs`, `gait.mjs`, `sim.mjs` | pictures of the game as it is told to go; how people walk; a whole war with nobody drawing |
 
-`demos/tests/warScene.test.js` runs the ones that touch touch no engine: the map's layout, how people get by one another, the river,, the river, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the
+`demos/tests/warScene.test.js` runs the ones that touch no engine: the map's layout, how people get by one another, the river, what a tank leaves, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the
 formations, the debug panel's numbers and the files.
 
 ## Art and sound
@@ -264,5 +271,5 @@ The APC is the owner's (Facundo Saiegh's), painted in two colours; the other tur
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
 maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe and the menders' hammer in
 their hands (LPC's; the files credit them). The buildings, the gold and the title were drawn by Gemini; the bridge, the water and
-the walls, with their heights (`tools/walls.py`), and the tanks' heights (`tools/tanks.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
+the walls, with their heights (`tools/walls.py`), the tanks' heights (`tools/tanks.py`) and what is left of them (`tools/burnt.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.

@@ -12,6 +12,7 @@ import { SharedResource } from '../../src/core/sharedResource.js';
 
 const { FIELDS, GOLD_SPOTS, OIL_SPOTS, POOLS, STARTS, layOut } = await import('../warScene/map.js');
 const { ARMORS, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, OIL, SOLDIERS, VEHICLES, VERSUS, WOOD } = await import('../warScene/units.js');
+const { HULL, HULL_FLOOR, hullOnFloor } = await import('../warScene/units.js');
 const { BUILDINGS, POWERS } = await import('../warScene/buildings.js');
 const { BRIDGE, CROSSINGS, byRiver, onBlueBank } = await import('../warScene/river.js');
 const { MISSIONS, Mission, clock, isOpen } = await import('../warScene/missions.js');
@@ -30,6 +31,7 @@ const { pick } = await import('../warScene/aim.js');
 const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
 const { ARMY, BlueSoldier, Man, RedSoldier } = await import('../warScene/soldier.js');
 const { look, seen } = await import('../warScene/dodge.js');
+const { GRAVITY, Thrown, Wreck, WreckState, between, flightSeconds, rowOf, soar } = await import('../warScene/wreck.js');
 const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
@@ -619,6 +621,125 @@ test('a soldier keeps to its right of who comes, goes round who stands, asks its
   } finally {
     Grid.overlapCircle = overlapCircle;
     for (const [component, key, column] of kept) component[key] = column;
+  }
+});
+
+test('what is left of a tank is its own hull and turret, burnt, pointing the same way, and has the picture that its stamp looks for', () => {
+  const { spritesheets } = WarScene.assets;
+  const read = (name) => JSON.parse(readFileSync(root + spritesheets[name].json.slice(1), 'utf8'));
+  const [hull, burnt, turrets, turret] = [read('apc_blue'), read('apc_burnt'), read('turrets_burnt'), read('turret_heavy_blue')];
+  // Without heights it would be drawn behind the dust that the unburnt one is before.
+  for (const name of ['apc_burnt', 'turrets_burnt']) assert.ok(existsSync(root + spritesheets[name].heightMap.slice(1)), name);
+  assert.equal(Object.keys(burnt.directions.burnt).length, 16);
+  for (const [angle, picture] of Object.entries(burnt.directions.burnt)) {
+    const row = rowOf(Number(angle));
+    assert.deepEqual([picture, hull.directions.move[angle], turret.directions.aim[angle]], [`burnt_${row}`, `hull_${row}`, `aim_${row}`]);
+    assert.ok(burnt.frames[burnt.animations[picture][0]], picture);
+    for (const { turret: name } of VEHICLES) assert.ok(turrets.frames[turrets.animations[`${name}_${row}`]?.[0]], `${name} ${row}`);
+    for (const { turret: name } of VEHICLES) assert.equal(turrets.directions[name][angle], `${name}_${row}`);
+  }
+  const [was, is, tops] = ['apc_blue', 'apc_burnt', 'turrets_burnt'].map((name) => decodePng(readFileSync(root + spritesheets[name].png)));
+  const alpha = ({ data, width }, x, y) => data[(y * width + x) * 4 + 3];
+  // The same outline as the hull it was.
+  for (let y = 0; y < is.height; y++) for (let x = 0; x < is.width; x++) assert.equal(alpha(is, x, y), alpha(was, x, y), `${x}, ${y}`);
+  // A turret's stamp goes by the middle of what is drawn: the point it spins about, or it would not lie under the one that burns.
+  const CELL_PX = 144;
+  for (const [sheet, atX, atY] of [[tops, 70, 57]]) {
+    for (let cy = 0; cy < sheet.height; cy += CELL_PX) for (let cx = 0; cx < sheet.width; cx += CELL_PX) {
+      const [xs, ys] = [[], []];
+      for (let y = 0; y < CELL_PX; y++) for (let x = 0; x < CELL_PX; x++) if (alpha(sheet, cx + x, cy + y) > 0) {
+        xs.push(x);
+        ys.push(y);
+      }
+      const middle = (all) => (all.reduce((a, b) => Math.min(a, b)) + all.reduce((a, b) => Math.max(a, b)) + 1) / 2;
+      assert.deepEqual([middle(xs), middle(ys)], [atX, atY], `${cx}, ${cy}`);
+    }
+  }
+});
+
+test('a hull and its wreck take the floor they are drawn on, whichever way they point, as a shape the physics takes', () => {
+  const long = HULL[0][0] - HULL[3][0];
+  for (const heading of [0, 0.4, 1.2, Math.PI / 2, 2.5, -2]) {
+    const flat = hullOnFloor(Math.cos(heading), Math.sin(heading), 1.2);
+    const corners = HULL.map((_, k) => [flat[k * 2], flat[k * 2 + 1]]);
+    // Convex, and its corners the way round that makePolygon asks for.
+    for (const [k, [x, y]] of corners.entries()) {
+      const [ax, ay] = corners[(k + 1) % corners.length];
+      const [bx, by] = corners[(k + 2) % corners.length];
+      assert.ok((ax - x) * (by - ay) - (ay - y) * (bx - ax) > 0, `${heading} ${k}`);
+    }
+    // As long as it is seen that way.
+    const reach = Math.max(...corners.map(([x, y]) => x * Math.cos(heading) + (y / HULL_FLOOR) * Math.sin(heading)));
+    assert.ok(Math.abs(reach - (long / 2) * 1.2) < 1e-9, `${heading}: ${reach}`);
+  }
+});
+
+test('what a blast throws goes up, comes down when it should and lies on the floor, not under it', () => {
+  const { SpriteRenderer, Transform } = WEED;
+  const kept = [Transform.x, Transform.y, Transform.z, Transform.setPosition, Transform.setZ, SpriteRenderer.setSpriteRotation];
+  const thrown = ['vx', 'vy', 'vz', 'tilt', 'tumbles'].map((key) => [key, Thrown[key]]);
+  try {
+    [Transform.x, Transform.y, Transform.z] = [Float32Array.of(100), Float32Array.of(100), Float32Array.of(0)];
+    Transform.setPosition = (i, x, y) => {
+      Transform.x[i] = x;
+      Transform.y[i] = y;
+    };
+    Transform.setZ = (i, z) => {
+      Transform.z[i] = z;
+    };
+    SpriteRenderer.setSpriteRotation = () => {};
+    for (const [key] of thrown) Thrown[key] = new Float32Array(1);
+    Thrown.vx[0] = 30;
+    Thrown.vz[0] = 560;
+    let seconds = 0;
+    let highest = 0;
+    for (;;) {
+      seconds += 1 / 60;
+      const down = soar(0, 1 / 60);
+      highest = Math.max(highest, Transform.z[0]);
+      if (down) break;
+      assert.ok(seconds < 10, 'it never comes down');
+    }
+    assert.ok(Math.abs(seconds - (2 * 560) / GRAVITY) < 0.05, `${seconds} s`);
+    // What a turret goes by to turn over once, and come down upright.
+    assert.ok(Math.abs(seconds - flightSeconds(0, 560)) < 0.05 && flightSeconds(30, 560) > flightSeconds(0, 560));
+    assert.ok(Math.abs(highest - 560 ** 2 / (2 * GRAVITY)) < 8, `${highest} px`);
+    assert.equal(Transform.z[0], 0);
+    assert.ok(Math.abs(Transform.x[0] - 100 - 30 * seconds) < 0.1);
+  } finally {
+    [Transform.x, Transform.y, Transform.z, Transform.setPosition, Transform.setZ, SpriteRenderer.setSpriteRotation] = kept;
+    for (const [key, column] of thrown) Thrown[key] = column;
+  }
+});
+
+test('a turret that burns on the floor goes from its color to black', () => {
+  assert.deepEqual([between(0x26211e, 0x7c6e66, 1), between(0x26211e, 0x7c6e66, 0), between(0x000000, 0x806040, 0.5)], [0x7c6e66, 0x26211e, 0x403020]);
+});
+
+test('a soldier goes round a wreck by its nearer end', () => {
+  const { Grid, Transform } = WEED;
+  const { overlapCircle } = Grid;
+  const kept = [Unit.side, Unit.kind, Unit.alive, Man.aside, WreckState.vehicle, WreckState.pointsC, WreckState.pointsS, Transform.x, Transform.y, Wreck.startIndex, Wreck.poolSize];
+  try {
+    Grid.overlapCircle = (x, y, reach, out) => {
+      out[0] = 1;
+      return 1;
+    };
+    [Unit.side, Unit.kind, Unit.alive] = [new Uint8Array(2), new Uint8Array(2), Uint8Array.of(1, 0)];
+    Man.aside = Int8Array.of(1, 1);
+    WreckState.vehicle = new Uint8Array(2);
+    [Wreck.startIndex, Wreck.poolSize] = [1, 1];
+    Transform.x = Float32Array.of(1000, 1040);
+    // It lies across the way.
+    [WreckState.pointsC, WreckState.pointsS] = [Float32Array.of(1, 0), Float32Array.of(0, 1)];
+    for (const [dy, way] of [[12, -1], [-12, 1]]) {
+      Transform.y = Float32Array.of(1000, 1000 + dy);
+      onGrid(() => false, () => look(0, 1000, 1000, 1, 0, 60));
+      assert.equal(Math.sign(seen.wayY), way);
+    }
+  } finally {
+    Grid.overlapCircle = overlapCircle;
+    [Unit.side, Unit.kind, Unit.alive, Man.aside, WreckState.vehicle, WreckState.pointsC, WreckState.pointsS, Transform.x, Transform.y, Wreck.startIndex, Wreck.poolSize] = kept;
   }
 });
 
