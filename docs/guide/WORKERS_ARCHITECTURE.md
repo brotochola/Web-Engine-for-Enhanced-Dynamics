@@ -310,11 +310,12 @@ publishes.
    smoothing on the time since the last drawn frame), publish it for every thread's getters, add the shake and write it
    beside the queue, so the renderer draws the queue with the camera it was built for.
 4. Collect what is in view: LiquidFun particles; sprites (culled in WebAssembly against the view plus
-   `preRender.cullingRatio`, against the box around the turned view when the camera turns; `preRender.skipCull`
-   changes that); Adobe Animate and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and
-   the decorations in the misc worker's list. A body-less child of a `transform.parent` link is drawn where its parent's
-   row was collected this frame, composed from it, not at its own `Transform` (logic wrote that from the parent's pose of
-   another moment, at the end of its frame).
+   `preRender.cullingRatio`, against the box around the turned view when the camera turns, and kept past it while the
+   shadow they cast, from its foot to its top, may fall in the view; `preRender.skipCull` changes that); Adobe Animate
+   and `.lpc` characters, one row each (the GPU expands their pieces); mesh poses; and the decorations in the misc
+   worker's list. A body-less child of a `transform.parent` link is drawn where its parent's row was collected this
+   frame, composed from it, not at its own `Transform` (logic wrote that from the parent's pose of another moment, at the
+   end of its frame).
 5. Emit the main queue, in WebAssembly. Each row carries its pose, its look, a `sortKey` for the painter (nothing is
    sorted here) and its shadow terms. A sprite's row carries an animation record (which animation, when it started,
    its rate) instead of a frame: the GPU works the frame out from the scene's clock. Rows go to the queue their

@@ -13,16 +13,22 @@ import { engineWasmUrl } from '../wasm/engine.js';
 import { putColumn } from '../util/wasmColumnTable.js';
 import { COLLECT_SLOTS } from '../wasm/kernelTables.js';
 
-
 /** The kernel's mode bits: the bodies' published poses, the foot-line sort key. */
 const COLLECT_MODE_BODIES = 1;
 const COLLECT_MODE_SORT_Y = 2;
 if (COLLECT_SLOTS.length > COLLECT_TABLE_SLOTS) throw new Error('preRenderCollect: the column table outgrew its region');
 const SLOT = Object.fromEntries(COLLECT_SLOTS.map((name, k) => [name, k]));
 
+/**
+ * Pre-render's _land, by place: the sun's shift of a shadow a px of height, world px; the most a lamp past the view throws one a
+ * px of height, and at most, world px; the px of height a drawn px of a caster stands; and how much narrower than the cull's box
+ * the view a shadow counts in is, on each side, screen px.
+ */
+export const LAND = Object.freeze({ SUN_X: 0, SUN_Y: 1, LAMP_K: 2, LAMP_REACH: 3, TOP: 4, INSET_X: 5, INSET_Y: 6, LENGTH: 7 });
+
 export async function bindPreRenderCollect(memory, collect) {
   const k = await loadWasmKernel('preRenderCollect', engineWasmUrl, memory,
-    ['collect_screen', 'collect_sprites', 'collect_sprites_turned', 'collect_sprites_aloft', 'collect_sprites_turned_aloft', 'any_nonzero',
+    ['collect_screen', 'collect_sprites', 'collect_sprites_turned', 'collect_sprites_casting', 'collect_sprites_turned_casting',
       'collect_roots']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, collect.tableByte, COLLECT_SLOTS.length);
@@ -33,12 +39,13 @@ export async function bindPreRenderCollect(memory, collect) {
     collectScreen: k.collect_screen,
     collectSprites: k.collect_sprites,
     collectSpritesTurned: k.collect_sprites_turned,
-    collectSpritesAloft: k.collect_sprites_aloft,
-    collectSpritesTurnedAloft: k.collect_sprites_turned_aloft,
-    anyNonzero: k.any_nonzero,
+    collectSpritesCasting: k.collect_sprites_casting,
+    collectSpritesTurnedCasting: k.collect_sprites_turned_casting,
     collectRoots: k.collect_roots,
     table,
     tableByte: collect.tableByte,
+    // The slots that hold float32 values (writeShadowLanding).
+    tableF32: new Float32Array(buffer, collect.tableByte, COLLECT_SLOTS.length),
     results: new Int32Array(buffer, collect.resultsByte, 4),
     list: new Uint32Array(buffer, collect.listByte, collect.entities),
     listByte: collect.listByte,
@@ -72,7 +79,15 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.tRotC, Transform.rotC, false, buffer);
   ok &= putColumn(t, SLOT.tRotS, Transform.rotS, false, buffer);
   ok &= putColumn(t, SLOT.tZ, Transform.z, true, buffer);
-  ok &= putColumn(t, SLOT.cCasts, worker._castAloft ? ShadowCaster.active : null, worker._castAloft, buffer);
+  // Where a shadow may fall in the view from past it: who casts, how tall it stands, and the frame it casts for its own.
+  const casting = worker._shadowsLand;
+  ok &= putColumn(t, SLOT.cCasts, casting ? ShadowCaster.active : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cHeight, casting ? ShadowCaster.heightMultiplier : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cTexture, casting ? ShadowCaster.textureId : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cTexScaleX, casting ? ShadowCaster.textureScaleX : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cTexScaleY, casting ? ShadowCaster.textureScaleY : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cTexAnchorX, casting ? ShadowCaster.textureAnchorX : null, casting, buffer);
+  ok &= putColumn(t, SLOT.cTexAnchorY, casting ? ShadowCaster.textureAnchorY : null, casting, buffer);
   ok &= putColumn(t, SLOT.sActive, SpriteRenderer.active, true, buffer);
   ok &= putColumn(t, SLOT.sVisible, SpriteRenderer.renderVisible, true, buffer);
   ok &= putColumn(t, SLOT.sHalfW, SpriteRenderer.boundsHalfW, false, buffer);
@@ -109,13 +124,15 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   t[SLOT.bInterpolate] = worker.interpolatePhysicsPose ? 1 : 0;
   if (live) mode |= COLLECT_MODE_BODIES;
   const sortY = Boolean(worker._entitySortY);
-  const emit = sortY ? worker._emitWasm : null;
+  // The frames' sizes and the sprites' scales: for the sort line, and for a caster that casts a frame of its own.
+  const sized = sortY || casting;
+  const emit = sized ? worker._emitWasm : null;
   if (sortY && !emit) ok = 0;
   // N-140: the anchors serve the cull's reach as well as the sort line.
-  ok &= putColumn(t, SLOT.sAnchorX, SpriteRenderer.anchorX, sortY, buffer);
-  ok &= putColumn(t, SLOT.sAnchorY, SpriteRenderer.anchorY, sortY, buffer);
-  ok &= putColumn(t, SLOT.sScaleX, sortY ? SpriteRenderer.scaleX : null, sortY, buffer);
-  ok &= putColumn(t, SLOT.sScaleY, sortY ? SpriteRenderer.scaleY : null, sortY, buffer);
+  ok &= putColumn(t, SLOT.sAnchorX, SpriteRenderer.anchorX, sized, buffer);
+  ok &= putColumn(t, SLOT.sAnchorY, SpriteRenderer.anchorY, sized, buffer);
+  ok &= putColumn(t, SLOT.sScaleX, sized ? SpriteRenderer.scaleX : null, sized, buffer);
+  ok &= putColumn(t, SLOT.sScaleY, sized ? SpriteRenderer.scaleY : null, sized, buffer);
   const inherit = sortY ? SpriteRenderer.inheritTransformRotation : null;
   ok &= putColumn(t, SLOT.sInherit, inherit, false, buffer);
   ok &= putColumn(t, SLOT.sFaceC, inherit ? SpriteRenderer.spriteRotC : null, Boolean(inherit), buffer);
@@ -127,6 +144,26 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   if (sortY) mode |= COLLECT_MODE_SORT_Y;
   b.mode = mode;
   return ok === 1;
+}
+
+/**
+ * Where the next walk's shadows land (the kernel's shadow_lands), in screen px on the axes its cull tests: the view's, turned
+ * by (rotC, rotS), or the screen's (1, 0).
+ * @param {Awaited<ReturnType<typeof bindPreRenderCollect>>} b
+ * @param {Float64Array} land pre-render's _land (_findShadowReach)
+ * @param {number} zoom
+ * @param {number} rotC
+ * @param {number} rotS
+ */
+export function writeShadowLanding(b, land, zoom, rotC, rotS) {
+  const v = b.tableF32;
+  v[SLOT.lSunX] = (rotC * land[LAND.SUN_X] - rotS * land[LAND.SUN_Y]) * zoom;
+  v[SLOT.lSunY] = (rotS * land[LAND.SUN_X] + rotC * land[LAND.SUN_Y]) * zoom;
+  v[SLOT.lTop] = land[LAND.TOP];
+  v[SLOT.lLampK] = land[LAND.LAMP_K] * zoom;
+  v[SLOT.lLampReach] = land[LAND.LAMP_REACH] * zoom;
+  v[SLOT.lInsetX] = land[LAND.INSET_X];
+  v[SLOT.lInsetY] = land[LAND.INSET_Y];
 }
 
 /**
@@ -153,19 +190,19 @@ export function writeCollectList(b, ids, n = ids ? ids.length : 0, published = f
 const SCREEN_PAUSE = 32;
 
 /**
- * E-618: the list's sprites that may be in the view (collect_screen; its arguments are the view in screen px), in b.kept and
- * in the table for the walk to take in the list's place. Returns how many, or -1 when the walk takes the list itself: the
- * screen paused, as where most sprites are in the view and it only costs, or left none out.
+ * E-618: the list's sprites that may be in the view, or whose shadows may (collect_screen; its arguments are the view in
+ * screen px), in b.kept and in the table for the walk to take in the list's place. Returns how many, or -1 when the walk
+ * takes the list itself: the screen paused, as where most sprites are in the view and it only costs, or left none out.
  * @param {Awaited<ReturnType<typeof bindPreRenderCollect>>} b
  * @returns {number}
  */
-export function screenCollectList(b, count, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK, aloft) {
+export function screenCollectList(b, count, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK) {
   if (b.keptByte === 0) return -1;
   if (b.screenPause > 0) {
     b.screenPause--;
     return -1;
   }
-  const kept = b.collectScreen(b.tableByte, count, b.keptByte, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK, aloft ? 1 : 0);
+  const kept = b.collectScreen(b.tableByte, count, b.keptByte, zoom, midX, midY, halfW, halfH, rotC, rotS, liftK);
   if (kept * 4 > count * 3) b.screenPause = SCREEN_PAUSE;
   if (kept === count) return -1;
   b.table[SLOT.list] = b.keptByte;

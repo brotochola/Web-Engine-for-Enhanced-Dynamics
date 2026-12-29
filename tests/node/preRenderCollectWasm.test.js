@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import { customLayerCollector, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory, rowIndexMismatches, staleRowIndex, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import {
+  bindCollect, castShadows, collectMemory, fillCasters, rowIndexMismatches, staleRowIndex, useBodies, useFrameSizes, useSortY,
+} from '../bench/preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
@@ -89,8 +91,8 @@ function fill(m, seed, { masked }) {
   for (let i = 0; i < N; i++) {
     const p = rz();
     v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
-    v.casts[i] = i % 5 ? 1 : 0;
   }
+  fillCasters(m, mulberry32(seed ^ 0xca57));
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -153,6 +155,13 @@ const CASES = [
   { name: 'shadows from the air, a turned camera, lamps', skipCull: false, rot: 0.6, masked: true, land: [-0.3, 1.4, 2.5, 320] },
   { name: 'shadows from the air, Y-sort and bodies, lamps alone', skipCull: false, rot: 0, sortY: true, bodies: {}, land: [0, 0, 0.7, 500] },
   { name: 'shadows from the air, Y-sort and bodies, a turned camera', skipCull: false, rot: -1.1, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, land: [1.2, 0.4, 0, 0] },
+  // Casters on the floor too, as tall as their pictures or their own frames: land's px of height a drawn px, and the insets.
+  { name: 'shadows from the floor, a low sun', skipCull: false, rot: 0, masked: true, land: [2.1, -1.2, 0, 0, 1.4, 20, 10], frames: true },
+  { name: 'shadows from the floor, a turned camera', skipCull: false, rot: 0.6, list: true, land: [-1.6, 0.9, 0, 0, 1, 36, 4], frames: true },
+  { name: 'shadows from the floor, lamps', skipCull: false, rot: 0, land: [0, 0, 3, 260, 1.2, 12, 12], frames: true },
+  { name: 'shadows from the floor, no frame sizes', skipCull: false, rot: 0, land: [1.7, 1.1, 1.5, 180, 1.1, 0, 0] },
+  { name: 'shadows from the floor, Y-sort and bodies, runs of ids, a turned camera, lamps', skipCull: false, rot: -2.3, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, runs: 0.93, land: [1.2, 0.4, 2, 300, 1.4, 20, 20] },
+  { name: 'shadows from the floor, runs of ids, a low sun', skipCull: false, rot: 0, runs: 0.93, land: [-2.2, 0.3, 0, 0, 1.4, 25, 25], frames: true },
   { name: 'bodies, the latched pose', skipCull: false, rot: 0, bodies: {} },
   { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 }, edges: true },
   { name: 'bodies, the first publish', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.6, prev: false } },
@@ -300,12 +309,13 @@ for (const c of CASES) {
         const ids = Uint32Array.from({ length: N }, (_, i) => i).filter(() => rng() < c.runs);
         Query.queryActiveEntities = () => ids;
       }
-      pre._castAloft = c.land !== undefined;
-      pre._land.set(c.land ?? [0, 0, 0, 0]);
+      if (c.frames) useFrameSizes(pre, m);
+      else if (!c.sortY) pre._emitWasm = null; // the worker is every case's
+      castShadows(pre, c.land);
       const kernel = await bindCollect(m);
       let calls = 0;
       const wrap = (fn) => (...a) => { calls++; return fn(...a); };
-      for (const name of c.land ? ['collectSpritesAloft', 'collectSpritesTurnedAloft'] : ['collectSprites', 'collectSpritesTurned']) {
+      for (const name of c.land ? ['collectSpritesCasting', 'collectSpritesTurnedCasting'] : ['collectSprites', 'collectSpritesTurned']) {
         kernel[name] = wrap(kernel[name]);
       }
 
@@ -336,6 +346,15 @@ for (const c of CASES) {
       if (c.masked) assert.ok(js.fx.count > 10, 'masked sprites reached the fx collector');
       if (c.maxItems) assert.equal(js.warned, true, 'the collector filled');
       assert.deepEqual(wasm, js);
+      if (c.land) {
+        castShadows(pre);
+        reset(pre, m, fx);
+        console.warn = () => {};
+        collectVisibleEntitiesJs(pre);
+        console.warn = warn;
+        assert.ok(js.n > pre._renderableCount + 10, `${js.n - pre._renderableCount} are there for their shadows alone`);
+        castShadows(pre, c.land);
+      }
 
       // E-702: the first frame that asks a drawn pose after one that asked none: the kernel leaves the index, and
       // _drawnPose builds it from the rows (N-678's _indexRows).

@@ -490,7 +490,6 @@ test('with a logic frame held, the static grid holds what that frame has, not wh
     pre._staticGrid = new StaticSceneryGrid();
     pre._staticGrid.bindTypes([{ startIndex: 0, endIndex: N, isStatic: true }], N);
     Object.assign(pre, { _capture: capture, _latency: null, poseSync: null, _poseReadyFrame: 0, skipCull: false });
-    pre._shadowShift = () => 0;
     pre._staticBlocks = staticBlocks();
     let builds = 0;
     const build = pre._staticGrid._build;

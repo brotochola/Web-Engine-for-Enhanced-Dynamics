@@ -1,8 +1,8 @@
 // E-127. Pre-render's grid of static scenery: the entities of the types that declare `static isStatic = true`, binned by
 // their Transform position. Each frame the collect asks it for the static entities in the cells that meet the view,
-// widened by the largest half extent it binned, and walks them with the moving types' published entities, in entity
-// order. The collect still tests every one as it tests any sprite, so it draws the set and the order the linear cull
-// drew; the grid only leaves out static entities that no test could pass.
+// widened by the largest half extent it binned and by how far its tallest caster's shadow lands, and walks them with the
+// moving types' published entities, in entity order. The collect still tests every one as it tests any sprite, so it
+// draws the set and the order the linear cull drew; the grid only leaves out static entities that no test could pass.
 // E-721. When some changed (staticScenery.js: spawned, despawned, moved, resized), only the blocks of 64 ids it marked are
 // looked at, so a birth or a death costs its block and not the world. A cell has the slots of the entities it had when
 // the grid was built; one that joins takes a free slot or, with none, goes on the cell's list. The cells are built
@@ -10,6 +10,7 @@
 // entities' work for each that changed.
 
 import { Collider as ColliderImport } from '../components/collider.js';
+import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { Transform as TransformImport } from '../components/transform.js';
 import { STATIC_BLOCK_SHIFT } from '../core/staticScenery.js';
@@ -17,6 +18,7 @@ import { EntityIdArray } from '../util/entityIdWidth.js';
 import { spriteCullReach } from '../util/spriteCullReach.js';
 
 const Collider = ColliderImport;
+const ShadowCaster = ShadowCasterImport;
 const SpriteRenderer = SpriteRendererImport;
 const Transform = TransformImport;
 
@@ -41,8 +43,16 @@ export class StaticSceneryGrid {
     this.rows = 0;
     /** The largest half extent (world units) of the binned entities, as the collect computes it. */
     this.maxHalf = NaN;
-    /** The farthest one is from the floor (|Transform.z|): how far past maxHalf its shadow may land is the collect's. */
-    this.maxZ = NaN;
+    /**
+     * What the binned ones that cast shadows reach, for the collect's shadow test: the farthest one's silhouette spans from its
+     * foot (world units), the px of height the tallest one's top is at, and how deep below the floor one stands.
+     */
+    this.maxCast = NaN;
+    this.maxTop = NaN;
+    this.maxDeep = NaN;
+    /** The frames' sizes by texture id (bindFrameSizes): a caster may cast a frame that is not its sprite's. */
+    this.frameWidth = new Uint16Array(0);
+    this.frameHeight = new Uint16Array(0);
     /** How many are binned, how many were when the cells were built, and how many are on the cells' lists. */
     this.binned = 0;
     this.builtCount = 0;
@@ -58,16 +68,20 @@ export class StaticSceneryGrid {
     this.slotOf = new Int32Array(0);
     this.next = new Int32Array(0);
     this.prev = new Int32Array(0);
-    /** The blocks of ids the static types are in, each one's count as last looked at, its largest half extent and |z|. */
+    /** The blocks of ids the static types are in, each one's count as last looked at, and its maxima. */
     this.firstBlock = 0;
     this.lastBlock = -1;
     this.seen = new Int32Array(0);
     this.blockHalf = new Float64Array(0);
-    this.blockZ = new Float64Array(0);
+    this.blockCast = new Float64Array(0);
+    this.blockTop = new Float64Array(0);
+    this.blockDeep = new Float64Array(0);
     /** One bit per entity: the static entities this frame's cells hold. */
     this.bits = new Int32Array(0);
     /** The walk: the moving entities of the published list and this frame's static ones, in entity order. */
     this.list = new Uint16Array(0);
+    /** _ownFrame's answer. */
+    this._own = { tall: NaN, reach: NaN };
   }
 
   /** The static types' ranges from the registered classes ({ startIndex, endIndex, isStatic }). */
@@ -86,13 +100,23 @@ export class StaticSceneryGrid {
     this.lastBlock = n > 0 ? (ranges[ranges.length - 1][1] - 1) >> STATIC_BLOCK_SHIFT : -1;
     this.seen = new Int32Array(this.lastBlock + 1);
     this.blockHalf = new Float64Array(this.lastBlock + 1);
-    this.blockZ = new Float64Array(this.lastBlock + 1);
+    this.blockCast = new Float64Array(this.lastBlock + 1);
+    this.blockTop = new Float64Array(this.lastBlock + 1);
+    this.blockDeep = new Float64Array(this.lastBlock + 1);
     this.cellOf = new Int32Array(n);
     this.slotOf = new Int32Array(n);
     this.next = new Int32Array(n);
     this.prev = new Int32Array(n);
     this.bits = new Int32Array((n + 31) >> 5);
     this.list = new (EntityIdArray())(n);
+  }
+
+  /** The frames' sizes by texture id: the extents taken without them are taken again. */
+  bindFrameSizes(frameWidth, frameHeight) {
+    this.frameWidth = frameWidth;
+    this.frameHeight = frameHeight;
+    this.builtGen = -1;
+    this.heightScaleY = NaN;
   }
 
   /** Whether the scene has static types. */
@@ -189,9 +213,9 @@ export class StaticSceneryGrid {
   }
 
   /**
-   * The largest half extent and |z| of block `b`'s active static entities. A half extent is the collect's: the sprite's
-   * reach from its anchor (N-140), else its collider's visual range, DX-WORLD3D 1b plus its lift (|z| times
-   * `heightScaleY`: drawn that much higher).
+   * The maxima of block `b`'s active static entities. A half extent is the collect's: the sprite's reach from its anchor
+   * (N-140), else its collider's visual range, DX-WORLD3D 1b plus its lift (|z| times `heightScaleY`: drawn that much
+   * higher). What a caster reaches is its shadow test's: its sprite's reach and height, or its own frame's.
    * @returns {number} how many are active
    */
   _measureBlock(b) {
@@ -199,26 +223,57 @@ export class StaticSceneryGrid {
     const { active, z } = Transform;
     const { boundsHalfW: halfW, boundsHalfH: halfH, anchorX, anchorY } = SpriteRenderer;
     const { visualRange } = Collider;
+    const { active: casts, heightMultiplier } = ShadowCaster;
+    const pxTall = heightScaleY > 0 ? 1 / heightScaleY : 1;
+    const own = this._own;
     const from = b << STATIC_BLOCK_SHIFT;
     const to = from + (1 << STATIC_BLOCK_SHIFT);
     let count = 0;
     let maxHalf = 0;
-    let maxZ = 0;
+    let maxCast = 0;
+    let maxTop = 0;
+    let maxDeep = 0;
     for (let r = 0; r < ranges.length; r += 2) {
       const end = ranges[r + 1] < to ? ranges[r + 1] : to;
       for (let i = ranges[r] > from ? ranges[r] : from; i < end; i++) {
         if (active[i] === 0) continue;
         count++;
-        const up = z ? Math.abs(z[i]) : 0;
-        const h = spriteCullReach(halfW ? halfW[i] : 0, halfW && halfH ? halfH[i] : 0, anchorX ? anchorX[i] : NaN,
-          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0) + up * heightScaleY;
-        if (up > maxZ) maxZ = up;
+        const up = z ? z[i] : 0;
+        const reach = spriteCullReach(halfW ? halfW[i] : 0, halfW && halfH ? halfH[i] : 0, anchorX ? anchorX[i] : NaN,
+          anchorY ? anchorY[i] : NaN, visualRange ? visualRange[i] : 0);
+        const h = reach + Math.abs(up) * heightScaleY;
         if (h > maxHalf) maxHalf = h;
+        if (!casts || casts[i] === 0 || !(heightMultiplier[i] > 0)) continue;
+        this._ownFrame(i, own);
+        const tall = Math.max(halfW && halfH ? 2 * halfH[i] : 0, own.tall);
+        const top = up + tall * heightMultiplier[i] * pxTall;
+        maxCast = Math.max(maxCast, reach, own.reach);
+        if (top > maxTop) maxTop = top;
+        if (-up > maxDeep) maxDeep = -up;
       }
     }
     this.blockHalf[b] = maxHalf;
-    this.blockZ[b] = maxZ;
+    this.blockCast[b] = maxCast;
+    this.blockTop[b] = maxTop;
+    this.blockDeep[b] = maxDeep;
     return count;
+  }
+
+  /** The height and the reach from its anchor of the frame entity `i` casts in its sprite's place, into `out`; 0 without one. */
+  _ownFrame(i, out) {
+    const { frameWidth, frameHeight } = this;
+    const { textureId, textureScaleX, textureScaleY, textureAnchorX, textureAnchorY } = ShadowCaster;
+    const { scaleX, scaleY, anchorX, anchorY } = SpriteRenderer;
+    out.tall = 0;
+    out.reach = 0;
+    const frame = textureId[i] - 1;
+    if (frame < 0 || frame >= frameHeight.length) return;
+    const w = frameWidth[frame] * Math.abs(textureScaleX[i] || scaleX[i]);
+    const h = frameHeight[frame] * Math.abs(textureScaleY[i] || scaleY[i]);
+    const ax = textureAnchorX[i];
+    const ay = textureAnchorY[i];
+    out.tall = h;
+    out.reach = spriteCullReach(w * 0.5, h * 0.5, ax === ax ? ax : anchorX[i], ay === ay ? ay : anchorY[i], 0);
   }
 
   /** Block `b`'s static entities that were born, died or changed cell, out of the one they were in and into theirs. */
@@ -287,23 +342,29 @@ export class StaticSceneryGrid {
     this.linked--;
   }
 
-  /** maxHalf and maxZ, from the blocks'. */
+  /** The scene's maxima, from the blocks'. */
   _takeMaxima() {
-    const { blockHalf, blockZ } = this;
+    const { blockHalf, blockCast, blockTop, blockDeep } = this;
     let maxHalf = 0;
-    let maxZ = 0;
+    let maxCast = 0;
+    let maxTop = 0;
+    let maxDeep = 0;
     for (let b = this.firstBlock; b <= this.lastBlock; b++) {
       if (blockHalf[b] > maxHalf) maxHalf = blockHalf[b];
-      if (blockZ[b] > maxZ) maxZ = blockZ[b];
+      if (blockCast[b] > maxCast) maxCast = blockCast[b];
+      if (blockTop[b] > maxTop) maxTop = blockTop[b];
+      if (blockDeep[b] > maxDeep) maxDeep = blockDeep[b];
     }
     this.maxHalf = maxHalf;
-    this.maxZ = maxZ;
+    this.maxCast = maxCast;
+    this.maxTop = maxTop;
+    this.maxDeep = maxDeep;
   }
 
   /**
    * This frame's walk: the published list (`published`, `count` ids, ascending) without the static types' entities,
    * and in their place the static entities in the cells that meet the world box [minX, maxX] × [minY, maxY] (already
-   * widened by maxHalf), ascending. Returns the walk's length; the ids are in this.list.
+   * widened by the maxima), ascending. Returns the walk's length; the ids are in this.list.
    */
   walk(published, count, minX, minY, maxX, maxY) {
     const bits = this.bits;

@@ -22,11 +22,14 @@
 import { Component } from '../core/component.js';
 import { HAS_ADOBE, HAS_LPC, HAS_MESH, classNameOfType, typeBitsOf } from '../core/entityTypes.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
+import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { LightOccluder } from './lightOccluder.js';
 import { SpriteRenderer } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
 import { onSceneReset } from '../util/sceneReset.js';
+
+const staticSceneryChangedAt = staticSceneryChangedAtImport;
 
 /**
  * DX-CASTER (plan §5.5, F9): how an entity casts, for the sun and for the lamps apart. AUTO is its sheet's default
@@ -158,7 +161,8 @@ function callerName(sun, lamps) {
  * Writes `kind` for the sun, the lamps or both, and keeps what casts in step with the kinds. The sprite rows (`active`: pre-render's
  * emit gives a caster at 0 no shadow height, so no row) and a volume go when no kind casts them any more, and the rows come back on
  * that change alone, so a setter on a despawned entity does not wake it. The wall goes whenever no kind is a wall; setWall turns
- * it on.
+ * it on. Every setter of a sprite's shadow ends here, its columns written: pre-render's static scenery is told, which it walks as
+ * far past the view as their shadows land.
  */
 function writeKinds(i, sun, lamps, kind) {
   const wasSun = ShadowCaster.sunKind[i];
@@ -173,6 +177,7 @@ function writeKinds(i, sun, lamps, kind) {
     VolumeShadowCaster.clear(i, ownsMesh(i));
   }
   if (nowSun !== CAST_KIND.WALL && nowLamp !== CAST_KIND.WALL && wallsOn()) LightOccluder.active[i] = 0;
+  staticSceneryChangedAt(i);
 }
 
 /**

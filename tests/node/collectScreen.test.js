@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, castShadows, collectMemory, fillCasters, useFrameSizes } from '../bench/preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 
@@ -18,11 +18,13 @@ const CANVAS_H = 720;
 const ulp = (v) => Math.max(Math.abs(Math.fround(v)) * 2 ** -23, 2 ** -60);
 
 /**
- * Sprites round the view of `c`: a third strewn about it, the rest with a side of their reach within a few float32 steps of
- * the view's edge. Some off the floor, some without bounds, some with a NaN.
+ * Sprites round the view of `c`: a third strewn about it, the rest with a side of their reach, or of the shadow of their top
+ * (a frame with a `land`), within a few float32 steps of the view's edge. Some off the floor, some without bounds, some with a
+ * NaN.
  */
 function strew(v, c, seed) {
   const rng = mulberry32(seed);
+  const [sunX = 0, sunY = 0, , , top = 0, insetX = 0, insetY = 0] = c.land ?? [];
   const margin = 0.05 * Math.min(c.zoom, 1);
   const halfW = (CANVAS_W * (0.5 + margin)) / c.zoom;
   const halfH = (CANVAS_H * (0.5 + margin)) / c.zoom;
@@ -43,7 +45,6 @@ function strew(v, c, seed) {
     v.visualRange[i] = rng() * 80;
     v.anchorX[i] = rng() < 0.5 ? 0.5 : rng() * 1.5 - 0.2;
     v.anchorY[i] = rng() < 0.5 ? 1 : rng() * 1.5 - 0.2;
-    v.casts[i] = i % 3 ? 1 : 0;
     v.z[i] = c.high && rng() < 0.4 ? (rng() - 0.3) * 600 : 0;
     const odd = rng();
     if (odd < 0.03) v.halfW[i] = v.halfH[i] = 0;
@@ -57,12 +58,21 @@ function strew(v, c, seed) {
       const ay = Math.max(v.anchorY[i], 1 - v.anchorY[i]);
       const reach = 2 * Math.hypot(v.halfW[i] * ax, v.halfH[i] * ay) || v.visualRange[i];
       const side = rng() < 0.5 ? -1 : 1;
+      // Of the shadow of its top: the view narrower by the insets, and the caster as far back as that lands.
+      const shade = c.land !== undefined && i % 3 === 2;
+      const w = shade ? halfW - insetX / c.zoom : halfW;
+      const h = shade ? halfH - insetY / c.zoom : halfH;
       if (rng() < 0.5) {
-        a = side * (halfW + reach);
-        b = (rng() - 0.5) * 2 * halfH;
+        a = side * (w + reach);
+        b = (rng() - 0.5) * 2 * h;
       } else {
-        a = (rng() - 0.5) * 2 * halfW;
-        b = side * (halfH + reach);
+        a = (rng() - 0.5) * 2 * w;
+        b = side * (h + reach);
+      }
+      if (shade) {
+        const up = v.z[i] + 2 * Math.max(v.halfH[i], 0) * v.castH[i] * Math.fround(top);
+        a -= up * (cos * sunX - sin * sunY);
+        b -= up * (sin * sunX + cos * sunY);
       }
     }
     const x = midX + cos * a + sin * b;
@@ -76,6 +86,7 @@ function strew(v, c, seed) {
 async function setup(c, seed) {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const m = collectMemory(pre, N, N);
+  fillCasters(m, mulberry32(seed ^ 0xca57));
   strew(m.views, c, seed);
   pre.cameraData = {};
   pre._querySpriteRenderer = null;
@@ -93,8 +104,8 @@ async function setup(c, seed) {
   pre._collectEntityGlow = () => {};
   pre._poseX = null;
   pre._rbActive = null;
-  pre._castAloft = c.land !== undefined;
-  pre._land.set(c.land ?? [0, 0, 0, 0]);
+  useFrameSizes(pre, m);
+  castShadows(pre, c.land);
   return { pre, m, kernel: await bindCollect(m) };
 }
 
@@ -124,18 +135,18 @@ const LISTS = {
   'no two in a row': everyId.filter((i) => i % 2 === 0),
   'in no order, and not a multiple of four': everyId.map((i) => (i * 1021) % N).subarray(0, N - 3),
 };
-const LANDS = [undefined, [0.8, -0.5, 0, 0], [-0.3, 1.4, 2.5, 320]];
+const LANDS = [undefined, [0.8, -0.5, 0, 0], [-0.3, 1.4, 2.5, 320], [1.9, -1.1, 0, 0, 1.4, 30, 12], [0, 0, 3, 400, 1, 16, 16]];
 const CAMERAS = [];
 for (const [x, y] of [[-200, -100], [61234.5, 40321.25], [-3.1e6, 2.7e6]]) {
   for (const zoom of [0.3, 1, 2.7]) for (const rot of [0, 0.7, -Math.PI / 2, Math.PI]) CAMERAS.push({ x, y, zoom, rot });
 }
 
-for (const [name, ids] of Object.entries(LISTS)) {
+for (const [l, [name, ids]] of Object.entries(LISTS).entries()) {
   test(`the collect queues the same sprites with its list screened and not: ${name}`, async () => {
     await withList(ids, async () => {
       let k = 0;
       for (const camera of CAMERAS) {
-        const c = { ...camera, high: k % 2 === 1, land: LANDS[k % 3] };
+        const c = { ...camera, high: k % 2 === 1, land: LANDS[(k + l) % LANDS.length] };
         const { pre, m, kernel } = await setup(c, 77 + k++);
         let listed = 0;
         let kept = 0;

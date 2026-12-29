@@ -90,9 +90,8 @@
         "astar_path",
         "collect_sprites",
         "collect_sprites_turned",
-        "collect_sprites_aloft",
-        "collect_sprites_turned_aloft",
-        "any_nonzero",
+        "collect_sprites_casting",
+        "collect_sprites_turned_casting",
         "collect_roots",
         "collect_screen",
         "collect_plain",
@@ -389,9 +388,8 @@
       "exports": [
         "collect_sprites",
         "collect_sprites_turned",
-        "collect_sprites_aloft",
-        "collect_sprites_turned_aloft",
-        "any_nonzero",
+        "collect_sprites_casting",
+        "collect_sprites_turned_casting",
         "collect_roots",
         "collect_screen",
         "collect_plain"

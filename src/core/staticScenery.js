@@ -1,8 +1,8 @@
 // E-127. Static scenery: an entity type that declares `static isStatic = true` does not move after onSpawned.
 // Pre-render bins those types' sprites in a grid of its own (staticSceneryGrid.js) and culls them by the cells in
 // view, so a large world of props costs what the view holds, not what the world holds. This counter tells it that some
-// changed: a static entity spawned or despawned, or moved, resized or given another sprite through the GameObject
-// setters. Writing a static entity's Transform columns directly does not move the counter.
+// changed: a static entity spawned or despawned, or moved, resized, given another sprite or another shadow through the
+// GameObject and component setters. Writing a static entity's Transform columns directly does not move the counter.
 // E-720, E-721. A count per block of 64 ids, after the counter, says which blocks to look in: pre-render, and the spatial
 // workers for the still points (isStillPointType) they keep in the grid's cells.
 
@@ -99,8 +99,8 @@ export function isStaticScenery(i) {
 }
 
 /**
- * Entity `i` changed, if it is static scenery: spawned, despawned, moved, shown, hidden, or its sprite's extent or its
- * height is another. After its columns are written.
+ * Entity `i` changed, if it is static scenery: spawned, despawned, moved, shown, hidden, or its sprite's extent, its
+ * height or what it casts is another. After its columns are written.
  */
 export function staticSceneryChangedAt(i) {
   if (anyStatic && staticTypes[Transform.entityType[i]] === 1) changedAt(i);
