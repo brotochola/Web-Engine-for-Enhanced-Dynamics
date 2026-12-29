@@ -260,3 +260,29 @@ __attribute__((export_name("capture_marked_span"))) void capture_marked_span(
     for (int32_t k = tail; k < end; k++) copyOne(x, y, c, s, z, slot, col, pending, bit, k);
   }
 }
+
+/* Pre-render's side (src/util/logicCapture.js dropGoneEntities): the held slot's `active` cleared for the entities gone
+   since: no longer active, or another life in the slot (its number's low bit aside). Sixteen entities a step; a step with
+   none active in the slot reads no more of it, and one with none gone writes nothing. */
+__attribute__((export_name("drop_gone"))) void drop_gone(uint8_t *active, const uint32_t *life, const uint8_t *liveActive,
+                                                         const uint32_t *liveLife, uint32_t n) {
+  const v128_t zero = wasm_i32x4_splat(0);
+  const v128_t low = wasm_i32x4_splat(1);
+  uint32_t e = 0;
+  for (; e + 16 <= n; e += 16) {
+    const v128_t held = wasm_v128_load(active + e);
+    if (!wasm_v128_any_true(held)) continue;
+    v128_t other[4];
+    for (uint32_t k = 0; k < 4; k++) {
+      const v128_t moved = wasm_v128_xor(wasm_v128_load(life + e + k * 4), wasm_v128_load(liveLife + e + k * 4));
+      other[k] = wasm_i32x4_ne(wasm_v128_andnot(moved, low), zero);
+    }
+    /* All ones or none a word, so saturation keeps them so. */
+    const v128_t born = wasm_i8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(other[0], other[1]), wasm_i16x8_narrow_i32x4(other[2], other[3]));
+    const v128_t gone = wasm_v128_or(born, wasm_i8x16_eq(wasm_v128_load(liveActive + e), zero));
+    if (wasm_v128_any_true(wasm_v128_and(held, gone))) wasm_v128_store(active + e, wasm_v128_andnot(held, gone));
+  }
+  for (; e < n; e++) {
+    if (active[e] != 0 && (liveActive[e] == 0 || ((life[e] ^ liveLife[e]) & ~1u) != 0)) active[e] = 0;
+  }
+}

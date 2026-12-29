@@ -110,6 +110,7 @@ import {
     livesEndedSince,
     releaseCapture,
 } from '../util/logicCapture.js';
+import { loadDropGoneKernel } from '../util/captureMarksClient.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -364,6 +365,8 @@ class PreRenderWorker extends AbstractWorker {
         this._piecesHeldWarned = false;
         /** The sprite collect kernel (W4b), bound when a scene without physics keeps Transform in that memory. */
         this._collectWasm = null;
+        /** The held frame's walk for the entities gone since (logicCapture.js dropGoneEntities), in WebAssembly. */
+        this._dropGone = null;
         /**
          * DX-ONEPATH: this frame's sprite collect wrote every row's pose into the queue buffer itself (E-98d), through the
          * kernel alone, each the word that buffer held (preRenderCollect.c put_pose): with the persist walk's own words the
@@ -904,12 +907,13 @@ class PreRenderWorker extends AbstractWorker {
         const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
         // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
         const childPlaceOn = !!collectLayout && (collectLayout.entities | 0) === this.globalEntityCount;
-        const [emitBound, collectBound, painterBound, packBound, childPlaceBound] = await Promise.all([
+        const [emitBound, collectBound, painterBound, packBound, childPlaceBound, dropGoneBound] = await Promise.all([
             bindPreRenderEmit(data.renderQueueMemory, emitLayout),
             collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
             painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
             packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
             childPlaceOn ? bindChildPlace(data.renderQueueMemory, collectLayout) : null,
+            collectLayout ? loadDropGoneKernel(data.renderQueueMemory) : null,
         ]);
         this._emitWasm = emitBound;
         this._keyedFrames = emitLayout.keyHeaderByte >= 0;
@@ -939,6 +943,7 @@ class PreRenderWorker extends AbstractWorker {
             bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
             this._holdChildLocals(this._capture.slots[0]);
             bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
+            this._dropGone = dropGoneBound;
         }
         // W4c: in the memory, where the emit kernel's persist path reads them.
         const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
@@ -2261,7 +2266,7 @@ class PreRenderWorker extends AbstractWorker {
         this._liveActive = Transform.active;
         this._captureBound = true;
         if (livesEndedSince(capture, f, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
-            dropGoneEntities(slot, this._liveActive, Transform.life);
+            dropGoneEntities(slot, this._liveActive, Transform.life, this._dropGone);
         }
         Transform.x = slot.x;
         Transform.y = slot.y;
