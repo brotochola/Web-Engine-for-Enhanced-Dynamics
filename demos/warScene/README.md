@@ -33,6 +33,7 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
 - **Skirmish:** a base each, on a small, large or huge map, with the fog of war or without it. The rival's level, how long it
   attacks nobody at first and how much one starts with are picked before (`levels.js`).
 - **Battle:** two armies and nothing else.
+- **Two players** (`room.js`): a battle against a friend, each on a computer. See [Two players](#two-players).
 - **Film** (`film.js`, `?mode=film&grass=200000`): nobody plays. A war at dusk, 20 000 a side across the river among the corn, told for
   the camera. `node demos/warScene/tools/film.mjs --out war.mp4` films it a frame at a time, with its sound: the engine's own mixer goes
   in step with the pictures. 84 s at 1080p and 60 frames a second take some 15 minutes on the owner's laptop.
@@ -70,6 +71,28 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
   truce and a few more each three minutes, throws no bombs, and hits half as hard. *Normal*: the same, larger, after five
   minutes. In *Hard*, *Super hard* and *Mega hard* it trains all it can and sends them all. In the campaign the level changes how
   many of them there are, the player's purse and the clock.
+
+## Two players
+
+*Two players* in the title, or `?room=new&mode=battle&army=2000`. Whoever makes the room plays the blue, and the war runs on that
+computer; the other opens the link, or types the code, and leads the red. No server runs the game: the two pages talk to each other
+([MULTIPLAYER.md](../../docs/guide/MULTIPLAYER.md)). Two pages of one browser find each other with nothing set up; two computers
+need a Firebase database to meet in, with `?db=`.
+
+| | |
+|---|---|
+| Told by the host | where each soldier and tank is, its health, its order and at whom it aims (`unit.js`, `TOLD`), and the war's numbers (`war.js`) |
+| Made by each page | shots, blasts, blood, smoke and noise, from that and by the same functions; only the host's hurt anybody (`unit.js`, `hurt`) |
+| Asked by the other | its orders, each a message; the host gives them to those units that are that player's and alive (`room.js`, `obey`) |
+| Each page's own | the camera, what is selected and the marks |
+
+- One that dies keeps its place 0.9 s, out of sight, so that the other page hears of it and sees it fall (`unit.js`, `leave`).
+- If the other player leaves, the machine leads the red, and they may come back in the middle of the war. If the host leaves, it is over.
+- There is no pause, no other speed and no debug panel. It is the battle only: the skirmish, with its bases, is for one.
+
+With 2 000 soldiers and 48 tanks a side, 60 ms there and back and one packet in a hundred lost, both pages had the same ones 1 to
+7 px apart, and the host sent some 50 KB a second (one run between two pages of one PC, 29 December 2026).
+`node demos/warScene/tools/twoPages.mjs` plays a short one from the room to the end and checks that both see the same.
 
 ## The debug panel
 
