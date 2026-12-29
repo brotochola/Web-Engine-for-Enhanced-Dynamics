@@ -19,6 +19,9 @@ const SEES = 5;
 const BASE_SEES = 6;
 
 export class Fog extends SharedResource {
+  /** What this page sees, worked out here. */
+  static networkSync = false;
+
   static schema = {
     /** What each side sees of each cell, blue's then red's. */
     seen: { type: Uint8Array, length: 2 * CELLS },

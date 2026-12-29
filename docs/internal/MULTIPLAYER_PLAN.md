@@ -166,6 +166,8 @@ class Field extends Scene {
 
 ### Tried on paper: Red Harvest for two
 
+*Its battle is written: `demos/warScene/room.js` and that folder's README. The skirmish, with its bases, is still paper.*
+
 It has no control to send: selecting, the camera and the keys are each page's own. It is all messages.
 
 - Each side is a `Commander`, and the machine (`rival.js`) plays by the same calls as the player. So a second player is a red

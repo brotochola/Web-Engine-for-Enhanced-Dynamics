@@ -14,7 +14,7 @@ import { HEIGHT_Y, SIDE_NAMES, WRECK_LAYER } from './params.js';
 import { WRECK } from './tuning.js';
 
 const {
-  Camera, Collider, Component, Decal, DirectionalSprite, Flash, GameObject, LightEmitter, ParticleEmitter, RigidBody, ShadowCaster,
+  Camera, Collider, Component, Decal, DirectionalSprite, Flash, GameObject, LightEmitter, Network, ParticleEmitter, RigidBody, ShadowCaster,
   SoundManager, SpriteRenderer, Time, Transform, rng,
 } = WEED;
 
@@ -83,6 +83,8 @@ export class WreckState extends Component {
 
 export class Wreck extends GameObject {
   static components = [RigidBody, Collider, DirectionalSprite, LightEmitter, WreckState];
+  /** Men go round it and tanks push it, so it is where the host has it. What else flies off a tank each page throws for itself. */
+  static networkSync = true;
 
   static onSpawned(i, { vehicle = 0, heading = 0 } = {}) {
     const { size } = VEHICLES[vehicle];
@@ -93,7 +95,9 @@ export class Wreck extends GameObject {
     DirectionalSprite.setFacing(i, heading);
     SpriteRenderer.setAnimation(i, 'burnt');
     WreckState.vehicle[i] = vehicle;
-    WreckState.ms[i] = WreckState.flameMs[i] = WreckState.smokeMs[i] = 0;
+    WreckState.flameMs[i] = WreckState.smokeMs[i] = 0;
+    // Whoever comes into a war that goes on finds the old ones cold.
+    WreckState.ms[i] = Network.isCatchingUp ? WRECK.burnsMs + WRECK.smokesMs : 0;
     WreckState.phase[i] = rng() * TAU;
     const c = (WreckState.pointsC[i] = Math.cos(heading));
     const s = (WreckState.pointsS[i] = Math.sin(heading));
@@ -124,7 +128,7 @@ export class Wreck extends GameObject {
     strikeSteel(x, y, 6 + rng() * 12, dx / d, dy / d);
   }
 
-  static tickAll(list, count, dtRatio) {
+  static tickAllOnAllScreens(list, count, dtRatio) {
     const ms = dtRatio * 16.667;
     for (let k = 0; k < count; k++) {
       const i = list[k];
@@ -234,10 +238,20 @@ const CHARRED_STILL = 2;
 const DUST_MS = 4200;
 const FADE_MS = 2200;
 
+/**
+ * Chance number `k`, 0 to 1, of the turret of tank `seed`: the same on every page. Where it falls it kills, on the host's word, so on
+ * the other page it has to fall there too; and each page's rng() goes its own way.
+ */
+export function chance(seed, k) {
+  const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 export class LooseTurret extends GameObject {
   static components = [DirectionalSprite, ShadowCaster, LightEmitter, Thrown];
 
-  static onSpawned(i, { vehicle = 0, side = 0, facing = 0 } = {}) {
+  /** `seed`: the tank it was of (chance). */
+  static onSpawned(i, { vehicle = 0, side = 0, facing = 0, seed = 0 } = {}) {
     const { turret, size } = VEHICLES[vehicle];
     SpriteRenderer.setSpritesheet(i, `turret_${turret}_${SIDE_NAMES[side]}`);
     SpriteRenderer.setAnchor(i, MIDDLE_X / CELL_PX, MIDDLE_Y / CELL_PX);
@@ -252,16 +266,16 @@ export class LooseTurret extends GameObject {
     // From where it was on the hull.
     const z = ((HULL_Y - MIDDLE_Y) * size) / HEIGHT_Y;
     Transform.setZ(i, z);
-    const angle = rng() * TAU;
-    const away = 14 + rng() * 56;
+    const angle = chance(seed, 0) * TAU;
+    const away = 14 + chance(seed, 1) * 56;
     Thrown.vx[i] = Math.cos(angle) * away;
     Thrown.vy[i] = Math.sin(angle) * away * HULL_FLOOR;
     // The heavier, the less.
-    Thrown.vz[i] = (WRECK.throws * (0.85 + rng() * 0.3)) / Math.sqrt(size);
+    Thrown.vz[i] = (WRECK.throws * (0.85 + chance(seed, 2) * 0.3)) / Math.sqrt(size);
     Thrown.tilt[i] = 0;
     // Head over heels once, so it comes down the right way up.
-    Thrown.tumbles[i] = ((rng() < 0.5 ? -1 : 1) * TAU) / flightSeconds(z, Thrown.vz[i]);
-    Thrown.spins[i] = (rng() < 0.5 ? -1 : 1) * (3 + rng() * 6);
+    Thrown.tumbles[i] = ((chance(seed, 3) < 0.5 ? -1 : 1) * TAU) / flightSeconds(z, Thrown.vz[i]);
+    Thrown.spins[i] = (chance(seed, 4) < 0.5 ? -1 : 1) * (3 + chance(seed, 5) * 6);
     Thrown.facing[i] = facing;
     Thrown.size[i] = size;
     Thrown.vehicle[i] = vehicle;
@@ -447,18 +461,21 @@ function burnOut(i, ms) {
 
 /**
  * The tank `vehicle` (units.js, VEHICLES) of `side` that was at (x, y) blows up. (c, s): where its hull pointed; `aim`: where its
- * turret did, rad; `speed`: px/s it was going at. When there are too many turrets in the air, this one is painted on the floor.
+ * turret did, rad; `speed`: px/s it was going at; `tank`: its index. When there are too many turrets in the air, this one is painted
+ * on the floor.
  */
-export function blowApart(x, y, side, vehicle, heading, aim, speed) {
+export function blowApart(x, y, side, vehicle, heading, aim, speed, tank) {
   const { size } = VEHICLES[vehicle];
   const c = Math.cos(heading);
   const s = Math.sin(heading);
   // The blast itself hurts nobody.
   explode(x, y - 4, 28 * size, 0, side);
   // It slides on as it was going.
-  makeRoom();
-  Wreck.spawnIndex({ x, y, heading, vx: c * speed, vy: s * speed * HULL_FLOOR, vehicle });
-  if (LooseTurret.spawnIndex({ x, y: y + 1, vehicle, side, facing: aim }) < 0) stampTurret(vehicle, x + c * 40, y + s * 40, aim);
+  if (Network.isHost) {
+    makeRoom();
+    Wreck.spawnIndex({ x, y, heading, vx: c * speed, vy: s * speed * HULL_FLOOR, vehicle });
+  }
+  if (LooseTurret.spawnIndex({ x, y: y + 1, vehicle, side, facing: aim, seed: tank }) < 0) stampTurret(vehicle, x + c * 40, y + s * 40, aim);
   if (!watched(x, y, 200)) return;
   for (let k = 0; k < WRECK.pieces; k++) Piece.spawnIndex({ x, y, z: 20 + rng() * 14, size: (0.2 + rng() * 0.3) * size });
   Flash.spawnPreset(TANK_FLASH, x, y, 24);

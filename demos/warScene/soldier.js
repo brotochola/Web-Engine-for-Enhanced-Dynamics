@@ -4,6 +4,9 @@
 // the enemies nearest to it: the spatial workers find them (neighborAggregates, at the end of this file). It thinks a few times a
 // second and leans to its way every frame. Any logic worker may hurt one (unit.js's hurt); only its own tick kills it, so it dies
 // once.
+//
+// In a war for two (room.js) all that is the host's. The other page is told where each one is, its health, at whom it aims and what
+// it is seen doing (networkSync), and shows it from that: "the other page's", further down.
 
 import { veil, watched } from './fog.js';
 import { blownParts, bleedInFlight, bleedOnLanding, burstIntoGibs } from '../lpcBlastScene/gore.js';
@@ -19,14 +22,14 @@ import { Building } from './base.js';
 import { freeNear, isFree, treads, viaNear, wayTo } from './nav.js';
 import { RIPPLE, wetAt } from './river.js';
 import { CROWD, GORE, GUNS, WORK } from './tuning.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen, mend } from './unit.js';
+import { CAUSE, ORDER, TOLD, Unit, enlist, gapTo, hurt, isEnemy, learn, leave, leaves, listen, mend, wasHurt } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, FOOD, GOLD, GOODS, SOLDIERS, VEHICLES, WOOD, WORKER } from './units.js';
 import { Wheels } from './vehicle.js';
 import { Nodes, War, nearestNode, playing } from './war.js';
 import { SIGHT_PAST_REACH, mark } from './watch.js';
 
 const {
-  Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, ParticleEmitter, RigidBody, ShadowCaster, SoundManager,
+  Camera, Collider, Component, Decal, GameObject, Grid, LpcAnimComponent, Network, ParticleEmitter, RigidBody, ShadowCaster, SoundManager,
   SpriteRenderer, Transform, rng,
 } = WEED;
 const TAU = Math.PI * 2;
@@ -34,6 +37,8 @@ const TAU = Math.PI * 2;
 const READY = 0;
 const DYING = 1;
 const FLYING = 2;
+/** Its end was seen, and it keeps its place for a moment (unit.js, leave). */
+const GONE = 3;
 /** Inside a vehicle, Unit.aim. */
 const RIDING = 4;
 
@@ -97,6 +102,7 @@ export class Man extends Component {
   static ARRAY_SCHEMA = {
     act: Uint8Array,
     pose: Uint8Array, // POSE
+    seems: Uint8Array, // on a page that is told it, the pose it is shown in
     character: Uint8Array, // in CHARACTERS
     sinceMs: Float32Array, // since it last thought
     fights: Uint8Array, // it stands and fires at Unit.target
@@ -161,6 +167,9 @@ const _hurt = new Int32Array(8);
 function setPose(i, pose) {
   if (Man.pose[i] === pose) return;
   Man.pose[i] = pose;
+  play(i, pose);
+}
+function play(i, pose) {
   const [action, loop, stride] = POSES[Unit.kind[i]][pose];
   LpcAnimComponent.play(i, action, loop);
   LpcAnimComponent.setPlaybackRate(i, stride === undefined ? 0.9 + ((i * 7) % 10) * 0.02 : stride === 0 ? 0 : SOLDIERS[Unit.kind[i]].speed / stride);
@@ -168,6 +177,7 @@ function setPose(i, pose) {
 
 class Soldier extends GameObject {
   static components = [RigidBody, Collider, LpcAnimComponent, ShadowCaster, Unit, Man];
+  static networkSync = { Unit: TOLD, Man: ['pose'] };
 
   /** Its side is its class's, whoever spawns it. */
   static onSpawned(i, { kind = 1, goalX = NaN, goalY = NaN, order = ORDER.GUARD, aim = -1, health = 1, rank = 0, facing = Math.PI / 2 } = {}) {
@@ -185,7 +195,7 @@ class Soldier extends GameObject {
     const name = looks[Math.floor(rng() * looks.length)];
     Man.character[i] = CHARACTERS.indexOf(name);
     Man.act[i] = READY;
-    Man.pose[i] = POSE.NONE;
+    Man.pose[i] = Man.seems[i] = POSE.NONE;
     Man.sinceMs[i] = rng() * CROWD.thinkMs;
     Man.fights[i] = Man.phase[i] = Man.load[i] = Man.still[i] = Man.barred[i] = 0;
     Man.aside[i] = i % 2 === 0 ? 1 : -1;
@@ -217,6 +227,8 @@ class Soldier extends GameObject {
   }
 
   static onDespawned(i) {
+    // The host's word may come before it has fallen on this page.
+    if (!Network.isHost && !Network.isCatchingUp && (Man.act[i] === DYING || Man.act[i] === FLYING)) stain(i);
     Unit.alive[i] = 0;
     Unit.chosen[i] = 0;
     letGo(i);
@@ -227,13 +239,19 @@ class Soldier extends GameObject {
   }
 
   static onAnimationEvent(i, name) {
-    if (Man.act[i] !== READY || Man.fights[i] === 0) return;
+    if (Man.act[i] !== READY || (Network.isHost ? Man.fights[i] === 0 : Man.seems[i] !== POSE.SHOOT)) return;
     if (name === 'fire') fire(i);
     else if (name === 'release') throwOne(i);
   }
 
   static onAnimationEnd(i) {
     if (Man.act[i] !== READY) return;
+    if (!Network.isHost) {
+      // Its pose is the host's to say: here it only stops looking so.
+      if (Man.seems[i] === POSE.SHOOT) play(i, POSE.AIM);
+      else if (Man.seems[i] === POSE.MEND) play(i, POSE.STAND);
+      return;
+    }
     if (Man.pose[i] === POSE.SHOOT) setPose(i, POSE.AIM);
     else if (Man.pose[i] === POSE.MEND) setPose(i, POSE.STAND);
   }
@@ -252,7 +270,8 @@ class Soldier extends GameObject {
       if (act[i] !== READY) {
         if (act[i] === RIDING) ride(i);
         else if (act[i] === FLYING) fly(i, ms, s);
-        else fall(i, ms);
+        else if (act[i] === DYING) fall(i, ms);
+        else leaves(i, ms);
         continue;
       }
       if (alive[i] !== 1) continue;
@@ -291,7 +310,66 @@ class Soldier extends GameObject {
       } else push(i, wayX[i], wayY[i], own * pace[i]);
     }
   }
+
+  /** On a page that is told of them, every frame: what is seen and heard of each. The host's own tick does it as it goes. */
+  static tickAllOnAllScreens(list, count, dtRatio) {
+    if (Network.isHost) return;
+    gibs = 0;
+    heedKnobs();
+    const ms = dtRatio * 16.667;
+    for (let k = 0; k < count; k++) appear(list[k], ms);
+  }
 }
+
+// ---- the other page's ----
+
+/** Soldier `i` as the host's word leaves it: alive, dying, or inside a vehicle. */
+function appear(i, ms) {
+  const act = Man.act[i];
+  if (act === FLYING) fly(i, ms, ms * 0.001);
+  else if (act === DYING) fall(i, ms);
+  if (act === FLYING || act === DYING || act === GONE) return;
+  if (Unit.alive[i] === 2) {
+    if (act !== RIDING) SpriteRenderer.setVisible(i, false);
+    Man.act[i] = RIDING;
+    return;
+  }
+  if (act === RIDING) {
+    Man.act[i] = READY;
+    Man.sinceMs[i] = CROWD.thinkMs;
+  }
+  if (Unit.health[i] <= 0 || Unit.alive[i] === 0) {
+    // What threw it is not told: a blast, any way; the rest, off whom it faced.
+    const angle = Unit.cause[i] === CAUSE.BLAST ? rng() * TAU : LpcAnimComponent.facing[i] + Math.PI;
+    const kick = Unit.cause[i] === CAUSE.BLAST ? 220 + rng() * 300 : 26;
+    die(i, Math.cos(angle) * kick, Math.sin(angle) * kick);
+    return;
+  }
+  if (wasHurt(i)) Unit.flashMs[i] = 90;
+  if (Unit.flashMs[i] > 0) LpcAnimComponent.tint[i] = (Unit.flashMs[i] -= ms) > 0 ? 0xff8070 : 0xffffff;
+  const pose = Man.pose[i];
+  const target = Unit.target[i];
+  const stands = pose === POSE.AIM || pose === POSE.SHOOT || WORKS_AT[pose] === 1;
+  if (pose !== Man.seems[i]) {
+    Man.seems[i] = pose;
+    if (pose !== POSE.NONE) play(i, pose);
+    LpcAnimComponent.setFacingFrom(i, POSES[Unit.kind[i]][pose]?.[2] > 0 ? 'velocity' : 'manual');
+    if (stands && target >= 0) LpcAnimComponent.lookAt(i, Transform.x[target], Transform.y[target]);
+  }
+  // Its flames, and a worker's blows: no picture of theirs says when.
+  const arm = SOLDIERS[Unit.kind[i]].weapon?.arm;
+  if (stands && target >= 0 && (arm === ARM.FLAME || arm === ARM.BLOW)) attack(i, ms);
+  if ((Man.sinceMs[i] += ms) < CROWD.thinkMs) return;
+  Man.sinceMs[i] = 0;
+  const x = Transform.x[i];
+  const y = Transform.y[i];
+  mark(Unit.side[i], x, y);
+  veil(i, Unit.side[i], x, y);
+  wade(i, x, y);
+  if (stands && target >= 0) LpcAnimComponent.lookAt(i, Transform.x[target], Transform.y[target]);
+}
+/** The poses in which a worker is at something. */
+const WORKS_AT = Uint8Array.from({ length: 13 }, (_, pose) => (pose >= POSE.REAP && pose <= POSE.DIG ? 1 : 0));
 
 /** Box2D moves it, and keeps it off whoever and whatever it touches: here it only leans to its way at `pace`, or brakes. */
 function push(i, wx, wy, pace) {
@@ -1073,7 +1151,7 @@ function die(i, kx, ky) {
   letGo(i);
   Man.ms[i] = 0;
   Man.fights[i] = 0;
-  War.lostMen.add(1, Unit.side[i]);
+  if (Network.isHost) War.lostMen.add(1, Unit.side[i]);
   const seen = watched(x, y, 200);
   const ux = kick > 0 ? kx / kick : 0;
   const uy = kick > 0 ? ky / kick : 1;
@@ -1086,7 +1164,10 @@ function die(i, kx, ky) {
       x, y, character, direction: LpcAnimComponent.directionName(i) || 'down', kickX: kx * more, kickY: ky * more, gibKick: 330,
       bloodAmount: 0.45, size: Man.size[i],
     });
-    GameObject.despawn(i);
+    ghost(i, true);
+    Collider.visualRange[i] = 0;
+    Man.act[i] = GONE;
+    leave(i);
     return;
   }
   Collider.visualRange[i] = 0;
@@ -1094,6 +1175,7 @@ function die(i, kx, ky) {
   Man.pose[i] = POSE.NONE;
   LpcAnimComponent.setPlaybackRate(i, 1);
   LpcAnimComponent.tint[i] = cause === CAUSE.FIRE ? 0x5a5048 : cause === CAUSE.BOLT ? 0x8a7a70 : 0xffffff;
+  LpcAnimComponent.setFacingFrom(i, 'manual');
   LpcAnimComponent.setFacing(i, Math.atan2(-uy, -ux));
   if (cause === CAUSE.BLAST) {
     Man.act[i] = FLYING;
@@ -1105,7 +1187,7 @@ function die(i, kx, ky) {
     return;
   }
   Man.act[i] = DYING;
-  RigidBody.setVelocity(i, RigidBody.vx[i] + kx, RigidBody.vy[i] + ky);
+  if (Network.isHost) RigidBody.setVelocity(i, RigidBody.vx[i] + kx, RigidBody.vy[i] + ky);
   LpcAnimComponent.play(i, cause === CAUSE.FIRE || cause === CAUSE.BOLT ? 'fall_backward' : DEATHS[Math.floor(rng() * DEATHS.length)], false);
   if (seen && rng() < 0.05) SoundManager.play('hurt', x, y);
 }
@@ -1114,8 +1196,11 @@ function die(i, kx, ky) {
 function fall(i, ms) {
   const x = Transform.x[i];
   const y = Transform.y[i];
-  RigidBody.ax[i] = -4 * RigidBody.vx[i];
-  RigidBody.ay[i] = -4 * RigidBody.vy[i];
+  // Where it slides to is told to the other page, which has no bodies.
+  if (Network.isHost) {
+    RigidBody.ax[i] = -4 * RigidBody.vx[i];
+    RigidBody.ay[i] = -4 * RigidBody.vy[i];
+  }
   if ((Man.ms[i] += ms) >= DYING_MS || LpcAnimComponent.currentFrame(i) >= LpcAnimComponent.frameCount(i)) layDown(i);
   else if (Unit.cause[i] !== CAUSE.FIRE && rng() < 0.08 && watched(x, y)) ParticleEmitter.emitPreset(DRIP, x, y, 14, 5);
 }
@@ -1144,12 +1229,16 @@ function fly(i, ms, s) {
 
 /** The end of its death: its body on the floor for good, and the soldier back to the pool. */
 function layDown(i) {
+  stain(i);
+  Man.act[i] = GONE;
+  leave(i);
+}
+function stain(i) {
   const side = LpcAnimComponent.directionName(i);
   const fallX = side === 'left' ? 1 : side === 'right' ? -1 : 0;
   const fallY = side === 'up' ? 1 : side === 'down' ? -1 : 0;
   if (Unit.cause[i] !== CAUSE.FIRE) bloodPool(Transform.x[i], Transform.y[i], Man.size[i]);
   stampBody(blownParts(CHARACTERS[Man.character[i]], 'down'), Transform.x[i], Transform.y[i], fallX, fallY || (fallX ? 0 : -1), Man.size[i], LpcAnimComponent.tint[i]);
-  GameObject.despawn(i);
 }
 
 // ---- the two sides ----

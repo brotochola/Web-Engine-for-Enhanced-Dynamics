@@ -13,6 +13,9 @@ export const ROWS = Math.ceil(WORLD_H / CELL);
  * its own is near. The navigation has one floor for both sides, and a gate is floor to it: who may not tread there stops at it.
  */
 export class Gates extends SharedResource {
+  /** Each page has it from the gates themselves. */
+  static networkSync = false;
+
   static schema = {
     of: { type: Uint8Array, length: COLUMNS * ROWS },
     entity: { type: Int32Array, length: COLUMNS * ROWS },

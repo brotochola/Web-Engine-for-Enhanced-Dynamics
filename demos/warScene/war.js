@@ -1,5 +1,7 @@
 // war.js: the war's numbers, in shared memory: every thread reads them, and so does the page.
 //
+// In a war for two (room.js) the host's go to the other page by themselves: networkSync says which.
+//
 // Who writes what: the page the phase, who plays, the power and what is asked of the sky; any logic worker the mailboxes
 // (`atomic`), which add up; the nodes' places the page, once, as the map is laid out.
 
@@ -13,12 +15,20 @@ export const PHASE = Object.freeze({ TITLE: 0, PLAYING: 1, OVER: 2 });
 export const ORDERS = 8;
 
 export class War extends SharedResource {
+  /** Not `eyes`, which is each page's own, nor `solids`: each page works out its own navigation. */
+  static networkSync = [
+    'phase', 'battle', 'round', 'won', 'stock', 'earned', 'power', 'seats', 'lostMen', 'lostSteel', 'lostBase', 'alarm', 'alarmX', 'alarmY',
+    'asked', 'askKind', 'askSide', 'askX', 'askY',
+  ];
+
   static schema = {
     phase: Uint8Array,
     /** 1: a battle with no bases. */
     battle: Uint8Array,
     /** Counts the wars. */
     round: Uint32Array,
+    /** One more than the side that won, 0 while nobody has. */
+    won: Uint8Array,
     /** GOODS of each side: stock[side * 4 + good]. */
     stock: { type: Int32Array, length: 2 * GOODS.length, atomic: true },
     /** All a side ever took in, by good. */
@@ -57,6 +67,8 @@ export const MOST_NODES = 1600 * SIZE ** 2;
 
 /** Every patch of a field, tree, gold deposit and oil seep. */
 export class Nodes extends SharedResource {
+  static networkSync = ['left'];
+
   static schema = {
     count: Uint32Array,
     good: { type: Uint8Array, length: MOST_NODES },

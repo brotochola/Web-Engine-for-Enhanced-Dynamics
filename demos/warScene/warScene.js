@@ -27,11 +27,12 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FILM, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_PIECES, MOST_THROWN, MOST_VEHICLES, MOST_WALLS, MOST_WRECKS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FILM, FLOOR_Y, FOG, FOR_TWO, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_PIECES, MOST_THROWN, MOST_VEHICLES, MOST_WALLS, MOST_WRECKS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
 import { Rival } from './rival.js';
+import { pageFor, roomOf } from './room.js';
 import { BANKS, BRIDGES, Bank, Bridge, RiverBed, fillRiver, riverLayers } from './river.js';
 import { BlueSoldier, RedSoldier, armyAssets } from './soldier.js';
 import { ORDER, Unit } from './unit.js';
@@ -43,12 +44,14 @@ import { NARROW, Wall, Walls, gatePicture, solidWalls } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
 import { Watch } from './watch.js';
 
-const { Camera, LAYER_KIND, NavGrid, Scene, SoundManager, Sun, Time } = WEED;
+const { Camera, LAYER_KIND, NavGrid, Network, Scene, SoundManager, Sun, Time } = WEED;
 
 const CORES = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
 const IMG = '/demos/warScene/img/';
 const SPEEDS = [0.5, 1, 1.5, 2, 3];
 const ARMIES = [500, 2000, 5000, 10000, 20000];
+/** For two over the network. */
+const DUELS = [500, 2000, 5000, 10000];
 const MAPS = [[1, 'Small'], [2, 'Large'], [3, 'Huge']];
 /**
  * The misty field's, for its fires and fireflies, but the carpet of mist; and the blasts' fire and smoke in two of them, drawn
@@ -248,6 +251,9 @@ export class WarScene extends Scene {
   _painting = { at: 0 };
   _frame = 0;
   _halted = false;
+  _menu = false;
+  /** Whether this war's end was shown here. */
+  _ended = true;
   _speed = 1;
   _solids = 0;
   _solidsAt = 0;
@@ -276,6 +282,8 @@ export class WarScene extends Scene {
   endless = false;
   /** The mission that is played (missions.js), or null. */
   mission = null;
+  /** The two players' room (room.js), or null in a war for one. */
+  room = null;
 
   create() {
     forgetGrid();
@@ -321,6 +329,7 @@ export class WarScene extends Scene {
     this.controls.look(WORLD_W / 2, WORLD_H / 2);
     const mission = MISSIONS.find((m) => m.key === MISSION);
     if (mission && SIZE === 1) this.startMission(mission);
+    else if (FOR_TWO) this.room = roomOf(this);
     else if (MODE === 'base' || MODE === 'battle') this.start(MODE === 'battle');
     else if (BENCH) this.bench = new Bench(this);
     else this.showTitle();
@@ -332,10 +341,20 @@ export class WarScene extends Scene {
 
   // ---- a war ----
 
-  reset() {
+  /** What is this page's own of the last war. */
+  clear() {
     this.controls.clear();
     this.controls.reset();
-    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Wreck, LooseTurret, Piece, Building, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    for (const Class of [LooseTurret, Piece, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    this.hud?.marks.reset();
+    this.holding = null;
+    this._alarm = 0;
+    this._solids = -1;
+  }
+
+  reset() {
+    this.clear();
+    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Wreck, Building]) Class.despawnAll();
     // A maze stands from one battle to the next.
     if (!MAZE) {
       Wall.despawnAll();
@@ -346,7 +365,7 @@ export class WarScene extends Scene {
       Gates.entity.fill(-1);
     }
     War.takes.fill(1);
-    this.hud?.marks.reset();
+    War.won[0] = 0;
     if (this._began > 0) restock();
     for (const box of [War.stock, War.earned]) for (let k = 0; k < 2 * GOODS.length; k++) box.store(0, k);
     for (const box of [War.lostMen, War.lostSteel, War.lostBase, War.alarm]) for (let k = 0; k < 2; k++) box.store(0, k);
@@ -360,11 +379,20 @@ export class WarScene extends Scene {
       head.free = false;
       head.reset();
     }
-    this.holding = null;
     this.mission = null;
-    this._alarm = 0;
-    this._solids = -1;
     War.round[0]++;
+  }
+
+  /** The war that the host of a room began, on the other page: `side`'s. */
+  join(side) {
+    this.clear();
+    const battle = War.battle[0] === 1;
+    if (this._began++ > 0) restock();
+    this.take(side, battle ? 0 : this._picks.fog);
+    fillRiver(!battle);
+    if (battle) this.lookAtArmy(ARMY_SIZE);
+    this.launch(battle);
+    this.hud.say(battle ? 'Leave none of them standing.' : 'Harvest, build, and bring their base down.');
   }
 
   /**
@@ -428,20 +456,25 @@ export class WarScene extends Scene {
   prepare(side, battle, fog) {
     this.reset();
     this._began++;
-    this.head = this.heads[side];
-    this.hud.dress(side);
     War.battle[0] = battle ? 1 : 0;
-    Fog.mine[0] = side;
-    Fog.seen.fill(0);
-    Fog.on[0] = fog;
-    this.hud.fog.reset();
+    this.take(side, fog);
     this.rivals = [];
     this._truce = 0;
   }
 
+  /** This page's player leads `side`, and sees with its eyes. */
+  take(side, fog) {
+    this.head = this.heads[side];
+    this.hud.dress(side);
+    Fog.mine[0] = side;
+    Fog.seen.fill(0);
+    Fog.on[0] = fog;
+    this.hud.fog.reset();
+  }
+
   /** It runs; `bare`: with no base to show in the bar. */
   launch(bare) {
-    War.phase[0] = PHASE.PLAYING;
+    if (Network.isHost) War.phase[0] = PHASE.PLAYING;
     War.solids.add(1);
     this.hud.run(true, bare);
     this.hud.closeScreen();
@@ -449,6 +482,7 @@ export class WarScene extends Scene {
     this._last = 0;
     this._startedAt = performance.now();
     this._overAt = 0;
+    this._ended = this._menu = false;
     if (this._halted) this.go();
   }
 
@@ -524,8 +558,13 @@ export class WarScene extends Scene {
         });
       }
     }
+    this.lookAtArmy(army);
+  }
+
+  /** The player's side of the field, as a battle begins. */
+  lookAtArmy(army) {
     this.controls.view.zoom = this.controls.want.zoom = ZOOM || (army > 3000 ? 0.62 : 0.85);
-    this.controls.look(middle + (this.head.side === BLUE ? -430 : 430), WORLD_H / 2);
+    this.controls.look(WORLD_W / 2 + (this.head.side === BLUE ? -430 : 430), WORLD_H / 2);
   }
 
   update(_dtRatio, ms) {
@@ -543,6 +582,7 @@ export class WarScene extends Scene {
     if (!this.controls || !Camera.isInitialized) return;
     this.controls.move(s);
     this.debug.update(now);
+    this.room?.follow();
     if (War.phase[0] === PHASE.TITLE) return;
     this.play(s * 1000, now);
     this.bench?.update(s * 1000);
@@ -553,7 +593,8 @@ export class WarScene extends Scene {
     const runs = this.running();
     if (runs) {
       const gone = ms * Time.scale;
-      for (const one of this.heads) {
+      // In a war for two the host's heads are the ones that count.
+      for (const one of Network.isHost ? this.heads : []) {
         const came = War.battle[0] === 1 ? [] : one.update(gone);
         if (one !== head) continue;
         for (const it of came) {
@@ -569,10 +610,11 @@ export class WarScene extends Scene {
       for (const rival of this.rivals) rival.update(gone);
       this.tellTruce();
       if (this.mission) this.follow(gone);
-      if (now - this._judgedAt > 600) {
-        this._judgedAt = now;
-        this.judge();
-      }
+    }
+    // The host's war may be over before this page has shown its end.
+    if ((runs || (War.phase[0] === PHASE.OVER && !this._ended)) && now - this._judgedAt > 600) {
+      this._judgedAt = now;
+      this.judge();
     }
     controls.prune();
     controls.point();
@@ -631,6 +673,7 @@ export class WarScene extends Scene {
   }
 
   end(won, word) {
+    if (Network.isHost) War.won[0] = (won ? this.head.side : 1 - this.head.side) + 1;
     this._won = won;
     this._word = word;
     this._overAt = performance.now();
@@ -645,6 +688,10 @@ export class WarScene extends Scene {
       return;
     }
     if (this.mission || this.endless) return;
+    if (!Network.isHost) {
+      if (War.won[0] > 0) this.endBattle(War.won[0] - 1 === this.head.side);
+      return;
+    }
     if (performance.now() - this._startedAt < 4000) return;
     const lives = [0, 1].map((side) => {
       if (War.battle[0] === 0) return this.heads[side].bases.length > 0;
@@ -652,7 +699,10 @@ export class WarScene extends Scene {
       return Vehicle.getAllActive().some((i) => Unit.side[i] === side);
     });
     if (lives[0] && lives[1]) return;
-    const won = lives[this.head.side];
+    this.endBattle(lives[this.head.side]);
+  }
+
+  endBattle(won) {
     this.end(won, won ? 'The field is ours.' : 'We have lost.');
   }
 
@@ -845,7 +895,8 @@ export class WarScene extends Scene {
   }
 
   setSpeed(k) {
-    this._speed = k;
+    // For two, the clock is not one's own.
+    this._speed = FOR_TWO ? 1 : k;
     this.tick();
   }
 
@@ -870,11 +921,11 @@ export class WarScene extends Scene {
   key(name, event) {
     const { controls, hud } = this;
     if (name === 'f2') {
-      this.debug.show(!this.debug.open);
+      if (!FOR_TWO) this.debug.show(!this.debug.open);
       return true;
     }
     if (hud.open_) {
-      if (name === 'escape' && this._halted) this.go();
+      if (name === 'escape' && (this._halted || this._menu)) this.go();
       else if (name === 'enter') hud.screen.querySelector('.rh-go')?.click();
       else return false;
       return true;
@@ -924,13 +975,16 @@ export class WarScene extends Scene {
 
   // ---- the screens ----
 
+  /** The game stands still behind the menu; for two it goes on. */
   halt() {
-    if (this._halted) return;
+    this._menu = true;
+    if (this._halted || FOR_TWO) return;
     this._halted = true;
     this.pause();
   }
 
   go() {
+    this._menu = false;
     this.hud.closeScreen();
     if (!this._halted) return;
     this._halted = false;
@@ -982,6 +1036,7 @@ export class WarScene extends Scene {
       this.button(`Campaign<small>${won === 0 ? 'Five missions; the first one teaches you' : `${won} of ${MISSIONS.length} missions won`}</small>`, () => this.showCampaign(), 'rh-go'),
       this.button('Skirmish<small>Harvest, build a base, and take theirs</small>', () => this.showPicks(false), 'rh-go'),
       this.button('Battle<small>Two armies, up to 20,000 a side</small>', () => this.showPicks(true), 'rh-go'),
+      this.button('Two players<small>A battle against a friend, each on a computer</small>', () => this.showRoom(), 'rh-go'),
     );
     const more = el('div', 'rh-row');
     more.append(this.button('How to play', () => this.titleScreen([WarScene.keysTable(), this.button('Back', () => this.showTitle())])));
@@ -1048,6 +1103,23 @@ export class WarScene extends Scene {
     this.titleScreen([el('h2', '', battle ? 'Battle' : 'Skirmish'), picks, ...(battle ? [] : [about]), row]);
   }
 
+  /** A room for two: to make one, or to go into another's. */
+  showRoom() {
+    const army = el('div', 'rh-line', '<span>Soldiers a side</span>');
+    this._picks.duel ??= DUELS[1];
+    army.append(this.picker(DUELS, 'duel', (v) => v.toLocaleString('en-US')));
+    const make = el('div', 'rh-row');
+    make.append(this.button('Make a room', () => {
+      const { duel } = this._picks;
+      location.href = pageFor({ room: 'new', mode: 'battle', army: duel, size: sizeFor(duel), grass: grassFor(sizeFor(duel)) });
+    }, 'rh-go'), this.button('Back', () => this.showTitle()));
+    const code = el('input', 'rh-pick');
+    Object.assign(code, { placeholder: 'The code of a room', ariaLabel: 'The code of a room', maxLength: 12, size: 18 });
+    const join = el('div', 'rh-row');
+    join.append(code, this.button('Go in', () => code.value.trim() && (location.href = pageFor({ join: code.value.trim() }))));
+    this.titleScreen([el('h2', '', 'Two players'), el('p', '', 'Whoever makes the room plays the blue, and the war runs on that computer.'), army, make, join]);
+  }
+
   static keysTable() {
     const fingers = matchMedia('(pointer: coarse)').matches;
     const keys = fingers ? [
@@ -1057,20 +1129,21 @@ export class WarScene extends Scene {
       ['Left button', 'select; drag a box; twice: all of a kind'], ['Right button', 'go, attack, harvest, or where a building sends its own'],
       ['A, then click', 'attack whoever is on the way'], ['S / H', 'stop / hold and fire'], ['&#8734; on a picture', 'one after another, with no end (or Ctrl and a click)'], ['A wall', 'drag it; the right button lets go of it'], ['A gate', 'click on a wall of yours, or where it goes; it opens for your own'], ['Del', 'the selected building or wall comes down'], ['U', 'everybody out of the APC; the right button on one gets soldiers in'], ['Ctrl or Alt + 1 to 9', 'make a group; the number takes it, twice goes there'],
       ['F', 'all soldiers and tanks'], ['I', 'next idle worker'], ['Q W E R', 'the pages of the bar; Z X C V B N M its things'], ['Shift', 'adds to the selection; five at a time in the bar'],
-      ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ['+ / -', 'faster, slower'], ['F2', 'the debug panel: puts anything anywhere, and turns every number'],
+      ['Space / Home', 'the last alarm / the base'], ['Arrows, edges, middle button', 'move the view'], ...(FOR_TWO ? [] : [['+ / -', 'faster, slower'], ['F2', 'the debug panel: puts anything anywhere, and turns every number']]),
     ];
     return el('div', 'rh-keys', keys.map(([key, what]) => `<b>${key}</b><span>${what}</span>`).join(''));
   }
 
   showPause() {
-    if (War.phase[0] !== PHASE.PLAYING || this._halted) return;
+    if (War.phase[0] !== PHASE.PLAYING || this._halted || this._menu) return;
     this.halt();
     const resume = el('button', 'rh-go', 'Resume');
     resume.addEventListener('click', () => this.go());
     const quit = el('button', '', 'Leave this war');
     quit.addEventListener('click', () => {
       this.go();
-      this.again();
+      if (this.room) this.room.leave();
+      else this.again();
     });
     const row = el('div', 'rh-row');
     row.append(resume);
@@ -1081,16 +1154,20 @@ export class WarScene extends Scene {
         this.startMission(mission.spec);
       }));
     }
-    row.append(quit, this.button('Debug panel<small>F2</small>', () => {
-      this.go();
-      this.debug.show(true);
-    }));
-    this.hud.openScreen([el('h2', '', 'Paused'), WarScene.keysTable(), row]);
+    row.append(quit);
+    if (!this.room) {
+      row.append(this.button('Debug panel<small>F2</small>', () => {
+        this.go();
+        this.debug.show(true);
+      }));
+    }
+    this.hud.openScreen([el('h2', '', this.room ? 'The war goes on' : 'Paused'), WarScene.keysTable(), row]);
   }
 
   showEnd() {
-    War.phase[0] = PHASE.OVER;
+    if (Network.isHost) War.phase[0] = PHASE.OVER;
     this._overAt = 0;
+    this._ended = true;
     const { side } = this.head;
     const { mission } = this;
     const rows = [['Soldiers lost', War.lostMen], ['Tanks lost', War.lostSteel], ...(War.battle[0] === 1 ? [] : [['Buildings lost', War.lostBase]])]
@@ -1112,7 +1189,8 @@ export class WarScene extends Scene {
       }
       row.append(this.button(this._won ? 'Play it again' : 'Try again', () => this.startMission(spec), this._won ? '' : 'rh-go'));
       row.append(this.button('Campaign', () => { this.again(); this.showCampaign(); }));
-    } else row.append(this.button('Again', () => this.again(), 'rh-go'));
+    } else if (this.room) row.append(...this.room.buttons());
+    else row.append(this.button('Again', () => this.again(), 'rh-go'));
     this.hud.openScreen([...parts, table, row]);
   }
 

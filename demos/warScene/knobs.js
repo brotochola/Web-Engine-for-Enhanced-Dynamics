@@ -115,6 +115,9 @@ export function armOf(kind) {
 }
 
 export class Knobs extends SharedResource {
+  /** The page's parameters bring them, and those are the host's (params.js). */
+  static networkSync = false;
+
   static schema = {
     /** How many times something was turned; 0 while all is as it comes. */
     turns: { type: Uint32Array },

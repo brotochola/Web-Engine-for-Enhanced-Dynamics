@@ -82,6 +82,9 @@ const ROWS = Math.ceil(WORLD_H / CELL);
 const TELLS = 127;
 
 export class RiverBed extends SharedResource {
+  /** The same on every page, from the seed. */
+  static networkSync = false;
+
   static schema = {
     /** Four bytes a cell: px in from the bank and TELLS, where it flows (x, y), how much of a ford it is. */
     bed: { type: Uint8Array, length: COLUMNS * ROWS * 4 },
