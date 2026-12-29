@@ -5,7 +5,7 @@
 // What is worked out from the numbers (a rank's weapon, a bullet's life) is worked out again then: `onKnobs`.
 
 import { BUILDINGS } from './buildings.js';
-import { CROWD, GORE, GUNS, STEEL, VIEW, WORK } from './tuning.js';
+import { CROWD, GORE, GUNS, STEEL, VIEW, WORK, WRECK } from './tuning.js';
 import { ARM, ARMOR, FIRST_BUILDING, FIRST_VEHICLE, GOODS, RANKS, SOLDIERS, VEHICLES, VERSUS, rankWeapon } from './units.js';
 
 const { SharedResource } = WEED;
@@ -82,6 +82,11 @@ all('crowd', 'crowd', CROWD, {
 });
 all('steel', 'steel', STEEL, {
   turretTurn: ['Turret turns, rad/s', { step: 0.1 }], leash: ['A guard chases, px'], wades: ['In water, share of its pace', { max: 1, step: 0.01 }], thinkMs: ['Ms between thoughts', { min: 30, step: 5 }],
+});
+all('steel', 'wreck', WRECK, {
+  drag: ['A wreck: the floor holds it, 1/s', { max: 20, step: 0.1 }], weight: ['A wreck weighs, soldiers', { min: 1, step: 1 }], burnsMs: ['A wreck burns, ms', { max: 60000, step: 500 }], smokesMs: ['And smokes, ms', { max: 200000, step: 1000 }],
+  throws: ['Its turret is thrown up, px/s', { max: 1500, step: 10 }], fallArea: ['Where the turret falls, blast, px', { min: 1, max: 80, step: 1 }],
+  fallDamage: ['And its damage to people', { step: 5 }], charsMs: ['And burns there, ms', { min: 100, max: 20000, step: 100 }], pieces: ['Pieces on fire', { max: 30, step: 1 }],
 });
 all('work', 'work', WORK, { takes: ['Takes at a time', WHOLE], load: ['Carries home', { ...WHOLE, max: 200 }], growsMs: ['Ms till a field is back', { max: 200000, step: 1000 }] });
 [0, 1, 2].forEach((good) => knob('work', `work.every.${GOODS[good]}`, `Ms between two, ${GOODS[good]}`, WORK.every, good, { min: 50, step: 10 }));

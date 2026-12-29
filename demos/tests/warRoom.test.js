@@ -15,6 +15,7 @@ const { FIRST_BUILDING, FIRST_VEHICLE } = await import('../warScene/units.js');
 const { BLUE, RED, WORLD_W } = await import('../warScene/params.js');
 const { Room } = await import('../warScene/room.js');
 const { WarScene } = await import('../warScene/warScene.js');
+const { LooseTurret, Piece, Wreck, chance } = await import('../warScene/wreck.js');
 
 const { GameObject, Network, SpriteRenderer, Transform } = WEED;
 
@@ -61,7 +62,7 @@ test('what the other page is told of are fields that there are, and never how th
   }
   assert.ok(!TOLD.includes('chosen') && !TOLD.includes('group'), 'what a page has selected is its own');
   // Whatever else is shared says what it is: told, or each page's.
-  for (const [C] of WarScene.entities) assert.ok(C.networkSync === undefined || [...ARMY, Vehicle].includes(C), C.name);
+  for (const [C] of WarScene.entities) assert.ok(C.networkSync === undefined || [...ARMY, Vehicle, Wreck].includes(C), C.name);
 });
 
 test('only the host hurts, mends and promotes', (t) => {
@@ -95,6 +96,20 @@ test('one that is gone keeps its place a moment, out of sight, only if somebody 
   assert.equal(gone.mock.callCount(), 1, 'the other page may not have heard yet');
   for (let ms = 0; ms < 150; ms += 17) leaves(RED_MATE, 17);
   assert.equal(gone.mock.callCount(), 2, 'and once, no more');
+});
+
+test('a wreck is where the host has it, and the turret of a tank flies the same way on every page', () => {
+  assert.equal(Wreck.networkSync, true);
+  assert.equal(Object.hasOwn(Wreck, 'tickAll'), false, 'its fire is seen on every page');
+  for (const C of [LooseTurret, Piece]) assert.equal(C.networkSync, undefined, C.name);
+  // From the tank's index alone, and one tank's is not the next one's.
+  const all = Array.from({ length: 400 }, (_, tank) => chance(tank, 0));
+  assert.deepEqual(all, Array.from({ length: 400 }, (_, tank) => chance(tank, 0)));
+  assert.ok(all.every((v) => v >= 0 && v < 1) && new Set(all).size === 400);
+  for (let k = 0; k < 4; k++) {
+    const share = all.filter((v) => Math.floor(v * 4) === k).length / 400;
+    assert.ok(share > 0.17 && share < 0.33, `every way about as often: ${share} in quarter ${k}`);
+  }
 });
 
 test('an order of the other player is given to its own that are alive, and to nobody else', (t) => {

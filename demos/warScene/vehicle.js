@@ -8,7 +8,7 @@ import { veil, watched } from './fog.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick, shutBy } from './aim.js';
-import { SHOT, cannonFire, explode, fireStraight, lob, setFire, shoot, takeBullet } from './arms.js';
+import { SHOT, cannonFire, fireStraight, lob, shoot, takeBullet } from './arms.js';
 import { BLUE, GHOST_LAYER, MEN_MASK, MOST_VEHICLES, QUERY_BIT, SIDE_NAMES, WORLD_H, WORLD_W, steelLayer } from './params.js';
 import { ask } from './dodge.js';
 import { isFree, treads, viaNear, wayTo } from './nav.js';
@@ -16,16 +16,16 @@ import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
 import { STEEL } from './tuning.js';
 import { CAUSE, ORDER, TOLD, Unit, enlist, gapTo, hurt, isEnemy, learn, leave, leaves, listen, mend, wasHurt } from './unit.js';
-import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
+import { ARM, ARMOR, FIRST_VEHICLE, HULL_FLOOR as FLOOR, HULL_RADIUS, VEHICLES, hullOnFloor } from './units.js';
 import { War, playing } from './war.js';
 import { mark } from './watch.js';
+import { blowApart } from './wreck.js';
 
 const {
-  Camera, Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, Network, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Sun,
+  Collider, Component, Decal, DirectionalSprite, GameObject, Grid, LightEmitter, Network, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Sun,
   Transform, rng,
 } = WEED;
 
-const TAU = Math.PI * 2;
 /** Every cell of the sheets: 144 px, the vehicle's point on the floor at (70, 84) (apcScene.js). */
 const CELL_PX = 144;
 const ANCHOR_X = 70 / CELL_PX;
@@ -37,8 +37,6 @@ const LOOKS_EVERY = 4; // thinks
 const PRINT_PX = 13;
 /** Its guns are over a wall this near, px. */
 const LEANS = 78;
-/** The floor is seen this much shorter. */
-const FLOOR = 0.62;
 /** Its own that stand in its way walk aside for so long, ms. */
 const MAKES_WAY_MS = 340;
 const _way = new Float64Array(2);
@@ -121,7 +119,6 @@ export class Vehicle extends GameObject {
     shape(i, facing, is.size);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, steelLayer(side));
-    Collider.setCollisionMask(i, 0xffffffff);
     Wheels.wasX[i] = Transform.x[i];
     Wheels.wasY[i] = Transform.y[i];
     // Its headlights, by night.
@@ -433,12 +430,9 @@ function drive(i, s) {
 
 /** The hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
 const shaped = new Float32Array(MOST_VEHICLES);
-const HULL = [[44, 10], [38, 17], [-38, 17], [-44, 10], [-44, -10], [-38, -17], [38, -17], [44, -10]];
 function shape(i, heading, size) {
   shaped[i - Vehicle.startIndex] = heading;
-  const c = Math.cos(heading) * size;
-  const n = Math.sin(heading) * size;
-  Collider.makePolygon(i, HULL.flatMap(([a, b]) => [a * c - b * n, (a * n + b * c) * FLOOR]));
+  Collider.makePolygon(i, hullOnFloor(Math.cos(heading), Math.sin(heading), size));
 }
 
 const PRINT = { texture: '_whiteCircle_64x64', x: 0, y: 0, scaleX: 0.13, scaleY: 0.07, rotation: 0, tint: 0x2c2214, alpha: 0.16 };
@@ -562,28 +556,18 @@ function launch(i, is, target, aim) {
   if (watched(x, y, 100)) SoundManager.play('rocket', x, y);
 }
 
-const HUSK = { texture: '', x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, tint: 0x2a2623, alpha: 1 };
-/** Its end: a blast that hurts nobody, and what is left of it burnt on the ground. */
+/** Its end: it blows apart, and its wreck lies where it was (wreck.js). */
 function wreck(i) {
+  const side = Unit.side[i];
   const x = Transform.x[i];
   const y = Transform.y[i];
-  const side = Unit.side[i];
-  const is = VEHICLES[Unit.kind[i] - FIRST_VEHICLE];
   Unit.alive[i] = 0;
-  LightEmitter.brightness[i] = 0;
   if (Network.isHost) War.lostSteel.add(1, side);
-  explode(x, y - 4, 26 * is.size, 0, side);
-  // The sheet's rows go the other way round from the directions': east is its row 6 (apcScene's hull.json).
-  const row = (((6 - Math.round((((Wheels.heading[i] % TAU) + TAU) % TAU) / (TAU / 16))) % 16) + 16) % 16;
-  HUSK.texture = `apc_${SIDE_NAMES[side]}_hull_${String(row).padStart(2, '0')}_0`;
-  HUSK.x = x + 2 * is.size;
-  HUSK.y = y - 12 * is.size;
-  HUSK.scaleX = HUSK.scaleY = is.size;
-  Decal.stamp(HUSK);
-  setFire(x, y, 20, 0, 7000, side);
-  if (watched(x, y, 100)) Camera.shake(4, 200);
+  // First the hull out of the way, and its turret with it: the one that flies is another.
   Collider.setCollisionLayer(i, GHOST_LAYER);
   Collider.setCollisionMask(i, 0);
+  LightEmitter.brightness[i] = 0;
   if (Wheels.turret[i] >= 0) SpriteRenderer.setVisible(Wheels.turret[i], false);
   leave(i);
+  blowApart(x, y, side, Unit.kind[i] - FIRST_VEHICLE, Wheels.heading[i], Wheels.aim[i], Wheels.speed[i], i);
 }

@@ -104,20 +104,26 @@ export const MOST_MEN = Math.max(12000, ARMY);
 export const MEN_POOL = MOST_MEN + Math.max(1200, Math.round(MOST_MEN * 0.06));
 export const MOST_VEHICLES = 420;
 export const MOST_BUILDINGS = 220;
+/** What is left of the tanks (wreck.js): the hulls that burn and lie about, the turrets in the air and the pieces on fire. */
+export const MOST_WRECKS = 400;
+export const MOST_THROWN = 90;
+export const MOST_PIECES = 320;
 /** Pieces of wall. A maze takes a sixth of the floor. */
 export const MOST_WALLS = MAZE ? Math.ceil((WORLD_W / CELL) * (WORLD_H / CELL) * 0.2) : 1600;
 
 /**
- * Collision layers (Collider.collisionLayer): a side's soldiers, its vehicles and its buildings. The farm's trees and things
+ * Collision layers (Collider.collisionLayer): a side's soldiers, its vehicles and its buildings; and the wrecks, which are nobody's. The farm's trees and things
  * keep theirs (SOLID, survivorsScene/params.js), and layer 0 is what the grid's queries ask as.
  */
-const LAYER = Object.freeze({ MEN: 5, STEEL: 7, BASE: 9, GHOST: 11, WALL: 12 });
+const LAYER = Object.freeze({ MEN: 5, STEEL: 7, BASE: 9, GHOST: 11, WALL: 12, WRECK: 14 });
 export const menLayer = (side) => LAYER.MEN + side;
 export const steelLayer = (side) => LAYER.STEEL + side;
 export const baseLayer = (side) => LAYER.BASE + side;
 export const wallLayer = (side) => LAYER.WALL + side;
 /** Of whatever nothing hits: the river's banks, the dying. */
 export const GHOST_LAYER = LAYER.GHOST;
+export const WRECK_LAYER = LAYER.WRECK;
+export const WRECK_MASK = 1 << LAYER.WRECK;
 /** What stops a bullet. */
 export const SOLID_MASK = ~(1 << LAYER.GHOST) >>> 0;
 export const MEN_MASK = [1 << LAYER.MEN, 1 << (LAYER.MEN + 1)];

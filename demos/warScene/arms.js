@@ -15,14 +15,14 @@ import { flatten } from '../survivorsScene/crops.js';
 import {
   BLUE as SPARK_BLUE, DRIP, GLOW, JET, JET_CORE, JET_LIGHT, LEAST_BLOOD, ROCKET_FLAME, ROCKET_SMOKE, bleed, drawBeam,
 } from '../survivorsScene/effects.js';
-import { FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, SIDE_MASK } from './params.js';
+import { BLUE, FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, RED, SIDE_MASK, WRECK_LAYER, WRECK_MASK } from './params.js';
 import { onKnobs } from './knobs.js';
 import { GUNS } from './tuning.js';
 import { CAUSE, Unit, hurt } from './unit.js';
-import { ARM, ARMOR, SOLDIERS, VEHICLES, VERSUS } from './units.js';
+import { ARM, ARMOR, FIRST_BUILDING, SOLDIERS, VEHICLES, VERSUS } from './units.js';
 
 const {
-  BulletPool, Camera, Component, Flash, GameObject, Grid, LightEmitter, Network, ParticleEmitter, SoundManager, SpriteRenderer, Time, Transform, rng,
+  BulletPool, Camera, Collider, Component, Flash, GameObject, Grid, LightEmitter, Network, ParticleEmitter, RigidBody, SoundManager, SpriteRenderer, Time, Transform, rng,
 } = WEED;
 
 const TAU = Math.PI * 2;
@@ -71,6 +71,29 @@ export const CHIPS = ParticleEmitter.define({
   lifespan: { min: 300, max: 600 }, scale: { min: 0.12, max: 0.35 }, tint: { min: 0x6e685c, max: 0xb4ab98 },
 });
 
+/** What a bullet strikes off steel or stone: streaks of light that fall, and bounce once on the floor. */
+const HIT_SPARKS = ParticleEmitter.define({
+  texture: '_white', layer: GLOW, spread: 1.15, speed: { min: 40, max: 290 }, vz: { min: 0, max: 210 }, gravity: 640, drag: 1.4,
+  bounces: 1, bounciness: 0.35, streakMs: 34, lifespan: { min: 130, max: 460 }, scale: { min: 0.1, max: 0.2 },
+  tint: { from: 0xfff6d0, to: 0xff7a1c }, alpha: { from: 1, to: 0 },
+});
+/** And its flash: gone in a blink, with a light of its own on the floor. */
+const HIT_FLASH = ParticleEmitter.define({
+  texture: 'smoke', layer: GLOW, gravity: 0, lifespan: { min: 45, max: 95 }, scale: { from: { min: 0.09, max: 0.17 }, to: 0.02 },
+  tint: { min: 0xffc458, max: 0xfff6d8 }, alpha: { from: 1, to: 0 }, lightRadius: { min: 60, max: 110 },
+});
+/** Off a wall of wood. */
+const SPLINTERS = ParticleEmitter.define({
+  texture: '_white', spread: 1, speed: { min: 20, max: 110 }, vz: { min: 30, max: 140 }, gravity: 620, rotation: { min: 0, max: TAU },
+  lifespan: { min: 300, max: 600 }, scaleX: { min: 0.2, max: 0.6 }, scaleY: { min: 0.08, max: 0.16 }, tint: { min: 0x6a4526, max: 0xc09058 },
+});
+
+/** `count` sparks and a flash where something hard is hit, at (x, y) and `z` px up, that fly off along (dx, dy), a unit vector. */
+export function strike(x, y, z, dx, dy, count) {
+  ParticleEmitter.emitPreset(HIT_FLASH, x, y, z, 1);
+  ParticleEmitter.emitPreset(HIT_SPARKS, x, y, z, count, dx, dy);
+}
+
 /** A share of the shots is heard and lights the floor: thousands fire at once. */
 let shotsFrame = -1;
 let shotsNow = 0;
@@ -112,25 +135,44 @@ export function takeBullet(i, damage, x, y, shooter) {
   const armor = Unit.armor[i];
   if (armor === ARMOR.MAN) {
     if (rng() < 0.35) bleed(Transform.x[i], Transform.y[i], CHEST, dx, dy, 14 + Math.floor(rng() * 30));
-  } else if (armor === ARMOR.BASE) {
-    if (rng() < 0.5) ParticleEmitter.emitPreset(CHIPS, x, y, 10 + rng() * 30, 3);
-  } else {
-    ParticleEmitter.emitPreset(SPARKS, x, y - 14, 0, 3);
-    if (rng() < 0.05) SoundManager.play('metal', x, y);
+    return;
   }
+  const z = 8 + rng() * 16;
+  if (armor === ARMOR.BASE) {
+    const wooden = BUILDINGS[Unit.kind[i] - FIRST_BUILDING].wall === 'wood';
+    if (wooden) ParticleEmitter.emitPreset(SPLINTERS, x, y, z, 4, -dx, -dy);
+    else if (rng() < 0.5) ParticleEmitter.emitPreset(CHIPS, x, y, z, 3);
+    // The nails of a wooden one give a few.
+    strike(x, y, z, -dx, -dy, wooden ? 2 : 6);
+    return;
+  }
+  strikeSteel(x, y, z, -dx, -dy);
+}
+
+/** A bullet on a tank, or on what is left of one. */
+export function strikeSteel(x, y, z, dx, dy) {
+  strike(x, y, z, dx, dy, 7);
+  if (rng() < 0.05) SoundManager.play('metal', x, y);
 }
 
 // ---- blasts ----
 
 const BLAST_FLASH = Flash.define({ lifespan: 170, color: 0xffa040, radius: 480, glow: 0.45, elevation: 30 });
 const BLAST_PARTICLES = 420;
+/** What a shell strikes off a tank or a wall, every way. */
+export const BLAST_SPARKS = ParticleEmitter.define({
+  texture: '_white', layer: GLOW, angleXY: { min: 0, max: TAU }, speed: { min: 40, max: 330 }, vz: { min: 40, max: 420 }, gravity: 640, drag: 0.8,
+  bounces: 2, bounciness: 0.4, streakMs: 46, lifespan: { min: 300, max: 1150 }, scale: { min: 0.12, max: 0.28 },
+  tint: { from: 0xfff2c0, to: 0xff5a10 }, alpha: { from: 1, to: 0 },
+});
 const PARTICLE_BUDGET = 5200;
 let budgetUntil = 0;
 let budget = 0;
 
 /**
  * A blast at (x, y) of a fireball `radius` px wide, `arm`'s: it hurts the enemies of `side` in 2.2 times that (all of the
- * damage out to the fireball, less past it) and throws them. `direct`: the one it was aimed at, hurt in full.
+ * damage out to the fireball, less past it) and throws them. `direct`: the one it was aimed at, hurt in full. `side` -1: it is
+ * nobody's, and hurts both.
  */
 export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1) {
   const now = Time.simNowMs;
@@ -146,15 +188,21 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
     bigBlast(x, y, { particles, radius });
     Flash.spawnPreset(BLAST_FLASH, x, y, 20);
     if (particles > 140) SoundManager.play('explosion', x, y);
+    if (direct >= 0 && Unit.armor[direct] !== ARMOR.MAN) ParticleEmitter.withSpeedFactor(1.5).emitPreset(BLAST_SPARKS, x, y, 14, 16);
   }
   flatten(x, y, radius * 1.5, false);
   flatten(x, y, radius * 0.8, true);
   // Whom it hurts is the host's to say (unit.js, hurt).
   if (!Network.isHost) return;
   const reach = radius * 2.2;
-  const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, SIDE_MASK[1 - side], QUERY_BIT));
+  const foes = side < 0 ? SIDE_MASK[BLUE] | SIDE_MASK[RED] : SIDE_MASK[1 - side];
+  const count = Math.min(_near.length, Grid.overlapCircle(x, y, reach, _near, foes | WRECK_MASK, QUERY_BIT));
   for (let k = 0; k < count; k++) {
     const i = _near[k];
+    if (Collider.collisionLayer[i] === WRECK_LAYER) {
+      shove(i, x, y, radius);
+      continue;
+    }
     if (Unit.alive[i] !== 1) continue;
     const dx = Transform.x[i] - x;
     const dy = Transform.y[i] - y;
@@ -167,6 +215,14 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
     const kick = (220 + 300 * share) * Math.min(1.5, radius / 20);
     hurt(i, damage * (0.3 + 0.7 * share) * meant, arm, (dx / distance) * kick, (dy / distance) * kick, CAUSE.BLAST);
   }
+}
+
+/** A blast of `radius` px at (x, y) moves wreck `i` (wreck.js) off it: a shell some px, the great bomb a good way. */
+function shove(i, x, y, radius) {
+  const dx = Transform.x[i] - x;
+  const dy = Transform.y[i] - y;
+  const push = (radius * 2.4) / (Math.sqrt(dx * dx + dy * dy) || 1);
+  RigidBody.addVelocity(i, dx * push, dy * push);
 }
 
 // ---- what flies ----

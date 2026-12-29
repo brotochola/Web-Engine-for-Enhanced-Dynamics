@@ -31,6 +31,7 @@ const setup = async () => {
   const { War } = await import('/demos/warScene/war.js');
   const { ARMY } = await import('/demos/warScene/soldier.js');
   const { Vehicle } = await import('/demos/warScene/vehicle.js');
+  const { Wreck } = await import('/demos/warScene/wreck.js');
   window.__about = () => {
     const scene = window.game.currentScene;
     const alive = (C, side) => [...C.getAllActive()].filter((i) => Unit.side[i] === side && Unit.health[i] > 0);
@@ -38,6 +39,7 @@ const setup = async () => {
       catching: Network.isCatchingUp, players: Network.playerIds.length, side: scene.head.side, phase: War.phase[0], round: War.round[0],
       men: [0, 1].map((side) => alive(ARMY[side], side).length), steel: [0, 1].map((side) => alive(Vehicle, side).length),
       at: [...ARMY, Vehicle].flatMap((C) => [0, 1].flatMap((side) => alive(C, side))).map((i) => [i, Transform.x[i], Transform.y[i]]),
+      wrecks: [...Wreck.getAllActive()].map((i) => [i, Transform.x[i], Transform.y[i]]),
       lost: [War.lostMen.load(0), War.lostMen.load(1), War.lostSteel.load(0), War.lostSteel.load(1)],
       asleep: scene.rivals.map((rival) => rival.asleep), screen: scene.hud.screen.hidden ? '' : scene.hud.screen.textContent,
     };
@@ -54,12 +56,12 @@ const charge = (page, dx) => page.evaluate((to) => {
 }, dx);
 
 /** How far apart the same ones are on both, px on average; and which only one of them has. */
-function apart(h, c) {
-  const there = new Map(h.at.map(([i, x, y]) => [i, [x, y]]));
+function apart(h, c, what = 'at') {
+  const there = new Map(h[what].map(([i, x, y]) => [i, [x, y]]));
   const alone = [];
   let sum = 0;
   let both = 0;
-  for (const [i, x, y] of c.at) {
+  for (const [i, x, y] of c[what]) {
     const at = there.get(i);
     if (!at) {
       alone.push(i);
@@ -137,6 +139,8 @@ try {
   const word = ({ screen }) => screen.match(/Victory|Defeat/)?.[0] ?? 'nothing';
   check([word(h), word(c)].sort().join() === 'Defeat,Victory', `one is told ${word(h)}, the other ${word(c)}`);
   check(String(h.lost) === String(c.lost), `and the same losses: ${h.lost}; ${c.lost}`);
+  const hulks = apart(h, c, 'wrecks');
+  check(h.wrecks.length === h.lost[2] + h.lost[3] && hulks.alone.length === 0 && hulks.px < 3, `${h.wrecks.length} wrecks on the host, ${c.wrecks.length} on the other, ${hulks.px.toFixed(1)} px apart`);
   await shot(host, 'end-host');
   await shot(client, 'end-other');
 

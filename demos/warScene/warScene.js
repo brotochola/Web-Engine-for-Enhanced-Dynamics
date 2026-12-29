@@ -27,7 +27,7 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FILM, FLOOR_Y, FOG, FOR_TWO, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FILM, FLOOR_Y, FOG, FOR_TWO, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_PIECES, MOST_THROWN, MOST_VEHICLES, MOST_WALLS, MOST_WRECKS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
@@ -38,6 +38,7 @@ import { BlueSoldier, RedSoldier, armyAssets } from './soldier.js';
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, GOODS, MAN_ROOM, WORKER } from './units.js';
 import { Turret, Vehicle } from './vehicle.js';
+import { LooseTurret, Piece, Wreck } from './wreck.js';
 import { NARROW, Wall, Walls, gatePicture, solidWalls } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
 import { Watch } from './watch.js';
@@ -174,6 +175,9 @@ export class WarScene extends Scene {
     [Wall, MOST_WALLS],
     [Vehicle, MOST_VEHICLES],
     [Turret, MOST_VEHICLES + MOST_BUILDINGS],
+    [Wreck, MOST_WRECKS],
+    [LooseTurret, MOST_THROWN],
+    [Piece, MOST_PIECES],
     [Shot, 1400],
     [Fire, 420],
     [Prop, POOLS.props],
@@ -198,6 +202,9 @@ export class WarScene extends Scene {
       // pictures for solids when there are eight directions or more: here, the sixteen ways to join.
       ...sheets('walls', 'walls', { heightMap: `${IMG}walls_h.png`, directions: { joined: { count: 16, anims: 'wood_{i}' } } }),
       ...Object.assign({}, ...['light', 'heavy', 'titan', 'rockets'].map((name) => sheets('turret', `turret_${name}`, { heightMap: `${IMG}turret_${name}_h.png` }))),
+      // What is left of them, of either side (wreck.js, tools/burnt.py).
+      apc_burnt: { json: `${IMG}apc_burnt.json`, png: `${IMG}apc_burnt.png`, heightMap: `${IMG}apc_burnt_h.png` },
+      turrets_burnt: { json: `${IMG}turrets_burnt.json`, png: `${IMG}turrets_burnt.png`, heightMap: `${IMG}turrets_burnt_h.png` },
       // A bunker's, on a roof and not on a hull: it stands whole where the bunker does.
       ...Object.fromEntries(SIDE_NAMES.map((side) => [`turret_bunker_${side}`, { json: `${IMG}turret.json`, png: `${IMG}turret_heavy_${side}.png` }])),
     },
@@ -336,7 +343,7 @@ export class WarScene extends Scene {
   clear() {
     this.controls.clear();
     this.controls.reset();
-    for (const Class of [Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    for (const Class of [LooseTurret, Piece, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
     this.hud?.marks.reset();
     this.holding = null;
     this._alarm = 0;
@@ -345,7 +352,7 @@ export class WarScene extends Scene {
 
   reset() {
     this.clear();
-    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building]) Class.despawnAll();
+    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Wreck, Building]) Class.despawnAll();
     // A maze stands from one battle to the next.
     if (!MAZE) {
       Wall.despawnAll();
