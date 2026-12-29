@@ -202,8 +202,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // was emitted in, so one entering the view is marked (preRenderEmit.c K_CHANGE_WORDS, CHANGE_WORDS: u32 each).
       { name: 'emitKeyChange', owner: 'pre-render', bytes: emit.pixiKeyed ? e * 12 : 0 },
       // DX-GPUANIM phase 6: what each entity's piece root last emitted as one keyed row (EMIT_ROOT_KEYED_BYTES: its
-      // record's two words, its scale, alpha, tint and anchor, the frame it was last one row in), for a scene with
-      // piece components.
+      // record's two words, its scale, alpha, tint and anchor), for a scene with piece components.
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
@@ -515,7 +514,7 @@ export const EMIT_PARAM_DOUBLES = 8;
 export const CUSTOM_COLLECTOR_ROW_BYTES = 29;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
-export const EMIT_ADOBE_ASSET_BYTES = 48;
+export const EMIT_ADOBE_ASSET_BYTES = 16;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
 const PIXI_KEYED_ROW_BYTES = 64;
 
@@ -530,7 +529,7 @@ const PIXI_KEYED_ROW_BYTES = 64;
 export const PIXI_INSTANCE_FLOATS = 5;
 
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
-const EMIT_ROOT_KEYED_BYTES = 36;
+const EMIT_ROOT_KEYED_BYTES = 32;
 
 /** E-188, E-194: the bytes of a keyed LiquidFun particle's record (preRenderEmit.c KEYED_RECORD_WORDS u32). */
 export const EMIT_KEYED_RECORD_BYTES = 32;

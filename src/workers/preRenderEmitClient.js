@@ -89,15 +89,10 @@ const EMIT_LF_COLUMNS = [
 export const EMIT_ADOBE_NONE = 0;
 export const EMIT_ADOBE_IN = 1;
 /**
- * The record's u32 words (preRenderEmit.c AdobeAsset). DX-GPUANIM phase 5: a `.lpc` asset's clip timing rows
- * (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16); phase 6: its first global piece clip and its clips'
- * most layers (u16).
+ * The record's u32 words (preRenderEmit.c AdobeAsset). DX-GPUANIM phase 6: the asset's first global piece clip and its
+ * clips' most layers (u16).
  */
-const REC = {
-  kind: 0, clipCountLen: 1, clipCount: 2, clipRateLen: 3, clipRate: 4,
-  timingLen: 5, timing: 6, lutLen: 7, lut: 8,
-  pieceBase: 9, maxLayersLen: 10, maxLayers: 11,
-};
+const REC = { kind: 0, pieceBase: 1, maxLayersLen: 2, maxLayers: 3 };
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
 
 /** Queue columns pre-render may not have (0 in the table, the kernel skips them). */
@@ -215,9 +210,8 @@ export function writeEmitAdobeColumns(b, AdobeAnimComponent, ok, LpcAnimComponen
 }
 
 /**
- * An asset array's length (0 when it is absent), or -1 when it is no array of numbers. A typed array of another
- * class or a plain array (an asset built by hand) is copied into the class the compiler makes, its values as that
- * class stores them.
+ * An asset array's length (0 when it is absent), or -1 when it is no array of numbers: a typed array of any class, or a
+ * plain one (an asset built by hand).
  */
 function arrayLength(a) {
   if (a === undefined || a === null) return 0;
@@ -226,9 +220,8 @@ function arrayLength(a) {
 
 /**
  * What the tables need of one asset: the lengths of its arrays, or null when it is malformed (an array that is not one, frame lists of two lengths, layers past the piece tables, bounds that are
- * not numbers): its characters are then not drawn, and pre-render says so. DX-ONEPATH: the tables hold the clips'
- * frame counts and rates, timing rows, LUT and most layers; the checks cover the frames and pieces too, which the
- * clips' most layers and Pixi's clip table read.
+ * not numbers): its characters are then not drawn, and pre-render says so. The tables hold the clips' most layers; the
+ * checks cover the clips' timing, the frames and the pieces too, which those layers and Pixi's clip table read.
  */
 function planAsset(asset) {
   const L = {
@@ -272,17 +265,8 @@ function hasPieceTables(asset, layers) {
     && arrayLength(asset.pieceAnchor) === 2 * asset.pieceTextureId.length;
 }
 
-const tableBytes = (Ctor, n) => Math.ceil((n * Ctor.BYTES_PER_ELEMENT) / 8) * 8;
-
-/** The bytes an asset's tables take: the arrays `laid` has are another asset's too (pieceTables.js shares equal ones). */
-function assetTablesBytes(asset, L, laid) {
-  let bytes = tableBytes(Uint16Array, L.clipCount); // its clips' most layers
-  for (const [Ctor, source, n] of [
-    [Uint16Array, asset.clipFrameCount, L.clipCount], [Float32Array, asset.clipFrameRate, L.clipRate],
-    [Uint32Array, asset.clipTiming, L.timing], [Uint16Array, asset.lut, L.lut],
-  ]) if (!laid.has(source)) bytes += tableBytes(Ctor, n);
-  return bytes;
-}
+/** The bytes an asset's table takes: its clips' most layers, u16 each. */
+const assetTableBytes = (L) => Math.ceil((L.clipCount * Uint16Array.BYTES_PER_ELEMENT) / 8) * 8;
 
 /**
  * The bytes of tables the emit kernel needs for a scene's piece characters (Adobe Animate and .lpc ones, before the atlas
@@ -292,19 +276,16 @@ function assetTablesBytes(asset, L, laid) {
  */
 export function emitAdobeTablesBytes(compiledAssets) {
   let bytes = 0;
-  const laid = new Set();
   for (const asset of Object.values(compiledAssets || {})) {
     const plan = asset ? planAsset(asset) : null;
-    if (!plan) continue;
-    bytes += assetTablesBytes(asset, plan, laid);
-    laid.add(asset.clipFrameCount).add(asset.clipFrameRate).add(asset.clipTiming).add(asset.lut);
+    if (plan) bytes += assetTableBytes(plan);
   }
   return bytes;
 }
 
 /**
- * W27. Copy the registry's assets (AdobeAnimRegistry.assetById) into the asset directory and the tables after
- * it, every array as the kernel reads it. An asset that does not fit, that planAsset turns down, or past the
+ * W27. Lay the registry's assets (AdobeAnimRegistry.assetById) into the asset directory and the tables after it: what the
+ * kernel reads of each (REC). An asset that does not fit, that planAsset turns down, or past the
  * directory's ids is left out: its roots draw nothing and its clocks stand, and the caller reports it. Called when
  * pre-render binds the kernel and whenever the registry's array changes.
  * @param {Array<object | null | undefined>} assets by asset id
@@ -329,24 +310,8 @@ export function writeEmitAdobeAssets(b, assets) {
   if (assets.length > EMIT_ADOBE_MAX_ASSETS) {
     skipped.push({ name: `${assets.length - EMIT_ADOBE_MAX_ASSETS} assets past id ${EMIT_ADOBE_MAX_ASSETS - 1}`, bytes: 0, reason: 'ids' });
   }
-  const buffer = b.buffer;
   const end = dirByte + L.adobeAssetsBytes;
   let at = dirByte + dirBytes;
-  /** The first `n` values of a typed or a plain array. */
-  const first = (src, n) => (ArrayBuffer.isView(src) ? src.subarray(0, n) : src.slice(0, n));
-  /** The byte of each array copied so far: an array of several assets is copied once. */
-  const laid = new Map();
-  /** Copy `src`'s first `n` values as `Ctor` at the next free byte; returns its byte (0 for an empty array). */
-  const put = (Ctor, src, n) => {
-    if (n === 0) return 0;
-    const there = laid.get(src);
-    if (there !== undefined) return there;
-    const byte = at;
-    new Ctor(buffer, byte, n).set(first(src, n));
-    at += tableBytes(Ctor, n);
-    laid.set(src, byte);
-    return byte;
-  };
   for (let id = 0; id < ids; id++) {
     const asset = assets[id];
     if (!asset) continue;
@@ -357,24 +322,17 @@ export function writeEmitAdobeAssets(b, assets) {
       skipped.push({ name: String(asset.name ?? id), bytes: 0, reason: 'malformed' });
       continue;
     }
-    const bytes = assetTablesBytes(asset, plan, laid);
+    const bytes = assetTableBytes(plan);
     if (at + bytes > end) {
       skipped.push({ name: String(asset.name ?? id), bytes, reason: 'room' });
       continue;
     }
-    const n = plan;
-    words[r + REC.clipCountLen] = n.clipCount;
-    words[r + REC.clipCount] = put(Uint16Array, asset.clipFrameCount, n.clipCount);
-    words[r + REC.clipRateLen] = n.clipRate;
-    words[r + REC.clipRate] = put(Float32Array, asset.clipFrameRate, n.clipRate);
-    words[r + REC.timingLen] = n.timing;
-    words[r + REC.timing] = put(Uint32Array, asset.clipTiming, n.timing);
-    words[r + REC.lutLen] = n.lut;
-    words[r + REC.lut] = put(Uint16Array, asset.lut, n.lut);
+    new Uint16Array(b.buffer, at, plan.clipCount).set(pieceClipMaxLayers(asset));
     words[r + REC.pieceBase] = bases[id];
-    words[r + REC.maxLayersLen] = n.clipCount;
-    words[r + REC.maxLayers] = put(Uint16Array, pieceClipMaxLayers(asset), n.clipCount);
+    words[r + REC.maxLayersLen] = plan.clipCount;
+    words[r + REC.maxLayers] = at;
     words[r + REC.kind] = EMIT_ADOBE_IN;
+    at += bytes;
   }
   b.table[SLOT.adAssets] = ids;
   b.adobeReady = true;

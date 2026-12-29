@@ -86,25 +86,19 @@
 #define GRADIENT_RADIUS 100.0
 
 /* W27: an asset directory record (preRenderEmitClient.js writeEmitAdobeAssets): what adobe_root reads of a piece asset.
-   Each array is a byte offset with its length (an index past it reads as the JS reads undefined there). DX-ONEPATH: the
-   clip bounds, frame lists and piece arrays the CPU expansion read are not copied (Pixi's clip table holds the pieces). */
+   DX-ONEPATH: the clip bounds, frame lists and piece arrays the CPU expansion read are not copied (Pixi's clip table holds
+   the pieces), nor what picks a clip's frame: the GPU picks it, and a clip that draws nothing has no layers here. */
 #define ASSET_NONE 0u /* no asset at this id, or one the tables could not take: its roots draw nothing */
 #define ASSET_IN 1u   /* in the tables */
 typedef struct {
   uint32_t kind;
-  uint32_t clipCountLen, clipCount;   /* clipFrameCount, u16 */
-  uint32_t clipRateLen, clipRate;     /* clipFrameRate, f32 */
-  /* DX-GPUANIM phase 5: a .lpc asset's clip timing rows (CLIP_TIMING_WORDS a clip: LUT base, q | loop, duration, loop
-     start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
-  uint32_t timingLen, timing, lutLen, lut;
   /* DX-GPUANIM phase 6: the asset's first global piece clip (pieceClipTable.js pieceClipBases) and its clips' most
-     layers (u16, pieceClipMaxLayers). */
+     layers (u16, pieceClipMaxLayers: 0 for a clip of no frames or no frame rate), a byte offset with its length (a clip
+     past it draws nothing). */
   uint32_t pieceBase;
   uint32_t maxLayersLen, maxLayers;
 } AdobeAsset;
-_Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
-/* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
-#define CLIP_TIMING_WORDS 6u
+_Static_assert(sizeof(AdobeAsset) == 16, "EMIT_ADOBE_ASSET_BYTES");
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 #define AT(T, byte) ((const T *)(uintptr_t)(byte))
@@ -1203,47 +1197,31 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = e->lfKeyed ? lf_key(e, idx, out) : KEY_NONE;
 }
 
-/* _resolveAdobeFrameIndex for an asset in the tables: the clip's frame after `units` frames of its clock (sprite_frame),
-   or -1 when the root draws nothing (no frames, no frame rate). */
-INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, int loop) {
-  const int32_t frameCount = clip < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[clip] : 0;
-  const float frameRate = clip < as->clipRateLen ? AT(float, as->clipRate)[clip] : 0.0f;
-  if (frameCount <= 0 || !(frameRate > 0.0f)) return -1;
-  /* DX-GPUANIM phase 5: a clip with a timing row (a .lpc clip: its unit a millisecond, its frames of different
-     durations) picks its frame from the LUT (animationClips.js pieceClipFrame). */
-  if ((uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen) {
-    const uint32_t *T = AT(uint32_t, as->timing) + clip * CLIP_TIMING_WORDS;
-    const uint32_t q = T[1] & 0xffffu;
-    const uint32_t duration = T[2];
-    const uint32_t loopStart = T[3];
-    uint32_t t = units;
-    if (loop && t >= duration && duration > loopStart) t = loopStart + (t - loopStart) % (duration - loopStart);
-    else if (t > duration) t = duration;
-    const uint32_t slot = T[0] + t / (q ? q : 1u);
-    return slot < as->lutLen ? (int32_t)AT(uint16_t, as->lut)[slot] : -1;
-  }
-  return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
-}
-
 /* DX-GPUANIM phase 6: the bit of a record's word 4 that makes it a piece root's (animRecord.js ANIM_PIECE: a sprite's
-   start stays under 2^30), the most instances a root row takes (qPieces is a u8), and a root's record of what it last
-   emitted: its two record words, its scale, alpha, tint and anchor, and the queue frame it was last emitted in as one
-   row. That frame is the root's own, not K_CHANGE's third word: a sprite row of the entity reads that one to see its
-   slot held something else (it enters the view), and a root row reads this one, so a slot passed between a root and a
-   sprite goes in full either way, in the frame it changes hands. */
+   start stays under 2^30), the most instances a root row takes (qPieces is a u8), a root's record of what it last emitted
+   (its two record words, its scale, alpha, tint and anchor), and the bit its frame in K_CHANGE's third word is kept with: a
+   sprite row of the entity reads that word without it and a root row with it, so to each a frame the other left is long
+   past, and a slot passed between a root and a sprite goes in full either way, in the frame it changes hands. */
 #define ANIM_PIECE 0x80000000u
 #define PIECE_ROOT_MAX_LAYERS 255u
 /* A root row's texture: no frame (a texture id is under the atlas's frames), so whatever reads the row's texture and not
    its record draws nothing for it (an unexpanded row's quad has no size) and the opaque pass leaves its instances out
    (gpuPack.c opaque_keyed_rows). */
 #define PIECE_ROOT_TEXTURE INVALID_TEXTURE
-#define ROOT_KEYED_WORDS 9
+#define ROOT_KEYED_WORDS 8
+#define ROOT_SEEN 0x80000000u
 
-/* The key of root row `out` of entity idx (its statics written), with its marks. A root's component columns change
-   without a keyed flag (play, a column written directly), so its statics and record are compared with the last ones
-   emitted; SpriteRenderer's flags, which its setters raise, are taken too. A record that alone changed marks its words
-   (E-189's texture update); sprite_row's rules otherwise. */
-INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
+INLINE uint32_t float_bits(float f) {
+  union { float f; uint32_t u; } v = {f};
+  return v.u;
+}
+
+/* The key of a root of entity idx, with its marks, from its statics and its record (w4, w6). A root's component columns
+   change without a keyed flag (play, a column written directly), so they are compared with the last ones emitted, which
+   rootKeyed keeps (written only where one differs); SpriteRenderer's flags, which its setters raise, are taken too. A record
+   that alone changed marks its words (E-189's texture update); sprite_row's rules otherwise. */
+INLINE uint32_t root_key(const Emit *e, int32_t idx, float sx, float sy, float alpha, uint32_t tint, float ax, float ay,
+                         uint32_t w4, uint32_t w6) {
   uint32_t changed = 0;
   uint32_t recordMoved = 0;
   if (e->sKeyedDirty && e->sKeyedDirty[idx]) {
@@ -1251,28 +1229,23 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
     recordMoved = (d & KEYED_DIRTY_TEXTURE) != 0;
   }
-  union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]},
-                                 ax = {e->qAnchorX[out]}, ay = {e->qAnchorY[out]};
   uint32_t *r = e->rootKeyed + (uint32_t)idx * ROOT_KEYED_WORDS;
-  const uint32_t w4 = e->qAnimStart[out];
-  const uint32_t w6 = e->qAnimWord[out];
-  const uint32_t tint = e->qTint[out];
-  recordMoved |= (r[0] != w4) | (r[1] != w6);
-  changed |= (r[1] == 0u) | (r[2] != sx.u) | (r[3] != sy.u) | (r[4] != al.u) | (r[5] != tint) | (r[6] != ax.u) | (r[7] != ay.u);
-  r[0] = w4;
-  r[1] = w6;
-  r[2] = sx.u;
-  r[3] = sy.u;
-  r[4] = al.u;
-  r[5] = tint;
-  r[6] = ax.u;
-  r[7] = ay.u;
-  const uint32_t seen = r[8];
-  r[8] = e->kFrame;
+  const v128_t a = wasm_u32x4_make(w4, w6, float_bits(sx), float_bits(sy));
+  const v128_t b = wasm_u32x4_make(float_bits(alpha), tint, float_bits(ax), float_bits(ay));
+  const v128_t da = wasm_v128_xor(wasm_v128_load(r), a);
+  const v128_t db = wasm_v128_xor(wasm_v128_load(r + 4), b);
+  if (wasm_v128_any_true(wasm_v128_or(da, db))) {
+    recordMoved |= wasm_i64x2_extract_lane(da, 0) != 0;
+    changed |= (r[1] == 0u) | (wasm_i64x2_extract_lane(da, 1) != 0) | (uint32_t)wasm_v128_any_true(db);
+    wasm_v128_store(r, a);
+    wasm_v128_store(r + 4, b);
+  }
   uint32_t full = changed;
   uint32_t recordOnly = !full && recordMoved;
   uint32_t *kc = e->kChange ? e->kChange + K_CHANGE_WORDS * (uint32_t)idx : 0;
   if (kc) {
+    const uint32_t seen = kc[2] ^ ROOT_SEEN;
+    kc[2] = e->kFrame ^ ROOT_SEEN;
     if (changed | (e->kFrame - seen > 1u)) kc[0] = e->kFrame;
     if (recordMoved) kc[1] = e->kFrame;
     full |= e->kAll | (kc[0] > e->kSince);
@@ -1305,8 +1278,6 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   const AdobeAsset *as = &e->dir[id];
   if (as->kind != ASSET_IN) return w;
   const uint32_t clip = PC(clip)[idx];
-  const uint32_t units = clock_units(e->clockNow, PC(start)[idx], PC(rate)[idx]);
-  if (adobe_frame(as, clip, units, PC(loop)[idx] != 0) < 0) return w;
   if ((e->sActive && e->sActive[idx]) || clip >= as->maxLayersLen || as->pieceBase + clip > ANIM_CLIP_MAX) {
     return w;
   }
@@ -1326,20 +1297,32 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   e->qRotC[w] = rc;
   e->qRotS[w] = rs;
   e->poseWords |= aloft_word(z) | turn_word(rc, rs);
-  e->qScaleX[w] = PC(scaleX)[idx];
-  e->qScaleY[w] = PC(scaleY)[idx];
-  e->qAnchorX[w] = PC(anchorX)[idx];
-  e->qAnchorY[w] = PC(anchorY)[idx];
-  e->qAlpha[w] = PC(alpha)[idx];
-  e->qTint[w] = PC(tint)[idx];
+  const float sx = PC(scaleX)[idx];
+  const float sy = PC(scaleY)[idx];
+  const float ax = PC(anchorX)[idx];
+  const float ay = PC(anchorY)[idx];
+  const float alpha = PC(alpha)[idx];
+  const uint32_t tint = PC(tint)[idx];
+  const uint32_t w4 = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
+  const uint32_t w6 = ANIM_RECORD | ((as->pieceBase + clip) << 16) | half_bits(PC(rate)[idx]);
+#undef PC
+  e->qScaleX[w] = sx;
+  e->qScaleY[w] = sy;
+  e->qAlpha[w] = alpha;
   e->qTexture[w] = PIECE_ROOT_TEXTURE;
   if (e->qType) e->qType[w] = 6;
-  e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
-  e->qAnimWord[w] = ANIM_RECORD | ((as->pieceBase + clip) << 16) | half_bits(PC(rate)[idx]);
-#undef PC
   e->qPieces[w] = (uint8_t)layers;
   e->pieceInstances += layers;
-  e->qKey[w] = root_key(e, idx, w);
+  const uint32_t key = root_key(e, idx, sx, sy, alpha, tint, ax, ay, w4, w6);
+  e->qKey[w] = key;
+  /* E-312 step 2, as a sprite's: an unmarked row's tint, anchor and record are read by no one when K_SKIP says so. */
+  if (!e->kSkip || !e->kChange || key >= KEY_CHANGED) {
+    e->qAnchorX[w] = ax;
+    e->qAnchorY[w] = ay;
+    e->qTint[w] = tint;
+    e->qAnimStart[w] = w4;
+    e->qAnimWord[w] = w6;
+  }
   if (e->tilesDirty) clear_tiles(e, w);
   if (e->qSortKey) e->qSortKey[w] = (float)sortKey;
   queue_shadow(e, w, idx);
