@@ -63,6 +63,7 @@ typedef struct {
   int32_t *oIndex;
   float *oX, *oPy, *oRc, *oRs, *oZ;
   int32_t *rowOf;
+  uint32_t flatRows;
   int32_t *res;
   const uint8_t *rb;
   const float *px, *py, *pc, *ps;
@@ -105,6 +106,7 @@ INLINE cols_t columns(uint32_t table) {
   k.oRs = PTR(float, O_ROT_S);
   k.oZ = PTR(float, O_Z);
   k.rowOf = PTR(int32_t, O_ROW_OF);
+  k.flatRows = t[O_FLAT_ROWS];
   k.res = PTR(int32_t, RESULTS);
   k.rb = PTR(const uint8_t, B_ACTIVE);
   k.px = PTR(const float, P_X);
@@ -425,6 +427,12 @@ INLINE void put_four(float *at, v128_t v, v128_t *differs) {
   wasm_v128_store(at, v);
 }
 
+/* Four words where they are not the ones there already: a column that rarely changes, whose lines then need not go back to
+   memory. */
+INLINE void keep_four(void *at, v128_t v) {
+  if (wasm_v128_any_true(wasm_v128_xor(wasm_v128_load(at), v))) wasm_v128_store(at, v);
+}
+
 /* E-687, E-688: put_pose's z and turn words, for four rows (the rotS words as written, after or0), in one vector (N-722: a
    register the run loop holds, not two): run_pose_words. */
 typedef struct { v128_t differs, pose; } run_words_t;
@@ -453,13 +461,17 @@ INLINE int queue_run(const cols_t *k, uint32_t idx, uint32_t n, float keyY, run_
   const v128_t z = wasm_v128_load(k->z + i);
   put_four(k->oX + n, wasm_v128_load(k->x + i), &w->differs);
   put_four(k->oPy + n, wasm_v128_load(k->y + i), &w->differs);
-  put_four(k->oRc + n, c, &w->differs);
-  put_four(k->oRs + n, s, &w->differs);
-  put_four(k->oZ + n, z, &w->differs);
-  w->pose = wasm_v128_or(w->pose, run_pose_words(z, c, s));
-  wasm_v128_store(k->oY + n, wasm_f32x4_splat(keyY));
-  __builtin_memset(k->oType + n, 0, 4);
-  wasm_v128_store(k->oIndex + n, ids);
+  /* No turn and no z where the rows hold none (flatRows): the three columns, a third of the walk's traffic, stay unread. */
+  const v128_t pose = run_pose_words(z, c, s);
+  if (n + RUN > k->flatRows || wasm_v128_any_true(pose)) {
+    put_four(k->oRc + n, c, &w->differs);
+    put_four(k->oRs + n, s, &w->differs);
+    put_four(k->oZ + n, z, &w->differs);
+    w->pose = wasm_v128_or(w->pose, pose);
+  }
+  keep_four(k->oY + n, wasm_f32x4_splat(keyY));
+  if (four8(k->oType + n) != 0u) __builtin_memset(k->oType + n, 0, 4);
+  keep_four(k->oIndex + n, ids);
   /* E-702: ids i .. i + 3 at rows n .. n + 3. */
   if (k->rowOf) wasm_v128_store(k->rowOf + i, wasm_i32x4_add(wasm_i32x4_splat((int32_t)n), wasm_i32x4_make(0, 1, 2, 3)));
   return 1;

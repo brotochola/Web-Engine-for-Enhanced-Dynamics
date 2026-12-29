@@ -156,9 +156,9 @@ async function boot({ casters = false } = {}) {
 
   /**
    * One emit of the main queue as queue frame `frame`, Pixi having drawn `since`: the rows' collector entries are
-   * `entities` (a sprite for SPRITE, else a root); `upright`: every pose unturned.
+   * `entities` (a sprite for SPRITE, else a root); `upright`: every pose unturned; `skip`: Pixi reads the marked rows' statics alone.
    */
-  const emit = ({ entities = ROOTS.map((r) => r.entity), types = null, frame = 1, since = frame - 1, capacity = MAX, upright = false } = {}) => {
+  const emit = ({ entities = ROOTS.map((r) => r.entity), types = null, frame = 1, since = frame - 1, capacity = MAX, upright = false, skip = false } = {}) => {
     entities.forEach((entity, i) => {
       worker._renderableType[i] = types ? types[i] : entity === SPRITE ? 0 : 6;
       worker._renderableIndex[i] = entity;
@@ -177,7 +177,7 @@ async function boot({ casters = false } = {}) {
       worker._renderableIndex, worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS,
       worker.renderQueueZ, true, false, false);
     const b = worker._emitWasm;
-    setEmitKeyFrames(b, frame, since);
+    setEmitKeyFrames(b, frame, since, skip);
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
     const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, worker._zBand);
     assert.ok(rows >= 0, 'the kernel took the frame');
@@ -324,6 +324,41 @@ test('a change of clip or clock start alone (play) marks the record only', async
   // Pixi did not draw frame 4: its change is marked again.
   emit({ frame: 5, since: 3 });
   assert.deepEqual(marks(w), [RECORD_ONLY, UNMARKED, UNMARKED], 'after a frame Pixi did not draw');
+});
+
+// E-312 step 2, for a root as for a sprite: what every row's passes read (pose, scale, alpha, type, texture, pieces) is
+// written every frame, for a row holds another entity from one frame to the next; the rest only where the key is marked.
+test('with Pixi reading the marked rows alone, an unmarked root leaves its tint, anchor and record unwritten', async () => {
+  const { worker: w, emit } = await bootGpuPieces();
+  emit({ frame: 1, since: 0 });
+  const read = ['Tint', 'AnchorX', 'AnchorY', 'AnimStart', 'AnimWord'];
+  const always = ['X', 'Y', 'RotC', 'RotS', 'ScaleX', 'ScaleY', 'Alpha', 'Type', 'TextureId', 'Pieces'];
+  const rows = (names) => names.map((c) => [...w[`renderQueue${c}`].subarray(0, ROOTS.length)]);
+  const whole = rows(read);
+  const every = rows(always);
+  const spoil = () => { for (const c of [...read, ...always]) w[`renderQueue${c}`].fill(9, 0, ROOTS.length); };
+  spoil();
+  emit({ frame: 2, skip: true });
+  assert.deepEqual(marks(w), [UNMARKED, UNMARKED, UNMARKED]);
+  assert.deepEqual(rows(always), every, 'what each row is read for');
+  for (const column of rows(read)) assert.deepEqual(column, [9, 9, 9], 'left as it was');
+  const [adobe, lpc] = ROOTS;
+  lpc.component.alpha[lpc.entity] *= 0.5;
+  adobe.component.loop[adobe.entity] ^= 1;
+  spoil();
+  emit({ frame: 3, skip: true });
+  assert.deepEqual(marks(w), [RECORD_ONLY, FULL, UNMARKED]);
+  rows(read).forEach((column, k) => {
+    assert.equal(column[1], whole[k][1], `${read[k]} of the root marked in full`);
+    assert.equal(column[2], 9, `${read[k]} of the unmarked one`);
+  });
+  assert.equal(w.renderQueueAnimStart[0], (whole[3][0] ^ ANIM_LOOP) >>> 0, 'the record of the one whose record moved');
+  assert.equal(w.renderQueueAnimWord[0], whole[4][0]);
+  // Pixi asks for every row: all of them, whatever changed.
+  spoil();
+  emit({ frame: 4, since: 0, skip: true });
+  assert.deepEqual(marks(w), [FULL, FULL, FULL]);
+  assert.deepEqual(rows(read)[1], whole[1]);
 });
 
 test('a root out of the queue for a frame is marked in full as it comes back', async () => {

@@ -531,17 +531,15 @@ test('the asset directory: every registered asset in the tables, as the kernel r
   assert.equal(b.adobeReady, true);
   assert.equal(b.adobeFrom, AdobeAnimRegistry.assetById);
   assert.deepEqual([kind(0), kind(1), kind(2), kind(3)], [EMIT_ADOBE_NONE, EMIT_ADOBE_IN, EMIT_ADOBE_IN, EMIT_ADOBE_IN]);
-  // synthB's record (preRenderEmit.c AdobeAsset): its clips' frame counts and rates, its first global piece clip and its
-  // clips' most layers, as adobe_root reads them; no timing rows (an Adobe asset).
+  // synthB's record (preRenderEmit.c AdobeAsset): its first global piece clip and its clips' most layers, as adobe_root
+  // reads them.
   const synthB = AdobeAnimRegistry.getAsset(2);
   const rec = (2 * EMIT_ADOBE_ASSET_BYTES) / 4;
   const clips = synthB.clipFrameCount.length;
   assert.ok(clips > 0);
-  assert.deepEqual([words[rec + 1], words[rec + 3], words[rec + 5], words[rec + 7], words[rec + 10]], [clips, clips, 0, 0, clips]);
-  assert.deepEqual([...new Uint16Array(k.m.buffer, words[rec + 2], clips)], [...synthB.clipFrameCount]);
-  assert.deepEqual([...new Float32Array(k.m.buffer, words[rec + 4], clips)], [...Float32Array.from(synthB.clipFrameRate)]);
-  assert.equal(words[rec + 9], pieceClipBases(AdobeAnimRegistry.assetById).base[2]);
-  assert.deepEqual([...new Uint16Array(k.m.buffer, words[rec + 11], clips)], [...pieceClipMaxLayers(synthB)]);
+  assert.equal(words[rec + 1], pieceClipBases(AdobeAnimRegistry.assetById).base[2]);
+  assert.equal(words[rec + 2], clips);
+  assert.deepEqual([...new Uint16Array(k.m.buffer, words[rec + 3], clips)], [...pieceClipMaxLayers(synthB)]);
 });
 
 /**

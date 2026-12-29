@@ -308,7 +308,7 @@ export function writePieceSections(data, at, plan) {
         data[row + 2] = T[t + 2];
         data[row + 3] = T[t + 3];
       }
-      // A clip with no frame rate draws nothing (adobe_frame), so it has no steps here.
+      // A clip with no frame rate draws nothing (pieceClipMaxLayers), so it has no steps here.
       const count = asset.clipFrameRate?.[c] > 0 ? asset.clipFrameCount[c] : 0;
       data[row + 4] = block.stepTexel * STEPS_PER_TEXEL + (asset.clipFrameStart?.[c] ?? 0);
       data[row + 5] = count;

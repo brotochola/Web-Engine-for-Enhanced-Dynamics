@@ -792,11 +792,20 @@ export function livesEndedSince(capture, frame, livesEnded) {
  * last frame's, their components the new one's. Only clears (the same slot held again is merged again). An entity a
  * setter made inactive without a despawn keeps its components: drawn as the frame captured it when no life ended.
  * One born since the slot's copy of life was taken has there the number before its own, which is odd: hence `| 1`.
+ * @param {{ active: Uint8Array, life: Int32Array }} slot
+ * @param {Uint8Array} liveActive
+ * @param {Int32Array} liveLife
+ * @param {Function|null} [kernel] wasm/captureMarks.c's drop_gone on the memory these columns are in (captureMarksClient.js
+ * loadDropGoneKernel): sixteen entities a step.
  */
-export function dropGoneEntities(slot, liveActive, liveLife) {
+export function dropGoneEntities(slot, liveActive, liveLife, kernel = null) {
   const active = slot.active;
   const life = slot.life;
   const n = active.length;
+  if (kernel !== null) {
+    kernel(active.byteOffset, life.byteOffset, liveActive.byteOffset, liveLife.byteOffset, n);
+    return;
+  }
   for (let i = 0; i < n; i++) {
     if (active[i] !== 0 && (liveActive[i] === 0 || (life[i] | 1) !== (liveLife[i] | 1))) active[i] = 0;
   }

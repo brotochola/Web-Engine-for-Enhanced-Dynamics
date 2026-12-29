@@ -5,7 +5,8 @@
 // the collect kernels (preRenderCollectWasm.test.js, pieceRootsCollectWasm.test.js), the JS collect and the children placed
 // (childDrawnOnParent.test.js), the emit and the persist walk (preRenderEmitWasm.test.js, persistRuns.test.js,
 // preRenderEmitPieceRoots.test.js). Here end to end on pre-render's real emit (preRenderEmit.wasm), full and persist
-// frames: the word is exactly what the frame wrote says, and whenever it claims, the buffer's rows hold no z (or turn).
+// frames: the word is exactly what the frame wrote says, and whenever it claims, the buffer's rows hold no z (or turn). And
+// the rows the next collect into that buffer may leave unread for it (_collectFlatRows) are flat and upright.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -61,6 +62,7 @@ test('the POSE word says FLAT and UPRIGHT exactly when no pose written has a z o
   };
   // Frames where the word's turn came from own facings alone (the emit's or the persist walk's).
   let facingsAlone = 0;
+  let flatFrames = 0;
   for (let f = 0; f < FRAMES; f++) {
     // Stretches of one writer each, every sprite on the floor and upright at the start of each: sprites lifted, turned
     // (the collect), given facings of their own (the emit or the persist walk), or in and out of view. Mostly quiet frames
@@ -108,6 +110,10 @@ test('the POSE word says FLAT and UPRIGHT exactly when no pose written has a z o
     w.selectWriteBuffers();
     w._renderableCount = 0;
     w._bindCollectPoses();
+    if (w._collectFlatRows > 0) flatFrames++;
+    for (let r = 0; r < w._collectFlatRows; r++) {
+      assert.deepEqual([word(w.renderQueueZ[r]), word(w.renderQueueRotC[r]), word(w.renderQueueRotS[r])], [0, ONE, 0], `frame ${f} row ${r}: known flat`);
+    }
     for (let e = 0; e < N; e++) if (inView[e]) w.collectRenderable(0, e);
     w._collectSame = false;
     w.buildRenderQueue(1000 / 60);
@@ -143,6 +149,7 @@ test('the POSE word says FLAT and UPRIGHT exactly when no pose written has a z o
   }
   assert.deepEqual([...kinds].sort(), [0, 1, 2, 3], 'every word met');
   assert.ok(persisted > FRAMES / 4, `persist frames among them (${persisted})`);
+  assert.ok(flatFrames > 20 && flatFrames < FRAMES - 20, `frames whose buffer was known flat (${flatFrames})`);
   assert.ok(facingsAlone > 10, `frames turned by own facings alone (${facingsAlone})`);
   Layer.reset();
 });

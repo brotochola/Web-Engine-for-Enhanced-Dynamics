@@ -123,6 +123,7 @@
         "compose_children_u32",
         "compose_children_mixed_u32",
         "capture_marked_span",
+        "drop_gone",
         "facing_stand_scan",
         "bake_fix_outline",
         "bake_normals_from_height",
@@ -250,7 +251,8 @@
       "source": "wasm/captureMarks.c",
       "output": "tests/fixtures/wasm/captureMarks.wasm",
       "exports": [
-        "capture_marked_span"
+        "capture_marked_span",
+        "drop_gone"
       ],
       "maxMemoryPages": 32768,
       "test": true,

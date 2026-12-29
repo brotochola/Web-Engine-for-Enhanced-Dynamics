@@ -110,6 +110,7 @@ import {
     livesEndedSince,
     releaseCapture,
 } from '../util/logicCapture.js';
+import { loadDropGoneKernel } from '../util/captureMarksClient.js';
 
 // E-333: persist frames missed in a row before a queue rests from them, and the frames it rests (Predator never hits).
 const PERSIST_MISS_LIMIT = 8;
@@ -364,6 +365,8 @@ class PreRenderWorker extends AbstractWorker {
         this._piecesHeldWarned = false;
         /** The sprite collect kernel (W4b), bound when a scene without physics keeps Transform in that memory. */
         this._collectWasm = null;
+        /** The held frame's walk for the entities gone since (logicCapture.js dropGoneEntities), in WebAssembly. */
+        this._dropGone = null;
         /**
          * DX-ONEPATH: this frame's sprite collect wrote every row's pose into the queue buffer itself (E-98d), through the
          * kernel alone, each the word that buffer held (preRenderCollect.c put_pose): with the persist walk's own words the
@@ -377,6 +380,12 @@ class PreRenderWorker extends AbstractWorker {
          * collector (buildRenderQueue).
          */
         this._poseSeen = 0;
+        /**
+         * How many of each queue buffer's first rows hold no turn and no z, by its last frame's _poseSeen, and the count for
+         * the buffer this frame's collect writes (_bindCollectPoses).
+         */
+        this._flatRows = [0, 0];
+        this._collectFlatRows = 0;
         /** Whether something in the air may cast this frame, and where its shadow may land (_findFlyers). */
         this._castAloft = false;
         this._land = new Float64Array(4);
@@ -904,12 +913,13 @@ class PreRenderWorker extends AbstractWorker {
         const packOn = gpuQueueOn && !!data.renderQueueMemory && !!data.renderQueueLayout;
         // The binders and loadWasmKernel name the kernel in every error they throw (N-303 CR-21).
         const childPlaceOn = !!collectLayout && (collectLayout.entities | 0) === this.globalEntityCount;
-        const [emitBound, collectBound, painterBound, packBound, childPlaceBound] = await Promise.all([
+        const [emitBound, collectBound, painterBound, packBound, childPlaceBound, dropGoneBound] = await Promise.all([
             bindPreRenderEmit(data.renderQueueMemory, emitLayout),
             collectLayout ? bindPreRenderCollect(data.renderQueueMemory, collectLayout) : null,
             painterOn ? bindPainterRadix(data.renderQueueMemory, painterLayout) : null,
             packOn ? bindGpuPack(data.renderQueueMemory, data.renderQueueLayout) : null,
             childPlaceOn ? bindChildPlace(data.renderQueueMemory, collectLayout) : null,
+            collectLayout ? loadDropGoneKernel(data.renderQueueMemory) : null,
         ]);
         this._emitWasm = emitBound;
         this._keyedFrames = emitLayout.keyHeaderByte >= 0;
@@ -939,6 +949,7 @@ class PreRenderWorker extends AbstractWorker {
             bindCaptureLocals(this._capture, data.buffers?.captureLocals || null);
             this._holdChildLocals(this._capture.slots[0]);
             bindCaptureStatics(this._capture, staticBlocks(), data.buffers?.captureStatics || null);
+            this._dropGone = dropGoneBound;
         }
         // W4c: in the memory, where the emit kernel's persist path reads them.
         const persistRows = emitLayout.persistRows === maxItems ? maxItems : 0;
@@ -1601,7 +1612,9 @@ class PreRenderWorker extends AbstractWorker {
         let walk = walked >= 0 ? this._staticGrid.list : spriteEntities;
         const listed =
             walked >= 0 ? writeCollectList(b, walk, walked) : writeCollectList(b, spriteEntities, spriteEntities.length, true);
-        let count = walked >= 0 ? walked : listed > 0 ? listed : this.globalEntityCount;
+        // An empty list is a scene without a live sprite (a menu): nothing to walk. Without queries (a scene made by hand),
+        // every slot.
+        let count = walked >= 0 ? walked : listed > 0 || Query._system !== null ? listed : this.globalEntityCount;
         const res = b.results;
         res[0] = this._renderableCount;
         res[1] = 0;
@@ -2028,6 +2041,10 @@ class PreRenderWorker extends AbstractWorker {
         this._collectRotC = this.renderQueueRotC;
         this._collectRotS = this.renderQueueRotS;
         this._collectZ = this.renderQueueZ;
+        // The rows of the buffer about to be written whose turn and z its last frame left at (1, +0) and +0: the collect
+        // leaves those words be. None from here on, until this frame's rows are all written (_flatRows).
+        this._collectFlatRows = this._flatRows[this._queueBuf];
+        this._flatRows[this._queueBuf] = 0;
     }
 
     /**
@@ -2261,7 +2278,7 @@ class PreRenderWorker extends AbstractWorker {
         this._liveActive = Transform.active;
         this._captureBound = true;
         if (livesEndedSince(capture, f, Atomics.load(Transform.links, LINK_LIVES_ENDED))) {
-            dropGoneEntities(slot, this._liveActive, Transform.life);
+            dropGoneEntities(slot, this._liveActive, Transform.life, this._dropGone);
         }
         Transform.x = slot.x;
         Transform.y = slot.y;
@@ -2795,6 +2812,7 @@ class PreRenderWorker extends AbstractWorker {
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             // E-687, E-688: no row of this buffer has a z, or a turn, when none of the frame's pose writers wrote one.
             const seen = this._poseSeen;
+            this._flatRows[this._queueBuf] = (seen & POSE_SEEN) === 0 ? writeCount : 0;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.POSE0 + this._queueBuf,
                 ((seen & POSE_SEEN_ALOFT) === 0 ? PIXI_KEYED_POSE.FLAT : 0) | ((seen & POSE_SEEN_TURNED) === 0 ? PIXI_KEYED_POSE.UPRIGHT : 0));
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
