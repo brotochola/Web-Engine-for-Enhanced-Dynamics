@@ -869,7 +869,7 @@ export class GameObject {
   static networkPuppets = new Set();
   /**
    * On a network client, once the scene's create() is over: which entities of those classes there are is the host's to say,
-   * so a spawn or a despawn of one here is none (netWorker.js NetPuppets does the host's, with _puppetHand up).
+   * so a spawn, a despawn or a despawnAll here is none (netWorker.js NetPuppets does the host's, with _puppetHand up).
    */
   static _puppetsClosed = false;
   static _puppetHand = false;
@@ -879,7 +879,7 @@ export class GameObject {
     if (GameObject._puppetHand || !GameObject.networkPuppets.has(EntityClass)) return false;
     if (Network._predicting) return true; // the host's tick of the same entity does it
     const { name } = EntityClass;
-    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what}ed on the host, and appears and goes here by itself. Ask for it with Network.sendToHost, or do it only where Network.isHost`);
+    warnOnce(name, `network-${what}`, `${name}.${what}() on a client does nothing: a class with networkSync is ${what === 'spawn' ? 'spawned' : 'despawned'} on the host, and appears and goes here by itself. Ask for it with Network.sendToHost, or do it only where Network.isHost`);
     return true;
   }
 
@@ -3917,6 +3917,7 @@ export class GameObject {
    * @returns {number} how many were despawned
    */
   static _despawnAllHere(EntityClass, lives) {
+    if (GameObject._puppetsClosed && GameObject._isHostsToDo(EntityClass, 'despawnAll')) return 0;
     if (EntityClass.startIndex === undefined || EntityClass.poolSize === undefined) {
       return 0;
     }
