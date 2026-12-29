@@ -1,0 +1,90 @@
+{
+  "name": "pr79-vs-main",
+  "plan": {
+    "revs": {
+      "a": "cacd996a71274b5b1805051879deae067fb2f0b9",
+      "b": "ce7f29f78770cf01d4de08e42337c1ea2642af0c"
+    }
+  },
+  "jobs": [
+    {
+      "task": "sweep",
+      "label": "kernels",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win"
+      ],
+      "vms": 4,
+      "shards": 4,
+      "args": {
+        "plan": "ci-request.json",
+        "rounds": 5
+      }
+    },
+    {
+      "task": "sceneAb",
+      "label": "scenes",
+      "machines": [
+        "linux",
+        "linuxArm"
+      ],
+      "vms": 4,
+      "args": {
+        "a": "cacd996a71274b5b1805051879deae067fb2f0b9",
+        "b": "ce7f29f78770cf01d4de08e42337c1ea2642af0c",
+        "pairs": 3
+      }
+    },
+    {
+      "task": "tests",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "win",
+        "winArm"
+      ]
+    },
+    {
+      "task": "race",
+      "machines": [
+        "linux",
+        "linuxArm",
+        "winArm"
+      ],
+      "args": {
+        "seconds": 15,
+        "rounds": 2
+      }
+    },
+    {
+      "task": "scenes",
+      "machines": [
+        "linux"
+      ],
+      "shards": 2,
+      "label": "demos",
+      "args": {
+        "browser": "chromium",
+        "set": "demos",
+        "seconds": 4,
+        "skip": "badPiggiesScene,burningBoxesScene,destructibleTerrainScene,gearChainScene,meshGalleryScene,ySortOverlayScene"
+      }
+    },
+    {
+      "task": "scenes",
+      "machines": [
+        "linux"
+      ],
+      "label": "demos-webgpu",
+      "args": {
+        "browser": "chromium",
+        "set": "demos",
+        "seconds": 8,
+        "only": "badPiggiesScene,burningBoxesScene,destructibleTerrainScene,gearChainScene,meshGalleryScene,ySortOverlayScene",
+        "headed": true,
+        "chrome-args": "--enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader"
+      }
+    }
+  ]
+}

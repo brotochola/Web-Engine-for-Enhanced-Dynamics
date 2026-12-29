@@ -1,0 +1,39 @@
+0.7 min  animScan 4 rates, 26.2 s
+1.4 min  attachedGpu 54 rates, 46 s
+1.7 min  audioSlot 6 rates, 15.6 s
+2.0 min  bodyAccelerations 1 rates, 22.1 s
+2.1 min  bodyPack 1 rates, 4.4 s
+2.2 min  cameraDeadzone 1 rates, 2.1 s
+2.4 min  colliderFillPack 9 rates, 15.4 s
+2.5 min  componentGetter 2 rates, 5.1 s
+2.6 min  contacts 2 rates, 8.7 s
+5.1 min  easeDispatch 15 rates, 147.7 s
+5.3 min  fl4Head 4 rates, 10.3 s
+5.6 min  gameObjectAccess 2 rates, 16.6 s
+5.6 min  gpuPackCastersKeyed 2 rates, 3.6 s
+6.0 min  layerCollect 2 rates, 20.3 s
+6.4 min  liquidFunComputeDepth 1 rates, 19.4 s
+6.4 min  liquidFunReactive 0 rates, 1.8 s
+6.4 min  logicBlockRange 2 rates, 2.1 s
+11.6 min  lpcEventsScan 20 rates, 314.1 s
+11.7 min  mouseRead 1 rates, 2.1 s
+11.8 min  neighborAccess 3 rates, 7.6 s
+20.3 min  ownerBlocks 30 rates, 512 s
+20.7 min  particleEase 12 rates, 20.4 s
+21.0 min  preRenderEmitWasm wasmKeyedSkip 2 rates, 17.1 s
+21.0 min  prismaticJoint 1 rates, 3.1 s
+21.8 min  ray 6 rates, 43.5 s
+21.8 min  saveEncode 4 rates, 5 s
+22.0 min  setAnimation 2 rates, 7.1 s
+22.2 min  spatial 2 rates, 13.8 s
+22.5 min  spatialWorker 1 rates, 16 s
+22.7 min  spinLock 9 rates, 17.4 s
+22.9 min  tickLoop 2 rates, 8 s
+22.9 min  treiber 2 rates, 3.6 s
+26.2 min  waitSpinNotify 36 rates, 193.3 s
+26.3 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.399 || as it was at a: b: exit 0:   still   joints 0.000   step 0.394
+26.3 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+26.3 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+26.3 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+26.3 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+33 of 38 comparisons ran

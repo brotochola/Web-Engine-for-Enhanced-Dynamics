@@ -1,0 +1,39 @@
+0.8 min  astar 4 rates, 33.1 s
+0.8 min  audioMetrics 2 rates, 1.7 s
+1.0 min  auditFix 12 rates, 9.6 s
+1.9 min  bodyCommands 0 rates, 54.4 s
+2.2 min  bodyStep 0 rates, 17.2 s
+4.0 min  childCompose 2 rates, 107.1 s
+4.0 min  colliderFixtureBounds 2 rates, 4.4 s
+4.4 min  compoundSolid 5 rates, 21 s
+5.7 min  decorationGather 0 rates, 80.2 s
+6.0 min  emitCall 2 rates, 15.1 s
+10.3 min  framePositionsCapture 48 rates, 259.5 s
+12.3 min  gpuPackKeyedCrossCore 1 rates, 1.2 s
+19.5 min  keyboardInput 3 rates, 432.9 s
+19.6 min  layerFeed 1 rates, 3.1 s
+20.5 min  liquidFunExtract 3 rates, 55 s
+20.6 min  liquidFunRigidDamping 0 rates, 5.1 s
+20.6 min  logicCapture 2 rates, 1.6 s
+20.7 min  moveExport 2 rates, 3.7 s
+21.6 min  neighborAggregates 4 rates, 55 s
+21.7 min  painterRadix 3 rates, 6.8 s
+21.8 min  particleShot 6 rates, 6.8 s
+23.3 min  preRenderCollectWasm wasm 21 rates, 89.7 s
+23.6 min  preRenderPersistWasm wasm 2 rates, 14.2 s
+23.6 min  publishPose 2 rates, 3.2 s
+23.9 min  rayVsBox2d 4 rates, 15.5 s
+25.4 min  saveRestore 0 rates, 94.5 s
+25.6 min  setter 7 rates, 9.1 s
+25.7 min  shadowStampWasm 1 rates, 8.3 s
+25.8 min  spatialPublishRecount 3 rates, 1.8 s
+25.8 min  spawnCommandRing 1 rates, 1.5 s
+25.9 min  spriteBounds 2 rates, 4.2 s
+25.9 min  textureUpload 1 rates, 1.4 s
+25.9 min  tileMap 6 rates, 3.6 s
+26.0 min  tweenPool 2 rates, 3.6 s
+27.1 min  wallRow 6 rates, 64.7 s
+29.1 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+29.1 min  meshApi FAILED b: exit 0: Wrote D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\tests\results\mesh-api-trace\kernel.json || as it was at a: b: exit 0: Wrote D:\a\Web-Engine
+29.1 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+35 of 38 comparisons ran

@@ -1,0 +1,39 @@
+0.6 min  astar 4 rates, 28.9 s
+0.7 min  audioMetrics 2 rates, 1.2 s
+0.8 min  auditFix 12 rates, 7.9 s
+1.6 min  bodyCommands 0 rates, 49.5 s
+1.8 min  bodyStep 0 rates, 12.7 s
+3.0 min  childCompose 2 rates, 67.4 s
+3.0 min  colliderFixtureBounds 2 rates, 3.1 s
+3.3 min  compoundSolid 5 rates, 17.8 s
+4.6 min  decorationGather 0 rates, 76.5 s
+4.8 min  emitCall 2 rates, 11.1 s
+8.5 min  framePositionsCapture 48 rates, 225.6 s
+10.5 min  gpuPackKeyedCrossCore 1 rates, 0.7 s
+14.9 min  keyboardInput 3 rates, 260.3 s
+14.9 min  layerFeed 1 rates, 1.7 s
+15.8 min  liquidFunExtract 3 rates, 54.5 s
+15.9 min  liquidFunRigidDamping 0 rates, 4.7 s
+15.9 min  logicCapture 2 rates, 1 s
+16.0 min  moveExport 2 rates, 3 s
+16.8 min  neighborAggregates 4 rates, 48.2 s
+16.8 min  painterRadix 3 rates, 4.7 s
+16.9 min  particleShot 6 rates, 4.3 s
+18.2 min  preRenderCollectWasm wasm 21 rates, 76.4 s
+18.3 min  preRenderPersistWasm wasm 2 rates, 6.3 s
+18.3 min  publishPose 2 rates, 2.6 s
+18.5 min  rayVsBox2d 4 rates, 12.5 s
+18.8 min  setter 7 rates, 7.7 s
+18.8 min  shadowStampWasm 1 rates, 2.5 s
+18.8 min  spatialPublishRecount 3 rates, 1.4 s
+18.9 min  spawnCommandRing 1 rates, 0.9 s
+18.9 min  spriteBounds 2 rates, 3 s
+18.9 min  textureUpload 1 rates, 0.8 s
+19.0 min  tileMap 6 rates, 2.7 s
+19.0 min  tweenPool 2 rates, 2.3 s
+19.9 min  wallRow 6 rates, 53 s
+21.9 min  gatherInstancedRows FAILED b: spawnSync /opt/hostedtoolcache/node/22.16.0/arm64/bin/node ETIMEDOUT || as it was at a: b: spawnSync /opt/hostedtoolcache/node/22.16.0/arm64/bin/node ETIMEDO
+21.9 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+23.0 min  saveRestore 0 rates, 67.9 s (the kernel of a)
+23.0 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+35 of 38 comparisons ran

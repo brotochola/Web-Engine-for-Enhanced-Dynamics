@@ -1,0 +1,39 @@
+0.4 min  animScan 4 rates, 16.2 s
+0.9 min  attachedGpu 54 rates, 31.3 s
+1.1 min  audioSlot 6 rates, 8.1 s
+1.3 min  bodyAccelerations 1 rates, 13.6 s
+1.3 min  bodyPack 1 rates, 1.9 s
+1.4 min  cameraDeadzone 1 rates, 1 s
+1.5 min  colliderFillPack 9 rates, 8.1 s
+1.5 min  componentGetter 2 rates, 2.3 s
+1.6 min  contacts 2 rates, 4 s
+2.7 min  easeDispatch 15 rates, 66.9 s
+2.8 min  fl4Head 4 rates, 6.3 s
+3.0 min  gameObjectAccess 2 rates, 10.3 s
+3.0 min  gpuPackCastersKeyed 2 rates, 1.8 s
+3.3 min  layerCollect 2 rates, 12.4 s
+3.6 min  liquidFunComputeDepth 1 rates, 18.6 s
+3.6 min  liquidFunReactive 0 rates, 1 s
+3.6 min  logicBlockRange 2 rates, 1.1 s
+6.6 min  lpcEventsScan 20 rates, 177.5 s
+6.6 min  mouseRead 1 rates, 1 s
+6.6 min  neighborAccess 3 rates, 3.3 s
+11.1 min  ownerBlocks 30 rates, 266.4 s
+11.2 min  preRenderEmitWasm wasmKeyedSkip 2 rates, 3.6 s
+11.2 min  prismaticJoint 1 rates, 1.3 s
+11.6 min  ray 6 rates, 27.2 s
+11.7 min  saveEncode 4 rates, 2.6 s
+11.7 min  setAnimation 2 rates, 3.9 s
+11.9 min  spatial 2 rates, 7.8 s
+12.0 min  spatialWorker 1 rates, 9 s
+12.2 min  spinLock 9 rates, 10.2 s
+12.3 min  tickLoop 2 rates, 3.2 s
+12.3 min  treiber 2 rates, 1.9 s
+15.4 min  waitSpinNotify 36 rates, 184.3 s
+15.4 min  jointUpdate FAILED b: exit 0:   still   joints 0.000   step 0.212 || as it was at a: b: exit 0:   still   joints 0.000   step 0.200
+15.4 min  particleEase FAILED b: exit 1:     throw new Error( || as it was at a: b: exit 1:     throw new Error(
+15.4 min  preRenderCollect FAILED b: exit 0:  || as it was at a: b: exit 0: 
+15.4 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+15.4 min  sortPrefix FAILED b: exit 1: TypeError: Cannot read properties of undefined (reading 'sort') || as it was at a: b: exit 1: TypeError: Cannot read properties of undefined (reading
+15.4 min  sunFrames FAILED b: exit 1:     throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only'); || as it was at a: b: exit 1:
+32 of 38 comparisons ran

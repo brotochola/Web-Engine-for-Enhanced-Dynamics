@@ -1,0 +1,39 @@
+0.7 min  astar 4 rates, 29.2 s
+0.7 min  audioMetrics 2 rates, 1.1 s
+0.8 min  auditFix 12 rates, 7.8 s
+1.7 min  bodyCommands 0 rates, 49.8 s
+1.9 min  bodyStep 0 rates, 12.7 s
+3.0 min  childCompose 2 rates, 67.7 s
+3.0 min  colliderFixtureBounds 2 rates, 3 s
+3.3 min  compoundSolid 5 rates, 17.5 s
+4.4 min  decorationGather 0 rates, 61.9 s
+4.5 min  emitCall 2 rates, 10.8 s
+8.1 min  framePositionsCapture 48 rates, 214.9 s
+10.1 min  gpuPackKeyedCrossCore 1 rates, 0.6 s
+14.5 min  keyboardInput 3 rates, 259.4 s
+14.5 min  layerFeed 1 rates, 1.6 s
+15.4 min  liquidFunExtract 3 rates, 54.4 s
+15.5 min  liquidFunRigidDamping 0 rates, 4.6 s
+15.5 min  logicCapture 2 rates, 1 s
+15.6 min  moveExport 2 rates, 2.9 s
+16.3 min  neighborAggregates 4 rates, 43.8 s
+16.4 min  painterRadix 3 rates, 4.7 s
+16.4 min  particleShot 6 rates, 4.2 s
+17.7 min  preRenderCollectWasm wasm 21 rates, 75.9 s
+17.8 min  preRenderPersistWasm wasm 2 rates, 6.1 s
+17.8 min  publishPose 2 rates, 2.6 s
+18.0 min  rayVsBox2d 4 rates, 12.4 s
+18.3 min  setter 7 rates, 7.8 s
+18.3 min  shadowStampWasm 1 rates, 2.4 s
+18.3 min  spatialPublishRecount 3 rates, 1.3 s
+18.3 min  spawnCommandRing 1 rates, 0.9 s
+18.4 min  spriteBounds 2 rates, 2.9 s
+18.4 min  textureUpload 1 rates, 0.7 s
+18.5 min  tileMap 6 rates, 2.7 s
+18.5 min  tweenPool 2 rates, 2.2 s
+19.4 min  wallRow 6 rates, 52.8 s
+21.4 min  gatherInstancedRows FAILED b: spawnSync /opt/hostedtoolcache/node/22.16.0/arm64/bin/node ETIMEDOUT || as it was at a: b: spawnSync /opt/hostedtoolcache/node/22.16.0/arm64/bin/node ETIMEDO
+21.4 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+21.7 min  saveRestore FAILED a: exit 1: ReferenceError: Cannot access 'Lootable' before initialization || as it was at a: b: exit 1: ReferenceError: Cannot access 'Lootable' before initiali
+21.7 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+34 of 38 comparisons ran

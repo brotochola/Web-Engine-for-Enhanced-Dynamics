@@ -1,0 +1,39 @@
+0.3 min  angularSweep 5 rates, 6.6 s
+0.3 min  atlasPack 2 rates, 1.1 s
+0.3 min  audioPanel 2 rates, 1.9 s
+0.6 min  bodyForceCall 18 rates, 17.9 s
+3.2 min  bulletTickWasm wasm_lean 10 rates, 154.9 s
+3.2 min  clearShapes 1 rates, 2.7 s
+3.4 min  componentField 2 rates, 9.8 s
+3.5 min  computePoseSnapshot 2 rates, 4.2 s
+3.7 min  directionalSprite 27 rates, 13 s
+4.0 min  facingScan 4 rates, 21.2 s
+4.1 min  fsmTick 1 rates, 4.7 s
+4.2 min  glowSplit 10 rates, 3.8 s
+4.4 min  gpuQueuePack 3 rates, 11.1 s
+4.4 min  liquidFunCapturePairs 1 rates, 0.9 s
+4.6 min  liquidFunPassProfile 16 rates, 15.1 s
+4.7 min  liquidFunStrictContact 0 rates, 3.1 s
+5.8 min  lpcEventScan 4 rates, 68.6 s
+6.0 min  messageRing 5 rates, 11.4 s
+6.1 min  navGrid 1 rates, 2.2 s
+6.2 min  opaqueKeyedRows 6 rates, 5.7 s
+6.6 min  pairKeySmi 2 rates, 25.1 s
+6.7 min  placeChildren 1 rates, 7 s
+6.8 min  preRenderEmitWasm 2 rates, 5.4 s
+7.2 min  preRenderPersistWasm keyed --animated 1 1 rates, 24 s
+7.2 min  replacePolygons 1 rates, 2.4 s
+9.1 min  screenScan 4 rates, 111.1 s
+9.5 min  shadowStamp 6 rates, 24.5 s
+9.7 min  solidSegmentsWasm shipped 1 rates, 9 s
+10.7 min  spatialGridMovers auto 5 rates, 61.6 s
+10.8 min  spatialRebuildWasm 1 rates, 8.8 s
+10.9 min  spawnPath 6 rates, 5.7 s
+10.9 min  staticFlowfieldSample 2 rates, 1.7 s
+12.1 min  tickBucketChurn 18 rates, 69.4 s
+12.1 min  timeScale 1 rates, 1.2 s
+12.2 min  visibilitySweepWasm 2 rates, 6.4 s
+12.3 min  bakeLoops FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/demos/lightBenchScene/tools/png.mjs
+12.3 min  lampFrames FAILED b: exit 1:     throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only'); || as it was at a: b: exit 1:  
+12.3 min  rayLosCrowd FAILED b: exit 1: crowd: 6000 soldiers (squad radius 813 px), 3000 civilians, world 2944 px, 0 cell entries past 96; 24000 rays || as it was at a: b: exit 1: crowd: 60
+35 of 38 comparisons ran

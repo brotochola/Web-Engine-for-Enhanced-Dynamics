@@ -1,0 +1,39 @@
+0.3 min  accessorTables 3 rates, 2.4 s
+0.3 min  atlasFrameScan 2 rates, 1.9 s
+0.3 min  audioMixer 4 rates, 2.7 s
+0.7 min  bodyDirtyFlush 6 rates, 21.1 s
+1.7 min  childPlace 4 rates, 63.1 s
+2.8 min  collisionHooks 28 rates, 63.6 s
+3.0 min  computePack 12 rates, 8.8 s
+3.0 min  decorationSpatial 1 rates, 1.4 s
+3.1 min  entityInstanceBoot 2 rates, 6.5 s
+3.9 min  fsmTickAll 12 rates, 51.4 s
+4.0 min  gbufByRow 0 rates, 1.6 s
+4.0 min  gpuPackKeyed 1 rates, 1.2 s
+5.3 min  keyedPose 6 rates, 77.4 s
+5.8 min  liquidFunBodyCouple 0 rates, 34.2 s
+6.4 min  liquidFunOverlapSubstep 0 rates, 33.8 s
+6.5 min  liquidFunSparseStep 0 rates, 2.3 s
+7.8 min  logicOwner 18 rates, 79.1 s
+8.0 min  meshCornersWasm wasm 1 rates, 13.4 s
+8.2 min  navFlowfieldWasm 2 rates, 9.7 s
+8.5 min  painterRadixWasm shipped 7 rates, 17.2 s
+8.6 min  physicsImportCalls 1 rates, 2.9 s
+8.8 min  preRenderEmitAdobe wasm 1 rates, 15.5 s
+9.1 min  preRenderPersistWasm keyed 1 rates, 16.1 s
+9.2 min  querySystem 5 rates, 6 s
+9.3 min  rebuildOwnedRows 3 rates, 8.2 s
+9.3 min  sceneryCam 2 rates, 1.7 s
+9.6 min  skipWork 6 rates, 14.7 s
+9.9 min  spatialGatherWasm ordered 1 rates, 16.5 s
+10.1 min  spatialPublishWasm 2 rates, 14 s
+10.2 min  spawnOptions 1 rates, 3.3 s
+10.3 min  spriteNameRead 20 rates, 8.2 s
+12.4 min  tickAllInterval 27 rates, 124.1 s
+12.7 min  tilemapGid 2 rates, 21.7 s
+12.8 min  visibilityPolar 2 rates, 4.4 s
+12.8 min  bakeLoopsKernel FAILED b: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\demos\lightBenchScene\tools\png.mjs' imported fr
+12.8 min  bulletTick FAILED b: exit 0:  || as it was at a: b: exit 0: 
+12.8 min  netState FAILED a: exit 1: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\a\src\core\network\netStateKernel.js' imported fro
+12.8 min  shadowStamp FAILED b: exit 0:  || as it was at a: b: exit 0: 
+34 of 38 comparisons ran

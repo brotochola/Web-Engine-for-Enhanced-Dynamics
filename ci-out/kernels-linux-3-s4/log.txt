@@ -1,0 +1,39 @@
+0.6 min  astar 4 rates, 32 s
+0.6 min  audioMetrics 2 rates, 1.3 s
+0.8 min  auditFix 12 rates, 7.8 s
+1.5 min  bodyCommands 0 rates, 46.9 s
+1.8 min  bodyStep 0 rates, 16 s
+2.8 min  childCompose 2 rates, 57.4 s
+2.8 min  colliderFixtureBounds 2 rates, 3.5 s
+3.3 min  compoundSolid 5 rates, 26.1 s
+4.4 min  decorationGather 0 rates, 67.4 s
+4.6 min  emitCall 2 rates, 10.9 s
+9.5 min  framePositionsCapture 48 rates, 296.9 s
+11.5 min  gpuPackKeyedCrossCore 1 rates, 0.9 s
+16.0 min  keyboardInput 3 rates, 267.6 s
+16.0 min  layerFeed 1 rates, 1.9 s
+16.9 min  liquidFunExtract 3 rates, 54.5 s
+17.0 min  liquidFunRigidDamping 0 rates, 4.4 s
+17.0 min  logicCapture 2 rates, 1.2 s
+17.1 min  moveExport 2 rates, 3.4 s
+18.0 min  neighborAggregates 4 rates, 52.4 s
+18.0 min  painterRadix 3 rates, 4 s
+18.1 min  particleShot 6 rates, 5.2 s
+19.3 min  preRenderCollectWasm wasm 21 rates, 72.7 s
+19.4 min  preRenderPersistWasm wasm 2 rates, 6.6 s
+19.5 min  publishPose 2 rates, 2.9 s
+19.7 min  rayVsBox2d 4 rates, 13.2 s
+19.8 min  setter 7 rates, 7.8 s
+19.9 min  shadowStampWasm 1 rates, 3 s
+19.9 min  spatialPublishRecount 3 rates, 1.4 s
+19.9 min  spawnCommandRing 1 rates, 1 s
+20.0 min  spriteBounds 2 rates, 2.8 s
+20.0 min  textureUpload 1 rates, 0.9 s
+20.0 min  tileMap 6 rates, 3.1 s
+20.1 min  tweenPool 2 rates, 2.3 s
+21.2 min  wallRow 6 rates, 68.9 s
+23.2 min  gatherInstancedRows FAILED b: spawnSync /opt/hostedtoolcache/node/22.16.0/x64/bin/node ETIMEDOUT || as it was at a: b: spawnSync /opt/hostedtoolcache/node/22.16.0/x64/bin/node ETIMEDOUT
+23.2 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+23.9 min  saveRestore FAILED b: exit 1: ReferenceError: Cannot access 'Lootable' before initialization || as it was at a: a: exit 1: ReferenceError: Cannot access 'Lootable' before initiali
+23.9 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+34 of 38 comparisons ran

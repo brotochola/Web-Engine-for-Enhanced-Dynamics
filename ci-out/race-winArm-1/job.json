@@ -1,0 +1,24 @@
+{
+ "id": "race-winArm-1",
+ "task": "race",
+ "args": {
+  "seconds": 15,
+  "rounds": 2
+ },
+ "machineKey": "winArm",
+ "machine": {
+  "platform": "win32",
+  "arch": "arm64",
+  "release": "10.0.26200",
+  "cpu": "Cobalt 200",
+  "threads": 4,
+  "memoryGB": 16,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "win11-vs2026-arm64 20261213.244.1",
+  "sha": "46e4639f0effd33c701af11a3b36a4447857421f"
+ },
+ "started": "2026-12-29T18:15:08.603Z",
+ "status": 0,
+ "minutes": 16.7
+}
