@@ -3,7 +3,14 @@
 What changed in behaviour since the last release. Whoever writes the release's notes reads this file, then
 empties it.
 
-In the next release (since v0.24.0):
+In v0.25.0 (since v0.24.0):
+
+The engine reviewed from one end to the other, and what the review found put right. With several logic workers each entity has its own:
+every tick is given once, and no hit is lost. Bullets have sides (`hits`) and go through (`pierce`), and none ends without telling whom it
+hit. A soldier finds the nearest enemy in any crowd, and a type that reads no neighbour list says so (`list: false`). Pre-render does less
+for each sprite in view, for each animated one and for each decoration. What a tick asks of a body counts once, whatever physics is doing.
+One default follows another now (`bullet.maxImpactsPerFrame`), and two calls are gone (`Query.queryActiveEntitiesSlow` and
+`Query.queryPublishedFrame`): `Query.queryActiveEntities` does their work.
 
 - **`nearest` finds the enemy in a crowd, whatever `spatial.maxNeighbors` is** (E-724). `static neighborAggregates`'
   `nearest: { ofType: Enemy }` looked in the entity's neighbour list, which holds `maxNeighbors` ids (128 by default): in a crowd

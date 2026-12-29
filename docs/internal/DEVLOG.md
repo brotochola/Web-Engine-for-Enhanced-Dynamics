@@ -6,10 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 28 December 2026 (late night) — v0.25.0: Somebody Looked at Everything
+
+**The want.** I asked for a review of the whole engine and I asked for it brutal: tell me what is bad, I can take it. v0.25.0 is that review,
+and the three days of putting it right.
+
+**What was fine** was what I had worried about: garbage, the size of the bundle, repeated code, the kernels. **What was not** was in places
+nobody had looked at with more than one logic worker, or with everything happening at once. An entity had no thread of its own, so some got
+two ticks and some none. Bullets past the sixty-fourth of a frame hit and told nobody. Two workers that swept the same tuft of grass broke
+the pool for the rest of the scene. None of that shows in a demo with one worker and thirty bullets, and all of it would have shown in a game.
+
+**So it is a release about being right**, and the speed came along: animated sprites, decorations, crowds and bullets all cost less than they did
+in v0.24.0. The entries below tell each piece.
+
+**What is new to write with:** `hits` and `pierce` for bullets, `list: false` for a type that reads no neighbours. What is gone: two calls
+for asking who is alive, because the one that is left does it all.
+
+**And what I learned.** That the tools which measure have bugs like everything else, forty-six of them. And that "it runs well" and "it is
+correct" are two different questions, and I had been asking only the first.
+
 ## Monday 28 December 2026 (night) — Don't Ask Twice
 
-**The want.** Pre-render decides what goes on the screen, every frame. After a week of work on the engine the big crowds had gained almost
-nothing there, and I had a suspicion: isn't it working out things the graphics card already knows?
+**The want.** Pre-render decides what goes on the screen, every frame. After three days of work on the engine the big crowds had gained
+almost nothing there, and I had a suspicion: isn't it working out things the graphics card already knows?
 
 **It was.** For each `.lpc` and Adobe character it worked out which frame of the animation was due: a clock, two divisions, a table. Then it
 looked at whether the answer was below zero, and threw it away. The card had been doing that sum by itself for weeks. Gone.
