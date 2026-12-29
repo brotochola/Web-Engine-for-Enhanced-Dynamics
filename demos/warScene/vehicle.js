@@ -362,7 +362,7 @@ function drive(i, s) {
   RigidBody.moveKinematicTo(i, x, y);
 }
 
-/** ?bodies=1: the hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
+/** With Box2D: the hull's place on the floor, eight corners, as it points; and where it pointed when it was last worked out. */
 const shaped = new Float32Array(MOST_VEHICLES);
 const HULL = [[44, 10], [38, 17], [-38, 17], [-44, 10], [-44, -10], [-38, -17], [38, -17], [44, -10]];
 const FLOOR = 0.62;

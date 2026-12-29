@@ -99,7 +99,7 @@ it looks for, and its `Collider.visualRange`, a little more than its weapon's re
 static get neighborAggregates() {
   return {
     list: false,
-    separation: { radius: 15, floor: 3, falloff: 'linear', ofType: BlueSoldier },
+    separation: { radius: 15, floor: 3, falloff: 'linear', ofType: BlueSoldier }, // only without Box2D
     nearest: { ofType: RedSoldier, count: 8 },
   };
 }
@@ -166,10 +166,14 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 
 ## Box2D, or the separation
 
-`?bodies=1` makes the soldiers circles and the tanks kinematic hulls of Box2D's, in place of the separation. A battle as the two armies march and meet, no pixels drawn, 2 cores (so Box2D has one thread), 27
-December 2026, ms a frame, the mean of three runs:
+The soldiers are circles of Box2D's and the tanks kinematic hulls: 2 substeps, 30 steps a second, and what is drawn goes smoothly
+from one to the next. The separation, which was there before, let them stand on top of one another. `?bodies=0` puts it back, and a
+battle of more than 15 000 a side has it by itself: Box2D does not keep up with many more (below; `params.js`, `BODIES`).
 
-| Soldiers in all | Spatial, now → Box2D | Logic (2 workers together) | Physics |
+A battle as the two armies march and meet, no pixels drawn, 2 cores (so Box2D has one thread), 4 substeps each frame, 27 December
+2026, ms a frame, the mean of three runs:
+
+| Soldiers in all | Spatial, the separation → Box2D | Logic (2 workers together) | Physics |
 |---|---|---|---|
 | 4 000 | 1.6 → 1.4 | 2.9 → 2.5 | 2.7 |
 | 10 000 | 3.5 → 3.5 | 5.5 → 5.2 | 10.5 |
@@ -177,10 +181,9 @@ December 2026, ms a frame, the mean of three runs:
 | 40 000 | 8.5 → 8.3 | 12.5 → 8.5 | 43.1 |
 
 The spatial worker saves nothing: each soldier still looks for its nearest enemies there. How they walk
-(`tools/gait.mjs`), 3 000 in a battle and 160 that cross each other, now → Box2D: sharp turns in 2.6 → 6.4 % and 1.5 → 3.0 % of the
+(`tools/gait.mjs`), 3 000 in a battle and 160 that cross each other, the separation → Box2D: sharp turns in 2.6 → 6.4 % and 1.5 → 3.0 % of the
 tenths of a second; backwards 3.0 → 4.8 % and 1.9 → 10.2 %; walkers that get nowhere 1.7 → 3.8 % and 0.6 → 9.6 %. With Box2D nobody
-walks through a tank that stands (`tools/tankWalk.js`: 0 of 60; now, 35). It is a first version: the bodies' size, their damping and
-how they steer were not tuned.
+walks through a tank that stands (`tools/tankWalk.js`: 0 of 60; with the separation, 35).
 
 On the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1536 × 738), 28 and 29 December 2026, each way run there and back
 (`tools/compare.mjs`). `?maze=1` fills the world with a maze (`maze.js`), `?armies=` says how many a side, `?substeps=` and
@@ -214,17 +217,20 @@ and got nowhere:
 
 What it costs is the way: nobody goes through anybody. Sent across the maze (`?march=`), there after a minute, the separation →
 Box2D: an army of 2 500 alone, 89 → 81 %; one of 10 000, 76 → 42 %; two that come head on, 2 500 in all, 77 → 35 %, 10 000, 34 →
-10 %, and 20 000, 24 → 2 %. Without tanks it is the same: men against men. How they step aside was not tuned for bodies.
+10 %, and 20 000, 24 → 2 %. Without tanks it is the same: men against men. How they step aside is not tuned for bodies yet.
+
+The whole game, the machine for both sides (`?bot=1`), 6 minutes, one run each: with Box2D the bases work, but slower. At 5 minutes
+red had 236 of food in store and had sent 2 waves; with the separation 5 774, and 2.
 
 `?mode=bench&compare=1&army=20000` runs the ways one after another on one page. It takes the cap off the frames, and then the
 renderer's ms are its wait for the GPU (22 to 63); with the cap they are 6 from near and 14 from far with 20 000.
 
 ## How the rest goes
 
-- **No physics engine.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go
+- **The way.** An order is one flow field (`NavGrid`) for everyone it was given to; over open ground they go
   straight, so an army keeps its ranks, and round whatever is just ahead (`nav.js`, `wayTo`). Whoever chases somebody, digs or
   goes to a vehicle shares the field of its 256 px square: the navigation keeps 64, and an army's would be thrown away.
-- **They keep apart by the boids' separation**, but nobody is carried by it: a walker steps aside at most at 0.42 of its pace,
+- **Without Box2D they keep apart by the boids' separation**, but nobody is carried by it: a walker steps aside at most at 0.42 of its pace,
   slows down behind somebody and never walks backwards; one that stands makes room only for who is on top of it. Before, in a
   battle of 16 000, a walker turned sharply in 24 % of the tenths of a second and went backwards in 12 %; now, 5 % and 5 %.
 - **Bullets are the engine's** (`BulletPool`): each flies, and hits the first thing on its way, a tree, a wall or a man of

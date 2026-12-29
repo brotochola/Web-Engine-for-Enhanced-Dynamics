@@ -154,7 +154,7 @@ function setPose(i, pose) {
   LpcAnimComponent.setPlaybackRate(i, stride === undefined ? 0.9 + ((i * 7) % 10) * 0.02 : stride === 0 ? 0 : SOLDIERS[Unit.kind[i]].speed / stride);
 }
 
-/** ?bodies=1: how wide it is, px. */
+/** With Box2D: its circle's radius, px. */
 const BODY = 6;
 
 class Soldier extends GameObject {
@@ -329,7 +329,7 @@ class Soldier extends GameObject {
     }
   }
 }
-/** ?bodies=1: Box2D moves it, and keeps it off whoever and whatever it touches: it only leans to its way at `pace`, or brakes. */
+/** With Box2D, which moves it and keeps it off whoever and whatever it touches: here it only leans to its way at `pace`, or brakes. */
 function push(i, wx, wy, pace) {
   const vx = RigidBody.vx[i];
   const vy = RigidBody.vy[i];

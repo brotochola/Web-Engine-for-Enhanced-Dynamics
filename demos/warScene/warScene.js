@@ -96,7 +96,7 @@ export class WarScene extends Scene {
     worldHeight: WORLD_H,
     seed: 1996,
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 },
-    // No bodies: a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
+    // Without bodies a crowd keeps apart by the separation its neighbour lists give, and walks round what the navigation says.
     physics: BODIES ? { enabled: true, publishContactRing: false, subStepCount: SUBSTEPS, fixedFps: PHYSICS_FPS, wasmMemoryMB: Math.min(2048, 256 + Math.round(ARMY_SIZE * 0.012)), commandRingCapacity: 65536 } : { enabled: false },
     // A soldier's list holds only who pushes it (soldier.js, `list: false`), so 128 are plenty. The lists, and the enemies named,
     // stand for some frames, longer in the greatest armies.
