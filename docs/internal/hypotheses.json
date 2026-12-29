@@ -34109,11 +34109,12 @@
       "id": "E-730",
       "kind": "speed",
       "area": "pre-render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-28",
       "refs": [],
       "records": [
-        "R-3132"
+        "R-3132",
+        "R-3134"
       ],
       "title": "Pre-render with less work a visible row: the emit by blocks of 256 rows, flat rows in the collect, a piece character's root written only where it changed",
       "aliases": [
@@ -34126,7 +34127,7 @@
       ],
       "statusText": "The owner, 2026-12-28: try to lower pre-render's work in bunnyMark, ecosystem, Predator with many people, LPC Crowd and Red Harvest, with no change of the API, of the DX or of how the demos look. On its own branch, nothing in main without the owner's word.",
       "result": "Pre-render, main against the branch: bunnyMark 500 000 6.43 to 4.90 ms, LPC Crowd 20 000 2.69 to 2.23, ecosystem 2.84 to 2.41, Predator with 37 900 in view 4.25 to 3.83, Red Harvest 4.19 to 3.88; no pixel differs in the four that repeat themselves (Red Harvest does not on main either)",
-      "next": "The owner decides whether branch trial/rows-by-four (five commits, 72ec09f56 to 78c9f68dd) goes to main. Left out, each with its cost: bunnyMark's persist walk compares again the ids and types the collect compared (about 0.6 of 4.9 ms); ecosystem's grid of still scenery is binned again in JS (about 0.55 ms); in a big crowd the time goes in reading columns that no longer fit the cache, which only a queue of thin rows would take away (E-729)."
+      "next": "In main. Left out, each with its cost: bunnyMark's persist walk compares again the ids and types the collect compared (about 0.6 of 4.9 ms); ecosystem's grid of still scenery is binned again in JS (about 0.55 ms); in a big crowd the time goes in reading columns that no longer fit the cache, which only a queue of thin rows would take away (E-729)."
     },
     {
       "id": "N-735",
@@ -63952,6 +63953,23 @@
       "title": "test:visual's vispoly: 93 pixels off once, 16 of 16 exact after",
       "verdict": "note",
       "text": "Seen once and never again: the closing test:visual of main 0.24.194 failed only in vispoly, 93 of 921 600 pixels off its reference; 16 repeats of the same commit were exact. The picture that failed was not kept, so its cause is unknown."
+    },
+    {
+      "id": "R-3134",
+      "date": "2026-12-28",
+      "time": "22:46",
+      "timeFrom": "recorded",
+      "title": "Merged: pre-render's less work a visible row is in main",
+      "verdict": "kept",
+      "text": "Kept: merged to main as c8bb2eb0f on the owner's word (2026-12-28), with the numbers of R-3132. On the merged tree: node 5 633 of 5 633, demos 349 of 349, lint and types clean.\n\nThe last pictures, taken after R-3132: ecosystem on the Radeon, Predator on the Radeon (WebGL), Predator with LPC characters (WebGPU, both GPUs) and 1 500 lit LPC characters (WebGPU): no pixel differs. The lit ones on WebGL come out in one of two ways on main itself, the light a frame earlier or later, and the branch gives one of the two.",
+      "commits": [
+        "72ec09f56",
+        "0866ede64",
+        "531fccec8",
+        "b3d15590c",
+        "78c9f68dd",
+        "c8bb2eb0f"
+      ]
     }
   ],
   "leads": [

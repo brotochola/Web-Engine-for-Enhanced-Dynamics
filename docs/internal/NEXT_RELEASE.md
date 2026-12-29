@@ -124,6 +124,11 @@ In the next release (since v0.24.0):
   for a frame whenever two frames in a row drew as many sprites. Now a tie is settled by the entities' ids, in every frame the same way.
   Sorting costs less too, but for one case: with 100 000 sprites and the camera moving 1.87 → 0.52 ms of pre-render a frame, with 13 000 of
   which one moves 0.05 → 0.08. No API change.
+- **Pre-render does less work for each sprite in view** (E-730). What did not change since the last frame is no longer read again: sprites are
+  looked at in blocks of 256, a row that never turned nor left the floor keeps those words, and the frame of an `.lpc` or Adobe character is
+  worked out by the GPU alone. Pre-render, ms a frame: bunnyMark with 500 000 bunnies 6.4 → 4.9, LPC Crowd with 20 000 people 2.7 → 2.2,
+  ecosystem 2.8 → 2.4, Predator with 37 900 in view 4.2 → 3.8, Red Harvest 4.2 → 3.9. The engine's WebAssembly grows by 8 KB gzipped. The
+  same picture, and no API change.
 
 In v0.24.0 (since v0.23.0):
 

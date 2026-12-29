@@ -6,6 +6,33 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 28 December 2026 (night) — Don't Ask Twice
+
+**The want.** Pre-render decides what goes on the screen, every frame. After a week of work on the engine the big crowds had gained almost
+nothing there, and I had a suspicion: isn't it working out things the graphics card already knows?
+
+**It was.** For each `.lpc` and Adobe character it worked out which frame of the animation was due: a clock, two divisions, a table. Then it
+looked at whether the answer was below zero, and threw it away. The card had been doing that sum by itself for weeks. Gone.
+
+**The rest is about not asking twice.** A crowd that walks changes its positions and little else, and pre-render was asking each of them
+everything: how tall, how turned, what color, which shadow. Now it goes by blocks of 256, and a block where nothing else changed is not
+asked. In the ecosystem it was also going down a list every frame looking for the dead. Eight tenths of a millisecond, to find nobody.
+
+| Pre-render, ms a frame | before | after |
+|---|---|---|
+| bunnyMark, 500 000 | 6.43 | 4.90 |
+| LPC Crowd, 20 000 people | 2.69 | 2.23 |
+| ecosystem | 2.84 | 2.41 |
+| Predator, 37 900 in view | 4.25 | 3.83 |
+| Red Harvest | 4.19 | 3.88 |
+
+The API is the same, and so is the picture, compared pixel by pixel. Nobody will see one more frame a second: these scenes already ran at 60, or wait for
+somebody else. It is room.
+
+**What I learned.** That the sums are not what costs. A soldier of Red Harvest takes 180 nanoseconds and a person of LPC Crowd 74, through the
+same code: forty thousand soldiers do not fit in the processor's cache, and most of the time goes in waiting for memory. No clever arithmetic
+fixes that. Fewer bytes do, and that is another job.
+
 ## Monday 28 December 2026 (evening) — How Many Lamps
 
 **The want.** To know where the lights give up. Not "it is fast": a number, and the scene that reaches it.
