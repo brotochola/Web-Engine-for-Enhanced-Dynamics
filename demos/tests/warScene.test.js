@@ -28,8 +28,11 @@ const { CROWD } = await import('../warScene/tuning.js');
 const { WarScene } = await import('../warScene/warScene.js');
 const { pick } = await import('../warScene/aim.js');
 const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
-const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
+const { ARMY, BlueSoldier, Man, RedSoldier } = await import('../warScene/soldier.js');
+const { look, seen } = await import('../warScene/dodge.js');
+const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
+const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -180,7 +183,7 @@ test('with no field ready one walks round what is in the way, and out of what it
       let d = Infinity;
       while (d > 12 && steps++ < 260) {
         d = wayTo(1, x, y, 1900, 1000, 1900, 1000, out);
-        // As soldier.js's step: along what is solid, never into it.
+        // Along what is solid, never into it.
         const [tx, ty] = [x + out[0] * 9, y + out[1] * 9];
         if (isFree(tx, ty) || !isFree(x, y)) [x, y] = [tx, ty];
         else if (isFree(tx, y)) x = tx;
@@ -379,6 +382,39 @@ test('every piece of wall is drawn, whole and broken, for each way it can be joi
   }
 });
 
+test('every tank has its turret, both know how high each of their pixels is, and the turret is over the hull whichever way they point', () => {
+  const { spritesheets } = WarScene.assets;
+  for (const { turret } of [...VEHICLES, ...BUILDINGS.filter((b) => b.turret)]) for (const side of ['blue', 'red']) assert.ok(spritesheets[`turret_${turret}_${side}`], `${turret} ${side}`);
+  const CELL_PX = 144;
+  /** By pixel of a cell: the lowest and the highest that any picture of the sheet has there; every one that is drawn has a height. */
+  const measure = (name) => {
+    const { png, heightMap } = spritesheets[name];
+    const { width, height, data } = decodePng(readFileSync(root + png));
+    const map = decodePng(readFileSync(root + heightMap));
+    assert.deepEqual([map.width, map.height], [width, height], name);
+    const low = new Float32Array(CELL_PX * CELL_PX).fill(Infinity);
+    const high = new Float32Array(CELL_PX * CELL_PX).fill(-Infinity);
+    let bare = 0;
+    for (let p = 0; p < width * height; p++) {
+      if (data[p * 4 + 3] < 128) continue;
+      const up = (map.data[p * 4] * 256 + map.data[p * 4 + 1]) / 64;
+      const at = (Math.floor(p / width) % CELL_PX) * CELL_PX + (p % width) % CELL_PX;
+      low[at] = Math.min(low[at], up);
+      high[at] = Math.max(high[at], up);
+      if (up === 0) bare++;
+    }
+    return { low, high, bare };
+  };
+  const hull = measure('apc_blue');
+  // Only the wheels touch the floor.
+  assert.ok(hull.bare < 128 * 60, `${hull.bare} on the floor`);
+  for (const { turret } of VEHICLES) {
+    const { low, bare } = measure(`turret_${turret}_blue`);
+    assert.equal(bare, 0, turret);
+    assert.ok(low.every((up, at) => !Number.isFinite(up) || !Number.isFinite(hull.high[at]) || up > hull.high[at] + 1), turret);
+  }
+});
+
 test('whoever mends has its hands for it', async () => {
   for (const [name, action] of [['medic', 'spellcast'], ['mechanic', 'mend'], ['engineer', 'mend']]) {
     for (const side of ['blue', 'red']) {
@@ -433,8 +469,8 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     const { damage } = rifle.weapon;
     const veteran = rifle.weapon.ranks[2].damage / damage;
     assert.equal(asText(), '');
-    assert.equal(fromText('rifle.weapon.damage:20,rifle.train:3,crowd.push:500,no.such:4,rifle.speed:,rifle.health:x'), 3);
-    assert.equal(asText(), 'rifle.train:3,rifle.weapon.damage:20,crowd.push:500'.split(',').sort((a, b) => knobOf(a.split(':')[0]).at - knobOf(b.split(':')[0]).at).join(','));
+    assert.equal(fromText('rifle.weapon.damage:20,rifle.train:3,crowd.leash:500,no.such:4,rifle.speed:,rifle.health:x'), 3);
+    assert.equal(asText(), 'rifle.train:3,rifle.weapon.damage:20,crowd.leash:500'.split(',').sort((a, b) => knobOf(a.split(':')[0]).at - knobOf(b.split(':')[0]).at).join(','));
     let told = 0;
     onKnobs(() => told++);
     publish();
@@ -444,7 +480,7 @@ test('what is turned is told to whoever looks, with what is worked out from it, 
     // A worker, whose tables are still as they come: it takes them once, and looks no further until the next.
     for (const { of, prop, first } of turned()) of[prop] = first;
     heedKnobs();
-    assert.deepEqual([rifle.weapon.damage, CROWD.push, told], [20, 500, 2]);
+    assert.deepEqual([rifle.weapon.damage, CROWD.leash, told], [20, 500, 2]);
     heedKnobs();
     assert.equal(told, 2);
     for (const one of turned()) turn(one, one.first);
@@ -538,4 +574,75 @@ test('a soldier fights whom the engine names to it, alive and in sight; a tank a
     [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList] = kept;
     [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots] = row;
   }
+});
+
+test('a soldier keeps to its right of who comes, goes round who stands, asks its own to step aside, and does not turn into a wall', () => {
+  const { Grid, RigidBody, Transform } = WEED;
+  const { overlapCircle } = Grid;
+  const columns = { Unit: ['side', 'kind', 'alive', 'order', 'viaX', 'viaY'], Man: ['wayX', 'wayY', 'fights', 'phase', 'aside', 'yieldX', 'yieldY', 'yieldMs'], RigidBody: ['vx', 'vy'], Transform: ['x', 'y'] };
+  const of = { Unit, Man, RigidBody, Transform };
+  const kept = Object.entries(columns).flatMap(([name, keys]) => keys.map((key) => [of[name], key, of[name][key]]));
+  // 0 goes east; 1 is the other.
+  const meet = (other, solid = () => false) => {
+    for (const [name, keys] of Object.entries(columns)) for (const key of keys) of[name][key] = new Float32Array(2);
+    Unit.kind.fill(RIFLES);
+    Unit.alive.fill(1);
+    Man.aside.fill(1);
+    Transform.x.set([1000, 1000 + other.dx]);
+    Transform.y.set([1000, 1000 + other.dy]);
+    Man.wayX[0] = 1;
+    Man.wayX[1] = other.wayX ?? 0;
+    RigidBody.vx[1] = 60 * (other.wayX ?? 0);
+    Unit.viaX.set([5000, other.viaX ?? 0]);
+    Unit.order[1] = other.order ?? 0;
+    Man.fights[1] = other.fights ?? 0;
+    onGrid(solid, () => look(0, 1000, 1000, 1, 0, 60));
+    return { ...seen, asked: Man.yieldMs[1] > 0 ? Math.sign(Man.yieldY[1]) : 0 };
+  };
+  try {
+    Grid.overlapCircle = (x, y, reach, out) => {
+      out.set([0, 1]);
+      return 2;
+    };
+    const comes = meet({ dx: 20, dy: 0, wayX: -1 });
+    assert.ok(comes.comes && comes.wayX > 0 && comes.wayY > 0.3, 'to its right, which is down the screen');
+    const walled = meet({ dx: 20, dy: 0, wayX: -1 }, (c, r) => r === 31);
+    assert.deepEqual([walled.wayX, walled.wayY], [1, 0], 'a wall on that side: straight on');
+    // Who stands to its right is passed by the left, and steps to its own right.
+    const stands = meet({ dx: 14, dy: 5 });
+    assert.ok(stands.wayY < -0.3 && !stands.comes);
+    assert.equal(stands.asked, 1);
+    assert.equal(meet({ dx: 14, dy: 5, fights: 1 }).asked, 0, 'who fires is not asked');
+    assert.equal(meet({ dx: 14, dy: 5, viaX: 5000 }).arrived, true, 'who was sent to the same place stands there already');
+    // Behind somebody it does not turn; beside somebody neither.
+    assert.deepEqual([meet({ dx: 16, dy: 0, wayX: 1 }).wayY, meet({ dx: 8, dy: 16 }).wayY], [0, 0]);
+  } finally {
+    Grid.overlapCircle = overlapCircle;
+    for (const [component, key, column] of kept) component[key] = column;
+  }
+});
+
+test('in the maze every room can be reached, a tank fits in each hall, and it is the same one each time', () => {
+  const numbers = () => {
+    let seed = 7;
+    return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  };
+  const walls = mazeWalls(numbers());
+  assert.deepEqual(mazeWalls(numbers()), walls);
+  const solid = new Set(walls.map(({ cell }) => cell));
+  assert.equal(solid.size, walls.length);
+  for (const { cell, x, y } of walls) assert.equal(Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL), cell);
+  // From one room, all the others: and four cells free each way in every one of them.
+  const cellAt = ({ x, y }) => Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
+  const reached = new Set([cellAt(roomAt(0, 0))]);
+  for (const cell of reached) for (const next of [cell - 1, cell + 1, cell - COLUMNS, cell + COLUMNS]) if (!solid.has(next)) reached.add(next);
+  for (let r = 0; r < ROOMS_Y; r++) {
+    for (let c = 0; c < ROOMS_X; c++) {
+      const room = roomAt(roomAt(0, 0).x + c * ROOM, roomAt(0, 0).y + r * ROOM);
+      assert.ok(reached.has(cellAt(room)), `room ${c}, ${r}`);
+      for (const [dx, dy] of [[-2, -2], [1, -2], [-2, 1], [1, 1]]) assert.ok(!solid.has(cellAt(room) + dx + dy * COLUMNS), `room ${c}, ${r}: ${dx}, ${dy}`);
+    }
+  }
+  // It is shut: nobody walks out of it.
+  assert.ok(!reached.has(0));
 });

@@ -47,9 +47,9 @@ export class Wall extends GameObject {
   static isStatic = true;
   static components = [SpriteRenderer, ShadowCaster, Collider, Unit, BaseState, WallState];
 
-  static onSpawned(i, { side = BLUE, building = 0, cell = 0, upward = 0, ready = 0 } = {}) {
+  static onSpawned(i, { side = BLUE, building = 0, cell = 0, upward = 0, ready = 0, health = 1 } = {}) {
     const b = BUILDINGS[building];
-    enlist(i, side, FIRST_BUILDING + building, ARMOR.BASE, b.health, CELL / 2);
+    enlist(i, side, FIRST_BUILDING + building, ARMOR.BASE, b.health * health, CELL / 2);
     Unit.order[i] = ORDER.HOLD;
     WallState.cell[i] = cell;
     WallState.shows[i] = 65535;
@@ -72,6 +72,8 @@ export class Wall extends GameObject {
     Collider.setSize(i, CELL - 0.5, CELL - 0.5);
     Collider.visualRange[i] = 0;
     Collider.setCollisionLayer(i, wallLayer(side));
+    // Its own go through a gate.
+    Collider.setCollisionMask(i, b.gate ? ~(MEN_MASK[side] | STEEL_MASK[side]) >>> 0 : 0xffffffff);
     War.solids.add(1);
   }
 
