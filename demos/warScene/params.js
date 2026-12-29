@@ -2,6 +2,7 @@
 //
 //   ?mode=base|battle  starts at once: a war with bases, or a battle of two armies with none
 //   ?mode=bench        how many this machine bears: battles of more and more, and a table (bench.js); up to ?army= a side
+//   ?mode=film         a war at dusk, told for the camera (film.js): with ?grass=200000
 //   ?mission=<key>     starts that mission of the campaign (missions.js)
 //   ?side=blue|red     whom you play
 //   ?army=<n>          soldiers a side in the battle (default 5 000, at most 20 000)
@@ -37,9 +38,10 @@ const param = (name) => globalThis.WEED?.params?.get(name) ?? null;
 export const MODE = param('mode');
 export const MISSION = param('mission');
 export const BENCH = MODE === 'bench';
+export const FILM = MODE === 'film';
 /** What Box2D bears at 30 steps a second on a good machine (README.md). */
 export const MOST_ARMY = 20000;
-export const ARMY = Math.round(numberParam('army', BENCH ? 20000 : 5000, 10, MOST_ARMY));
+export const ARMY = Math.round(numberParam('army', BENCH || FILM ? 20000 : 5000, 10, MOST_ARMY));
 
 /** The first world; and how many times as wide and as deep this one is. */
 export const FIRST_W = 6400;
@@ -65,8 +67,8 @@ export const LEVEL = Math.round(numberParam('level', -1, -1, 4));
 export const TRUCE = numberParam('truce', -1, -1, 60);
 export const PURSE = Math.round(numberParam('purse', -1, -1, 3));
 export const SPEED = numberParam('speed', 1, 0.1, 4);
-export const START_HOUR = numberParam('hour', 10, 0, 24);
-export const DAY_MINUTES = numberParam('day', 12, 0, 1440);
+export const START_HOUR = numberParam('hour', FILM ? 18.3 : 10, 0, 24);
+export const DAY_MINUTES = numberParam('day', FILM ? 0 : 12, 0, 1440);
 export const KNOBS_TEXT = param('knobs') ?? '';
 /** Box2D's own steps in each of the physics'; and how many of the physics' a second. */
 export const SUBSTEPS = Math.round(numberParam('substeps', 2, 1, 8));
@@ -87,7 +89,7 @@ export const SEED = Math.round(numberParam('seed', 1996, 1, 1e9));
 /** Trees of the first world, and the branches one has at most: each is a decoration, as the plants and the grass are. */
 export const TREES = 760;
 const BRANCHES = 7;
-export const MOST_PLANTS = Math.min(58000, 12000 * SIZE ** 2);
+export const MOST_PLANTS = FILM ? 90000 : Math.min(58000, 12000 * SIZE ** 2);
 /** Tufts of grass: as thick in any world while there is room in the pool, which is Cops & Crops' (?grass= and 66 000 more). */
 export const TUFTS = Math.round(Math.max(0, Math.min(26000 * SIZE ** 2, GRASS, GRASS + 62000 - MOST_PLANTS - TREES * BRANCHES * SIZE ** 2)));
 /** The ?grass= a world of `size` asks for. */

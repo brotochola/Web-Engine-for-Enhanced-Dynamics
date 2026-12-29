@@ -7,7 +7,7 @@ import { CROP, Crops, PLANTS } from '../survivorsScene/crops.js';
 import { Prop, Tree, seeded } from '../survivorsScene/farm.js';
 import { TREE_KINDS } from '../survivorsScene/treeKinds.js';
 import { BRIDGE, BRIDGES, Bank, Bridge, byRiver, digRiver, fords, onBlueBank, riverLine } from './river.js';
-import { FIRST_H, FIRST_W, FLOOR_Y, MAZE, MOST_PLANTS, SEED, SIZE, TREES, TUFTS, WORLD_H, WORLD_W } from './params.js';
+import { FILM, FIRST_H, FIRST_W, FLOOR_Y, MAZE, MOST_PLANTS, SEED, SIZE, TREES, TUFTS, WORLD_H, WORLD_W } from './params.js';
 import { MOST_NODES, Nodes } from './war.js';
 import { FOOD, GOLD, OIL, WOOD } from './units.js';
 
@@ -38,7 +38,31 @@ const HALF_GOLD = low([[1330, 3660], [330, 3860], [2360, 3060], [1050, 1800], [3
 const HALF_OIL = low([[1130, 4480], [380, 4420], [2130, 3960], [900, 2830], [2900, 2800]]);
 /** Woods: their middle and how far they reach. */
 const HALF_WOODS = low([[260, 4170, 150], [1840, 4560, 230], [1190, 3180, 210], [250, 2900, 170], [2500, 3700, 190], [1250, 2240, 230], [3000, 4650, 200], [2130, 2320, 170]]);
-if (SIZE > 1) settleBeyond();
+if (FILM) sowStage();
+else if (SIZE > 1) settleBeyond();
+
+/** The film's (film.js): fields and woods along the river, as far as the camera goes, and nothing to dig in them. */
+const STAGE = { w: 5900, h: 5400 };
+function sowStage() {
+  const random = seeded(SEED + 3);
+  const kinds = ['corn', 'corn', 'corn', 'sunflowers', 'corn', 'dryCorn', 'corn', 'wheat'];
+  const line = riverLine();
+  const [w, h] = [570, 380];
+  HALF_FIELDS.length = HALF_WOODS.length = HALF_GOLD.length = HALF_OIL.length = 0;
+  for (let r = 0; r < 12; r++) {
+    const y = WORLD_H / 2 + (r - 5.5) * (h + 60);
+    const bank = Math.min(...line.filter((p) => Math.abs(p[1] - y) < h / 2 + 60).map((p) => p[0])) - 120;
+    for (let c = 0; c < 5; c++) {
+      const x = Math.round(bank - w / 2 - c * (w + 74));
+      const what = random();
+      const plant = kinds[Math.floor(random() * kinds.length)];
+      // Corn where the film begins and where the tanks come round (film.js), and no wood in their way.
+      if ((r === 6 && c < 3) || r === 11) HALF_FIELDS.push({ plant: 'corn', x, y, w, h });
+      else if (what < 0.11 && c > 0) HALF_WOODS.push([x, y, 150]);
+      else HALF_FIELDS.push({ plant, x, y, w, h });
+    }
+  }
+}
 
 /** A larger world: the rest of blue's half, by the seed, as rich as the corner (thinner in the largest). */
 function settleBeyond() {
@@ -260,10 +284,11 @@ function plantFields(random) {
         const edge = Math.min(r, rows - 1 - r, c, columns - 1 - c);
         if (random() < (edge < 2 ? 0.3 : 0.04) || planted >= MOST_PLANTS) continue;
         const scale = plant.scale * LOWER * (0.86 + random() * 0.28);
+        const x = field.x - field.w / 2 + (c + 0.5 + (random() - 0.5) * 0.5) * gap;
+        const y = field.y - field.h / 2 + (r + 0.5 + (random() - 0.5) * 0.3) * row;
+        if (FILM && ROADS.some((road) => offRoad(road, x, y) < 46)) continue;
         const id = Decoration.spawn({
-          x: field.x - field.w / 2 + (c + 0.5 + (random() - 0.5) * 0.5) * gap,
-          y: field.y - field.h / 2 + (r + 0.5 + (random() - 0.5) * 0.3) * row,
-          texture: plant.textures[Math.floor(random() * plant.textures.length)],
+          x, y, texture: plant.textures[Math.floor(random() * plant.textures.length)],
           scaleX: random() < 0.5 ? scale : -scale, scaleY: scale, anchorX: 0.5, anchorY: plant.anchorY,
           sway: true, swaySkew: true, swayAmplitude: 0.03 + random() * 0.03, swayFrequency: 0.9 + random() * 0.8,
         });
@@ -341,6 +366,7 @@ export const landThings = () => (plan ? [...plan.trees, ...plan.props] : []);
 /** Spawns the land (on the page, as the scene starts). */
 export function buildMap() {
   plan = layOut();
+  if (FILM) plan.nodes = plan.nodes.filter(({ good }) => good !== FOOD);
   if (MAZE) plan = { ...plan, nodes: plan.nodes.filter(({ good }) => good === FOOD), trees: [], props: [] };
   digRiver();
   for (const at of BRIDGES) Bridge.spawn(at);
@@ -430,8 +456,8 @@ const GRASS_BACK = 12;
 function sowGrass() {
   const random = seeded(77);
   for (let k = 0, tries = 0; k < TUFTS && tries < TUFTS * 3; tries++) {
-    const x = random() * WORLD_W;
-    const y = random() * WORLD_H;
+    const x = FILM ? WORLD_W / 2 + (random() - 0.5) * STAGE.w : random() * WORLD_W;
+    const y = FILM ? WORLD_H / 2 + (random() - 0.5) * STAGE.h : random() * WORLD_H;
     if (inField(x, y, 4) || byRiver(x, y, 6) || onGold(x, y)) continue;
     const thick = Math.sin(x * 0.0041 + 1.3) * Math.sin(y * 0.0053 + 0.4) + Math.sin((x + y) * 0.0021);
     if (random() > 0.5 + thick * 0.42) continue;

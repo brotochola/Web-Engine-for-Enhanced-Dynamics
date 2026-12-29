@@ -33,6 +33,9 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
 - **Skirmish:** a base each, on a small, large or huge map, with the fog of war or without it. The rival's level, how long it
   attacks nobody at first and how much one starts with are picked before (`levels.js`).
 - **Battle:** two armies and nothing else.
+- **Film** (`film.js`, `?mode=film&grass=200000`): nobody plays. A war at dusk, 20 000 a side across the river among the corn, told for
+  the camera. `node demos/warScene/tools/film.mjs --out war.mp4` films it a frame at a time, with its sound: the engine's own mixer goes
+  in step with the pictures. 84 s at 1080p and 60 frames a second take some 15 minutes on the owner's laptop.
 
 ## What there is
 
@@ -249,6 +252,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `index.html`, `play.js` | the game's own page |
 | `director.js` | what grows back, who is where, and what falls from the sky |
 | `bench.js` | how many this machine bears |
+| `film.js`, `tools/film.mjs` | the war as a film: its shots, what falls and when; and what records it |
 | `tools/play.mjs`, `gait.mjs`, `sim.mjs` | pictures of the game as it is told to go; how people walk; a whole war with nobody drawing |
 
 `demos/tests/warScene.test.js` runs the ones that touch touch no engine: the map's layout, how people get by one another, the river,, the river, the numbers, the levels, the queues, the walls' lines, the gates, the missions' steps, the

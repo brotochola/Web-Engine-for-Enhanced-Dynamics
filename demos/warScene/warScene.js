@@ -16,6 +16,7 @@ import { Commander, demolish, slots } from './commander.js';
 import { Controls } from './controls.js';
 import { Debug } from './debug.js';
 import { Director } from './director.js';
+import { Film } from './film.js';
 import { Fog, fogLayers } from './fog.js';
 import { Hud, PAGES } from './hud.js';
 import { BOT_LEVEL, LEVELS, PURSES, TRUCES } from './levels.js';
@@ -26,7 +27,7 @@ import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missi
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BOT, COMPARE, DAY_MINUTES, DEPTH, FILM, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PHYSICS_FPS, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
@@ -302,6 +303,10 @@ export class WarScene extends Scene {
     if (MAZE) this.raiseMaze();
     Director.spawn({ x: 100, y: 100 });
     War.phase[0] = PHASE.TITLE;
+    if (FILM) {
+      this.film = new Film(this);
+      return;
+    }
     this._raf = requestAnimationFrame(this.frame);
     this.controls.view.zoom = this.controls.want.zoom = 0.8;
     this.controls.look(WORLD_W / 2, WORLD_H / 2);
@@ -514,10 +519,11 @@ export class WarScene extends Scene {
     this.controls.look(middle + (this.head.side === BLUE ? -430 : 430), WORLD_H / 2);
   }
 
-  update() {
+  update(_dtRatio, ms) {
     this._frame++;
     if (this._frame > 3 && this._painting && paintGround(this._painting)) this._painting = null;
     this.mendGrid();
+    this.film?.update(ms);
   }
 
   /** The page's own frame, whether the game stands still or not: the engine calls update() only while it runs. */
