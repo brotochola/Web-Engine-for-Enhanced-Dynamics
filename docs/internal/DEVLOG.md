@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 (night) — The War, Against Somebody
+
+**The want.** Red Harvest against a person and not against the machine: thousands of soldiers, one of us the blue and the other the red.
+
+**So one makes a room and the other opens its link.** The war runs on the page of whoever made it. The other page is told where each soldier,
+tank and wreck is, its health, its order and at whom it aims, and out of that it makes its own shots, blasts, blood and smoke, with the same
+functions. Only the host's hurt anybody: all the damage of the game goes through one function, and there it asks whose page this is. An order
+of the other player is a message, and the host gives it only to units that are theirs. 2 000 soldiers and 48 tanks a side, on a
+line made slow and lossy on purpose, were 1 to 7 pixels apart between the two pages, for some 50 KB a second. If the other one leaves, the machine
+takes the red, and they can come back in the middle of the war.
+
+**What had to be thought again** was dying. A soldier who died gave its place back at once, and the other page would have heard of somebody
+missing and not of somebody falling. Now it keeps the place for nine tenths of a second, out of sight. And the turret that flies off a tank kills
+where it lands, so it cannot fall in one place here and in another there: its chances come out of the tank's own number, the same on both pages.
+
+**What I learned.** That two samples say anything. The first measure had the physics of the game for one 29 % slower, with two pairs. With eight it
+was 15.5 ms before and 15.2 after: nothing. The engine was not touched for any of this.
+
+**What is left.** The war with bases is still for one, and nobody has played this between two computers yet: only between two pages of mine.
+
 ## Tuesday 29 December 2026 (night) — The Blasts And The Flamethrower Too
 
 **The want.** I liked the drawn fire, and next to it the blasts and the flamethrower looked like another game: soft puffs of light, which at night

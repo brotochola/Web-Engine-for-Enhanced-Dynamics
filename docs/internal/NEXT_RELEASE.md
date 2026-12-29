@@ -16,6 +16,8 @@ In the next release (since v0.25.0):
   `Network`. One player's page hosts and runs the game, the others are connected to it by WebRTC. On a class, `static networkSync`
   (its entities are on every page); on a `SharedResource`, `networkSync` and `changed(field)`, which works in any scene. The guide's
   `MULTIPLAYER.md`, and `demos/network/`. A game with no `network` runs as before.
+- **Red Harvest for two** (a demo): *Two players* in its title makes a room, and whoever opens its link leads the red. It is the battle;
+  the war with bases is for one. Two pages of one browser need nothing; two computers need a Firebase database to meet in (`?db=`).
 - **`PlayerInput`**, a new component: which player drives an entity (`Sheep.spawn({ playerId })`) and what that player presses
   (`this.playerInput.keyboard`). In a game for one the player is 0 and the keyboard this computer's. Over the network one's own answers
   at once (`config.network.predictOnClient`).
