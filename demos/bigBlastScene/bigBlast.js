@@ -71,11 +71,17 @@ export function bigBlastLayers(maxParticles) {
  * @param {object} blast
  * @param {number} blast.particles how many particles it throws
  * @param {number} blast.radius px: the fireball's; the dust reaches about two and a half times as far
+ * @param {(x: number, y: number, radius: number) => void} [blast.fire] for a scene whose fire has a look of its own: throws the
+ *   fireball and its embers, in the place of this file's
  */
-export function bigBlast(x, y, { particles, radius }) {
+export function bigBlast(x, y, { particles, radius, fire }) {
   emitGlow(x, y, radius);
-  emitFire(x, y, Math.round(particles * FIRE_SHARE), radius);
-  emitEmbers(x, y, Math.round(particles * EMBER_SHARE) - 1, radius); // the glow is one of them
+  if (fire) {
+    fire(x, y, radius);
+  } else {
+    emitFire(x, y, Math.round(particles * FIRE_SHARE), radius);
+    emitEmbers(x, y, Math.round(particles * EMBER_SHARE) - 1, radius); // the glow is one of them
+  }
   emitColumn(x, y, Math.round(particles * COLUMN_SHARE), radius);
   emitRing(x, y, Math.round(particles * RING_SHARE), radius);
   emitDirt(x, y, Math.round(particles * DIRT_SHARE), radius);

@@ -6,6 +6,22 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 (night) — The Blasts And The Flamethrower Too
+
+**The want.** I liked the drawn fire, and next to it the blasts and the flamethrower looked like another game: soft puffs of light, which at night
+also turned light blue, as the night tints whatever does not say that it glows.
+
+**So a blast is made of balls of fire** (`demos/warScene/flames.js`). A ball is a particle with a life of eight pictures as well: small and round, a
+lumpy cloud with some curls, hollow from the inside, and in the end a few curls. A blast is five or six of them over one another, orange behind,
+yellow before it and white for a moment, with tongues thrown out all round; the great bomb has eighteen and takes longer. The flamethrower throws the
+tongues of the other fires, turned so that their tips go ahead, and they grow as they fly. None of it takes the night's color.
+
+**One option, not a copy.** The blast is another demo's (`demos/bigBlastScene/bigBlast.js`), and three more use it. It has a new option, `fire`: a scene
+that has a fire of its own throws that, and keeps the smoke, the dirt and the burnt floor. Whoever does not give it sees what it saw.
+
+**What I learned.** The first balls looked like suns, with long curls all round and the same distance apart. Lumps make a cloud; curls only here and
+there make it fire.
+
 ## Tuesday 29 December 2026 (evening) — A Fire That Looks Drawn
 
 **The want.** The fire of the burnt tanks did not convince me: soft orange balls, one on another. I have a drawn one I like, fifteen pictures with

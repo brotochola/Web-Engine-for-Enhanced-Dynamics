@@ -32,6 +32,7 @@ const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
 const { ARMY, BlueSoldier, Man, RedSoldier } = await import('../warScene/soldier.js');
 const { look, seen } = await import('../warScene/dodge.js');
 const { GRAVITY, Thrown, Wreck, WreckState, between, flightSeconds, rowOf, soar } = await import('../warScene/wreck.js');
+const { drawnBlast, throwFlames } = await import('../warScene/flames.js');
 const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
@@ -712,11 +713,11 @@ test('what a blast throws goes up, comes down when it should and lies on the flo
   }
 });
 
-test('each tongue of flame has the eight pictures of its life, whole, and its middle does not move from one to the next', () => {
+test('each tongue of flame and each ball of fire has the eight pictures of its life, whole, and its middle does not move from one to the next', () => {
   const { json, png } = WarScene.assets.spritesheets.flames;
   const { frames, animations } = JSON.parse(readFileSync(root + json.slice(1), 'utf8'));
   const { data, width } = decodePng(readFileSync(root + png.slice(1)));
-  assert.deepEqual(Object.keys(animations), [0, 1, 2, 3, 4].map((k) => `flame_${k}`));
+  assert.deepEqual(Object.keys(animations), [...[0, 1, 2, 3, 4].map((k) => `flame_${k}`), ...[0, 1, 2].map((k) => `ball_${k}`)]);
   for (const names of Object.values(animations)) {
     assert.equal(names.length, 8);
     for (const name of names) {
@@ -729,6 +730,41 @@ test('each tongue of flame has the eight pictures of its life, whole, and its mi
       for (let py = 0; py < h; py++) edge = Math.max(edge, alpha(0, py), alpha(w - 1, py));
       assert.ok(edge < 12, `${name} is cut by its cell: ${edge}`);
     }
+  }
+});
+
+/** What `draw` emits: a list of [x, y, z, count, dirX, dirY]. */
+function emitsOf(draw) {
+  const { ParticleEmitter } = WEED;
+  const calls = [];
+  const both = [ParticleEmitter, ParticleEmitter.withScaleFactor(1)]; // the emitter, and the chain its with* return
+  const kept = both.map((one) => one.emitPreset);
+  for (const one of both) one.emitPreset = (preset, ...where) => calls.push(where);
+  try {
+    draw();
+  } finally {
+    both.forEach((one, k) => (one.emitPreset = kept[k]));
+  }
+  return calls;
+}
+
+test('a drawn blast stands on the floor, as wide as its fireball, in a few dozen particles whatever its size', () => {
+  for (const radius of [10, 22, 38, 125]) {
+    const calls = emitsOf(() => drawnBlast(1000, 800, radius));
+    const particles = calls.reduce((sum, [, , , count]) => sum + count, 0);
+    assert.ok(particles > 10 && particles < 120, `${radius} px: ${particles} particles`);
+    for (const [x, y, z] of calls) {
+      assert.ok(Math.abs(x - 1000) <= radius && z >= 0, `${radius} px: (${x}, ${y}), ${z} up`);
+      assert.ok(y >= 800 && y < 800 + 15 + radius * 0.3, `${radius} px: ${y - 800} px nearer than the blast`);
+    }
+  }
+});
+
+test("a frame of a flamethrower's jet is two or three particles that fly where it points", () => {
+  for (let k = 0; k < 20; k++) {
+    const calls = emitsOf(() => throwFlames(100, 200, 17, 0.6, -0.8));
+    assert.ok(calls.length === 2 || calls.length === 3);
+    for (const [, , , count, dirX, dirY] of calls) assert.deepEqual([count, dirX, dirY], [1, 0.6, -0.8]);
   }
 });
 
