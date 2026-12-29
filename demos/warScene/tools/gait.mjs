@@ -2,6 +2,7 @@
 //
 //   node demos/warScene/tools/gait.mjs "mode=battle&army=1500&day=0" battle [warm ms] [ms]    as a battle goes
 //   node demos/warScene/tools/gait.mjs "mode=battle&army=400&day=0" march 3000 26000          160 that cross each other, there and back
+/* global game */
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { NO_DRAW_SOURCE } from '../../../tests/bench/noDrawSource.mjs';

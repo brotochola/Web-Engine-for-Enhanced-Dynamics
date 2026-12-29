@@ -29,6 +29,7 @@ const { WarScene } = await import('../warScene/warScene.js');
 const { pick } = await import('../warScene/aim.js');
 const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
 const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
+const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -538,4 +539,29 @@ test('a soldier fights whom the engine names to it, alive and in sight; a tank a
     [Unit.kind, Unit.side, Unit.alive, Unit.radius, Unit.armor, Transform.x, Transform.y, Watch.steel, Watch.steelCount, Watch.steelList] = kept;
     [NeighborAggregates.nearestCount, NeighborAggregates.nearestIndex, NeighborAggregates.nearestSlots] = row;
   }
+});
+
+test('in the maze every room can be reached, a tank fits in each hall, and it is the same one each time', () => {
+  const numbers = () => {
+    let seed = 7;
+    return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  };
+  const walls = mazeWalls(numbers());
+  assert.deepEqual(mazeWalls(numbers()), walls);
+  const solid = new Set(walls.map(({ cell }) => cell));
+  assert.equal(solid.size, walls.length);
+  for (const { cell, x, y } of walls) assert.equal(Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL), cell);
+  // From one room, all the others: and four cells free each way in every one of them.
+  const cellAt = ({ x, y }) => Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
+  const reached = new Set([cellAt(roomAt(0, 0))]);
+  for (const cell of reached) for (const next of [cell - 1, cell + 1, cell - COLUMNS, cell + COLUMNS]) if (!solid.has(next)) reached.add(next);
+  for (let r = 0; r < ROOMS_Y; r++) {
+    for (let c = 0; c < ROOMS_X; c++) {
+      const room = roomAt(roomAt(0, 0).x + c * ROOM, roomAt(0, 0).y + r * ROOM);
+      assert.ok(reached.has(cellAt(room)), `room ${c}, ${r}`);
+      for (const [dx, dy] of [[-2, -2], [1, -2], [-2, 1], [1, 1]]) assert.ok(!solid.has(cellAt(room) + dx + dy * COLUMNS), `room ${c}, ${r}: ${dx}, ${dy}`);
+    }
+  }
+  // It is shut: nobody walks out of it.
+  assert.ok(!reached.has(0));
 });

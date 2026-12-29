@@ -47,9 +47,9 @@ export class Wall extends GameObject {
   static isStatic = true;
   static components = [SpriteRenderer, ShadowCaster, Collider, Unit, BaseState, WallState];
 
-  static onSpawned(i, { side = BLUE, building = 0, cell = 0, upward = 0, ready = 0 } = {}) {
+  static onSpawned(i, { side = BLUE, building = 0, cell = 0, upward = 0, ready = 0, health = 1 } = {}) {
     const b = BUILDINGS[building];
-    enlist(i, side, FIRST_BUILDING + building, ARMOR.BASE, b.health, CELL / 2);
+    enlist(i, side, FIRST_BUILDING + building, ARMOR.BASE, b.health * health, CELL / 2);
     Unit.order[i] = ORDER.HOLD;
     WallState.cell[i] = cell;
     WallState.shows[i] = 65535;

@@ -7,7 +7,7 @@ import { CROP, Crops, PLANTS } from '../survivorsScene/crops.js';
 import { Prop, Tree, seeded } from '../survivorsScene/farm.js';
 import { TREE_KINDS } from '../survivorsScene/treeKinds.js';
 import { BRIDGE, BRIDGES, Bank, Bridge, byRiver, digRiver, fords, onBlueBank, riverLine } from './river.js';
-import { FIRST_H, FIRST_W, FLOOR_Y, MOST_PLANTS, SEED, SIZE, TREES, TUFTS, WORLD_H, WORLD_W } from './params.js';
+import { FIRST_H, FIRST_W, FLOOR_Y, MAZE, MOST_PLANTS, SEED, SIZE, TREES, TUFTS, WORLD_H, WORLD_W } from './params.js';
 import { MOST_NODES, Nodes } from './war.js';
 import { FOOD, GOLD, OIL, WOOD } from './units.js';
 
@@ -341,6 +341,7 @@ export const landThings = () => (plan ? [...plan.trees, ...plan.props] : []);
 /** Spawns the land (on the page, as the scene starts). */
 export function buildMap() {
   plan = layOut();
+  if (MAZE) plan = { ...plan, nodes: plan.nodes.filter(({ good }) => good === FOOD), trees: [], props: [] };
   digRiver();
   for (const at of BRIDGES) Bridge.spawn(at);
   props = plan.props.map((config) => Prop.spawn(config)?.index ?? -1);

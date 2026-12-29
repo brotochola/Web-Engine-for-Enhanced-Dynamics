@@ -461,8 +461,8 @@ export class Commander {
   }
 
   /** A piece of wall `b` goes up; `ready`: it stands already. */
-  raiseWall(b, { cell, x, y }, upward = 0, ready = 0) {
-    if (!Wall.spawn({ x, y, side: this.side, building: b, cell, upward, ready })) return;
+  raiseWall(b, { cell, x, y }, upward = 0, ready = 0, health = 1) {
+    if (!Wall.spawn({ x, y, side: this.side, building: b, cell, upward, ready, health })) return;
     Walls.of[cell] = this.side + 1;
     if (BUILDINGS[b].gate) Gates.of[cell] = this.side + 1;
     clearLand(x, y, CELL, CELL);

@@ -20,12 +20,13 @@ import { Fog, fogLayers } from './fog.js';
 import { Hud, PAGES } from './hud.js';
 import { BOT_LEVEL, LEVELS, PURSES, TRUCES } from './levels.js';
 import { Deposit, POOLS, STARTS, buildMap, paintGround, restock, solidThings } from './map.js';
+import { ROOM, mazeWalls, roomAt } from './maze.js';
 import { BARS, Bar, RINGS, Ring, SIGNS, Sign, markLayers, markTextures } from './marks.js';
 import { MISSIONS, Mission, clock, isOpen, keep, keepPicks, kept } from './missions.js';
 import { CELL as NAV_CELL } from './params.js';
 import { COLUMNS, Gates, forgetGrid } from './nav.js';
 import {
-  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, PURSE, RED, RICH, SHADOWS,
+  ARMY as ARMY_SIZE, BACKEND, BENCH, BLUE, BODIES, BOT, COMPARE, DAY_MINUTES, DEPTH, FLOOR_Y, FOG, HEIGHT_Y, KNOBS_TEXT, MARCH, MAZE, PANEL, LEVEL, MEN_POOL, MIP_BIAS, MISSION, MODE, MOST_BUILDINGS, MOST_MEN, MOST_VEHICLES, MOST_WALLS, NO_STEEL, PURSE, RED, RICH, SHADOWS,
   SIDE, SIDE_NAMES, SIZE, SPEED, START_HOUR, SUBSTEPS, TRUCE, WORLD_H, WORLD_W, ZOOM, grassFor, sizeFor,
 } from './params.js';
 import { Knobs, fromText, publish, turned } from './knobs.js';
@@ -75,6 +76,18 @@ function picked() {
     truce: TRUCE >= 0 ? TRUCE : truce,
     purse: PURSE >= 0 ? PURSE : last.purse ?? 1,
   };
+}
+
+/** ?maze=1: (x, y), or a place in the free cell next to it when that is wall, and not where another stands already. */
+function offWalls(x, y) {
+  const wall = (px, py) => Walls.of[Math.floor(py / NAV_CELL) * COLUMNS + Math.floor(px / NAV_CELL)] !== 0;
+  if (!wall(x, y)) return { x, y };
+  const middle = (v) => (Math.floor(v / NAV_CELL) + 0.5) * NAV_CELL + (Math.random() - 0.5) * NAV_CELL * 0.6;
+  for (const [c, r] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    const at = { x: middle(x + c * NAV_CELL), y: middle(y + r * NAV_CELL) };
+    if (!wall(at.x, at.y)) return at;
+  }
+  return { x, y };
 }
 
 export class WarScene extends Scene {
@@ -279,6 +292,7 @@ export class WarScene extends Scene {
 
   createNewGame() {
     buildMap();
+    if (MAZE) this.raiseMaze();
     Director.spawn({ x: 100, y: 100 });
     War.phase[0] = PHASE.TITLE;
     this._raf = requestAnimationFrame(this.frame);
@@ -300,12 +314,16 @@ export class WarScene extends Scene {
   reset() {
     this.controls.clear();
     this.controls.reset();
-    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Wall, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
-    Walls.of.fill(0);
-    Walls.entity.fill(-1);
-    Gates.of.fill(0);
-    Gates.near.fill(0);
-    Gates.entity.fill(-1);
+    for (const Class of [BlueSoldier, RedSoldier, Vehicle, Building, Shot, Fire, Ring, Bar, Sign]) Class.despawnAll();
+    // A maze stands from one battle to the next.
+    if (!MAZE) {
+      Wall.despawnAll();
+      Walls.of.fill(0);
+      Walls.entity.fill(-1);
+      Gates.of.fill(0);
+      Gates.near.fill(0);
+      Gates.entity.fill(-1);
+    }
     War.takes.fill(1);
     this.hud?.marks.reset();
     if (this._began > 0) restock();
@@ -440,12 +458,21 @@ export class WarScene extends Scene {
     Vehicle.spawn({ x: x + 250 * to, y: y - 50 * to, side: head.side, vehicle: 0, facing: to > 0 ? -0.6 : 2.5 });
   }
 
+  /** ?maze=1: its walls, each half its side's, so hard that nobody breaks through. */
+  raiseMaze() {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (const at of mazeWalls(random)) this.heads[at.x < WORLD_W / 2 ? BLUE : RED].raiseWall(building('wall'), at, 0, 1, 1000);
+    War.solids.add(1);
+  }
+
   /** Two armies face to face, `gap` px from the middle, each with `health` times its own. */
   drawUp(army, gap = 560, health = 1) {
     const middle = WORLD_W / 2;
     const parts = [[5, 0.05], [1, 0.48], [2, 0.2], [3, 0.12], [4, 0.13], [6, 0.02]];
-    const steel = Math.max(6, Math.min(170, Math.round(army / 42)));
+    const steel = NO_STEEL ? 0 : Math.max(6, Math.min(170, Math.round(army / 42)));
     for (const head of this.heads) {
+      if (MARCH === 1 && head.side === RED) continue;
       const to = head.side === BLUE ? 1 : -1;
       const Soldier = head.side === BLUE ? BlueSoldier : RedSoldier;
       // Ranks across the way to the enemy, the short arms ahead; no deeper than there is room for.
@@ -456,20 +483,22 @@ export class WarScene extends Scene {
       for (const [kind, share] of parts) {
         for (let n = Math.round(army * share); n > 0; n--, placed++) {
           const column = Math.floor(placed / rows);
-          const x = middle - to * (gap + column * MAN_ROOM);
-          const y = WORLD_H / 2 + ((placed % rows) - rows / 2) * 16;
-          Soldier.spawn({ x: x + (column % 2) * 4, y: y + (column % 2) * 8, kind, health, facing: to > 0 ? 0 : Math.PI });
+          const x = middle - to * (gap + column * MAN_ROOM) + (column % 2) * 4;
+          const y = WORLD_H / 2 + ((placed % rows) - rows / 2) * 16 + (column % 2) * 8;
+          Soldier.spawn({ ...(MAZE ? offWalls(x, y) : { x, y }), kind, health, facing: to > 0 ? 0 : Math.PI });
         }
       }
       const deep = Math.ceil(placed / rows) * MAN_ROOM;
       const mix = [0, 1, 1, 2, 1, 2, 0, 2, 3];
       for (let n = 0; n < steel; n++) {
-        const perColumn = Math.max(3, Math.floor((rows * 16) / 86));
+        // In a maze, one to a room.
+        const perColumn = Math.max(3, Math.floor((rows * 16) / (MAZE ? ROOM : 86)));
         const last = n % 7 === 6;
         const column = Math.floor(n / perColumn);
-        const x = middle - to * (last ? gap + 60 + deep + column * 90 : gap - 120 - column * 84);
+        const x = Math.max(120, Math.min(WORLD_W - 120, middle - to * (MAZE ? gap + column * ROOM : last ? gap + 60 + deep + column * 90 : gap - 120 - column * 84)));
+        const y = WORLD_H / 2 + ((n % perColumn) - (perColumn - 1) / 2) * (MAZE ? ROOM : 86);
         Vehicle.spawn({
-          x: Math.max(120, Math.min(WORLD_W - 120, x)), y: WORLD_H / 2 + ((n % perColumn) - (perColumn - 1) / 2) * 86 + (Math.random() - 0.5) * 20, side: head.side, health,
+          ...(MAZE ? roomAt(x, y) : { x, y: y + (Math.random() - 0.5) * 20 }), side: head.side, health,
           vehicle: last ? 4 : mix[n % mix.length], facing: to > 0 ? 0 : Math.PI,
         });
       }
@@ -613,7 +642,7 @@ export class WarScene extends Scene {
       this._solids = solids;
       this._mends = 2;
     }
-    if (this._mends === 0 || now - this._solidsAt < 450 || this._frame - this._solidsFrame < 8 || Building.activeCount + Tree.activeCount === 0) return;
+    if (this._mends === 0 || now - this._solidsAt < 450 || this._frame - this._solidsFrame < 8 || Building.activeCount + Tree.activeCount + Wall.activeCount === 0) return;
     // Twice: what was put a moment ago may not be in the lists yet.
     this._mends--;
     this._solidsAt = now;

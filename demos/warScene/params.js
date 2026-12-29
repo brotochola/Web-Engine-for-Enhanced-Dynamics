@@ -19,6 +19,11 @@
 //   ?bodies=1          soldiers and tanks are Box2D's bodies, not kept apart by the separation: to measure one against the other
 //   ?compare=1         with ?mode=bench: a fourth, a half and all of ?army=, as it is now, with ?bodies=1, with ?depth=1 and as it is now
 //                      again, the page opening itself for each; the renderer draws with no limit of frames; and one table at the end
+//   ?maze=1            with ?mode=battle or bench: the field is a maze of walls that stand anything, with no trees nor rocks (maze.js)
+//   ?armies=<n>,<n>    with ?mode=bench: the armies it tries, soldiers a side, whether the machine copes or not
+//   ?march=1           with ?mode=bench: nobody fights: the blue army crosses to the other side, and with ?march=2 the red one too, the
+//                      other way: how many get there, and when
+//   ?steel=0           a battle with no tanks
 //   ?depth=1           the renderer's pixelDepth: each pixel is sorted by its place on the floor: to measure it
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
@@ -65,6 +70,11 @@ export const BODIES = param('bodies') === '1';
 export const SUBSTEPS = Math.round(numberParam('substeps', 4, 1, 8));
 export const COMPARE = param('mode') === 'bench' && param('compare') === '1';
 export const DEPTH = param('depth') === '1';
+export const MAZE = param('maze') === '1' && (MODE === 'battle' || BENCH);
+/** The armies ?mode=bench tries, soldiers a side; none: its own. */
+export const ARMIES = Object.freeze((param('armies') ?? '').split(',').map(Number).filter((n) => n > 0 && n <= ARMY));
+export const MARCH = BENCH ? Math.round(numberParam('march', 0, 0, 2)) : 0;
+export const NO_STEEL = param('steel') === '0';
 export const PANEL = param('panel') === '1';
 export const ZOOM = numberParam('zoom', 0, 0, 2.6);
 export const MIP_BIAS = numberParam('bias', -0.5, -2, 1);
@@ -85,8 +95,8 @@ export const MOST_MEN = Math.max(12000, ARMY);
 export const MEN_POOL = MOST_MEN + Math.max(1200, Math.round(MOST_MEN * 0.06));
 export const MOST_VEHICLES = 420;
 export const MOST_BUILDINGS = 220;
-/** Pieces of wall. */
-export const MOST_WALLS = 1600;
+/** Pieces of wall. A maze takes a sixth of the floor. */
+export const MOST_WALLS = MAZE ? Math.ceil((WORLD_W / CELL) * (WORLD_H / CELL) * 0.2) : 1600;
 
 /**
  * Collision layers (Collider.collisionLayer): a side's soldiers, its vehicles and its buildings. The farm's trees and things

@@ -1,5 +1,6 @@
 // For play.mjs: nine tanks, each with a worker 0, 8, 16... 64 px before it: who is drawn over whom. The wheels end 11 px under its point.
 //   play.mjs "debug=0&mode=base&fog=0&day=0&hour=12&truce=30&purse=3" wait:2500 run:tankOrder.js wait:1800 shot:order
+/* global game */
 (async () => {
   const { Vehicle } = await import('/demos/warScene/vehicle.js');
   const { BlueSoldier } = await import('/demos/warScene/soldier.js');

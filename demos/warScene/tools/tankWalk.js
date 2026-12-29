@@ -1,5 +1,6 @@
 // For play.mjs: 60 riflemen march through four tanks that stand still. INTO() then says how many trod on a hull's floor.
 //   play.mjs "debug=0&mode=base&fog=0&day=0&hour=12&truce=30&purse=3" wait:2500 run:tankWalk.js wait:3000 shot:walk1 wait:2500 shot:walk2 wait:10000 "eval:INTO()"
+/* global game */
 (async () => {
   const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   const { Vehicle, Wheels } = await import('/demos/warScene/vehicle.js');

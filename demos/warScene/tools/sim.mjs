@@ -1,6 +1,7 @@
 // sim.mjs: a whole war with nobody drawing, and how both sides are every minute of it.
 //
 //   node demos/warScene/tools/sim.mjs "mode=base&bot=1&truce=0&purse=1&level=3&seed=7" <game minutes> <speed>
+/* global game */
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { NO_DRAW_SOURCE } from '../../../tests/bench/noDrawSource.mjs';
