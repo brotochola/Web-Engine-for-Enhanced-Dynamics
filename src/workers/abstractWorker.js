@@ -6,6 +6,7 @@ import { setSceneParams } from '../core/sceneParams.js';
 import { GameObject } from '../core/gameObject.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import Keyboard from '../core/keyboard.js';
+import { Network } from '../core/network/network.js';
 import { Mouse } from '../core/mouse.js';
 import { Gamepad } from '../core/gamepad.js';
 import { dropPausedPresses } from '../core/pausedInput.js';
@@ -45,6 +46,9 @@ import { bindFrameClock, stampStep, TIME_ORIGIN } from '../util/frameClock.js';
 
 /** A frame's two ends for stampStep (N-158: in a Float64Array, not as arguments). */
 const FRAME_STAMP = new Float64Array(2);
+/** A frame of a page that nobody sees (setUnseen), ms. */
+const UNSEEN_FRAME_MS = 1000 / 60;
+const BEAT = Object.freeze({ msg: 'beat' });
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { useEngineWasmModule } from '../util/wasmKernel.js';
 import { addFrame, bindFrameTotals, setWaitTotals } from '../util/frameTotals.js';
@@ -97,6 +101,7 @@ import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { FlashComponent } from '../components/flashComponent.js';
 import { LightOccluder } from '../components/lightOccluder.js';
+import { PlayerInput } from '../components/playerInput.js';
 import { bindPoolExhaustion } from '../util/poolExhaustion.js';
 import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { reportWorkerError } from '../util/errorReport.js';
@@ -175,6 +180,9 @@ export class AbstractWorker {
     // Scheduling
     this.usesCustomScheduler = false; // Override in subclass if using custom scheduler
     this.noLimitFPS = false; // Set to true to run as fast as possible (no RAF limiting)
+    // A page that nobody sees and that plays on (Scene._playUnseen): its frames are a timer's, 60 a second.
+    this._unseen = false;
+    this._beats = false; // this worker's frames are the page's too
     this.fixedFps = 0; // >0 → a frame every 1000 / fixedFps ms AND constant sim dt; overrides noLimitFPS/RAF
     this.timeoutId = null; // Store timeout ID for clearing
     // N-701: the vsync this frame belongs to (requestAnimationFrame's time, performance.now()'s clock: the same in every
@@ -449,6 +457,8 @@ export class AbstractWorker {
     if (!this.usesCustomScheduler) {
       this.scheduleNextFrame();
     }
+    // The page's own loop has no animation frames then: this worker's are its beat (Scene._playUnseen).
+    if (this._beats) this.self.postMessage(BEAT);
   }
 
   /**
@@ -494,6 +504,7 @@ export class AbstractWorker {
       if (resuming) dropPausedPresses();
       Keyboard.updateEdgeFlags();
       Gamepad.updateEdgeFlags();
+      Network._beginFrame(resuming, TIME_ORIGIN + this.frameVsyncStart());
     }
 
     // Call the worker-specific update logic
@@ -527,15 +538,17 @@ export class AbstractWorker {
 
   /**
    * Schedule the next frame (can be overridden for custom scheduling)
-   * fixedFps > 0 → a timer to the next deadline; noLimitFPS → setTimeout(2); else requestAnimationFrame
+   * fixedFps > 0, or a page that nobody sees and plays on → a timer to the next deadline; noLimitFPS → setTimeout(2); else
+   * requestAnimationFrame
    */
   scheduleNextFrame() {
-    if (this.fixedFps > 0) {
+    const every = this.fixedFps > 0 ? 1000 / this.fixedFps : this._unseen && !this.noLimitFPS ? UNSEEN_FRAME_MS : 0;
+    if (every > 0) {
       // One frame pending at a time (setPresenting may ask again). N-128: each frame at the deadline one period after
       // the last, not setInterval(1000 / fps), which takes whole ms: 60 ran at 62.5 with dt 1/60, about 4 % fast.
       if (this.timeoutId !== null) return;
       const now = performance.now();
-      this._fixedNextAt = nextFixedDeadline(this._fixedNextAt, 1000 / this.fixedFps, now);
+      this._fixedNextAt = nextFixedDeadline(this._fixedNextAt, every, now);
       this.timeoutId = setTimeout(this._fixedTick, delayTo(this._fixedNextAt, now));
       return;
     }
@@ -545,6 +558,16 @@ export class AbstractWorker {
     } else {
       this.rafId = requestAnimationFrame(this._nextFrame);
     }
+  }
+
+  /** The page is hidden and plays on, or is seen again. `beats`: this worker's frames are the page's too. */
+  setUnseen(on, beats) {
+    this._beats = on && beats;
+    if (on === this._unseen) return;
+    this._unseen = on;
+    if (this.isPaused || this.usesCustomScheduler) return;
+    this._clearFrameSchedulers();
+    this.scheduleNextFrame();
   }
 
   _clearFrameSchedulers() {
@@ -890,6 +913,10 @@ export class AbstractWorker {
       Gamepad.initialize(data.buffers.gamepadData);
     }
 
+    // Who plays (networkPlayers.js), and the way out of this worker's messages.
+    Network._post = (message, transfer) => self.postMessage(message, transfer);
+    Network._bind(data.buffers?.networkSeats || null);
+
     // Initialize Sun static class (directional light shared across workers)
     if (data.sunData) {
       Sun.initialize(data.sunData);
@@ -1156,6 +1183,7 @@ export class AbstractWorker {
       DirectionalSprite,
       FlashComponent,
       LightOccluder,
+      PlayerInput,
     ];
     for (const ComponentClass of optionalComponents) {
       const name = ComponentClass.name;
@@ -1398,6 +1426,10 @@ export class AbstractWorker {
         this.onResize(width, height);
         break;
       }
+
+      case 'unseen':
+        this.setUnseen(!!e.data.value, !!e.data.beats);
+        break;
 
       case 'presenting':
         this.setPresenting(!!e.data.value);

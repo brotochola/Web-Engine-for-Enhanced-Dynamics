@@ -40,7 +40,7 @@ async function setup() {
 
 test('all listed entities active: tickAll reads a view of the active list, no copy', async () => {
   const { w, calls, activeList } = await setup();
-  const packed = w._runTickAllTypes(1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
+  const packed = w._runTickAllTypes(w.tickAllTypes, 1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
   assert.equal(packed, 5);
   assert.deepEqual(calls[0].ids, [1, 2, 3, 5, 6]);
   assert.equal(calls[0].list.buffer, activeList.buffer, 'the list itself');
@@ -50,7 +50,7 @@ test('all listed entities active: tickAll reads a view of the active list, no co
 test('an entity despawned this frame: filtered into the scratch as before', async () => {
   const { w, calls } = await setup();
   Transform.active[3] = 0;
-  const packed = w._runTickAllTypes(1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
+  const packed = w._runTickAllTypes(w.tickAllTypes, 1, Transform.active, 1, RigidBody.ax, RigidBody.ay, RigidBody.angularAccel);
   assert.equal(packed, 4);
   assert.deepEqual(calls[0].ids, [1, 2, 5, 6]);
   assert.equal(calls[0].list, w._tickAllScratch, 'the scratch');
@@ -63,7 +63,7 @@ test('a type with a body: each acceleration goes to 0, and tickAll reads the vie
   const { w, calls, activeList } = await setup();
   w.tickAllTypes[0].hasRigidBody = true;
   const [ax, ay, aa] = accelerations();
-  w._runTickAllTypes(1, Transform.active, 1, ax, ay, aa);
+  w._runTickAllTypes(w.tickAllTypes, 1, Transform.active, 1, ax, ay, aa);
   assert.deepEqual(calls[0].ids, [1, 2, 3, 5, 6]);
   assert.equal(calls[0].list.buffer, activeList.buffer, 'the list itself');
   for (const i of [1, 2, 3, 5, 6]) assert.deepEqual([ax[i], ay[i], aa[i]], [0, 0, 0], `entity ${i} reset`);
@@ -77,7 +77,7 @@ test('a type with a body that lost some this frame: a copy of the living, whose 
     for (const i of gone) Transform.active[i] = 0;
     const living = [1, 2, 3, 5, 6].filter((i) => !gone.includes(i));
     const [ax, ay, aa] = accelerations();
-    assert.equal(w._runTickAllTypes(1, Transform.active, 1, ax, ay, aa), living.length);
+    assert.equal(w._runTickAllTypes(w.tickAllTypes, 1, Transform.active, 1, ax, ay, aa), living.length);
     if (living.length === 0) assert.equal(calls.length, 0, 'nobody left: no call');
     else {
       assert.deepEqual(calls[0].ids, living, `without ${gone}`);

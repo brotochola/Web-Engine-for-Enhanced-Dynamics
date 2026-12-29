@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 (afternoon) — For Two
+
+**The want.** To play my own games with somebody else. Thousands of units, two computers, and no server to rent.
+
+**So one of the players is the server.** Their page runs the whole game, and the others are connected to it straight, browser to browser. The
+others run no physics and no logic: they are told what is there, and they draw it.
+
+**What makes it fit** is what is not sent. Each page carries every unit on along its last step, and the host does the same sum and speaks only
+when the sum is wrong by a pixel. A soldier who walks straight costs nothing. 600 who fight take a tenth of a megabit a second, and a hundred
+thousand fit in three. Shots, smoke and blood do not travel at all: each page makes its own, from who is firing at whom.
+
+**In the game's code** it is three things to say: which classes the others see, which player drives each thing, and what a player may ask for.
+Everything else is written as for one. A game that does not ask for the network does not load it.
+
+**What I learned.** That two things which are each right can be wrong together. The network was done on the 27th, with all its tests green. That same
+week the engine changed how it counts lives: a birth moves the count too, now. Put together, every suite was green, and in the
+browser the second player did not see the soldiers who were born after they came, until somebody died. No suite saw it. Two pages
+side by side did.
+
 ## Tuesday 29 December 2026 — The Shadow Comes In With the Camera
 
 **The want.** I was watching the film of Red Harvest, the war at sunset, and at 1:19 the shadow of a tree appears on the left of the screen.

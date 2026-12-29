@@ -1,0 +1,142 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>Network, one of two pages</title></head>
+  <body>
+    <script type="module">
+      // A page of tests/bench/netTwoPages.mjs. The host keeps the last frames of its logic captures; the client sends a frame of
+      // its own through a BroadcastChannel, and the host finds the moment of its own it is a picture of, and how far off it is.
+      import WEED from '/src/index.js';
+      import { bindFrameTotals, readTotals } from '/src/util/frameTotals.js';
+      import { frameClockSlot } from '/src/util/frameClock.js';
+      import { CAPTURE_SYNC, bindCapture, captureSlotOf } from '/src/util/logicCapture.js';
+
+      const page = new URLSearchParams(location.search);
+      // ?scene=netStressScene: a module of this folder with one scene.
+      const module = await import(`./${(page.get('scene') || 'crowdNetScene').replace(/\W/g, '')}.js`);
+      const PlayedScene = Object.values(module).find((C) => C.prototype instanceof WEED.Scene);
+      const game = new WEED.GameEngine({
+        debug: false,
+        canvasWidth: 480,
+        canvasHeight: 270,
+        network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log'), maxPlayers: Number(page.get('players')) || 2 },
+      });
+      const errors = [];
+      WEED.Network.onError((e) => errors.push(e.message));
+      const air = new BroadcastChannel('net-two-pages');
+
+      function captureOf(scene) {
+        const c = scene.renderQueueMemory.layout.collect;
+        const capture = bindCapture(scene.renderQueueMemory.memory.buffer, c.logicPoseHeaderByte, c.logicPoseBytes, c.entities);
+        return () => {
+          const frame = Atomics.load(capture.sync, CAPTURE_SYNC.READY);
+          if (frame <= 0) return null;
+          const s = capture.slots[captureSlotOf(frame)];
+          return { frame, sim: s.sim[0], x: s.x.slice(), y: s.y.slice(), c: s.rotC.slice(), s: s.rotS.slice(), active: s.active.slice() };
+        };
+      }
+
+      const history = [];
+      let recording = false;
+      function record() {
+        const scene = game.currentScene;
+        const read = captureOf(scene);
+        recording = true;
+        // Fewer of a large crowd: a frame of 200 000 is 3.4 MB.
+        const keep = Math.max(30, Math.min(150, Math.round(2e6 / scene.totalEntityCount)));
+        const step = () => {
+          if (!recording || game.currentScene !== scene) return;
+          const f = read();
+          if (f !== null && (history.length === 0 || history[history.length - 1].frame !== f.frame)) history.push(f);
+          if (history.length > keep) history.shift();
+          requestAnimationFrame(step);
+        };
+        step();
+      }
+
+      function errorAt(a, b, w, got, all) {
+        let sum = 0;
+        let n = 0;
+        for (let i = 0; i < got.x.length; i++) {
+          if (a.active[i] === 0 || got.active[i] === 0) continue;
+          const x = a.x[i] + (b.x[i] - a.x[i]) * w;
+          const y = a.y[i] + (b.y[i] - a.y[i]) * w;
+          const d = Math.sqrt((got.x[i] - x) ** 2 + (got.y[i] - y) ** 2);
+          if (all) all.push(d);
+          sum += d;
+          n++;
+        }
+        return n ? sum / n : Infinity;
+      }
+
+      /** How far the client's frame is from the host's moment it is nearest to. */
+      function compare(got) {
+        let best = { mean: Infinity, k: 0, w: 0 };
+        for (let k = 0; k + 1 < history.length; k++) {
+          const mean = errorAt(history[k], history[k + 1], 0, got);
+          if (mean < best.mean) best = { mean, k, w: 0 };
+        }
+        const near = best.k;
+        for (let k = Math.max(0, near - 1); k <= Math.min(near, history.length - 2); k++) {
+          for (let w = 0; w <= 1; w += 0.125) {
+            const mean = errorAt(history[k], history[k + 1], w, got);
+            if (mean < best.mean) best = { mean, k, w };
+          }
+        }
+        const all = [];
+        const [a, b] = [history[best.k], history[best.k + 1]];
+        errorAt(a, b, best.w, got, all);
+        all.sort((p, q) => p - q);
+        let angle = 0;
+        for (let i = 0; i < got.x.length; i++) if (a.active[i] && got.active[i]) angle = Math.max(angle, Math.acos(Math.min(1, a.c[i] * got.c[i] + a.s[i] * got.s[i])));
+        const at = (p) => all[Math.floor((all.length - 1) * p)];
+        const newest = history[history.length - 1].sim;
+        return { units: all.length, mean: best.mean, p95: at(0.95), p99: at(0.99), max: at(1), angle: (angle * 180) / Math.PI, behind: newest - (a.sim + (b.sim - a.sim) * best.w) };
+      }
+
+      const waiting = [];
+      /** And those that its camera sees, by themselves. */
+      function compareSeen(got) {
+        const { left, top, right, bottom } = got.view;
+        const active = got.active.map((on, i) => (on && got.x[i] >= left && got.x[i] <= right && got.y[i] >= top && got.y[i] <= bottom ? 1 : 0));
+        return active.includes(1) ? compare({ ...got, active }) : { units: 0, mean: 0, max: 0 };
+      }
+      air.onmessage = (e) => waiting.shift()?.({ ...compare(e.data), seen: compareSeen(e.data) });
+      window.WEEDMouse = () => WEED.Mouse.x;
+      window.WEEDOf = () => WEED;
+      window.net = {
+        game,
+        scene: () => game.currentScene,
+        module,
+        Network: WEED.Network,
+        errors,
+        record,
+        frames: () => history.length,
+        /** The host's: the next frame the client sends, compared. */
+        heard: () => new Promise((resolve) => waiting.push(resolve)),
+        /** The client's: its frame now. */
+        tell: () => air.postMessage({ ...captureOf(game.currentScene)(), view: { ...WEED.Camera.getViewportBounds() } }),
+        load: () => game.loadScene(PlayedScene),
+        /** The frames and the ms of each worker since the page began (frameTotals.js). */
+        totals: () => {
+          const view = bindFrameTotals(game.currentScene.buffers.frameTotals);
+          const of = (role) => readTotals(view, frameClockSlot(role, 0));
+          return { at: performance.now(), misc: of('misc'), logic: of('logic'), preRender: of('preRender') };
+        },
+        up: () => Boolean(game.currentScene?._lifecycleDone) && game.state === 1,
+        /** What each side's scene is: { physics, active units, the client's tickOnAllScreens' count }. */
+        about: () => {
+          const scene = game.currentScene;
+          const { Transform } = WEED;
+          let active = 0;
+          for (let i = 0; i < scene.totalEntityCount; i++) active += Transform.active[i];
+          const balls = scene.registeredClasses.find((r) => r.class.name === 'Ball');
+          const tanks = scene.registeredClasses.find((r) => r.class.name === 'Tank');
+          const velocity = balls && WEED.RigidBody.vx ? [...WEED.RigidBody.vx.slice(balls.startIndex, balls.startIndex + balls.count)] : [];
+          const waits = !tanks ? [] : [...globalThis.Walk.wait.slice(tanks.startIndex, tanks.startIndex + tanks.count)];
+          return { velocity, waits, physics: scene.workers.physics !== null, isHost: WEED.Network.isHost, active, fps: scene.workerStats?.renderer?.fps };
+        },
+      };
+      window.ready = true;
+    </script>
+  </body>
+</html>

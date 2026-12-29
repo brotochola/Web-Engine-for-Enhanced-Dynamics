@@ -1,0 +1,87 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[0-9a-f]{32}$/)",
+        ".write": "$room.matches(/^[0-9a-f]{32}$/)",
+        "meta": {
+          ".validate": "newData.hasChildren(['created', 'protocol'])",
+          "created": {
+            ".validate": "newData.isNumber()"
+          },
+          "protocol": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "host": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{18}$/)"
+        },
+        "presence": {
+          "$peer": {
+            ".validate": "$peer.matches(/^[0-9a-f]{18}$/) && newData.hasChildren(['joinedAt'])",
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "connections": {
+          "$peer": {
+            ".validate": "$peer.matches(/^[0-9a-f]{18}$/)",
+            "offer": {
+              ".validate": "newData.hasChildren(['iv', 'ct'])",
+              "iv": {
+                ".validate": "newData.isString() && newData.val().length <= 32"
+              },
+              "ct": {
+                ".validate": "newData.isString() && newData.val().length <= 20000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "answer": {
+              ".validate": "newData.hasChildren(['iv', 'ct'])",
+              "iv": {
+                ".validate": "newData.isString() && newData.val().length <= 32"
+              },
+              "ct": {
+                ".validate": "newData.isString() && newData.val().length <= 20000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "candidates": {
+              "$key": {
+                ".validate": "newData.hasChildren(['iv', 'ct'])",
+                "iv": {
+                  ".validate": "newData.isString() && newData.val().length <= 32"
+                },
+                "ct": {
+                  ".validate": "newData.isString() && newData.val().length <= 20000"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

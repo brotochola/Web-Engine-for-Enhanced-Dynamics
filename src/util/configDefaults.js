@@ -1119,6 +1119,41 @@ export const NAVIGATION_DEFAULTS = Object.freeze({
 });
 
 // ============================================================================
+// NETWORK DEFAULTS
+// ============================================================================
+
+/**
+ * A scene played over the network (GameEngine network): what its host sends and how its client draws it. The same on both
+ * pages. Read only by such a scene.
+ */
+export const NETWORK_DEFAULTS = Object.freeze({
+  /** Sends a second: the client fills the frames between them. */
+  sendsPerSecond: 10,
+  /** The most times a second a client says what its player pressed and where its mouse is; when nothing changed, none. */
+  inputsPerSecond: 60,
+  /**
+   * How far the client may have a unit from where it is on the host before it is sent again: px of its screen, and of the
+   * world when it looks from nearer than zoom 1.
+   */
+  tolerance: 1,
+  /** The same (px of the world) for a unit that its camera does not see, and the most for one that it sees from afar. */
+  offScreenTolerance: 8,
+  /** The most a send may take, as kbit/s; a link that bears less gets less. */
+  maxKbps: 3000,
+  /** How far behind the host the client draws (ms): a correction is known this long before its moment. */
+  delayMs: 100,
+  /** The fastest a synced unit goes (px a second). A faster one is sent on every send. */
+  maxSpeed: 1000,
+  /** A correction past this (px) is a jump: the unit does not walk there. */
+  snapDistance: 200,
+  /**
+   * An entity with a PlayerInput answers its own player at once: on that player's page its tick() runs too, with its page's
+   * controls, and what the host says of it later puts it right. False: it is drawn where the host has it, as all the rest.
+   */
+  predictOnClient: true,
+});
+
+// ============================================================================
 // DEBUG DEFAULTS
 // ============================================================================
 

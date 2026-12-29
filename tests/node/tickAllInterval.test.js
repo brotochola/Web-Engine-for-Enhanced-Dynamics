@@ -76,6 +76,7 @@ async function setup(classes, { staggered = true, workers = 1, worker = 0 } = {}
   lw.nonDecimatedTypes = [];
   lw.decimatedTypes = [];
   lw.tickAllTypes = [];
+  lw.allScreensTypes = [];
   lw.tickAllBucketTypes = [];
   lw.directionalTypes = [];
   lw._drainSpawnCommandRing = () => {};

@@ -31,6 +31,8 @@ import { isTypingTarget } from '../util/typingTarget.js';
 import { loadMark } from '../util/loadMarks.js';
 import { compileEngineWasm } from '../util/engineWasmPage.js';
 import { WorkerPool } from './workerPool.js';
+import { Network } from './network/network.js';
+import { NetworkPage } from './network/networkPage.js';
 
 // N-301: how long a lost WebGL context may take to come back, and how soon a second loss after a restart is fatal.
 const GPU_RESTORE_WAIT_MS = 10000;
@@ -97,6 +99,9 @@ class GameEngine {
 
     this.canvas = null;
     this.currentScene = null;
+
+    /** Network's room and scenes (config.network); null in a game without one. */
+    this._network = config.network ? new NetworkPage(this, config.network) : null;
 
     // State management
     this.state = GameEngine.states.READY;
@@ -276,6 +281,7 @@ class GameEngine {
     this._onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') this._armHidePresenting();
       else this._onDocumentVisible();
+      if (this._network) this._network._seen(document.visibilityState !== 'hidden');
     };
     this._onPageHide = (e) => this._handlePageHide(e);
     this._onPageShow = () => this._onDocumentVisible();
@@ -460,6 +466,8 @@ class GameEngine {
     try {
       // Before the import: a scene module may read WEED.params at its top level.
       setSceneParams(options.params !== undefined ? options.params : pageQuery());
+      // The host's: the other page loads this scene too, side by side.
+      if (this._network) this._network._loadBegins(source, options, sceneParams().toString());
       const origin = typeof location !== 'undefined' ? location.origin : '';
       let SceneClass;
       let sceneScriptUrl = null;
@@ -549,7 +557,9 @@ class GameEngine {
 
       // Create and initialize new scene
       debugWorkerLog(`📥 Loading scene: ${SceneClass.name}`);
+      Network._sceneBegins();
       this.currentScene = new SceneClass(this);
+      if (this._network) await this._network._sceneMade(this.currentScene);
       this._gpuLostInLoad = null;
       // Not onKeyDown: a key held since the last scene is down, not pressed.
       for (const key of this._heldKeys.values()) this.currentScene.keyboard[key] = true;
@@ -589,6 +599,7 @@ class GameEngine {
       this.state = GameEngine.states.READY;
       if (hotRestore) HotReload.discardSlot();
       this._takeGpuLostInLoad();
+      if (this._network) this._network._loadEnded();
       return true;
     } catch (error) {
       console.error('❌ Error loading scene:', error);
@@ -847,6 +858,7 @@ class GameEngine {
       this.debugUI = null;
     }
 
+    if (this._network) await this._network._destroy();
     if (this.currentScene) {
       await this.currentScene.destroy();
       this.currentScene = null;

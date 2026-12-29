@@ -117,6 +117,7 @@ async function logicWith(ringI32, generation) {
   lw.nonDecimatedTypes = [];
   lw.decimatedTypes = [];
   lw.tickAllTypes = [];
+  lw.allScreensTypes = [];
   lw.tickAllBucketTypes = [];
   lw.directionalTypes = [];
   lw.screenTypes = [];

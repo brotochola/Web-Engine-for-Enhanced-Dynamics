@@ -15,6 +15,7 @@ import { liveListBytes } from '../core/liveListLayout.js';
 import { logicScanBytes } from '../core/logicScanLayout.js';
 import { childPlaceBytes } from '../core/childPlaceLayout.js';
 import { layChannels, nextColumnByte } from './schemaLayout.js';
+import { netStateBytes } from '../core/network/netStateLayout.js';
 
 export const WASM_PAGE_BYTES = 65536;
 
@@ -366,6 +367,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // lists of the living, a slice a thread (liveListLayout.js), where wasm/liveList.c reads and writes them.
       { name: 'liveOwner', owner: 'whoever spawns or despawns writes; logic reads', bytes: (collect.logicWorkers | 0) > 1 ? e : 0 },
       { name: 'liveList', owner: 'logic, spatial, pre-render (each its slice: liveListLayout.js)', bytes: collect.liveList ? liveListBytes(collect.liveList) : 0 },
+      // A scene played over the network (core/network/netStateLayout.js): what its host sent, or what its client draws.
+      { name: 'netState', owner: "misc on the host; on the client logic0, the ring's packets misc's", bytes: netStateBytes(collect.netRole | 0, e, collect.netPlayers | 0) },
     );
   }
   if (painter) {

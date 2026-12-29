@@ -20,6 +20,7 @@ import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRo
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Messages } from '../core/messages.js';
 import { Mouse } from '../core/mouse.js';
+import { Network } from '../core/network/network.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { reportWorkerError } from '../util/errorReport.js';
@@ -345,6 +346,7 @@ class CustomWorkerHost extends AbstractWorker {
       reportWorkerError(error, 'update', this.className);
     }
     Mouse.snapshotPreviousFrame();
+    Network._endFrame();
   }
 
   reportFPS() {

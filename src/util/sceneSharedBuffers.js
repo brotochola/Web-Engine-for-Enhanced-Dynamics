@@ -50,6 +50,7 @@ import {
   lightUpdateIntervalOf,
 } from './configDefaults.js';
 import { Sun } from '../core/sun.js';
+import { Network } from '../core/network/network.js';
 import { LightingControl } from '../core/lightingControl.js';
 import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
@@ -736,6 +737,9 @@ export function renderQueueMemorySpec(scene) {
         visibility,
         // WS-5: the screen pass's seen bytes, where its scan reads them.
         screenSeen: listensToScreen(scene),
+        // The network's region, by the role of this page (0: none).
+        netRole: config.network?.role | 0,
+        netPlayers: config.network?.players | 0,
       }
     : null;
   // W10: the painter sort's state for the worker that sorts the main queue (preRender.sortSprites, which the
@@ -1362,6 +1366,9 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   views.input = new Int32Array(buffers.inputData);
   Keyboard.initialize(views.input, scene.keyMap);
   scene.updateKeyboardBuffer();
+  // Who plays, in a scene played over the network, and on its host what each has pressed (network/networkPlayers.js).
+  buffers.networkSeats = scene.game?._network?.makeSeats(scene.inputBufferSize) ?? null;
+  Network._bind(buffers.networkSeats);
 
   buffers.clockData = new SharedArrayBuffer(CLOCK_BYTES);
   views.clock = new Float32Array(buffers.clockData, 0, 1);
