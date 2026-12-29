@@ -1,10 +1,11 @@
-"""Tongues of flame as somebody would draw them, for fires made of particles (flames.png and .json, flames.js).
+"""Tongues of flame and balls of fire as somebody would draw them, for fires made of particles (flames.png and .json, flames.js).
 
     python3 demos/warScene/tools/flames.py demos/warScene/img
 
 Each row is one tongue, and its eight pictures are its life: a drop, that stretches, curls at the tip, leaves the ground, breaks and is
 a curl in the air. They are white, a little redder up at the tip, and their edge is a little soft: the game gives them their color, and where
-two of one color overlap they are nearly one flame. A particle is drawn by the middle of what is in a cell, so two pixels nobody sees, in opposite corners, keep that middle still.
+two of one color overlap they are nearly one flame. The rows below are the balls of a blast: small and round, then with curls all round, then
+hollow, from the inside out, till they are some curls too. A particle is drawn by the middle of what is in a cell, so two pixels nobody sees, in opposite corners, keep that middle still.
 Needs Pillow and numpy.
 """
 import json
@@ -90,21 +91,77 @@ def picture(shape, frame):
     return out
 
 
+
+# A blast's: how many curls it has round it, which way they turn, and where it opens first.
+BALLS = [
+    dict(curls=9, turns=3.2, start=0.2, opens=(0.10, 0.16)),
+    dict(curls=7, turns=-3.6, start=0.7, opens=(-0.16, 0.08)),
+    dict(curls=8, turns=3.0, start=0.0, opens=(0.05, -0.14)),
+]
+BALL = 96
+
+
+def ball(shape, frame):
+    size = BALL * FINE
+    mask = Image.new('L', (size, size), 0)
+    draw = ImageDraw.Draw(mask)
+    age = frame / (LIFE - 1)
+    middle = size / 2
+    across = size * (0.13 + 0.17 * smooth(0, 0.35, age) + 0.02 * age)
+    curls = shape['curls']
+    long = size * 0.24 * smooth(0, 0.4, age)
+    for k in range(curls):
+        angle = (k + shape['start']) / curls * 2 * math.pi
+        # No two alike.
+        own = 0.6 + 0.6 * ((k * 0.618 + shape['start']) % 1)
+        x, y = middle + math.sin(angle) * across * 0.72, middle - math.cos(angle) * across * 0.72
+        r = across * 0.5 * own
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=255)
+        # Every other lump has a curl: it is a cloud, not a star.
+        if k % 2 == 0 and long > size * 0.05:
+            curl = dict(wave=0.2, curl=shape['turns'] * 2.4)
+            tongue(draw, x, y, angle - 0.2 * shape['turns'], long * (0.7 + 0.5 * own), across * 0.44 * own, curl, 0.75, 0)
+    r = across * 0.8
+    draw.ellipse((middle - r, middle - r, middle + r, middle + r), fill=255)
+    open_ = smooth(0.38, 1, age)
+    if open_ > 0:
+        # Hollow: some circles that grow from about the middle and leave the rim in pieces.
+        for k in range(5):
+            angle = k * 2.51 + shape['start'] * 5
+            away = across * 0.62 * open_ * (0 if k == 0 else 1)
+            x = middle + shape['opens'][0] * size * 0.6 + math.cos(angle) * away
+            y = middle + shape['opens'][1] * size * 0.6 + math.sin(angle) * away
+            r = across * (0.98 if k == 0 else 0.66 + 0.1 * (k % 3)) * open_
+            draw.ellipse((x - r, y - r, x + r, y + r), fill=0)
+    alpha = mask.filter(ImageFilter.GaussianBlur(SOFT * FINE)).resize((BALL, BALL), Image.LANCZOS)
+    for at in ((0, 0), (BALL - 1, BALL - 1)):
+        alpha.putpixel(at, max(1, alpha.getpixel(at)))
+    out = Image.new('RGBA', (BALL, BALL))
+    for y in range(BALL):
+        for x in range(BALL):
+            far = smooth(0.2, 1, math.hypot(x - BALL / 2, y - BALL / 2) / (BALL * 0.46))
+            out.putpixel((x, y), tuple(round(255 + (tip - 255) * far) for tip in TIP) + (255,))
+    out.putalpha(alpha)
+    return out
+
+
 def main():
     folder = Path(sys.argv[1])
-    sheet = Image.new('RGBA', (WIDE * LIFE, TALL * len(TONGUES)), (255, 255, 255, 0))
+    sheet = Image.new('RGBA', (BALL * LIFE, TALL * len(TONGUES) + BALL * len(BALLS)), (255, 255, 255, 0))
     frames, animations = {}, {}
-    for row, shape in enumerate(TONGUES):
+    rows = [('flame', k, picture, shape, WIDE, TALL, k * TALL) for k, shape in enumerate(TONGUES)]
+    rows += [('ball', k, ball, shape, BALL, BALL, len(TONGUES) * TALL + k * BALL) for k, shape in enumerate(BALLS)]
+    for kind, row, drawn, shape, wide, tall, top in rows:
         names = []
         for k in range(LIFE):
-            sheet.paste(picture(shape, k), (k * WIDE, row * TALL))
-            name = f'flame_{row}_{k}'
+            sheet.paste(drawn(shape, k), (k * wide, top))
+            name = f'{kind}_{row}_{k}'
             frames[name] = {
-                'frame': {'x': k * WIDE, 'y': row * TALL, 'w': WIDE, 'h': TALL}, 'sourceSize': {'w': WIDE, 'h': TALL},
-                'spriteSourceSize': {'x': 0, 'y': 0, 'w': WIDE, 'h': TALL},
+                'frame': {'x': k * wide, 'y': top, 'w': wide, 'h': tall}, 'sourceSize': {'w': wide, 'h': tall},
+                'spriteSourceSize': {'x': 0, 'y': 0, 'w': wide, 'h': tall},
             }
             names.append(name)
-        animations[f'flame_{row}'] = names
+        animations[f'{kind}_{row}'] = names
     sheet.save(folder / 'flames.png', optimize=True)
     data = {'frames': frames, 'animations': animations, 'meta': {'image': 'flames.png', 'size': {'w': sheet.width, 'h': sheet.height}, 'scale': 1}}
     (folder / 'flames.json').write_text(json.dumps(data, separators=(',', ':')) + '\n', newline='\n')

@@ -10,14 +10,14 @@ const WEED = (await import('../../src/index.js')).default;
 const { ParticleEmitter, Decal } = WEED;
 const { bigBlast, bigBlastLayers } = await import('../../demos/bigBlastScene/bigBlast.js');
 
-/** The emits of one blast. */
-function callsOf(particles, radius = 240) {
+/** The emits of one blast, `more` of its options given. */
+function callsOf(particles, radius = 240, more = {}) {
   const saved = { emit: ParticleEmitter.emit, stamp: Decal.stamp };
   const calls = [];
   ParticleEmitter.emit = (cfg) => calls.push(structuredClone(cfg));
   Decal.stamp = () => 1;
   try {
-    bigBlast(1000, 800, { particles, radius });
+    bigBlast(1000, 800, { particles, radius, ...more });
   } finally {
     Object.assign(ParticleEmitter, { emit: saved.emit });
     Object.assign(Decal, { stamp: saved.stamp });
@@ -60,4 +60,13 @@ test('the layers hold one blast of all they hold, and sort with the entities', (
     assert.ok(layers[name].maxParticlesPerThread >= count - 1, `${name}: ${count} thrown, ${layers[name].maxParticlesPerThread} held`);
     assert.equal(layers[name].sortWithEntities, true);
   }
+});
+
+test('a scene can throw a fireball of its own in the place of this one, and keeps the smoke, the dirt and the glow', () => {
+  const fires = [];
+  const own = thrownIn(callsOf(20000, 240, { fire: (...args) => fires.push(args) }));
+  const { blastFire, ...rest } = thrownIn(callsOf(20000));
+  assert.deepEqual(fires, [[1000, 800, 240]]);
+  assert.ok(blastFire > 4000);
+  assert.deepEqual(own, { ...rest, blastFire: 1 }, 'the glow on the floor is all that is left of its fire');
 });

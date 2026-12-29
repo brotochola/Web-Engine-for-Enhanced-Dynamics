@@ -12,10 +12,10 @@ import { watched } from './fog.js';
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
 import { flatten } from '../survivorsScene/crops.js';
 import {
-  BLUE as SPARK_BLUE, DRIP, GLOW, JET, JET_CORE, JET_LIGHT, LEAST_BLOOD, ROCKET_FLAME, ROCKET_SMOKE, bleed, drawBeam,
+  BLUE as SPARK_BLUE, DRIP, GLOW, JET_LIGHT, LEAST_BLOOD, ROCKET_FLAME, ROCKET_SMOKE, bleed, drawBeam,
 } from '../survivorsScene/effects.js';
 import { BLUE, FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, RED, SIDE_MASK, WRECK_LAYER, WRECK_MASK } from './params.js';
-import { feedFire } from './flames.js';
+import { drawnBlast, feedFire, throwFlames } from './flames.js';
 import { onKnobs } from './knobs.js';
 import { GUNS } from './tuning.js';
 import { CAUSE, Unit, hurt } from './unit.js';
@@ -185,7 +185,7 @@ export function explode(x, y, radius, damage, side, arm = ARM.SHELL, direct = -1
     const wanted = Math.round(BLAST_PARTICLES * Math.min(4, (radius / 20) ** 1.4));
     const particles = Math.max(70, Math.min(wanted, budget));
     budget -= particles;
-    bigBlast(x, y, { particles, radius });
+    bigBlast(x, y, { particles, radius, fire: drawnBlast });
     Flash.spawnPreset(BLAST_FLASH, x, y, 20);
     if (particles > 140) SoundManager.play('explosion', x, y);
     if (direct >= 0 && Unit.armor[direct] !== ARMOR.MAN) ParticleEmitter.withSpeedFactor(1.5).emitPreset(BLAST_SPARKS, x, y, 14, 16);
@@ -382,8 +382,7 @@ export function flame(x, y, z, target, weapon, side, burns) {
   const nx = x + ux * 13;
   const ny = y + uy * 9;
   if (watched(x, y, 120)) {
-    ParticleEmitter.withSpeedFactor(0.8).emitPreset(JET_CORE, nx, ny, z, 1, ux, uy);
-    ParticleEmitter.withSpeedFactor(0.8).emitPreset(JET, nx, ny, z, 2, ux, uy);
+    throwFlames(nx, ny, z, ux, uy);
     if (rng() < 0.12) ParticleEmitter.emitPreset(JET_LIGHT, nx, ny, z, 1, ux, uy);
   }
   if (!burns) return;
