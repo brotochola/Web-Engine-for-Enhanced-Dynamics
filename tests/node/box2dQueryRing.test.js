@@ -238,10 +238,14 @@ test('the wake: armed on what physics last served, so a post in between is never
   logic.bindQueryRingSab(sab, 0);
   physics.bindQueryRingSab(sab, -1);
   let woke = 0;
+  // On a loaded machine a wake may take more than any short sleep; one that is lost never comes.
+  const wakes = async (times) => {
+    for (const since = performance.now(); woke < times && performance.now() - since < 2000;) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
   assert.equal(physics.armQueryRingWake(() => woke++), true);
   logic.requestNextFrame(logic.KIND_AABB, 1, 0, 1, 1, -1, 0, 0, 0, 0);
   logic.postFrame(1);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await wakes(1);
   assert.equal(woke, 1);
   // Posted again before physics served the first: arming must refuse (serve first).
   logic.requestNextFrame(logic.KIND_AABB, 1, 0, 2, 1, -1, 0, 0, 0, 0);
@@ -252,6 +256,6 @@ test('the wake: armed on what physics last served, so a post in between is never
   logic.takeAnswers(hitsFor(logic), () => {}, null);
   logic.requestNextFrame(logic.KIND_AABB, 1, 0, 3, 1, -1, 0, 0, 0, 0);
   logic.postFrame(3);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await wakes(2);
   assert.equal(woke, 2);
 });
