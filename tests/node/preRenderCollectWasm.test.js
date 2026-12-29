@@ -448,6 +448,37 @@ test('a frame the collect kernel cannot take collects no sprite, and says so onc
   }
 });
 
+// A game's menu (no sprite alive yet, a pool of hundreds of thousands of slots): the query's empty list says so. The scan of
+// every slot is for a scene made by hand, which has no queries.
+test('an empty sprite list collects nothing; without queries every slot is looked at', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const system = Query._system;
+  try {
+    const m = collectMemory(pre, N, N);
+    const fx = Layer.get('fx').id;
+    fill(m, 78, { masked: null });
+    camera(pre, { skipCull: true, rot: 0 });
+    pre._collectWasm = await bindCollect(m);
+    const collected = (queries, collect) => {
+      Query.bindSystem(queries);
+      reset(pre, m, fx);
+      collect();
+      return pre._renderableCount;
+    };
+    const none = { queryActiveEntities: () => new Uint16Array(0) };
+    for (const [who, collect] of [['the kernel', () => pre.collectVisibleEntities()], ['the JS reference', () => collectVisibleEntitiesJs(pre)]]) {
+      assert.ok(collected(null, collect) > 100, `${who}: no queries, every slot`);
+      assert.equal(collected(none, collect), 0, `${who}: the list is empty`);
+    }
+    pre._collectWasm = null;
+  } finally {
+    Query.bindSystem(system);
+    Layer.reset();
+  }
+});
+
 // DX-ONEPATH: the kernel compares each pose it writes with the word it overwrites (preRenderCollect.c put_pose), and the
 // worker says a frame wrote every row's pose into the queue itself, through the kernel alone, each the word there
 // (_collectSame): the collect's half of the keyed header's SAME (preRenderWorker.js emitSpriteQueue).

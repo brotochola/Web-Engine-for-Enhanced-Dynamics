@@ -1606,7 +1606,9 @@ class PreRenderWorker extends AbstractWorker {
         let walk = walked >= 0 ? this._staticGrid.list : spriteEntities;
         const listed =
             walked >= 0 ? writeCollectList(b, walk, walked) : writeCollectList(b, spriteEntities, spriteEntities.length, true);
-        let count = walked >= 0 ? walked : listed > 0 ? listed : this.globalEntityCount;
+        // An empty list is a scene without a live sprite (a menu): nothing to walk. Without queries (a scene made by hand),
+        // every slot.
+        let count = walked >= 0 ? walked : listed > 0 || Query._system !== null ? listed : this.globalEntityCount;
         const res = b.results;
         res[0] = this._renderableCount;
         res[1] = 0;
