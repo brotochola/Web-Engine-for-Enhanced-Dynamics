@@ -13,7 +13,6 @@ import { createSpatialPublishMemory } from '../../src/util/spatialPublishMemory.
 import { NearestSearch } from '../../src/workers/nearestSearch.js';
 import { bindSpatialNearest } from '../../src/workers/spatialPublishClient.js';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
-import { setActiveList } from '../bench/workerHarness.mjs';
 
 // E-724: `nearest` of an entity whose neighbour list was cut at maxNeighbors is searched apart. What it says is what looking at
 // every entity of the type within its visualRange says: the search alone on crowds, edges and places out of the world, then in
@@ -305,8 +304,7 @@ for (const workers of [1, 3]) {
       const { k, civilian, frames, check } = await crowd({ workers, maxNeighbors: 6 });
       frames(3);
       const [w] = k.workers;
-      const list = w.activeEntitiesData;
-      const everybody = Array.from(list.subarray(1, 1 + list[0]));
+      const everybody = Array.from(k.living.ids.subarray(1, 1 + k.living.ids[0]));
       const dead = new Set();
       for (let e = civilian.startIndex; e < civilian.endIndex; e++) if (NeighborAggregates.nearestCount[e] > 0) dead.add(NeighborAggregates.nearestIndex[NeighborAggregates.nearestOffset(e)]);
       assert.ok(dead.size > 20);
@@ -315,10 +313,10 @@ for (const workers of [1, 3]) {
         Collider.active[i] = 0;
         w._slotLife[i]++;
       }
-      setActiveList(list.buffer, everybody.filter((i) => !dead.has(i)));
+      k.living.set(everybody.filter((i) => !dead.has(i)));
       frames(3);
       check('they are dead');
-      // Alive at once, and in the list the grid is built from now or with logic 0's next frame.
+      // Alive at once, and in the list the grid is built from now or a frame later.
       for (const i of dead) {
         Transform.x[i] = k.cfg.worldWidth - 5;
         Transform.y[i] = k.cfg.worldHeight - 5;
@@ -326,7 +324,7 @@ for (const workers of [1, 3]) {
         Collider.active[i] = 1;
         w._slotLife[i]++;
       }
-      if (listed) setActiveList(list.buffer, everybody);
+      if (listed) k.living.set(everybody);
       for (let f = 0; f < 3; f++) {
         frames(1);
         let looked = 0;
@@ -341,7 +339,7 @@ for (const workers of [1, 3]) {
           }
         }
         assert.ok(looked > 200, `${looked} cut`);
-        if (!listed && f === 0) setActiveList(list.buffer, everybody);
+        if (!listed && f === 0) k.living.set(everybody);
       }
       check('they are elsewhere');
     });

@@ -190,6 +190,13 @@ export class MamushkaDigScene extends WEED.Scene {
     }
   }
 
+  /** The help panel is a page element of its own: it goes with the scene. */
+  async destroy() {
+    this._hud?.remove();
+    this._hud = null;
+    await super.destroy();
+  }
+
   _createHud() {
     if (typeof document === 'undefined') return;
     if (this._hud) return;

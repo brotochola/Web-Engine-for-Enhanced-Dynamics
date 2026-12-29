@@ -7,7 +7,7 @@ import {
     PART_KEYS,
 } from './components/constraintBoxComponent.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
-const { GameObject, Mouse, Transform, RigidBody, Camera } = WEED;
+const { GameObject, Mouse, Transform, Camera } = WEED;
 
 export class ConstraintBoxScene extends WEED.Scene {
     static config = {
@@ -147,7 +147,6 @@ export class ConstraintBoxScene extends WEED.Scene {
             this._forEachPart(this._dragIdx, (partIdx) => {
                 const part = GameObject.get(partIdx);
                 part.setVelocity(tossVx, tossVy);
-                RigidBody.sleeping[partIdx] = 0;
             });
             this._dragIdx = null;
             return;
@@ -167,7 +166,6 @@ export class ConstraintBoxScene extends WEED.Scene {
             const part = GameObject.get(partIdx);
             part.setPosition(Transform.x[partIdx] + dx, Transform.y[partIdx] + dy);
             part.setVelocity(0, 0);
-            RigidBody.sleeping[partIdx] = 0;
         });
 
         Transform.setPosition(this._dragIdx, targetX, targetY);

@@ -58,7 +58,6 @@ function setUp(cap) {
   FlashComponent.active = new Uint8Array(N);
   const ids = Uint32Array.from({ length: N }, (_, i) => i);
   Query.queryActiveEntities = () => ids;
-  Query.queryPublishedFrame = () => 1;
   const lights = new VisibleLights();
   lights.bind({ cap, query: [LightEmitter], cullingRatio: 1, warnLabel: '[TEST]' });
   const out = new Uint32Array(cap + 1);

@@ -3,11 +3,50 @@ import assert from 'node:assert/strict';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
   resolveForceProcessOnLogicWorker,
-  logicWorkerThatShouldTick,
   logicBlockRange,
   tickBucketPhase,
   fillTickBucket,
+  unpinnedLogicWorker,
+  fillLogicOwners,
+  spawnLogicWorker,
+  stretchSlots,
 } from '../../src/util/logicOwner.js';
+
+test('E-726: every slot of a pool is a logic worker\'s: a stretch each, as long but for the last', () => {
+  const NOBODY = 255;
+  for (const workers of [1, 2, 3, 4, 7]) {
+    for (const pool of [1, 2, 5, 30, 1000, 100_000]) {
+      for (const start of [0, 37, 1000]) {
+        const where = `${pool} slots from ${start}, ${workers} workers`;
+        const owners = new Uint8Array(start + pool + 3).fill(NOBODY);
+        fillLogicOwners(owners, start, pool, workers);
+        const others = owners.subarray(0, start).every((w) => w === NOBODY) && owners.subarray(start + pool).every((w) => w === NOBODY);
+        assert.ok(others, `${where}: only the pool's`);
+        const had = new Array(workers).fill(0);
+        for (let slot = 0; slot < pool; slot++) {
+          const w = owners[start + slot];
+          assert.equal(w, unpinnedLogicWorker(slot, pool, workers), where);
+          if (slot > 0) assert.ok(w === owners[start + slot - 1] || w === owners[start + slot - 1] + 1, `${where}: one stretch each`);
+          had[w]++;
+        }
+        const whole = stretchSlots(pool, workers);
+        assert.ok(had.every((n, w) => n === Math.max(0, Math.min(whole, pool - w * whole))), `${where}: ${had}`);
+      }
+    }
+  }
+});
+
+test('a spawn is pinned to its config\'s logic worker, else to its class\'s, else to none', () => {
+  class Free {}
+  class Pinned { static forceProcessOnLogicWorker = 2; }
+  assert.equal(spawnLogicWorker(Free, { x: 1 }, 3), FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+  assert.equal(spawnLogicWorker(Free, undefined, 3), FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+  assert.equal(spawnLogicWorker(Free, { forceProcessOnLogicWorker: 1 }, 3), 1);
+  assert.equal(spawnLogicWorker(Pinned, { x: 1 }, 3), 2);
+  assert.equal(spawnLogicWorker(Pinned, { forceProcessOnLogicWorker: 0 }, 3), 0);
+  assert.equal(spawnLogicWorker(Pinned, { forceProcessOnLogicWorker: -1 }, 3), FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+  assert.equal(spawnLogicWorker(Pinned, { forceProcessOnLogicWorker: 1 }, 1), FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
+});
 
 test('resolveForceProcessOnLogicWorker ignores force when only one worker', () => {
   assert.equal(resolveForceProcessOnLogicWorker(1, 1), FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
@@ -20,14 +59,6 @@ test('resolveForceProcessOnLogicWorker wraps into worker count', () => {
   assert.equal(resolveForceProcessOnLogicWorker(1, 2), 1);
   assert.equal(resolveForceProcessOnLogicWorker(3, 2), 1);
   assert.equal(resolveForceProcessOnLogicWorker(4, 3), 1);
-});
-
-test('logicWorkerThatShouldTick uses forced worker when set, else slot modulo', () => {
-  const forceProcessOnLogicWorker = new Int16Array([-1, 1, -1, 0]);
-  assert.equal(logicWorkerThatShouldTick(0, 0, 2, forceProcessOnLogicWorker), 0);
-  assert.equal(logicWorkerThatShouldTick(0, 1, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(1, 2, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(3, 3, 2, forceProcessOnLogicWorker), 0);
 });
 
 test('tickBucketPhase matches the countdown schedule', () => {

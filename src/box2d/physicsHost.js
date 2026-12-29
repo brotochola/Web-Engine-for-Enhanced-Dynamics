@@ -305,6 +305,8 @@ export function startPhysicsHost(box2dFactory, Module, entryMarks, bridge) {
       bodyCapacity: ready.bodyCapacity,
       channelOffsets: ready.channelOffsets,
       sleepingByteOffset: ready.sleepingByteOffset,
+      bornVelocityByteOffset: ready.bornVelocityByteOffset,
+      columnWriters: ready.columnWriters,
       commandSab: state.commandSab,
       queryAabbSab: state.queryAabbSab,
       overlapCircleSab: state.overlapCircleSab,

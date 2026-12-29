@@ -311,7 +311,6 @@ export class MamushkaBox extends GameObject {
     this.rigidBody.linearDamping = 0.05;
     this.rigidBody.angularDamping = 0.08;
     this.rigidBody.angularVelocity = spawnConfig.angularVelocity ?? 0;
-    this.rigidBody.sleeping = 0;
     if (spawnConfig.vx != null) this.rigidBody.vx = spawnConfig.vx;
     if (spawnConfig.vy != null) this.rigidBody.vy = spawnConfig.vy;
     this.rigidBody.syncMassFromCollider();

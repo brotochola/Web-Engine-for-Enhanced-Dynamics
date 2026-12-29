@@ -54,8 +54,9 @@ export class Plata extends GameObject {
     const dy = Transform.y[player] - this.y;
     const reach = AutoState.car[player] === 1 ? PICK_IN_CAR_PX : PICK_PX;
     if (dx * dx + dy * dy > reach * reach) return;
-    addMoney(PlataState.amount[i]);
-    this.despawn();
+    // An ally may take the same bills at once, on another logic worker: the one whose despawn ends them is paid.
+    const amount = PlataState.amount[i];
+    if (Plata.despawn(i)) addMoney(amount);
   }
 }
 

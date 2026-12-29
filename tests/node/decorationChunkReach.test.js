@@ -52,7 +52,7 @@ function reachesOf(chunks) {
   const out = new Float32Array(chunks.counts.length);
   for (let i = 0; i < N; i++) {
     const c = chunks.chunkOf[i];
-    if (c >= 0) out[c] = Math.max(out[c], Math.ceil(DecorationPool.decorationReach(i)));
+    if (c >= 0) out[c] = Math.max(out[c], DecorationPool.decorationReach(i));
   }
   return out;
 }

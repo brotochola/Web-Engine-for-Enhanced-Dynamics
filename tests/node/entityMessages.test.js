@@ -8,13 +8,17 @@ import { Scene } from '../../src/core/scene.js';
 import { SCENE_SEND_MSG, bindWorkerSceneClass } from '../../src/core/sceneCore.js';
 import { setDevChecks } from '../../src/core/debug/devChecks.js';
 import { loadWorker, postedMessages } from '../bench/workerHarness.mjs';
+import { bindLogicOwners } from '../helpers/logicOwners.mjs';
 import { portsDeliver } from '../helpers/portsDeliver.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 
 // DX-MESSAGES: one way to message anything. Type.sendFast(numbers, i) goes through the inbox ring of the logic worker
-// that runs i, Type.send(data, i) through a MessagePort to it (a structuredClone queued locally when it runs here),
+// that owns i, Type.send(data, i) through a MessagePort to it (a structuredClone queued locally when it runs here),
 // MyScene.send(data) to the page; each arrives as onMessage(data). The ring itself: messageRing.test.js.
+
+/** With two logic workers, the one that owns each of the eight entities. */
+const OWNERS = [0, 0, 0, 1, 0, 1, 0, 1];
 
 /** Every record in logic worker w's inbox: [target, gen, kind, numbers]. */
 function drain(w) {
@@ -46,8 +50,9 @@ function closeAll(ports) {
   }
 }
 
-test('sendFast: a number arrives as that number, numbers of any length up to 256 as theirs; target % workers', () => {
+test("sendFast: a number arrives as that number, numbers of any length up to 256 as theirs, in the inbox of the target's owner", () => {
   Messages.bind(Messages.createBuffers(2, 1024, 8), true);
+  const restore = bindLogicOwners(OWNERS);
   try {
     assert.equal(Messages.sendFast(5, 7), true);
     assert.equal(Messages.sendFast(5, [1, 2.5, -3]), true);
@@ -71,6 +76,7 @@ test('sendFast: a number arrives as that number, numbers of any length up to 256
     assert.deepEqual(even[2][3], Array.from(big));
     assert.deepEqual(even[3], [4, 0, MESSAGE_KIND_NUMBERS, []]);
   } finally {
+    restore();
     Messages.unbind();
   }
 });
@@ -123,13 +129,14 @@ test('without onMessage in the scene both sends warn once and return false; a fu
 
 test('send: a target on this logic worker gets a copy queued here; one on another worker goes through its port', async () => {
   Messages.bind(Messages.createBuffers(2, 64, 8), true);
+  const restore = bindLogicOwners(OWNERS);
   const ports = Messages.createPorts(2);
   Messages.bindPorts(ports.logic[0], 0); // this realm is logic0
   const atLogic1 = [];
   ports.logic[1].peers[0].onmessage = (e) => atLogic1.push(e.data);
   try {
     const data = { quest: 'rescue', reward: 50 };
-    assert.equal(Messages.send(4, data), true); // 4 % 2: logic0, here
+    assert.equal(Messages.send(4, data), true); // logic0's: here
     data.reward = 0;
     assert.deepEqual(Messages.queue, [{ msg: SEND_ENVELOPE, target: 4, gen: 0, data: { quest: 'rescue', reward: 50 } }]);
     Messages.releaseGeneration(5);
@@ -145,6 +152,7 @@ test('send: a target on this logic worker gets a copy queued here; one on anothe
     // Two ports deliver in no order between them (Linux ARM: the page's first, N-517), so by target.
     assert.deepEqual(arrived.sort((a, b) => a[0] - b[0]), [[2, 'from the page'], [6, [1, 2]]]);
   } finally {
+    restore();
     Messages.unbind();
     closeAll(ports);
   }
@@ -153,6 +161,7 @@ test('send: a target on this logic worker gets a copy queued here; one on anothe
 
 test('send from the page goes through its port to each logic worker; a thread with no ports warns once', async () => {
   Messages.bind(Messages.createBuffers(2, 64, 8), true);
+  const restore = bindLogicOwners(OWNERS);
   const ports = Messages.createPorts(2);
   Messages.bindPorts(ports.page, -1);
   const heard = [[], []];
@@ -165,6 +174,7 @@ test('send from the page goes through its port to each logic worker; a thread wi
     await portsDeliver(() => heard[0].length + heard[1].length >= 3);
     assert.deepEqual(heard, [[2], [3, 7]]);
   } finally {
+    restore();
     Messages.unbind();
     closeAll(ports);
   }
@@ -213,8 +223,6 @@ test('the logic worker delivers the ring, then the sends, before its ticks; drop
   w.totalLogicWorkers = 1;
   w.workerIndex = 0;
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   Messages.bind(Messages.createBuffers(1, 64, N), true);
   Messages.bindPorts(null, 0); // this realm is logic0: a send to its entities is queued here
   try {

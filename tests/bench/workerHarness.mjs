@@ -107,7 +107,6 @@ export function spatialBuffers(cfg, n) {
     cellSleepingBuffer: new SharedArrayBuffer(totalCells),
     entityPosData: new SharedArrayBuffer(n * 16),
     neighborData: new SharedArrayBuffer(n * (1 + cfg.maxNeighbors) * idBytes),
-    activeEntitiesData: new SharedArrayBuffer((n + 1) * idBytes),
   };
   const gridMetadata = {
     cellSize: cfg.cellSize,
@@ -228,12 +227,23 @@ export function customLayerCollector(n, ySort = false) {
   };
 }
 
-/** Fill the shared active list `[count, id0, id1, …]`. */
-export function setActiveList(sab, ids) {
-  const list = new (EntityIdArray())(sab);
-  list[0] = ids.length;
-  for (let i = 0; i < ids.length; i++) list[1 + i] = ids[i];
-  return list;
+/** Who is alive, written by hand: what a spatial worker reads of its LivingList (src/core/livingList.js). */
+export class HandList {
+  constructor(capacity) {
+    this.ids = new (EntityIdArray())(1 + capacity);
+    this.made = 1;
+  }
+
+  look() {
+    return this;
+  }
+
+  /** @param {ArrayLike<number>} living their indices, going up */
+  set(living) {
+    this.ids[0] = living.length;
+    this.ids.set(living, 1);
+    this.made++;
+  }
 }
 
 export function postedMessages() {

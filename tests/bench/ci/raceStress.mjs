@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 import { Camera } from '../../../src/core/camera.js';
+import { GameObject } from '../../../src/core/gameObject.js';
 import { bindMovedBodies, copyMovedBodies, createMovedBodiesSab, publishMovedBodies, readMovedBodiesHeader }
   from '../../../src/box2d/box2dMovedBodies.js';
 import { bindCommandRing, createCommandRingSab, drainCommandRing, enqueueSetVelocity }
@@ -38,8 +39,8 @@ import { bindFrameClock, createFrameClockBuffer, publishFrame, readFrame, readSl
   from '../../../src/util/frameClock.js';
 import { addFrame, bindFrameTotals, createFrameTotalsBuffer, readTotals } from '../../../src/util/frameTotals.js';
 import { bindImpactRing, createImpactRing, drainImpacts, IMPACT_FLOATS, publishImpacts } from '../../../src/util/impactRing.js';
-import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
-  markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
+import { LivingList, LivingSource, newLivingFrame } from '../../../src/core/livingList.js';
+import { listLive } from '../../../src/util/liveList.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
 import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
@@ -47,6 +48,7 @@ import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavReq
 import { bindSpawnCommandRing, createSpawnCommandRingSab, drainSpawnCommands, tryPushSpawn }
   from '../../../src/util/spawnCommandRing.js';
 import { ChildLinks, CHILD_BODYLESS } from '../../../src/core/childLinks.js';
+import { popU16, pushU16, resetU16 } from '../../../src/util/atomicFreeList.js';
 import { LINK_LIST_COUNT, LINK_LIST_SEQ } from '../../../src/components/transformLayout.js';
 import { parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 
@@ -91,9 +93,14 @@ function shippedPublishChildList(words, published, entries) {
 const CAMERA_WORDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15];
 const LIST_N = 2000;
 const SEQ_F64 = 128;
+/** The born lists' entities, the fields a spawn writes in each, and the Int32s from one to the next: a line. */
+const BORN = 64;
+const BORN_FIELDS = 6;
+const BORN_STRIDE = 16;
 
 /**
- * name → { kind, writers, setup() → shared (buffers only), write(shared, stop, id), read(shared, deadline) → counts }.
+ * name → { kind, writers, setup() → shared (buffers only), prepare(shared, id) → a writer's state (before the clock
+ * starts; its `hello` goes to the reader), write(shared, stop, id, state), read(shared, deadline, hellos) → counts }.
  * `accepted` counts the reads the protocol called whole, `bad` those whose fields disagree.
  */
 export const CASES = {
@@ -586,47 +593,18 @@ export const CASES = {
       return { reads: accepted, accepted, bad };
     },
   },
-  listUpdateRing: {
-    kind: 'engine',
-    writers: 1,
-    setup: () => ({ sab: createListUpdateRings(2, 4096) }),
-    write({ sab }, stop) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const idx = new Int32Array(8);
-      const type = new Int32Array(8);
-      let sent = 0;
-      loop(stop, () => {
-        for (let i = 0; i < 8; i++) {
-          idx[i] = (sent + i) & 0xffffff;
-          type[i] = (sent + i) & 0xff;
-        }
-        if (pushListUpdates(ring, idx, type, 0, idx, type, 8)) sent += 8;
-      });
-      return sent;
-    },
-    read({ sab }, until) {
-      const ring = bindListUpdateRing(sab, 1, 4096);
-      const h = ring.i32;
-      let want = 0;
-      let accepted = 0;
-      let bad = 0;
-      while (performance.now() < until) {
-        for (let i = 0; i < 64; i++) {
-          const end = listUpdatesPending(ring);
-          let at = listUpdatesRead(ring);
-          while (at !== end) {
-            const o = listUpdateRecordOffset(ring, at);
-            accepted++;
-            if (h[o] !== (want & 0xffffff) || h[o + 1] !== (want & 0xff)) bad++;
-            want++;
-            at = (at + 1) | 0;
-          }
-          markListUpdatesRead(ring, at);
-        }
-      }
-      return { reads: accepted, accepted, bad };
-    },
-  },
+  // E-726: a logic worker lists who lives (LivingList) while another one's spawns end (GameObject._entityBorn); and with
+  // a plain store of the byte and no fence after the scan.
+  bornList: bornListCase('engine', (i) => GameObject._entityBorn({ entityType: 0 }, i), (list) => {
+    newLivingFrame();
+    return list.look().ids;
+  }),
+  bornListPlain: bornListCase('control', (i) => { GameObject._liveOwner[i] = GameObject._logicOwner[i] + 1; }, (list) => {
+    const { bytes, words, value } = list.source;
+    const ids = list.reserve();
+    ids[0] = listLive(bytes, words, value, 0, BORN, ids, 0);
+    return ids;
+  }),
   impactRing: {
     kind: 'engine',
     writers: 1,
@@ -684,10 +662,85 @@ export const CASES = {
       return { reads: accepted, accepted, bad, lost };
     },
   },
+  slotReuse: slotReuse('engine'),
+  slotReuseNoWait: slotReuse('variant', { wait: false }),
+  slotReuseNoLives: slotReuse('variant', { lives: false }),
+  slotTwoLogics: slotTwoLogics('engine'),
+  slotTwoLogicsNoWait: slotTwoLogics('variant', { wait: false }),
 };
 
 /** The impactRing case's numbers: whole in a float32. */
 const IMPACT_VALUES = 0xfffff;
+
+/**
+ * E-726: births on one thread, `born(i)` the end of each, and another that lists who lives (`look(list)`: the ids after
+ * their count) and reads the fields of everyone it listed. Round r writes r in every field of an entity and then ends its
+ * birth with a byte of the round's own (its owner's index moves with r), so the reader knows whom it is after and nobody
+ * has to die between two rounds. A field under r in an entity listed for r is one of the life before; one over it, of a
+ * round begun since.
+ */
+function bornListCase(kind, born, look) {
+  const OWNERS = 200;
+  return {
+    kind,
+    writers: 1,
+    setup: () => ({
+      live: new SharedArrayBuffer(BORN),
+      fields: new SharedArrayBuffer(BORN * BORN_FIELDS * BORN_STRIDE * 4),
+      round: new SharedArrayBuffer(64),
+      versions: new SharedArrayBuffer(64),
+    }),
+    write(shared, stop) {
+      const fields = new Int32Array(shared.fields);
+      const round = new Int32Array(shared.round);
+      const owners = new Uint8Array(BORN);
+      GameObject._liveOwner = new Uint8Array(shared.live);
+      GameObject._logicOwner = owners;
+      GameObject.typeListVersions = new Int32Array(shared.versions);
+      return loop(stop, (k) => {
+        const r = k + 1;
+        Atomics.store(round, 0, r);
+        for (let i = 0; i < BORN; i++) {
+          const at = i * BORN_FIELDS * BORN_STRIDE;
+          for (let f = 0; f < BORN_FIELDS; f++) fields[at + f * BORN_STRIDE] = r;
+          owners[i] = r % OWNERS;
+          born(i);
+        }
+      });
+    },
+    read(shared, until) {
+      const fields = new Int32Array(shared.fields);
+      const round = new Int32Array(shared.round);
+      const source = new LivingSource(new Uint8Array(shared.live), 0);
+      const list = new LivingList([{ entityType: 0, startIndex: 0, poolSize: BORN }], source);
+      GameObject.typeListVersions = null; // made at every look
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      while (performance.now() < until) {
+        for (let turn = 0; turn < 256; turn++) {
+          reads++;
+          const r = Atomics.load(round, 0);
+          source.value = 1 + (r % OWNERS);
+          const ids = look(list);
+          const n = ids[0];
+          accepted += n;
+          // The last ones first, and of each the field written last: the latest stores.
+          for (let k = n; k > 0; k--) {
+            const at = ids[k] * BORN_FIELDS * BORN_STRIDE;
+            for (let f = BORN_FIELDS - 1; f >= 0; f--) {
+              if (((fields[at + f * BORN_STRIDE] - r) | 0) < 0) {
+                bad++;
+                break;
+              }
+            }
+          }
+        }
+      }
+      return { reads, accepted, bad };
+    },
+  };
+}
 
 /** Every entry of one of the writer's two lists (even slots or odd ones), in its order. */
 function wholeParity(dst, n) {
@@ -745,6 +798,189 @@ function eventRing(create, bind, { open, write, close }, drain) {
         }
       }
       return { reads: accepted, accepted, bad, laps };
+    },
+  };
+}
+
+/**
+ * N-744: a slot that changes hands while Box2D steps. The writer is the physics worker as shipped (physicsWorkerBodies.mjs),
+ * stepping as fast as it can; the reader is a logic world (saveWorld.mjs) whose entities die and are born again in their
+ * slots, by turns one after another and all at once, by the engine's own despawn and spawn. Each is born on a line of its
+ * own (its y) and moves along it, so another y in its columns, in its spawn or at its end, is of the slot's last body: an
+ * export that landed over its place, or a body made from one. `accepted`: the lives that had a body, whose slot was raced
+ * for as they ended.
+ * `lives: false`: Box2D's exports do not look at a slot's life, as before N-744. `wait: false`: they do, and the spawn does
+ * not wait for one that has looked and not written yet.
+ */
+function slotReuse(kind, { lives = true, wait = true } = {}) {
+  const SLOTS = 64;
+  return {
+    kind,
+    writers: 1,
+    async setup() {
+      const { BOX2D_MEMORY_MB_DEFAULT } = await import('../../../src/box2d/box2dMemory.js');
+      const pages = BOX2D_MEMORY_MB_DEFAULT * 16;
+      return { memory: new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true }) };
+    },
+    async prepare({ memory }) {
+      const { bootPhysicsBodies } = await import('../../helpers/physicsWorkerBodies.mjs');
+      const physics = bootPhysicsBodies(SLOTS, { memory, physics: { gravity: { x: 0, y: 0 }, sleeping: false } });
+      if (!lives) physics.fn('bind_entity_lives')(0);
+      const { ready, init: { buffers } } = physics;
+      return { physics, hello: { ready, buffers, livesAt: physics.fn('get_body_lives_byte_offset')() } };
+    },
+    write(_shared, stop, _id, { physics }) {
+      return loop(stop, () => {
+        physics.step();
+        physics.posted.length = physics.wasmCalls.length = 0;
+      });
+    },
+    async read({ memory }, until, [{ ready, buffers, livesAt }]) {
+      const { buildSaveWorld } = await import('../../helpers/saveWorld.mjs');
+      const { GameObject } = await import('../../../src/core/gameObject.js');
+      const { Transform } = await import('../../../src/components/transform.js');
+      const { RigidBody } = await import('../../../src/components/rigidBody.js');
+      const { Collider } = await import('../../../src/components/collider.js');
+      const { bindBodySyncBuffers } = await import('../../../src/box2d/box2dBodySync.js');
+      const { bindColumnWriters } = await import('../../../src/box2d/columnWriters.js');
+      let bad = 0;
+      class Reborn extends GameObject {
+        static components = [RigidBody, Collider];
+        onSpawned({ y }) {
+          this.collider.radius = 1;
+          Collider.collisionMask[this.index] = 0;
+          pause(400);
+          if (Transform.y[this.index] !== y) bad++;
+        }
+      }
+      const { logic } = await buildSaveWorld([{ class: Reborn, pool: SLOTS, live: 0 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+      for (const C of [Transform, RigidBody, Collider]) {
+        const at = buffers.componentDataByte[C.name];
+        const bytes = C.getBufferSize(SLOTS);
+        new Uint8Array(memory.buffer, at, bytes).set(new Uint8Array(C.sharedBuffer, C.sharedBufferByte, bytes));
+        C.initializeArrays(memory.buffer, SLOTS, at);
+      }
+      bindBodySyncBuffers(buffers);
+      logic.reportReady = () => {}; // this world has no page to load
+      logic.handleCustomMessage(ready);
+      if (!wait) bindColumnWriters(null);
+      const bodyLives = new Int32Array(memory.buffer, livesAt, SLOTS);
+      const lines = new Int32Array(SLOTS);
+      let line = 0;
+      let reads = 0;
+      let accepted = 0;
+      const end = (i) => {
+        if (Transform.active[i] !== 1) return;
+        reads++;
+        if (Atomics.load(bodyLives, i) === Transform.life[i]) accepted++;
+        if (Transform.y[i] !== lines[i]) bad++;
+        Reborn.despawn(i);
+      };
+      const begin = () => {
+        line = (line & 0xffff) + 1;
+        lines[GameObject._spawnAt(Reborn, { x: 0, y: line, vx: 6000 }, -1, false)] = line;
+      };
+      while (performance.now() < until) {
+        for (let i = 0; i < SLOTS; i++) {
+          end(i);
+          begin();
+        }
+        // Then as many born as died: the first of them waits for the exports, for all (waitForLastBody).
+        for (let i = 0; i < SLOTS; i++) end(i);
+        for (let i = 0; i < SLOTS; i++) begin();
+      }
+      return { reads, accepted, bad };
+    },
+  };
+}
+
+/**
+ * N-744: a spawn's wait for Box2D's exports (columnWriters.js) when the lives end on one logic thread and begin on another:
+ * one wait does for every life over by then, which the count that Transform.endLife moves on says. The first writer does
+ * what a thread of Box2D's does (state_export.c), the second ends lives, and the reader begins them. A body writes the
+ * number of its life in its slot, and so does the spawn: any other found there is of an export that looked at the slot
+ * before it changed hands and wrote after. `accepted`: the lives born where another had been.
+ * `wait: false`: the spawn does not wait.
+ */
+function slotTwoLogics(kind, { wait = true } = {}) {
+  const SLOTS = 64;
+  const PIECE = 16; // several in these slots; Box2D's are of 64 bodies (state_export.h, B2_WEED_WRITER_PIECE)
+  const freeList = () => ({ top: new Int32Array(new SharedArrayBuffer(8)), links: new Uint16Array(new SharedArrayBuffer(SLOTS * 2)) });
+  const bind = async ({ transform }) => {
+    const { Transform } = await import('../../../src/components/transform.js');
+    Transform.initializeArrays(transform, SLOTS);
+    return Transform;
+  };
+  return {
+    kind,
+    writers: 2,
+    async setup() {
+      const { Transform } = await import('../../../src/components/transform.js');
+      const free = freeList();
+      resetU16(free.top, free.links, SLOTS);
+      return {
+        transform: new SharedArrayBuffer(Transform.getBufferSize(SLOTS)),
+        words: new Int32Array(new SharedArrayBuffer(64)),
+        column: new Int32Array(new SharedArrayBuffer(SLOTS * 4)),
+        free,
+        taken: freeList(),
+      };
+    },
+    prepare: bind,
+    write({ words, column, free, taken }, stop, id, Transform) {
+      if (id === 1) {
+        return loop(stop, () => {
+          const i = popU16(taken.top, taken.links);
+          if (i < 0) return;
+          Transform.endLife(i);
+          pushU16(free.top, free.links, i);
+        });
+      }
+      const { life } = Transform;
+      const bodyLives = new Int32Array(SLOTS);
+      return loop(stop, (k) => {
+        for (let i = 0; i < SLOTS; i++) bodyLives[i] = Atomics.load(life, i); // a step begins: a body for each life
+        Atomics.add(words, 0, 1);
+        for (let i = 0; i < SLOTS; i++) {
+          if (i > 0 && i % PIECE === 0) Atomics.add(words, 0, 2);
+          if ((bodyLives[i] & 1) === 0 || Atomics.load(life, i) !== bodyLives[i]) continue;
+          pause((k + i) & 31);
+          column[i] = bodyLives[i];
+        }
+        Atomics.add(words, 0, 1);
+      });
+    },
+    async read(shared, until) {
+      const { bindBodySyncBuffers, waitForLastBody } = await import('../../../src/box2d/box2dBodySync.js');
+      const { bindColumnWriters } = await import('../../../src/box2d/columnWriters.js');
+      const Transform = await bind(shared);
+      const { life, links } = Transform;
+      const { words, column, free, taken } = shared;
+      bindBodySyncBuffers(null); // so physics may have any slot's last body
+      bindColumnWriters(words.buffer, { byteOffset: 0, count: 1, stride: 16 });
+      const born = new Int32Array(8);
+      let reads = 0;
+      let accepted = 0;
+      let bad = 0;
+      while (performance.now() < until) {
+        let n = 0;
+        for (let i = 0; n < born.length && (i = popU16(free.top, free.links)) >= 0; n++) {
+          Transform.beginLife(i);
+          if (wait) waitForLastBody(i, links);
+          column[i] = life[i];
+          born[n] = i;
+        }
+        pause(300);
+        for (let k = 0; k < n; k++) {
+          const i = born[k];
+          reads++;
+          if (life[i] > 1) accepted++;
+          if (column[i] !== life[i]) bad++;
+          pushU16(taken.top, taken.links, i);
+        }
+      }
+      bindColumnWriters(null);
+      return { reads, accepted, bad };
     },
   };
 }
@@ -882,7 +1118,7 @@ function cameraVariant(writer, reader) {
 
 async function runCase(name, seconds) {
   const c = CASES[name];
-  const shared = c.setup();
+  const shared = await c.setup();
   const stop = new Int32Array(new SharedArrayBuffer(4));
   const threads = [];
   for (let id = 0; id < c.writers; id++) {
@@ -893,13 +1129,14 @@ async function runCase(name, seconds) {
     });
     threads.push({ w, up });
   }
-  await Promise.all(threads.map((t) => t.up));
+  // What each writer's prepare says to the reader ('up' for none).
+  const hellos = await Promise.all(threads.map((t) => t.up));
   const done = threads.map((t) => new Promise((resolve, reject) => {
     t.w.once('message', resolve);
     t.w.once('error', reject);
   }));
   for (const t of threads) t.w.postMessage('go');
-  const counts = c.read(shared, performance.now() + seconds * 1000);
+  const counts = await c.read(shared, performance.now() + seconds * 1000, hellos);
   Atomics.store(stop, 0, 1);
   const writes = (await Promise.all(done)).reduce((a, b) => a + b, 0);
   await Promise.all(threads.map((t) => t.w.terminate()));
@@ -909,11 +1146,11 @@ async function runCase(name, seconds) {
 if (!isMainThread) {
   const { name, shared, stop, id } = workerData;
   const c = CASES[name];
-  const state = c.prepare ? c.prepare(shared, id) : null;
+  const state = c.prepare ? await c.prepare(shared, id) : null;
   parentPort.once('message', () => {
     parentPort.postMessage(c.write(shared, new Int32Array(stop), id, state));
   });
-  parentPort.postMessage('up');
+  parentPort.postMessage(state?.hello ?? 'up');
 } else if (process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === SELF.toLowerCase()) {
   const args = parseArgs();
   const seconds = Number(args.seconds ?? 10);

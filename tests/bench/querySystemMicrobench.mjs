@@ -1,215 +1,96 @@
 #!/usr/bin/env node
-// L1: QuerySystem publish + skip-if-unchanged + bitset AND scan (Wave F); publish_small_type_changed: one small
-// type's list changed before each publish (E-343).
+// L1: Query.queryActiveEntities. A thread's list of the living entities with some components (E-726, livingList.js):
+// asked again in a frame, by a hoisted classes array and by a literal (E-265); in a frame with no birth or death; and in
+// one where a small type had one (E-343), by the only logic worker (its lists of several types are put together from
+// their types') and by any other thread (they are scans of their slots).
 //
 //   node tests/bench/querySystemMicrobench.mjs
 //   node tests/bench/querySystemMicrobench.mjs --output tests/results/query-l1.json
 
 import assert from 'node:assert/strict';
 
-import {
-  QuerySystem,
-  calculateQueryResultsSABSize,
-} from '../../src/core/querySystem.js';
+import { Transform } from '../../src/components/transform.js';
+import { QuerySystem } from '../../src/core/querySystem.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { bindLivingLists, newLivingFrame } from '../../src/core/livingList.js';
 import { checksumInts, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 
 const args = parseArgs();
 const OUTPUT = args.output ? String(args.output) : null;
-// Predator publishes ~16.5k actives (2048 was the old default; --active 2048 for that regime).
+// Predator has ~16.5k entities alive (--active 2048 for a smaller game).
 const ACTIVE = Number(args.active ?? 16384);
+const FLASHES = 32;
 
-class CompA {}
-CompA.componentId = 0;
-class CompB {}
-CompB.componentId = 1;
+const [Pose, Sprite, Flash] = [0, 1, 2].map((componentId) => Object.assign(class {}, { componentId }));
 
-class TypeA {}
-class TypeB {}
-
-// Per-type active lists live in a SharedArrayBuffer in the engine, like the snapshots.
-function makeActiveList(ids) {
-  const view = new Uint16Array(new SharedArrayBuffer(2 * (1 + ids.length)));
-  view[0] = ids.length;
-  view.set(ids, 1);
-  return view;
-}
-
-const typeAIds = [];
-const typeBIds = [];
-for (let i = 0; i < ACTIVE; i++) {
-  if ((i & 1) === 0) typeAIds.push(i);
-  else typeBIds.push(i);
-}
-TypeA._activeList = makeActiveList(typeAIds);
-TypeB._activeList = makeActiveList(typeBIds);
-
-const querySystem = new QuerySystem();
-querySystem.entityMetadata = [
-  {
-    entityType: 0,
-    className: 'TypeA',
-    entityClass: TypeA,
-    componentMask: 3n,
-    startIndex: 0,
-    endIndex: ACTIVE,
-    poolSize: ACTIVE,
-  },
-  {
-    entityType: 1,
-    className: 'TypeB',
-    entityClass: TypeB,
-    componentMask: 1n,
-    startIndex: ACTIVE,
-    endIndex: ACTIVE * 2,
-    poolSize: ACTIVE,
-  },
+// A crowd with a sprite, and a small type (a flash: no sprite) that is born and dies.
+const TYPES = [
+  { entityType: 0, className: 'Crowd', componentMask: 3n, startIndex: 0, endIndex: ACTIVE, poolSize: ACTIVE },
+  { entityType: 1, className: 'Flash', componentMask: 5n, startIndex: ACTIVE, endIndex: ACTIVE + FLASHES, poolSize: FLASHES },
 ];
-querySystem.precomputedQueries = [
-  { name: 'CompA+CompB', queryMask: 3n, typeMask: 1n, resultOffset: 0 },
-  { name: 'CompA', queryMask: 1n, typeMask: 3n, resultOffset: 0 },
-];
-querySystem.queryEntityCapacity = ACTIVE * 2;
-querySystem.queryResultsSAB = new SharedArrayBuffer(
-  calculateQueryResultsSABSize(querySystem.precomputedQueries.length, querySystem.queryEntityCapacity)
-);
-querySystem._initializeQueryResultViews();
-GameObject.activeEntitiesData = new Uint16Array([0]);
+const QUERIES = [[Pose], [Sprite], [Flash]];
 
-querySystem.publishPrecomputedActiveQueries(1);
-const publishedCount = Atomics.load(querySystem.queryResultViews[0].header, 1);
-assert.equal(publishedCount, typeAIds.length);
-
-querySystem.publishPrecomputedActiveQueries(2);
-assert.equal(Atomics.load(querySystem.queryResultViews[0].header, 1), typeAIds.length);
-
-function bitsetFromIds(ids, words) {
-  words.fill(0);
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    words[id >>> 5] |= 1 << (id & 31);
-  }
+/** @param {boolean} together LivingList.together: the only logic worker's lists */
+function makeSystem(together) {
+  bindLivingLists(TYPES, together);
+  const system = new QuerySystem();
+  system.entityMetadata = TYPES;
+  for (const classes of QUERIES) system._declare(classes[0].name, system._generateQueryMask(classes));
+  return system;
 }
 
-const wordsA = new Uint32Array((ACTIVE + 31) >> 5);
-const wordsB = new Uint32Array((ACTIVE + 31) >> 5);
-bitsetFromIds(typeAIds, wordsA);
-bitsetFromIds(typeAIds.concat(typeBIds), wordsB);
+Transform.active = new Uint8Array(new SharedArrayBuffer(ACTIVE + FLASHES)).fill(1);
+GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(8));
 
-function andBitsToBuffer(a, b, out) {
-  let n = 0;
-  for (let w = 0; w < a.length; w++) {
-    let bits = a[w] & b[w];
-    const base = w << 5;
-    while (bits) {
-      const idx = 31 - Math.clz32(bits & -bits);
-      out[n++] = base + idx;
-      bits &= bits - 1;
-    }
-  }
-  return n;
-}
+let system = makeSystem(false);
+let sum = 0;
 
-const bitOut = new Uint16Array(ACTIVE);
-assert.equal(andBitsToBuffer(wordsA, wordsB, bitOut), typeAIds.length);
-
-let lastCount = publishedCount;
-function publishOrSkip(frame, force) {
-  const count = TypeA._activeList[0];
-  if (!force && count === lastCount) return 0;
-  querySystem.publishPrecomputedActiveQueries(frame);
-  lastCount = count;
-  return 1;
-}
-
-assert.equal(publishOrSkip(3, false), 0);
-assert.equal(publishOrSkip(4, true), 1);
-
-// E-343: Predator's shape for a population change: one small type (a Flash: no sprite) spawns or despawns, every
-// other type stays. Its own system: a crowd type (the sprite and transform queries), the Flash type (the flash and
-// transform queries); each publish follows one change of the Flash type's list (its version moves, as
-// GameObject._typeListChanged moves it). The shipped publish recopies every query, the crowd's sprite query too.
-class Crowd {}
-class Flash {}
-const FLASH = 32;
-const churn = new QuerySystem();
-{
-  const crowdIds = [];
-  for (let i = 0; i < ACTIVE; i++) crowdIds.push(i);
-  const flashIds = [];
-  for (let i = 0; i < FLASH; i++) flashIds.push(ACTIVE + i);
-  Crowd._activeList = makeActiveList(crowdIds);
-  Flash._activeList = makeActiveList(flashIds);
-  churn.entityMetadata = [
-    { entityType: 0, className: 'Crowd', entityClass: Crowd, componentMask: 3n, startIndex: 0, endIndex: ACTIVE, poolSize: ACTIVE },
-    { entityType: 1, className: 'Flash', entityClass: Flash, componentMask: 5n, startIndex: ACTIVE, endIndex: ACTIVE + FLASH, poolSize: FLASH },
-  ];
-  churn.precomputedQueries = [
-    { name: 'Transform', queryMask: 1n, typeMask: 3n, resultOffset: 0 },
-    { name: 'SpriteRenderer', queryMask: 2n, typeMask: 1n, resultOffset: 0 },
-    { name: 'FlashComponent', queryMask: 4n, typeMask: 2n, resultOffset: 0 },
-  ];
-  churn.queryEntityCapacity = ACTIVE + FLASH;
-  churn.queryResultsSAB = new SharedArrayBuffer(
-    calculateQueryResultsSABSize(churn.precomputedQueries.length, churn.queryEntityCapacity)
-  );
-  churn._initializeQueryResultViews();
-}
-const churnVersions = new Int32Array(new SharedArrayBuffer(4 * 2));
-
-/** One Flash list change, then the publish. Returns the elements the queries now hold (the copy the readers see). */
-function publishAfterFlashChange(frame) {
-  Atomics.add(churnVersions, 1, 1);
-  churn.publishPrecomputedActiveQueries(frame);
+/** Every query asked once, `flashes` changed or not since the frame before. Returns the ids they hold. */
+function frame(flashes) {
+  if (flashes) Atomics.add(GameObject.typeListVersions, 1, 1);
+  newLivingFrame();
   let held = 0;
-  for (const view of churn.queryResultViews) held += Atomics.load(view.header, 1);
+  for (let q = 0; q < QUERIES.length; q++) held += system.queryActiveEntities(QUERIES[q]).length;
   return held;
 }
+const HELD = ACTIVE + FLASHES + ACTIVE + FLASHES;
 
-const cases = {
-  publishSmallTypeChanged: (() => {
-    const saved = GameObject.typeListVersions;
-    GameObject.typeListVersions = churnVersions;
-    try {
-      assert.equal(publishAfterFlashChange(1), ACTIVE + FLASH + ACTIVE + FLASH);
-      return timeIt('publish_small_type_changed', (iters) => {
-        for (let i = 0; i < iters; i++) publishAfterFlashChange(i);
-      }, { iterations: Number(args.publishIters ?? 800) });
-    } finally {
-      GameObject.typeListVersions = saved;
-    }
-  })(),
-  publish: timeIt('publish_precomputed', (iters) => {
-    for (let i = 0; i < iters; i++) querySystem.publishPrecomputedActiveQueries(i);
-  }, { iterations: Number(args.publishIters ?? 800) }),
-  skipPublish: timeIt('skip_unchanged', (iters) => {
-    lastCount = TypeA._activeList[0];
-    for (let i = 0; i < iters; i++) publishOrSkip(i, false);
-  }, { iterations: Number(args.skipIters ?? 8000) }),
-  bitsetAnd: timeIt('bitset_and_scan', (iters) => {
-    for (let i = 0; i < iters; i++) andBitsToBuffer(wordsA, wordsB, bitOut);
-  }, { iterations: Number(args.bitIters ?? 4000) }),
+const frames = (flashes) => (iters) => {
+  for (let i = 0; i < iters; i++) sum += frame(flashes);
 };
-
-// Published ids of every query, in order: what readers of the snapshot see.
+const cases = {
+  read: timeIt('read', (iters) => {
+    for (let i = 0; i < iters; i++) sum += system.queryActiveEntities(QUERIES[1]).length;
+  }, { iterations: Number(args.readIters ?? 200000) }),
+  readLiteral: timeIt('read_literal', (iters) => {
+    for (let i = 0; i < iters; i++) sum += system.queryActiveEntities([Sprite]).length;
+  }, { iterations: Number(args.readIters ?? 200000) }),
+  frameUnchanged: timeIt('frame_unchanged', frames(false), { iterations: Number(args.frameIters ?? 100000) }),
+  smallTypeChanged: timeIt('small_type_changed', frames(true), { iterations: Number(args.scanIters ?? 1000) }),
+};
+assert.equal(frame(true), HELD);
 let checksum = 2166136261;
-for (const view of querySystem.queryResultViews) {
-  const snap = view.snapshots[Atomics.load(view.header, 0)];
-  const count = Atomics.load(view.header, 1);
-  checksum = Math.imul(checksum ^ checksumInts(snap.subarray(1, 1 + count), count), 16777619) >>> 0;
-}
+const fold = () => {
+  for (const classes of QUERIES) {
+    const ids = system.queryActiveEntities(classes);
+    checksum = Math.imul(checksum ^ checksumInts(ids, ids.length), 16777619) >>> 0;
+  }
+};
+fold();
+system = makeSystem(true);
+cases.smallTypeChangedAlone = timeIt('small_type_changed_alone', frames(true), { iterations: Number(args.scanIters ?? 1000) });
+assert.equal(frame(true), HELD);
+fold();
+assert.ok(sum > 0);
 
 const report = {
-  feature: 'query-system-publish',
-  functions: ['QuerySystem.publishPrecomputedActiveQueries', 'copyActiveMatchesToBuffer', 'copyTypeActiveListToBuffer'],
+  feature: 'query-active-entities',
+  functions: ['QuerySystem.queryActiveEntities', 'LivingList.look', 'listLive'],
   active: ACTIVE,
-  publishedCount,
   checksum,
   cases,
 };
 if (OUTPUT) writeReport(OUTPUT, report);
-void CompA;
-void CompB;
 
 if (args.campaign) {
   const { runListKernel } = await import('./entityIdWidthKernels.mjs');

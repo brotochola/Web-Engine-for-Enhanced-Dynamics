@@ -216,23 +216,26 @@ async function run(workers, withKernel) {
   const rand = seededRandom(21, 'ws6');
   const hookRand = seededRandom(22, 'ws6-hook');
   const order = seededRandom(23, 'ws6-order');
-  const swaps = seededRandom(24, 'ws6-swaps');
   const warn = console.warn;
   console.warn = () => {};
   try {
     for (let i = 0; i < N; i++) spawn(i, rand);
     const bucketIds = range(BUCKETED);
-    const decimated = {
-      tickInterval: 2,
-      _bucketFrame: -1,
-      _buckets: [Uint32Array.from(bucketIds.filter((_, k) => k % 2 === 0)), Uint32Array.from(shuffled(bucketIds.filter((_, k) => k % 2 === 1), order))],
-      _bucketCounts: Int32Array.of(Math.ceil(bucketIds.length / 2), Math.floor(bucketIds.length / 2)),
-    };
+    const buckets = [bucketIds.filter((_, k) => k % 2 === 0), shuffled(bucketIds.filter((_, k) => k % 2 === 1), order)];
     const type = (ids, dec = null) => ({
       activeList: activeList(ids), entityType: 0, decimated: dec, adobe: false, lpc: true, end: false, events: true,
       scanSkip: 0, scanWait: 1,
     });
-    const types = [type(range(ORDERED)), type(shuffled(range(SHUFFLED), order)), type([], decimated)];
+    const [ordered, mixed] = [range(ORDERED), shuffled(range(SHUFFLED), order)];
+    /** Worker w's types, of its own entities: blocks of 16 in turns. */
+    const typesOf = (w) => {
+      const mine = (ids) => ids.filter((i) => (i >> 4) % workers === w);
+      const own = buckets.map(mine);
+      const decimated = {
+        tickInterval: 2, _bucketFrame: -1, _buckets: own.map((ids) => Uint32Array.from(ids)), _bucketCounts: Int32Array.from(own, (ids) => ids.length),
+      };
+      return [type(mine(ordered)), type(mine(mixed)), type([], decimated)];
+    };
     const heard = [];
     let frame = 0;
     const counts = { calls: 0, survivors: 0, shared: 0 };
@@ -265,7 +268,7 @@ async function run(workers, withKernel) {
         }
       }
       Object.assign(fake, {
-        animEndTypes: types,
+        animEndTypes: typesOf(w),
         animEndListenerByType: Uint8Array.of(0),
         totalLogicWorkers: workers,
         workerIndex: w,
@@ -291,20 +294,9 @@ async function run(workers, withKernel) {
       now += holdClock ? 0 : clockStep(rand);
       Time._setSimNow(now);
       for (let i = 0; i < N; i++) if (rand() < 0.015) change(i, rand);
-      decimated._bucketFrame = f;
-      fakes[0]._scanAnimationEnds(f);
-      for (let w = 1; w < workers; w++) {
-        // Between the workers' scans, two entries of each list swap: one the first worker scanned, one it did not.
-        for (const t of types) {
-          const list = t.activeList;
-          const count = list[0];
-          const half = count >> 1;
-          if (half === 0) continue;
-          const a = 1 + Math.floor(swaps() * half);
-          const b = 1 + half + Math.floor(swaps() * (count - half));
-          [list[a], list[b]] = [list[b], list[a]];
-        }
-        fakes[w]._scanAnimationEnds(f);
+      for (const fake of fakes) {
+        fake.animEndTypes[2].decimated._bucketFrame = f;
+        fake._scanAnimationEnds(f);
       }
       for (const i of handRate) LpcAnimComponent.animationRate[i] = Infinity;
       holdClock = handRate.length > 0;

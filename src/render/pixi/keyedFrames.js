@@ -247,7 +247,6 @@ export class PixiKeyedFrames {
     spec.idxGlow = idxG;
     spec.painter = w._painter;
     spec.keysU32 = w._sortKeyU32;
-    spec.dense = !splitGlow;
     spec.writeEmptyGlow = !!(splitGlow && w.entitiesGlowBatch);
     spec.glowIncludeType = !splitGlow && glowBatch ? 3 : -1;
     spec.addSortMs = w.collectDetailedStats ? batches.addSortMs : null;

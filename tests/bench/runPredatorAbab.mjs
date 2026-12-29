@@ -18,11 +18,10 @@
  * edits in the main folder while the sitting runs (another session's, an agent's) cannot reach it;
  * `--vs X --hyp-rev X` is an A/A of two directories.
  *
- * --full-rev: the --vs and --hyp-rev worktrees check out their whole revision (its dist/, its runner and scenes)
- * instead of its src/ alone, so with weedBundle in --query one revision's shipped bundle is timed against another's
- * (`--vs <rev> --hyp-rev HEAD --full-rev --query weedBundle=weed.prod.bundle.esm.min.js`). Without it a side serves
- * the runner's demos/, stress scenes and dist/, so a sitting whose side differs from the runner's tree in its scene's
- * folder (or in dist/ under weedBundle) stops and asks for --full-rev (N-278); other such differences are listed.
+ * --full-rev: the --vs and --hyp-rev worktrees check out their whole revision (its runner and scenes) instead of its src/
+ * alone. Without it a side serves the runner's demos/ and stress scenes, so a sitting whose side differs from the runner's
+ * tree in its scene's folder stops and asks for --full-rev (N-278); other such differences are listed. Not for one bundle
+ * against another: no commit since N-164 holds dist/ (HOW_WE_MEASURE.md).
  *
  * --headless: every run without a window (headed is the protocol; see opts.headed).
  *

@@ -469,78 +469,14 @@ export function makePackContext(q, opts, capacity, out) {
   return ctx;
 }
 
-// E-271: per index array, how many leading rows already hold 0, 1, 2, … from fillIdentity, unchanged since: only
-// fillQueueIndices writes these lists (the painter's kernel reads its slot list), and its filtered fills forget the
-// count. The painter scenes' pre-render spent 125 to 145 ms of the window rewriting the same identity every frame.
-const _identityRows = new WeakMap();
-
-function fillIdentity(outIdx, limit) {
-  const held = _identityRows.get(outIdx) | 0;
-  for (let i = held; i < limit; i++) outIdx[i] = i;
-  if (limit > held) _identityRows.set(outIdx, limit);
-  return limit;
-}
-
-/** The filtered fills forget the identity after their loop, as splitGlowQueueIndices does (why: there). */
-export function fillQueueIndices(typeArr, count, includeType, excludeType, outIdx) {
-  const cap = outIdx.length;
-  const inc = includeType | 0;
-  const exc = excludeType | 0;
-  const hasInc = inc >= 0;
-  const hasExc = exc >= 0;
-  const nSrc = count | 0;
-  const limit = nSrc < cap ? nSrc : cap;
-  let n = 0;
-
-  if (!hasInc && !hasExc) return fillIdentity(outIdx, limit);
-
-  if (hasInc && !hasExc) {
-    if (!typeArr) {
-      if (inc === 0) return fillIdentity(outIdx, limit);
-      return 0;
-    }
-    for (let i = 0; i < limit; i++) {
-      if (typeArr[i] === inc) outIdx[n++] = i;
-    }
-    _identityRows.delete(outIdx);
-    return n;
-  }
-
-  if (!hasInc && hasExc) {
-    if (!typeArr) {
-      if (exc !== 0) return fillIdentity(outIdx, limit);
-      return 0;
-    }
-    for (let i = 0; i < limit; i++) {
-      if (typeArr[i] !== exc) outIdx[n++] = i;
-    }
-    _identityRows.delete(outIdx);
-    return n;
-  }
-
-  if (!typeArr) {
-    if (inc === 0 && exc !== 0) return fillIdentity(outIdx, limit);
-    return 0;
-  }
-  for (let i = 0; i < limit; i++) {
-    const t = typeArr[i];
-    if (t === inc && t !== exc) outIdx[n++] = i;
-  }
-  _identityRows.delete(outIdx);
-  return n;
-}
-
 /** The light glows' row type in the render queue (the glow split's filter). */
 const GLOW_ROW_TYPE = 3;
 
 /**
- * E-456: the glow split in one pass over the queue. Writes the entity list (every row but the light glows) and the glow
- * list (the glows), their counts in out[0] and out[1]: the lists two filtered fillQueueIndices calls write, in one read
- * of every row a frame instead of two.
+ * E-456: the glow split, in one read of the queue's types. Writes the entity list (every row but the light glows) and the
+ * glow list (the glows), each in the queue's order, their counts in out[0] and out[1]. The two lists are as long.
  */
 export function splitGlowQueueIndices(typeArr, count, idxE, idxG, out) {
-  // Lists of different lengths cap the two filters differently: the two passes keep that exact.
-  if (!typeArr || !idxG || idxG.length !== idxE.length) return splitGlowTwoPasses(typeArr, count, idxE, idxG, out);
   const cap = idxE.length;
   const nSrc = count | 0;
   const limit = nSrc < cap ? nSrc : cap;
@@ -553,20 +489,6 @@ export function splitGlowQueueIndices(typeArr, count, idxE, idxG, out) {
       idxE[ne++] = i;
     }
   }
-  // After the loop, not before: a builtin call between the list's first use and the loop made TurboFan re-check its
-  // map and decode its data pointer at every store (E-456's d8 read).
-  _identityRows.delete(idxE);
-  _identityRows.delete(idxG);
   out[0] = ne;
   out[1] = ng;
-  return ne;
-}
-
-/** The glow split with two filtered fills, for lists of different lengths. */
-function splitGlowTwoPasses(typeArr, count, idxE, idxG, out) {
-  const ne = fillQueueIndices(typeArr, count, -1, GLOW_ROW_TYPE, idxE);
-  const ng = idxG ? fillQueueIndices(typeArr, count, GLOW_ROW_TYPE, -1, idxG) : 0;
-  out[0] = ne;
-  out[1] = ng;
-  return ne;
 }

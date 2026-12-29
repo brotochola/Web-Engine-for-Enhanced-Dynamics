@@ -62,7 +62,6 @@ export class MachineRocket extends GameObject {
     this.rigidBody.linearDamping = 0.05;
     this.rigidBody.angularDamping = 0.05;
     this.rigidBody.angularVelocity = 0;
-    this.rigidBody.sleeping = 0;
 
     this.setSprite('_white');
     const origW = this.spriteRenderer.originalWidth || 8;

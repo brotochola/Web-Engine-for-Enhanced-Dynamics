@@ -4,7 +4,7 @@
 import { Ball } from '/demos/ballsScene/gameObjects/ball.js';
 import { Floor } from '/demos/ballsScene/gameObjects/floor.js';
 
-const { Scene, Camera, Mouse, Joint, RigidBody, Transform, Grid, Collider, distanceSq2D, ShapeType } = WEED;
+const { Scene, Camera, Mouse, Joint, Transform, Grid, Collider, distanceSq2D, ShapeType } = WEED;
 
 export class ConstraintsTestScene extends Scene {
     // ========================================
@@ -330,12 +330,6 @@ export class ConstraintsTestScene extends Scene {
     }
 
     update(dtRatio, deltaTime, accumulatedTime, frameNumber) {
-        if (Mouse.isButton0Down) {
-            [...Ball.getAllActive()].forEach(i => {
-                RigidBody.sleeping[i] = 0
-            });
-        }
-
         const kb = this.keyboard;
 
         // Press C to create a new chain at mouse position

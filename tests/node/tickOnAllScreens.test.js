@@ -11,7 +11,7 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { bindNetworkTicks } from '../../src/core/network/netSync.js';
 import { shapeChange } from '../../src/core/debug/hotSwap.js';
-import { EntityIdArray } from '../../src/util/entityIdWidth.js';
+import { fillLogicOwners } from '../../src/util/logicOwner.js';
 import { resetEngineModules } from '../../src/util/engineModuleReset.js';
 
 const PER_TYPE = 4;
@@ -23,28 +23,23 @@ async function setup(classes, { workers = 1, me = 0 } = {}) {
   DirectionalSprite.initializeArrays(new SharedArrayBuffer(DirectionalSprite.getBufferSize(n)), n);
   for (const name of ['x', 'y', 'rotation']) Transform[name] = new Float32Array(n);
   for (const name of ['ax', 'ay', 'angularAccel']) RigidBody[name] = new Float32Array(n);
-  GameObject.forceProcessOnLogicWorker = null;
-  GameObject.entityTypeHasForcedLogicWorker = null;
   GameObject.nextTick = new Uint8Array(n).fill(1);
   const lw = await loadWorker('logicWorker.js', 'logicWorker');
   Object.assign(lw, {
     config: scene.config, globalEntityCount: n, gameObjects: new Array(n).fill(null), previousScreenVisibility: new Uint8Array(n),
     totalLogicWorkers: workers, workerIndex: me, nonDecimatedTypes: [], decimatedTypes: [], tickAllTypes: [], allScreensTypes: [],
-    tickAllBucketTypes: [], directionalTypes: [], screenTypes: [], _drainSpawnCommandRing() {}, processListUpdates() {}, sendListUpdatesToLogic0() {},
+    tickAllBucketTypes: [], directionalTypes: [], screenTypes: [], _drainSpawnCommandRing() {},
   });
+  // Each slot's worker, and that they all live.
+  GameObject._logicOwner = new Uint8Array(n);
+  classes.forEach((_, t) => fillLogicOwners(GameObject._logicOwner, t * PER_TYPE, PER_TYPE, workers));
+  GameObject._liveOwner = workers > 1 ? GameObject._logicOwner.map((w) => w + 1) : null;
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
-  classes.forEach((C, t) => {
-    C._activeList[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) {
-      C._activeList[1 + k] = t * PER_TYPE + k;
-      Transform.active[t * PER_TYPE + k] = 1;
-    }
-  });
+  Transform.active.fill(1);
   heard = [];
   let frame = 0;
   lw.run = () => {
@@ -61,7 +56,7 @@ async function setup(classes, { workers = 1, me = 0 } = {}) {
 test.afterEach(() => {
   Transform.active?.fill(0);
   resetEngineModules([], [], null);
-  GameObject.nextTick = null;
+  GameObject.nextTick = GameObject._logicOwner = GameObject._liveOwner = null;
 });
 
 class Lamp extends GameObject {
@@ -96,7 +91,7 @@ test('after every tick, with its arguments, for a class with a tick, with a tick
   assert.deepEqual(lw.run(), frame, 'every frame');
   assert.deepEqual(lw.gameObjects[2].args, [0.96, 16, 32, 2]);
   assert.ok(Crowd.instances.every((o) => o === null), 'and the crowd makes no instance');
-  Transform.active[1] = Transform.active[9] = 0; // gone, and still in the lists till the next frame
+  Transform.active[1] = Transform.active[9] = 0; // gone since the frame's list was made, or before it: the same
   assert.deepEqual(lw.run(), frame.filter((s) => !s.endsWith(' 1')).map((s) => s.replace('8,9,10', '8,10')));
 });
 
@@ -156,6 +151,17 @@ test('each logic worker has its part of them', { concurrency: false }, async () 
     seen.push(lw.run().filter((s) => s.startsWith('see')));
   }
   assert.deepEqual(seen, [['see 0', 'see 1', 'seeAll 4,5 0.96 Crowd'], ['see 2', 'see 3', 'seeAll 6,7 0.96 Crowd']]);
+});
+
+test("a slot that went to another logic worker in the frame is that one's", { concurrency: false }, async () => {
+  class Flare extends GameObject {
+    tickOnAllScreens() {
+      heard.push(this.index);
+      if (this.index === 0) GameObject._liveOwner[1] = 2; // it died, and the slot was given to a spawn pinned to the other
+    }
+  }
+  const lw = await setup([Flare], { workers: 2 });
+  assert.deepEqual(lw.run(), [0]);
 });
 
 test('on a client the host thinks for a synced class, and it is seen there all the same', { concurrency: false }, async () => {

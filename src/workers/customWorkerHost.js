@@ -19,18 +19,15 @@ import { CustomWorker } from '../core/customWorker.js';
 import { CUSTOM_SEND_ENVELOPE, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { connectRayKernel, loadRayKernel } from '../core/rayClient.js';
 import { Messages } from '../core/messages.js';
-import { DecorationPool } from '../core/decorationPool.js';
 import { Mouse } from '../core/mouse.js';
 import { Network } from '../core/network/network.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { CUSTOM_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { addFrame } from '../util/frameTotals.js';
-import { popEntity } from '../util/atomicFreeList.js';
-import { reportPoolExhausted } from '../util/poolExhaustion.js';
 import { isXyOnlySpawnConfig, postableSpawnConfig } from '../util/createSpawnBatch.js';
 import { isSpawnCommandRingBound, tryPushDespawn, tryPushSpawn } from '../util/spawnCommandRing.js';
-import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
+import { spawnLogicWorker } from '../util/logicOwner.js';
 
 class CustomWorkerHost extends AbstractWorker {
   constructor(selfRef) {
@@ -229,28 +226,13 @@ class CustomWorkerHost extends AbstractWorker {
       }
       return -1;
     }
-    const index = popEntity(EntityClass.freeListTop, EntityClass.freeList, EntityClass.startIndex);
-    if (index < 0) {
-      reportPoolExhausted(EntityClass);
-      return -1;
-    }
-    // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
-    Messages.reserveGeneration(index);
-    // DX-GPUDECO: a decoration attached to the slot's last entity after that one's release (a spawn on another worker
-    // that raced its despawn) goes now, or it would follow this one (a few reads when there is none).
-    DecorationPool.clearAttachedAndDespawnAll(index);
+    const owner = spawnLogicWorker(EntityClass, spawnConfig, this.totalLogicWorkers);
+    const index = GameObject._reserveSlot(EntityClass, owner);
+    if (index < 0) return -1;
     const x = spawnConfig.x ?? 0;
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;
     Transform.y[index] = y;
-    const owner = resolveForceProcessOnLogicWorker(
-      typeof spawnConfig.forceProcessOnLogicWorker === 'number'
-        ? spawnConfig.forceProcessOnLogicWorker
-        : typeof EntityClass.forceProcessOnLogicWorker === 'number'
-          ? EntityClass.forceProcessOnLogicWorker
-          : -1,
-      this.totalLogicWorkers,
-    );
     GameObject.writeForceProcessOnLogicWorker(index, EntityClass.entityType, owner);
     if (
       owner <= 0 &&

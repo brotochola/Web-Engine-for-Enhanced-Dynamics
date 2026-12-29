@@ -4,7 +4,6 @@ import { Worker } from 'node:worker_threads';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
   resolveForceProcessOnLogicWorker,
-  logicWorkerThatShouldTick,
 } from '../../src/util/logicOwner.js';
 import { GameObject } from '../../src/core/gameObject.js';
 
@@ -21,20 +20,6 @@ test('resolveForceProcessOnLogicWorker wraps into worker count', () => {
   assert.equal(resolveForceProcessOnLogicWorker(4, 3), 1);
 });
 
-test('logicWorkerThatShouldTick uses forced worker when set, else slot modulo', () => {
-  const forceProcessOnLogicWorker = new Int16Array([-1, 1, -1, 0]);
-  assert.equal(logicWorkerThatShouldTick(0, 0, 2, forceProcessOnLogicWorker), 0);
-  assert.equal(logicWorkerThatShouldTick(0, 1, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(1, 2, 2, forceProcessOnLogicWorker), 1);
-  assert.equal(logicWorkerThatShouldTick(3, 3, 2, forceProcessOnLogicWorker), 0);
-});
-
-test('worker 0 is a real forced worker, not the none sentinel', () => {
-  const forceProcessOnLogicWorker = new Int16Array([0, FORCE_PROCESS_ON_LOGIC_WORKER_NONE]);
-  assert.equal(logicWorkerThatShouldTick(5, 0, 3, forceProcessOnLogicWorker), 0);
-  assert.equal(logicWorkerThatShouldTick(5, 1, 3, forceProcessOnLogicWorker), 5 % 3);
-});
-
 test('despawn of the last forced instance returns the type to stride', () => {
   const previousForce = GameObject.forceProcessOnLogicWorker;
   const previousFlag = GameObject.entityTypeHasForcedLogicWorker;
@@ -47,14 +32,10 @@ test('despawn of the last forced instance returns the type to stride', () => {
     GameObject.writeForceProcessOnLogicWorker(1, 2, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
     assert.equal(GameObject.entityTypeForcedLogicWorkerCount[2], 1);
     assert.equal(GameObject.entityTypeHasForcedLogicWorker[2], 1);
-    assert.equal(logicWorkerThatShouldTick(0, 0, 2, GameObject.forceProcessOnLogicWorker), 1);
-    assert.equal(logicWorkerThatShouldTick(1, 1, 2, GameObject.forceProcessOnLogicWorker), 1);
 
     GameObject.writeForceProcessOnLogicWorker(0, 2, FORCE_PROCESS_ON_LOGIC_WORKER_NONE);
     assert.equal(GameObject.entityTypeForcedLogicWorkerCount[2], 0);
     assert.equal(GameObject.entityTypeHasForcedLogicWorker[2], 0);
-    assert.equal(logicWorkerThatShouldTick(0, 0, 2, GameObject.forceProcessOnLogicWorker), 0);
-    assert.equal(logicWorkerThatShouldTick(1, 1, 2, GameObject.forceProcessOnLogicWorker), 1);
   } finally {
     GameObject.forceProcessOnLogicWorker = previousForce;
     GameObject.entityTypeHasForcedLogicWorker = previousFlag;

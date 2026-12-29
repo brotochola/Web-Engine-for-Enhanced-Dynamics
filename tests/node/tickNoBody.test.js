@@ -39,8 +39,6 @@ async function worker() {
   w.workerIndex = 0;
   w.config = { logic: {} };
   w._drainSpawnCommandRing = () => {};
-  w.processListUpdates = () => {};
-  w.sendListUpdatesToLogic0 = () => {};
   return w;
 }
 
@@ -73,8 +71,8 @@ test('tickInterval buckets: each entity once in four frames, the resets only wit
     const log = [];
     w.gameObjects = Array.from({ length: N }, (_, i) => new Walker(i, log));
     w.decimatedTypes = [
-      { activeList: Uint16Array.of(4, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: true },
-      { activeList: Uint16Array.of(4, 4, 5, 6, 7), tickInterval: 4, needsScreenCallbacks: false, entityType: 1, hasRigidBody: false },
+      { living: { made: 0 }, activeList: Uint16Array.of(4, 0, 1, 2, 3), tickInterval: 4, needsScreenCallbacks: false, entityType: 0, hasRigidBody: true },
+      { living: { made: 0 }, activeList: Uint16Array.of(4, 4, 5, 6, 7), tickInterval: 4, needsScreenCallbacks: false, entityType: 1, hasRigidBody: false },
     ];
     for (let f = 0; f < 4; f++) {
       w.frameNumber = f;

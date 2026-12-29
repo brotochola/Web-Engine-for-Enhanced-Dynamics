@@ -167,6 +167,7 @@ test('E1: off, nothing is said', () => {
 
 import { Transform } from '../../src/components/transform.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
+import { bindLiving } from '../helpers/living.mjs';
 
 /** A one-slot pool for `C` at index 0, its instance made by the class itself, as a logic worker makes it. */
 function onePool(C) {
@@ -189,8 +190,8 @@ function onePool(C) {
   instance._hasComponents = {};
   instance._spawnAborted = false;
   C.instances = [instance];
-  C._activeList = new Int32Array([1, 0]);
   Transform.active[0] = 0;
+  bindLiving([C]);
   return instance;
 }
 
@@ -289,9 +290,9 @@ test('N-471: the spawn\'s own primitive fields are named against a fresh instanc
   });
   assert.deepEqual(lines, [
     "WeedJS: Courier's onSpawned (or its spawn config) sets this.speed and this.cargo, plain fields: with 3 logic " +
-      'workers each worker has its own, and the worker that ticks an entity changes as entities of its class spawn and ' +
-      "despawn, so a tick on another worker reads the constructor's value or an earlier spawn's. Keep that state in a " +
-      'component column, or pin the class to one worker (static forceProcessOnLogicWorker = 0).',
+      'workers each worker has its own, and an entity ticks on the worker that owns it, which need not be the one that ' +
+      "spawned it: there the tick reads the constructor's value or an earlier spawn's. Keep that state in a component " +
+      'column, or pin the class to one worker (static forceProcessOnLogicWorker = 0).',
   ]);
 });
 

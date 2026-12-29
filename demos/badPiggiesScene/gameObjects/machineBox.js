@@ -33,7 +33,6 @@ export class MachineBox extends GameObject {
     this.rigidBody.linearDamping = 0.05;
     this.rigidBody.angularDamping = 0.05;
     this.rigidBody.angularVelocity = 0;
-    this.rigidBody.sleeping = 0;
 
     this.setSprite(spawnConfig.sprite || 'box');
     this.setScale(size / BOX_TEX, size / BOX_TEX);

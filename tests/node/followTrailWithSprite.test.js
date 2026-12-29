@@ -76,8 +76,6 @@ async function setup(logicWorkers = 1) {
   logic._latency = latency;
   logic._frameChain = null;
   logic._drainSpawnCommandRing = () => {};
-  logic.processListUpdates = () => {};
-  logic.sendListUpdatesToLogic0 = () => {};
   // One dot a frame that stays where it is left, at (-48, 0) in the world's frame.
   const preset = ParticleEmitter.define({ layer: 'trail', lifespan: 200, gravity: 0, flat: true });
   ParticleEmitter.follow(E, preset, { rate: 60, offsetX: TRAIL_X, offsetY: 0, turn: false });

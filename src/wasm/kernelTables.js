@@ -165,12 +165,19 @@ export const COLLECT_SLOTS = [
   'eFrames', // a value: the frame sizes' length
   // DX-WORLD3D: Transform.z (px of height above the floor) and the collector's z column (the queue's, as the pose's).
   'tZ', 'oZ',
-  // ShadowCaster.active, which the aloft walks alone read (collect_sprites_aloft; the JS takes them where the scene has
-  // casters).
+  // ShadowCaster.active in a frame where a shadow may fall in the view from past it (0: in none, and the walks ask nothing).
   'cCasts',
   // E-702: per entity, the row the collect wrote for its sprite or piece root this frame (int32), stored beside the row:
   // pre-render's _spriteRowOf, which its _drawnPose reads (the collectRowOf region).
   'oRowOf',
+  'oFlatRows', // a value: how many of the collector's first rows hold a turn of (1, +0) and a z of +0 already
+  // With cCasts: how tall a caster stands (ShadowCaster.heightMultiplier) and its silhouette's own frame, scale and anchor
+  // (setSprite({ frame }): textureId + 1, 0 none; scale 0 and anchor NaN the sprite's).
+  'cHeight', 'cTexture', 'cTexScaleX', 'cTexScaleY', 'cTexAnchorX', 'cTexAnchorY',
+  // With cCasts, float32 values: where the walk's shadows land, in screen px on the view's axes. The sun's shift a px of
+  // height, the px of height a drawn px of a caster stands, how far a lamp past the view throws one a px of height and at
+  // most, and how much narrower than the cull's box the view a shadow counts in is, on each side.
+  'lSunX', 'lSunY', 'lTop', 'lLampK', 'lLampReach', 'lInsetX', 'lInsetY',
 ];
 
 /** wasm/preRenderEmit.c's. */
@@ -295,12 +302,12 @@ export const AGGREGATE_SLOTS = [
 ];
 
 /**
- * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, moved, merge (u32 per row),
- * prevKey (u32 per slot), slotMoved (u8 per slot), runHeads (u32 per row) and runLen (u32 per slot)
+ * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, prevKey and prevRows (the keys
+ * and rows the order was made from, by place in the list), runHeads (u32 per row) and runLen (u32 per slot)
  * (createPainterState, tests/reference/painterJs.mjs), then the kernel's histograms (PAINTER_HIST_WORDS u32, the JS
  * radix's radixHist4) and its two ordinal buffers for the key-value variants (u32 per row).
  */
-export const PAINTER_SLOTS = ['order', 'scratch', 'moved', 'merge', 'prevKey', 'slotMoved', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
+export const PAINTER_SLOTS = ['order', 'scratch', 'prevKey', 'prevRows', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
 
 /** wasm/navFlowfield.c's. */
 export const FLOWFIELD_SLOTS = [

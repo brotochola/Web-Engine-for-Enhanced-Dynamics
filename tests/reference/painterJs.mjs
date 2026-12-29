@@ -1,8 +1,7 @@
-// The painter sort's JS (src/util/sortIndexByKey.js before the close-out's group B): the stable LSD radix, the
-// reinsert of the slots whose key moved, E-103's run sort and the cold state they share (createPainterState), as
-// painterRadix.wasm replaced them (W10). The kernel's parity tests, the painter benches and the tests that need a
-// stable sort by key compare with them. painterSameSet is also src/render/painterRadixClient.js's, where the kernel
-// path calls it.
+// The painter sort's JS (src/util/sortIndexByKey.js before the close-out's group B): the stable LSD radix, E-103's
+// run sort and the cold state they share (createPainterState), as painterRadix.wasm replaced them (W10), and the rule of
+// what a frame keeps of the one before (orderPainterSlots, N-740). The kernel's parity tests, the painter benches and
+// the tests that need a stable sort by key compare with them.
 
 /**
  * IEEE-754 bits → uint32 that orders like the float (negatives included).
@@ -75,66 +74,10 @@ export function radixSortIndicesBySortKey(idx, n, keysU32, scratch, hist) {
 }
 
 /**
- * Drop slots whose sort key changed and merge them back. Stable slots keep their order.
- * Returns how many slots changed, or -1 if `order` is not a permutation (caller radixes).
- * prevKey is keyed by queue slot. movedList and merge length >= n. slotMoved length >= n.
- * @param {Uint32Array} order
- * @param {number} n
- * @param {Uint32Array} keysU32
- * @param {Uint32Array} prevKey
- * @param {Uint8Array} slotMoved
- * @param {Uint32Array} movedList
- * @param {Uint32Array} merge
- * @param {Uint32Array} scratch
- * @param {Uint32Array} hist
- */
-export function reinsertChangedSlots(order, n, keysU32, prevKey, slotMoved, movedList, merge, scratch, hist) {
-  let m = 0;
-  for (let i = 0; i < n; i++) {
-    const slot = order[i];
-    const key = keysU32[slot];
-    if (key !== prevKey[slot]) {
-      prevKey[slot] = key;
-      slotMoved[slot] = 1;
-      movedList[m++] = slot;
-    }
-  }
-  if (m === 0) return 0;
-  radixSortIndicesBySortKey(movedList, m, keysU32, scratch, hist);
-  let w = 0;
-  for (let i = 0; i < n; i++) {
-    const slot = order[i];
-    if (slotMoved[slot]) continue;
-    order[w++] = slot;
-  }
-  if (w + m !== n) {
-    for (let j = 0; j < m; j++) slotMoved[movedList[j]] = 0;
-    return -1;
-  }
-  let a = 0;
-  let b = 0;
-  let o = 0;
-  while (a < w && b < m) {
-    // Unsigned ordinals. Sorting these as signed int32 puts every positive key
-    // ahead of every negative one, which swaps the two halves of the draw order
-    // the moment any entity sits above the world origin (negative world Y).
-    const ka = floatBitsToOrd(keysU32[order[a]]);
-    const kb = floatBitsToOrd(keysU32[movedList[b]]);
-    if (ka <= kb) merge[o++] = order[a++];
-    else merge[o++] = movedList[b++];
-  }
-  while (a < w) merge[o++] = order[a++];
-  while (b < m) merge[o++] = movedList[b++];
-  for (let i = 0; i < n; i++) order[i] = merge[i];
-  for (let j = 0; j < m; j++) slotMoved[movedList[j]] = 0;
-  return m;
-}
-
-/**
  * Painter-sort scratch for one Y-sorted sprite queue (the main ENTITIES queue,
  * or one custom layer). Every array is sized once, reused every frame — no
- * per-frame allocation. `ready`/`n`/`gen`/`frame` are bookkeeping written by
- * `orderPainterSlots` and friends; callers do not touch them directly.
+ * per-frame allocation. `n` and `listed` are bookkeeping written by
+ * `orderPainterSlots`; callers do not touch them directly.
  * `kernel` and `table` are the WASM sort's (W10, render/painterRadixClient.js): a state made there has
  * these fields in this order, its arrays on the render-queue memory, and its kernel here; this one has none.
  * @param {number} maxItems
@@ -144,50 +87,34 @@ export function createPainterState(maxItems) {
   return {
     order: new Uint32Array(n),
     scratch: new Uint32Array(n),
-    moved: new Uint32Array(n),
-    merge: new Uint32Array(n),
+    // The rows and keys `order` was made from, by place in the frame's list.
     prevKey: new Uint32Array(n),
-    stamp: new Int32Array(n),
-    slotMoved: new Uint8Array(n),
+    prevRows: new Uint32Array(n),
     // E-103: the runs' first slots, and each run's length by its first slot.
     runHeads: new Uint32Array(n),
     runLen: new Uint32Array(n),
     hist: new Uint32Array(256),
-    ready: false,
+    // How many rows, and whether they came as a list (else every row, [0, n)).
     n: 0,
-    gen: 0,
-    frame: 0,
-    orderGen: 0,
+    listed: false,
     kernel: null,
     table: 0,
   };
 }
 
 /**
- * Is `state.order` (last frame's permutation) still a valid slot set for this
- * frame? `idxE === null` means the dense range [0, ne) with no type filter
- * (a custom layer's queue is never split by type): same `ne` implies the same
- * integer set, no scan needed. A real `idxE` (the main queue's type-filtered
- * slot list, glow excluded) needs the O(n) stamp check since it is a proper
- * subset of [0, count) whose membership can shift frame to frame.
+ * Are the frame's rows and their keys the ones `state.order` was made from?
  * @param {ReturnType<typeof createPainterState>} state
- * @param {Uint32Array|null} idxE
+ * @param {Uint32Array|null} idxE the frame's list of rows (null: every row, [0, ne))
  * @param {number} ne
+ * @param {Uint32Array} keysU32
  */
-export function painterSameSet(state, idxE, ne) {
-  if (!state.ready || state.n !== ne) return false;
-  if (!idxE) return true;
-  let gen = (state.gen + 1) | 0;
-  if (gen === 0) {
-    state.stamp.fill(0);
-    gen = 1;
-  }
-  state.gen = gen;
-  const stamp = state.stamp;
-  for (let i = 0; i < ne; i++) stamp[idxE[i]] = gen;
-  const order = state.order;
+export function painterSameFrame(state, idxE, ne, keysU32) {
+  if (state.n !== ne || state.listed !== (idxE !== null)) return false;
   for (let i = 0; i < ne; i++) {
-    if (stamp[order[i]] !== gen) return false;
+    const slot = idxE ? idxE[i] : i;
+    if (idxE && state.prevRows[i] !== slot) return false;
+    if (state.prevKey[i] !== keysU32[slot]) return false;
   }
   return true;
 }
@@ -235,9 +162,9 @@ function radixSortRuns(order, ne, keysU32, state) {
 }
 
 /**
- * Full radix rebuild into `state.order`. `idxE === null` fills the dense
- * range [0, ne) first (custom layer); a real array copies that filtered list
- * (main queue).
+ * Every row of the frame sorted into `state.order`: by key, equal keys in the
+ * rows' own order. `idxE === null` is every row, [0, ne) (a custom layer, a
+ * frame without glow rows); a list is the main queue's rows without its glows.
  * @param {ReturnType<typeof createPainterState>} state
  * @param {Uint32Array|null} idxE
  * @param {number} ne
@@ -253,54 +180,28 @@ export function radixPainterOrder(state, idxE, ne, keysU32) {
   if (!radixSortRuns(order, ne, keysU32, state)) {
     radixSortIndicesBySortKey(order, ne, keysU32, state.scratch, state.hist);
   }
-  const prev = state.prevKey;
-  let live = false;
   for (let i = 0; i < ne; i++) {
-    const slot = order[i];
-    const key = keysU32[slot];
-    prev[slot] = key;
-    if (key !== 0) live = true;
+    const slot = idxE ? idxE[i] : i;
+    if (idxE) state.prevRows[i] = slot;
+    state.prevKey[i] = keysU32[slot];
   }
   state.n = ne;
-  // All-zero keys are an empty queue buffer. A stable radix would freeze spawn
-  // order, and reinsert would never move static sprites. Stay cold until a real Y lands.
-  state.ready = live;
+  state.listed = idxE !== null;
   return order;
 }
 
 /**
- * Cheapest correct draw order for this frame: reinsert only the slots whose
- * key changed when the slot set is unchanged, full radix otherwise. Shared by
- * the main ENTITIES queue and every Y-sorted custom layer — one algorithm,
- * one scratch shape, no per-call-site copy.
+ * The painter's order of this frame's rows: last frame's when the rows and
+ * their keys are last frame's, sorted again when anything differs. Shared by
+ * the main ENTITIES queue and every Y-sorted custom layer.
  * @param {ReturnType<typeof createPainterState>} state
- * @param {Uint32Array|null} idxE - type-filtered slot list, or null for a dense [0, ne) layer queue
+ * @param {Uint32Array|null} idxE - type-filtered slot list, or null for every row, [0, ne)
  * @param {number} ne
  * @param {Uint32Array} keysU32
- * @returns {Uint32Array|null} the draw order (state.order), or idxE/null unchanged when ne < 2
+ * @returns {Uint32Array|null} the draw order (state.order), or idxE unchanged when there is no row
  */
 export function orderPainterSlots(state, idxE, ne, keysU32) {
   if (ne <= 0) return idxE;
-  if (ne < 2) {
-    if (idxE) return idxE;
-    state.order[0] = 0;
-    return state.order;
-  }
-  state.frame = (state.frame + 1) | 0;
-  if (!painterSameSet(state, idxE, ne)) {
-    return radixPainterOrder(state, idxE, ne, keysU32);
-  }
-  const changed = reinsertChangedSlots(
-    state.order,
-    ne,
-    keysU32,
-    state.prevKey,
-    state.slotMoved,
-    state.moved,
-    state.merge,
-    state.scratch,
-    state.hist,
-  );
-  if (changed < 0) return radixPainterOrder(state, idxE, ne, keysU32);
+  if (!painterSameFrame(state, idxE, ne, keysU32)) radixPainterOrder(state, idxE, ne, keysU32);
   return state.order;
 }

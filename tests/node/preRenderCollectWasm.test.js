@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import { customLayerCollector, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory, rowIndexMismatches, staleRowIndex, useBodies, useSortY } from '../bench/preRenderCollectKernel.mjs';
+import {
+  bindCollect, castShadows, collectMemory, fillCasters, rowIndexMismatches, staleRowIndex, useBodies, useFrameSizes, useSortY,
+} from '../bench/preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
@@ -89,8 +91,8 @@ function fill(m, seed, { masked }) {
   for (let i = 0; i < N; i++) {
     const p = rz();
     v.z[i] = p < 0.3 ? rz() * 900 : p < 0.35 ? -rz() * 120 : p < 0.37 ? -0 : 0;
-    v.casts[i] = i % 5 ? 1 : 0;
   }
+  fillCasters(m, mulberry32(seed ^ 0xca57));
 }
 
 function camera(pre, { skipCull, rot }) {
@@ -153,6 +155,13 @@ const CASES = [
   { name: 'shadows from the air, a turned camera, lamps', skipCull: false, rot: 0.6, masked: true, land: [-0.3, 1.4, 2.5, 320] },
   { name: 'shadows from the air, Y-sort and bodies, lamps alone', skipCull: false, rot: 0, sortY: true, bodies: {}, land: [0, 0, 0.7, 500] },
   { name: 'shadows from the air, Y-sort and bodies, a turned camera', skipCull: false, rot: -1.1, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, land: [1.2, 0.4, 0, 0] },
+  // Casters on the floor too, as tall as their pictures or their own frames: land's px of height a drawn px, and the insets.
+  { name: 'shadows from the floor, a low sun', skipCull: false, rot: 0, masked: true, land: [2.1, -1.2, 0, 0, 1.4, 20, 10], frames: true },
+  { name: 'shadows from the floor, a turned camera', skipCull: false, rot: 0.6, list: true, land: [-1.6, 0.9, 0, 0, 1, 36, 4], frames: true },
+  { name: 'shadows from the floor, lamps', skipCull: false, rot: 0, land: [0, 0, 3, 260, 1.2, 12, 12], frames: true },
+  { name: 'shadows from the floor, no frame sizes', skipCull: false, rot: 0, land: [1.7, 1.1, 1.5, 180, 1.1, 0, 0] },
+  { name: 'shadows from the floor, Y-sort and bodies, runs of ids, a turned camera, lamps', skipCull: false, rot: -2.3, sortY: true, bodies: { interpolate: true, alpha: 0.4 }, runs: 0.93, land: [1.2, 0.4, 2, 300, 1.4, 20, 20] },
+  { name: 'shadows from the floor, runs of ids, a low sun', skipCull: false, rot: 0, runs: 0.93, land: [-2.2, 0.3, 0, 0, 1.4, 25, 25], frames: true },
   { name: 'bodies, the latched pose', skipCull: false, rot: 0, bodies: {} },
   { name: 'bodies, interpolated', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.37 }, edges: true },
   { name: 'bodies, the first publish', skipCull: false, rot: 0, bodies: { interpolate: true, alpha: 0.6, prev: false } },
@@ -300,12 +309,13 @@ for (const c of CASES) {
         const ids = Uint32Array.from({ length: N }, (_, i) => i).filter(() => rng() < c.runs);
         Query.queryActiveEntities = () => ids;
       }
-      pre._castAloft = c.land !== undefined;
-      pre._land.set(c.land ?? [0, 0, 0, 0]);
+      if (c.frames) useFrameSizes(pre, m);
+      else if (!c.sortY) pre._emitWasm = null; // the worker is every case's
+      castShadows(pre, c.land);
       const kernel = await bindCollect(m);
       let calls = 0;
       const wrap = (fn) => (...a) => { calls++; return fn(...a); };
-      for (const name of c.land ? ['collectSpritesAloft', 'collectSpritesTurnedAloft'] : ['collectSprites', 'collectSpritesTurned']) {
+      for (const name of c.land ? ['collectSpritesCasting', 'collectSpritesTurnedCasting'] : ['collectSprites', 'collectSpritesTurned']) {
         kernel[name] = wrap(kernel[name]);
       }
 
@@ -336,6 +346,15 @@ for (const c of CASES) {
       if (c.masked) assert.ok(js.fx.count > 10, 'masked sprites reached the fx collector');
       if (c.maxItems) assert.equal(js.warned, true, 'the collector filled');
       assert.deepEqual(wasm, js);
+      if (c.land) {
+        castShadows(pre);
+        reset(pre, m, fx);
+        console.warn = () => {};
+        collectVisibleEntitiesJs(pre);
+        console.warn = warn;
+        assert.ok(js.n > pre._renderableCount + 10, `${js.n - pre._renderableCount} are there for their shadows alone`);
+        castShadows(pre, c.land);
+      }
 
       // E-702: the first frame that asks a drawn pose after one that asked none: the kernel leaves the index, and
       // _drawnPose builds it from the rows (N-678's _indexRows).
@@ -448,6 +467,37 @@ test('a frame the collect kernel cannot take collects no sprite, and says so onc
   }
 });
 
+// A game's menu (no sprite alive yet, a pool of hundreds of thousands of slots): the query's empty list says so. The scan of
+// every slot is for a scene made by hand, which has no queries.
+test('an empty sprite list collects nothing; without queries every slot is looked at', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const system = Query._system;
+  try {
+    const m = collectMemory(pre, N, N);
+    const fx = Layer.get('fx').id;
+    fill(m, 78, { masked: null });
+    camera(pre, { skipCull: true, rot: 0 });
+    pre._collectWasm = await bindCollect(m);
+    const collected = (queries, collect) => {
+      Query.bindSystem(queries);
+      reset(pre, m, fx);
+      collect();
+      return pre._renderableCount;
+    };
+    const none = { queryActiveEntities: () => new Uint16Array(0) };
+    for (const [who, collect] of [['the kernel', () => pre.collectVisibleEntities()], ['the JS reference', () => collectVisibleEntitiesJs(pre)]]) {
+      assert.ok(collected(null, collect) > 100, `${who}: no queries, every slot`);
+      assert.equal(collected(none, collect), 0, `${who}: the list is empty`);
+    }
+    pre._collectWasm = null;
+  } finally {
+    Query.bindSystem(system);
+    Layer.reset();
+  }
+});
+
 // DX-ONEPATH: the kernel compares each pose it writes with the word it overwrites (preRenderCollect.c put_pose), and the
 // worker says a frame wrote every row's pose into the queue itself, through the kernel alone, each the word there
 // (_collectSame): the collect's half of the keyed header's SAME (preRenderWorker.js emitSpriteQueue).
@@ -541,6 +591,60 @@ test('the collect sees one changed pose word in any lane of a run, by its bits',
     v.x[802] = NaN;
     assert.equal(same(), false, 'x: NaN');
     assert.equal(same(), true, 'x: the same NaN');
+  } finally {
+    Query.queryActiveEntities = realQuery;
+    Layer.reset();
+  }
+});
+
+// The rows of the buffer known to hold no turn and no z (_collectFlatRows): a run whose sprites have none either leaves the
+// three columns be, unread; a turned or lifted one is written, and so is every row past them.
+test('the collect leaves a flat row of a flat buffer as it is, and writes every other', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  const realQuery = Query.queryActiveEntities;
+  try {
+    const m = collectMemory(pre, N, N, {});
+    const v = m.views;
+    fill(m, 79, { masked: null });
+    plain(m);
+    v.z.fill(0);
+    v.rotC.fill(1);
+    v.rotS.fill(0);
+    camera(pre, { skipCull: true, rot: 0 });
+    const ids = Uint32Array.from({ length: N }, (_, i) => i);
+    Query.queryActiveEntities = () => ids;
+    const kernel = await bindCollect(m);
+    pre.renderQueueX = pre._collectPx;
+    const collect = (flatRows) => {
+      pre._collectFlatRows = flatRows;
+      pre._renderableCount = 0;
+      pre.visibleEntitiesCount = 0;
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      assert.equal(pre._renderableCount, N);
+    };
+    const poses = () => ['oRc', 'oRs', 'oZ'].map((c) => [...v[c].subarray(0, N)]);
+    collect(0);
+    collect(N);
+    assert.deepEqual(poses(), [Array(N).fill(1), Array(N).fill(0), Array(N).fill(0)]);
+    assert.equal(pre._collectSame, true, 'the same poses');
+    // Marks in the rows say which were left alone.
+    for (const c of ['oRc', 'oRs', 'oZ']) v[c].fill(9);
+    v.z[21] = 4;
+    v.rotC[42] = 0.6;
+    v.rotS[42] = 0.8;
+    const known = 402;
+    collect(known);
+    assert.equal(pre._collectSame, false);
+    const [c, s, z] = poses();
+    for (let i = 0; i < N; i++) {
+      const run = i & ~3;
+      const left = run !== 20 && run !== 40 && run + 4 <= known;
+      assert.deepEqual([c[i], s[i], z[i]], left ? [9, 9, 9] : [Math.fround(v.rotC[i]), Math.fround(v.rotS[i]), v.z[i]], `row ${i}`);
+    }
   } finally {
     Query.queryActiveEntities = realQuery;
     Layer.reset();

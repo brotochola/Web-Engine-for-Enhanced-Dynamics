@@ -131,6 +131,9 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['parent', wide ? Uint32Array : Uint16Array, n], ['localX', Float32Array, n], ['localY', Float32Array, n],
     ['localRotation', Float32Array, n], ['localZ', Float32Array, n], ['childList', Int32Array, n],
     ['captureLocals', Uint8Array, capture ? captureLocalBytes(n) : 0], ['childPlace', Uint8Array, childPlaceBytes(n)],
+    // How tall a caster stands and the frame it casts of its own (castShadows), after them.
+    ['castH', Float32Array, n], ['castFrame', Uint32Array, n], ['castScaleX', Float32Array, n], ['castScaleY', Float32Array, n],
+    ['castAnchorX', Float32Array, n], ['castAnchorY', Float32Array, n],
   ];
   let top = 64;
   let offsets = {};
@@ -178,7 +181,10 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
   RigidBody.active = v.rb;
   pre._spriteSortArrays = null;
   Collider.visualRange = v.visualRange;
-  ShadowCaster.active = v.casts;
+  Object.assign(ShadowCaster, {
+    active: v.casts, heightMultiplier: v.castH, textureId: v.castFrame, textureScaleX: v.castScaleX, textureScaleY: v.castScaleY,
+    textureAnchorX: v.castAnchorX, textureAnchorY: v.castAnchorY,
+  });
   pre._renderableY = v.oY;
   pre._renderableType = v.oType;
   pre._renderableIndex = v.oIndex;
@@ -245,6 +251,14 @@ export function useSortY(pre, m, resolve) {
   const v = m.views;
   pre._entitySortY = true;
   pre.entityLastTextureId = v.lastTexture;
+  useFrameSizes(pre, m);
+  pre._resolveEntitySpriteTextureId = resolve;
+  pre._spriteSortArrays = null;
+}
+
+/** The frames' sizes where the worker and its kernels read them, as its init leaves them. */
+export function useFrameSizes(pre, m) {
+  const v = m.views;
   pre.frameWidth = v.frameW;
   pre.frameHeight = v.frameH;
   pre._emitWasm = {
@@ -255,8 +269,33 @@ export function useSortY(pre, m, resolve) {
     layout: { frameWidthByte: m.offsets.frameW, frameHeightByte: m.offsets.frameH },
     frames: v.frameW.length,
   };
-  pre._resolveEntitySpriteTextureId = resolve;
-  pre._spriteSortArrays = null;
+}
+
+/** A frame whose shadows land by `land` (pre-render's _land, by LAND: the terms left out are 0), or one that casts none. */
+export function castShadows(pre, land) {
+  pre._shadowsLand = land !== undefined;
+  pre._land.fill(0);
+  if (land) pre._land.set(land);
+}
+
+/**
+ * Casters of every kind, by `rng`: most stand as tall as their sprites, some taller, shorter or not at all, and one in four casts
+ * a frame of its own (one past the table now and then), at its own scale and anchor or the sprite's.
+ */
+export function fillCasters(m, rng) {
+  const v = m.views;
+  const frames = v.frameW.length;
+  const n = v.casts.length;
+  for (let i = 0; i < n; i++) {
+    v.casts[i] = i % 5 ? 1 : 0;
+    const p = rng();
+    v.castH[i] = p < 0.6 ? 1 : p < 0.65 ? 0 : p * 2.4;
+    v.castFrame[i] = rng() < 0.25 ? 1 + ((rng() * (frames + 2)) | 0) : 0;
+    v.castScaleX[i] = rng() < 0.5 ? 0 : rng() * 2 - 0.4;
+    v.castScaleY[i] = rng() < 0.5 ? 0 : rng() * 2 - 0.4;
+    v.castAnchorX[i] = rng() < 0.5 ? NaN : rng() * 1.4 - 0.2;
+    v.castAnchorY[i] = rng() < 0.5 ? NaN : rng() * 1.4 - 0.2;
+  }
 }
 
 /**

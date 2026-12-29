@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { SHIPPED_ARGS, areaOf, reachesEngine, shippedArgs } from '../bench/ci/shipped.mjs';
-import { PAINTER_VARIANT } from '../../src/render/painterRadixClient.js';
 import { BULLET_TICK_VARIANT } from '../../src/core/bulletTickClient.js';
 
 const BENCH = new URL('../bench/', import.meta.url);
 
 test('each kernel with its own arguments exists, and times the variant the engine ships', () => {
   for (const name of Object.keys(SHIPPED_ARGS)) assert.ok(fs.existsSync(new URL(`${name}.mjs`, BENCH)), name);
-  assert.deepEqual(shippedArgs('tests/bench/painterRadixWasmMicrobench.mjs'), [`--variant ${PAINTER_VARIANT}`]);
+  // The painter's kernel asks the engine's own client which one that is.
+  assert.deepEqual(shippedArgs('tests/bench/painterRadixWasmMicrobench.mjs'), ['--variant shipped']);
   assert.deepEqual(shippedArgs('bulletTickWasmMicrobench.mjs'), [`--variant ${BULLET_TICK_VARIANT.replace('bullet_tick', 'wasm')}`]);
   assert.deepEqual(shippedArgs('rayMicrobench.mjs'), ['']);
 });

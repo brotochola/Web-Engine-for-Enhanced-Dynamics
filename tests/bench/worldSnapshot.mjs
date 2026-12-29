@@ -108,13 +108,11 @@ async function installHook() {
         put(`pose ${name}.${field}`, C[field]);
       }
     }
-    put('lists activeEntitiesData', GameObject.activeEntitiesData);
     put('pins forceProcessOnLogicWorker', GameObject.forceProcessOnLogicWorker);
     put('nextTick', GameObject.nextTick);
     for (const r of scene.registeredClasses || []) {
       const E = r.class || r.EntityClass || r;
       if (typeof E !== 'function') continue;
-      put(`list ${E.name}`, E._activeList);
       put(`freeList ${E.name}`, E.freeList);
       put(`freeListTop ${E.name}`, E.freeListTop);
     }

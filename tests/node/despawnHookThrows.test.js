@@ -37,13 +37,12 @@ for (const form of ['method', 'static']) {
       }
     }
     const C = form === 'static' ? StaticCrate : Crate;
-    const { logic } = await buildSaveWorld([{ class: C, pool: POOL, live: 3 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
+    await buildSaveWorld([{ class: C, pool: POOL, live: 3 }], { config: { logic: { numberOfLogicWorkers: 1 } } });
     const [first, ...others] = liveIndicesOf(C);
 
     const reports = reportsOf(() => C.despawn(first));
     assert.equal(Transform.active[first], 0);
     assert.match(JSON.stringify(reports), /loot table missing/, 'the author still hears of it');
-    logic.processListUpdates();
     assert.deepEqual(liveIndicesOf(C), others);
 
     reportsOf(() => assert.equal(C.despawnAll(), 2));

@@ -86,24 +86,31 @@ test('E-288: a body body_set_awake put to sleep wakes again for its acceleration
   assert.ok(w.state(CH_VX, 2) < 0, 'and moved along -x in that step');
 });
 
-test('N-290: a 0 stored in the sleeping paint before the batch keeps a sleeping body asleep, its acceleration lost', () => {
-  // What logic's addAcceleration did before N-290: the acceleration and the paint set to 0 before physics' turn.
+test('N-748: what is stored in the sleeping paint changes nothing: a sleeping body wakes for its acceleration', () => {
+  // Demos stored a 0 there to wake a body: it kept the body asleep, and its acceleration was lost (N-290).
   const w = setup();
   for (let f = 0; f < 120; f++) {
     w.apply();
     w.step();
   }
-  assert.equal(w.sleeping(0), 1);
-  assert.equal(w.sleeping(1), 1);
   const paint = w.sleepingBytes();
+  assert.deepEqual([...paint.slice(0, N)], [1, 1, 1]);
   w.col(w.bytes.ax)[0] = 3;
-  paint[0] = 0;
   w.col(w.bytes.ax)[1] = 3;
   for (let f = 0; f < 3; f++) {
+    paint[0] = 0;
+    paint[2] = 0;
     w.apply();
     w.step();
-    paint[0] = 0;
   }
-  assert.equal(w.state(CH_VX, 0), 0, 'the body whose paint was cleared never woke');
-  assert.ok(w.state(CH_VX, 1) > 0.1, 'the one whose paint was left woke and moved');
+  assert.ok(w.state(CH_VX, 0) > 0.1, 'the body whose paint was cleared moves');
+  assert.equal(w.state(CH_VX, 0), w.state(CH_VX, 1), 'as the one whose paint was left');
+  assert.equal(w.state(CH_VX, 2), 0);
+  // Nor does a 1 in the paint of a body that is awake.
+  const [before] = [w.state(CH_VX, 0)];
+  paint[0] = 1;
+  w.apply();
+  w.step();
+  assert.ok(w.state(CH_VX, 0) > before);
+  assert.equal(w.state(CH_VX, 0), w.state(CH_VX, 1));
 });

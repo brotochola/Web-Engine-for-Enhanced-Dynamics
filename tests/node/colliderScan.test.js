@@ -14,7 +14,6 @@ import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
 // between the kernel's read and the rewrite's.
 
 const column = (name) => (['x', 'y', 'rotC', 'rotS'].includes(name) ? Transform : Collider)[name];
-const setActive = (worker, ids) => worker.activeEntitiesData.set([ids.length, ...ids]);
 
 test('the scan lists the entities whose columns differ from its copy, in the list\'s order, until their mark is cleared', async () => {
   const N = 203;
@@ -71,7 +70,6 @@ test('a pose another worker writes between the scan and the rewrite, and takes b
     Transform.x[i] = 400 + (i % 8) * 400;
     Transform.y[i] = 400 + (i >> 3) * 400;
   }
-  setActive(worker, Array.from({ length: N }, (_, i) => i));
   worker._gridMoversMode = 2; // the rewrite whenever the state allows it
   const xOf = (i) => worker.entityPosData[i * 4];
   const frame = () => { worker._rebuildGrid(); return worker._gridMoversThisFrame; };
@@ -93,10 +91,11 @@ test('a pose another worker writes between the scan and the rewrite, and takes b
   assert.equal(xOf(5), 500);
 
   // The same for an entity that joins the list this frame, whose columns the scan had already copied.
-  setActive(worker, Array.from({ length: N }, (_, i) => i).filter((i) => i !== 9));
+  const everybody = Array.from({ length: N }, (_, i) => i);
+  k.living.set(everybody.filter((i) => i !== 9));
   assert.equal(frame(), 1);
   const home = Transform.x[9];
-  setActive(worker, Array.from({ length: N }, (_, i) => i));
+  k.living.set(everybody);
   kernelThenWrite(9, 1300);
   assert.equal(xOf(9), 1300);
   Transform.x[9] = home;

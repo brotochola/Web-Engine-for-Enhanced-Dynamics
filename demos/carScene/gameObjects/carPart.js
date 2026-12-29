@@ -50,8 +50,6 @@ export class CarPart extends GameObject {
         // Cap in px/s — soft-body constraints not on Box2D yet; without cap parts fly apart
         this.rigidBody.linearDamping = 0.05;  // a bit more coast drag until joints land
 
-        // Ensure physics are active and awake
-        this.rigidBody.sleeping = 0;
         this.rigidBody.static = 0;  // Not static - can move
         this.setFixedRotation(1);
     }

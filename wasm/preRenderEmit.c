@@ -86,25 +86,19 @@
 #define GRADIENT_RADIUS 100.0
 
 /* W27: an asset directory record (preRenderEmitClient.js writeEmitAdobeAssets): what adobe_root reads of a piece asset.
-   Each array is a byte offset with its length (an index past it reads as the JS reads undefined there). DX-ONEPATH: the
-   clip bounds, frame lists and piece arrays the CPU expansion read are not copied (Pixi's clip table holds the pieces). */
+   DX-ONEPATH: the clip bounds, frame lists and piece arrays the CPU expansion read are not copied (Pixi's clip table holds
+   the pieces), nor what picks a clip's frame: the GPU picks it, and a clip that draws nothing has no layers here. */
 #define ASSET_NONE 0u /* no asset at this id, or one the tables could not take: its roots draw nothing */
 #define ASSET_IN 1u   /* in the tables */
 typedef struct {
   uint32_t kind;
-  uint32_t clipCountLen, clipCount;   /* clipFrameCount, u16 */
-  uint32_t clipRateLen, clipRate;     /* clipFrameRate, f32 */
-  /* DX-GPUANIM phase 5: a .lpc asset's clip timing rows (CLIP_TIMING_WORDS a clip: LUT base, q | loop, duration, loop
-     start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
-  uint32_t timingLen, timing, lutLen, lut;
   /* DX-GPUANIM phase 6: the asset's first global piece clip (pieceClipTable.js pieceClipBases) and its clips' most
-     layers (u16, pieceClipMaxLayers). */
+     layers (u16, pieceClipMaxLayers: 0 for a clip of no frames or no frame rate), a byte offset with its length (a clip
+     past it draws nothing). */
   uint32_t pieceBase;
   uint32_t maxLayersLen, maxLayers;
 } AdobeAsset;
-_Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
-/* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
-#define CLIP_TIMING_WORDS 6u
+_Static_assert(sizeof(AdobeAsset) == 16, "EMIT_ADOBE_ASSET_BYTES");
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 #define AT(T, byte) ((const T *)(uintptr_t)(byte))
@@ -448,48 +442,30 @@ INLINE uint32_t pose_seen(uint64_t words) {
   return ((words >> 32) != 0u ? EMIT_ALOFT : 0u) | ((uint32_t)words != 0u ? EMIT_TURNED : 0u);
 }
 
-/* E-330: in the row writers below, `all` (a constant) says the frame passed all_columns: every column they test is
-   present, the keyed frames v2 bound, and the sort key written in Y order. HAS(p) is then 1 and the test is gone. */
-#define HAS(p) (all || (p) != 0)
-#define FLAG(f) (all || (f))
-
 /* _writeQueueShadow: entity idx's shadow terms at row out. */
-INLINE void queue_shadow_k(const Emit *e, uint32_t out, int32_t idx, int all) {
-  if (!HAS(e->qShadowH)) return;
-  const int cast = HAS(e->scActive) && e->scActive[idx];
-  e->qShadowH[out] = cast ? (HAS(e->scH) ? or0(e->scH[idx]) : 0.0f) : 0.0f;
-  if (HAS(e->qShadowOffX)) e->qShadowOffX[out] = cast ? (HAS(e->scOx) ? or0(e->scOx[idx]) : 0.0f) : 0.0f;
-  if (HAS(e->qShadowOffY)) e->qShadowOffY[out] = cast ? (HAS(e->scOy) ? or0(e->scOy[idx]) : 0.0f) : 0.0f;
+INLINE void queue_shadow(const Emit *e, uint32_t out, int32_t idx) {
+  if (!e->qShadowH) return;
+  const int cast = e->scActive && e->scActive[idx];
+  e->qShadowH[out] = cast ? (e->scH ? or0(e->scH[idx]) : 0.0f) : 0.0f;
+  if (e->qShadowOffX) e->qShadowOffX[out] = cast ? (e->scOx ? or0(e->scOx[idx]) : 0.0f) : 0.0f;
+  if (e->qShadowOffY) e->qShadowOffY[out] = cast ? (e->scOy ? or0(e->scOy[idx]) : 0.0f) : 0.0f;
 }
-
-INLINE void queue_shadow(const Emit *e, uint32_t out, int32_t idx) { queue_shadow_k(e, out, idx, 0); }
 
 /* A row that is no tiled sprite, on a queue whose tile columns a repeating sprite wrote (E-102b). */
-INLINE void clear_tiles_k(const Emit *e, uint32_t out, int all) {
-  if (HAS(e->qRepeatX)) e->qRepeatX[out] = 0;
-  if (HAS(e->qRepeatY)) e->qRepeatY[out] = 0;
-  if (HAS(e->qTileMode)) e->qTileMode[out] = 0;
-  if (HAS(e->qTileOffU)) e->qTileOffU[out] = 0;
-  if (HAS(e->qTileOffV)) e->qTileOffV[out] = 0;
-  if (HAS(e->qTileMulX)) e->qTileMulX[out] = 0.0f;
-  if (HAS(e->qTileMulY)) e->qTileMulY[out] = 0.0f;
+INLINE void clear_tiles(const Emit *e, uint32_t out) {
+  if (e->qRepeatX) e->qRepeatX[out] = 0;
+  if (e->qRepeatY) e->qRepeatY[out] = 0;
+  if (e->qTileMode) e->qTileMode[out] = 0;
+  if (e->qTileOffU) e->qTileOffU[out] = 0;
+  if (e->qTileOffV) e->qTileOffV[out] = 0;
+  if (e->qTileMulX) e->qTileMulX[out] = 0.0f;
+  if (e->qTileMulY) e->qTileMulY[out] = 0.0f;
 }
-
-INLINE void clear_tiles(const Emit *e, uint32_t out) { clear_tiles_k(e, out, 0); }
 
 /* The sort key of a sprite or an Adobe root: orderSortKey(yKey, zIndex | 0, ySort, band). */
-INLINE double order_key_k(const Emit *e, uint32_t i, int32_t idx, int all) {
-  const double z = HAS(e->sZ) ? (double)e->sZ[idx] : 0.0;
-  return FLAG(e->ySort) ? z * e->band + (double)e->cY[i] : z;
-}
-
-INLINE double order_key(const Emit *e, uint32_t i, int32_t idx) { return order_key_k(e, i, idx, 0); }
-
-/* E-330: whether the frame's columns and flags let the sprite rows run their all-present copy. */
-INLINE int all_columns(const Emit *e) {
-  return e->sortKey && e->ySort && e->qKey && e->kChange && e->aLastTex && e->sKeyedDirty && e->qType && e->sZ
-         && e->scActive && e->scH && e->scOx && e->scOy && e->qShadowH && e->qShadowOffX && e->qShadowOffY
-         && e->qRepeatX && e->qRepeatY && e->qTileMode && e->qTileOffU && e->qTileOffV && e->qTileMulX && e->qTileMulY;
+INLINE double order_key(const Emit *e, uint32_t i, int32_t idx) {
+  const double z = e->sZ ? (double)e->sZ[idx] : 0.0;
+  return e->ySort ? z * e->band + (double)e->cY[i] : z;
 }
 
 /* DX-GPUANIM phase 4: whether sprite idx, of global animation g and repeat counts rx/ry, carries an animation record on
@@ -521,10 +497,343 @@ INLINE void recycled_row(Emit *e, uint32_t out) {
   if (e->qShadowOffY) e->qShadowOffY[out] = 0.0f;
 }
 
+/* Sprite idx's clock moved to frame `frame` of the clip whose first texture is `first`: the frame, and the bounds of its
+   picture, which may be another size. */
+INLINE void new_frame(const Emit *e, uint32_t idx, int32_t first, int32_t frame) {
+  e->aFrame[idx] = (uint16_t)frame;
+  if (!e->bounds) return;
+  const int32_t texId = first + frame;
+  const int inRange = texId >= 0 && (uint32_t)texId < e->nFrames;
+  const double w = inRange ? (double)e->frameW[texId] : 0.0;
+  const double h = inRange ? (double)e->frameH[texId] : 0.0;
+  double ax = fabs_d((double)e->sScaleX[idx]);
+  double ay = fabs_d((double)e->sScaleY[idx]);
+  if (ax == 0.0 || ax != ax) ax = 1.0;
+  if (ay == 0.0 || ay != ay) ay = 1.0;
+  e->sHalfW[idx] = (float)((w * ax) * 0.5);
+  e->sHalfH[idx] = (float)((h * ay) * 0.5);
+}
+
+/* Four entities' values of a column, a lane each: one load where their ids follow each other (`run`, a constant). */
+INLINE v128_t four_words(const void *column, const uint32_t *ids, int run) {
+  const uint32_t *c = (const uint32_t *)column;
+  if (run) return wasm_v128_load(c + ids[0]);
+  v128_t v = wasm_v128_load32_zero(c + ids[0]);
+  v = wasm_v128_load32_lane(c + ids[1], v, 1);
+  v = wasm_v128_load32_lane(c + ids[2], v, 2);
+  return wasm_v128_load32_lane(c + ids[3], v, 3);
+}
+
+INLINE v128_t four_shorts(const uint16_t *c, const uint32_t *ids, int run) {
+  if (run) return wasm_u32x4_load16x4(c + ids[0]);
+  v128_t v = wasm_v128_load16_lane(c + ids[0], wasm_i32x4_splat(0), 0);
+  v = wasm_v128_load16_lane(c + ids[1], v, 2);
+  v = wasm_v128_load16_lane(c + ids[2], v, 4);
+  return wasm_v128_load16_lane(c + ids[3], v, 6);
+}
+
+INLINE v128_t four_bytes(const uint8_t *c, const uint32_t *ids, int run) {
+  if (run) return wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(c + ids[0])));
+  v128_t v = wasm_v128_load8_lane(c + ids[0], wasm_i32x4_splat(0), 0);
+  v = wasm_v128_load8_lane(c + ids[1], v, 4);
+  v = wasm_v128_load8_lane(c + ids[2], v, 8);
+  return wasm_v128_load8_lane(c + ids[3], v, 12);
+}
+
+/* or0 of four floats: 0, -0 and NaN are not over 0 either way. */
+INLINE v128_t four_or0(v128_t v) { return wasm_v128_and(v, wasm_f32x4_gt(wasm_f32x4_abs(v), wasm_f32x4_splat(0.0f))); }
+
+/* Whether a frame's sprite rows may go four at a time (sprite_block): a keyed queue whose unmarked rows leave their statics
+   unwritten, no repeating sprite's tiles to clear. */
+INLINE int fours(const Emit *e) {
+  return e->kSkip && !e->kAll && !e->tilesDirty && e->qKey && e->kChange && e->aLastTex && e->sKeyedDirty && e->qType;
+}
+
+/* Sprite rows a block at a time, a few columns a pass, four rows a step. The row writer above reads and writes some forty
+   columns a row, more streams than a core's prefetchers follow, and its exchange of a setter's flag waits for every store
+   before it: in a game whose other workers had those lines last, a row cost three times what it costs alone. */
+#define BLOCK_ROWS 256u
+/* A block's key column while it is written: a row sprite_row must write, for one of its sprites has more than its pose, its
+   depth and its clock to say; the setters' flags it took (KEY_CHANGED its statics', KEY_TEX_ONLY its texture's); its slot
+   recycled since the collect (N-677). Entities stay under 2^24 (a row word's bits). */
+#define ROW_ODD 0x20000000u
+#define ROW_RECYCLED 0x10000000u
+#define ROW_FLAGS 0xf0000000u
+
+/* The first pass: the ids into the key column, with the rows that are odd by a setter's flag (taken here, before any column
+   it covers is read, all of a block's together) or a repeat. */
+INLINE void block_flags(Emit *e, const uint32_t *ids, uint32_t *keys, uint32_t m, uint64_t runs) {
+  uint8_t *dirty = e->sKeyedDirty;
+  const uint16_t *rx = e->sRepeatX, *ry = e->sRepeatY;
+  for (uint32_t r = 0; r < m; r += RUN, runs >>= 1) {
+    const uint32_t *id = ids + r;
+    wasm_v128_store(keys + r, wasm_v128_load(id));
+    if (runs & 1u) {
+      if (((uint64_t)four8(dirty + id[0]) | four16(rx + id[0]) | four16(ry + id[0])) == 0u) continue;
+    }
+    for (uint32_t j = 0; j < RUN; j++) {
+      const uint32_t s = id[j];
+      uint32_t odd = (rx[s] | ry[s]) != 0 ? ROW_ODD : 0u;
+      if (dirty[s]) {
+        if (recycled(e, (int32_t)s)) {
+          odd |= ROW_ODD | ROW_RECYCLED;
+        } else {
+          const uint32_t d = __atomic_exchange_n(&dirty[s], (uint8_t)0, __ATOMIC_SEQ_CST);
+          odd |= ROW_ODD | ((d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0 ? KEY_CHANGED : 0u)
+                 | ((d & KEYED_DIRTY_TEXTURE) != 0 ? KEY_TEX_ONLY : 0u);
+        }
+      }
+      if (odd) keys[r + j] = s | odd;
+    }
+  }
+}
+
+/* The second: the rows odd by K_CHANGE (a change after K_SINCE, or a frame missed), and the others seen in this frame. */
+INLINE void block_change(const Emit *e, const uint32_t *ids, uint32_t *keys, uint32_t m, uint64_t runs) {
+  const uint32_t since = e->kSince, frame = e->kFrame;
+  const v128_t since4 = wasm_i32x4_splat((int32_t)since);
+  const v128_t now = wasm_i32x4_splat((int32_t)frame);
+  const v128_t one = wasm_i32x4_splat(1);
+  const v128_t odd = wasm_i32x4_splat((int32_t)ROW_ODD);
+  /* A run's twelve words as they lie: the last emitted frames at 2, 5, 8 and 11. */
+  const v128_t seen0 = wasm_i32x4_const(0, 0, -1, 0);
+  const v128_t seen1 = wasm_i32x4_const(0, -1, 0, 0);
+  const v128_t seen2 = wasm_i32x4_const(-1, 0, 0, -1);
+  uint32_t *change = e->kChange;
+  for (uint32_t r = 0; r < m; r += RUN, runs >>= 1) {
+    const uint32_t *id = ids + r;
+    if ((runs & 1u) && !wasm_v128_any_true(wasm_v128_and(wasm_v128_load(keys + r), odd))) {
+      uint32_t *k = change + K_CHANGE_WORDS * id[0];
+      const v128_t k0 = wasm_v128_load(k), k1 = wasm_v128_load(k + 4), k2 = wasm_v128_load(k + 8);
+#define KC_BAD(w, seen) wasm_v128_bitselect(wasm_u32x4_gt(wasm_i32x4_sub(now, w), one), wasm_u32x4_gt(w, since4), seen)
+      if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_or(KC_BAD(k0, seen0), KC_BAD(k1, seen1)), KC_BAD(k2, seen2)))) {
+        wasm_v128_store(k, wasm_v128_bitselect(now, k0, seen0));
+        wasm_v128_store(k + 4, wasm_v128_bitselect(now, k1, seen1));
+        wasm_v128_store(k + 8, wasm_v128_bitselect(now, k2, seen2));
+        continue;
+      }
+#undef KC_BAD
+    }
+    for (uint32_t j = 0; j < RUN; j++) {
+      if (keys[r + j] & ROW_ODD) continue;
+      uint32_t *k = change + K_CHANGE_WORDS * id[j];
+      if ((k[0] > since) | (k[1] > since) | (frame - k[2] > 1u)) keys[r + j] |= ROW_ODD;
+      else k[2] = frame;
+    }
+  }
+}
+
+/* The third: each sprite's frame by its clock (its texture's row, what a frame that moved leaves), and the rows odd by it: a
+   clip not known, or a texture that marks the key. */
+INLINE void block_frames(Emit *e, const uint32_t *ids, uint32_t *keys, uint32_t *textures, uint32_t m, uint64_t runs) {
+  const v128_t zero = wasm_i32x4_splat(0);
+  const v128_t one = wasm_i32x4_splat(1);
+  const v128_t odd = wasm_i32x4_splat((int32_t)ROW_ODD);
+  const v128_t clockNow = wasm_i32x4_splat((int32_t)e->clockNow);
+  const uint32_t clips = e->nAnims < ANIM_CLIP_MAX + 1u ? e->nAnims : ANIM_CLIP_MAX + 1u;
+  /* The clip looked up last: its neighbours often play it too. */
+  uint32_t clipOf = 0xffffffffu;
+  uint32_t clip = 0;
+  for (uint32_t r = 0; r < m; r += RUN, runs >>= 1) {
+    const uint32_t *id = ids + r;
+    v128_t key = wasm_v128_load(keys + r);
+    const int run = (int)(runs & 1u);
+#define FOUR_OF(kind, column) (run ? kind(column, id, 1) : kind(column, id, 0))
+    const v128_t clipIds = wasm_v128_or(FOUR_OF(four_shorts, e->sSheet), wasm_i32x4_shl(FOUR_OF(four_shorts, e->sAnim), 16));
+    uint32_t g[4];
+#define CLIP(j) \
+    { \
+      const uint32_t w = (uint32_t)wasm_i32x4_extract_lane(clipIds, j); \
+      if (w != clipOf) { \
+        clipOf = w; \
+        clip = (uint32_t)global_anim(e->sheetSpan, e->sheetMap, e->nSheets, w & 0xffffu, w >> 16); \
+      } \
+      g[j] = clip; \
+    }
+    CLIP(0) CLIP(1) CLIP(2) CLIP(3)
+#undef CLIP
+    if ((g[0] >= clips) | (g[1] >= clips) | (g[2] >= clips) | (g[3] >= clips)) {
+      wasm_v128_store(keys + r, wasm_v128_or(key, odd));
+      continue;
+    }
+    v128_t count = wasm_v128_load32_splat(e->frameCount + g[0]);
+    v128_t first = wasm_v128_load32_splat(e->frameStart + g[0]);
+    if ((g[1] ^ g[0]) | (g[2] ^ g[0]) | (g[3] ^ g[0])) {
+      count = wasm_v128_load32_lane(e->frameCount + g[1], count, 1);
+      count = wasm_v128_load32_lane(e->frameCount + g[2], count, 2);
+      count = wasm_v128_load32_lane(e->frameCount + g[3], count, 3);
+      first = wasm_v128_load32_lane(e->frameStart + g[1], first, 1);
+      first = wasm_v128_load32_lane(e->frameStart + g[2], first, 2);
+      first = wasm_v128_load32_lane(e->frameStart + g[3], first, 3);
+    }
+    const v128_t held = FOUR_OF(four_shorts, e->aFrame);
+    v128_t plays = wasm_i32x4_gt(count, one);
+    v128_t frame = held;
+    v128_t bad = zero;
+    if (wasm_v128_any_true(plays)) plays = wasm_v128_and(plays, wasm_i32x4_ne(FOUR_OF(four_bytes, e->sAnimated), zero));
+    if (wasm_v128_any_true(plays)) {
+      /* clock_units and sprite_frame. Under 2^24 frames every step is exact in float32: a quotient short of an integer
+         never rounds to it. */
+      const v128_t start = FOUR_OF(four_words, e->sStart);
+      const v128_t rate = FOUR_OF(four_words, e->sRate);
+      v128_t ran = wasm_v128_and(wasm_i32x4_sub(clockNow, start), wasm_i32x4_splat((int32_t)CLOCK_MASK));
+      ran = wasm_v128_andnot(ran, wasm_i32x4_gt(ran, wasm_i32x4_splat((int32_t)(CLOCK_MASK - CLOCK_AHEAD_MS))));
+      const v128_t u = wasm_f32x4_mul(wasm_f32x4_convert_i32x4(ran), rate);
+      const v128_t going = wasm_f32x4_gt(rate, wasm_f32x4_splat(0.0f));
+      const v128_t exact = wasm_v128_bitselect(wasm_f32x4_lt(u, wasm_f32x4_splat(16777216.0f)),
+                                               wasm_u32x4_lt(start, wasm_i32x4_splat(1 << 24)), going);
+      const v128_t units = wasm_v128_bitselect(wasm_i32x4_trunc_sat_f32x4(u), start, going);
+      const v128_t whole = wasm_i32x4_trunc_sat_f32x4(
+        wasm_f32x4_div(wasm_f32x4_convert_i32x4(units), wasm_f32x4_convert_i32x4(count)));
+      const v128_t wrapped = wasm_i32x4_sub(units, wasm_i32x4_mul(whole, count));
+      const v128_t last = wasm_i32x4_min(units, wasm_i32x4_sub(count, one));
+      const v128_t loops = wasm_i32x4_eq(FOUR_OF(four_bytes, e->sLoop), one);
+      frame = wasm_v128_bitselect(wasm_v128_bitselect(wrapped, last, loops), held, plays);
+      /* Without records a frame the clock moved is a mark. */
+      bad = e->qAnimWord ? wasm_v128_andnot(plays, exact) : plays;
+    }
+    const v128_t tex = wasm_i32x4_add(first, frame);
+    const v128_t drawn = FOUR_OF(four_words, e->aLastTex);
+#undef FOUR_OF
+    const v128_t moved = wasm_i32x4_ne(drawn, tex);
+    wasm_v128_store(textures + r, tex);
+    const v128_t stepped = wasm_i32x4_ne(frame, held);
+    if (!wasm_v128_any_true(wasm_v128_or(wasm_v128_or(moved, stepped), wasm_v128_or(bad, wasm_i32x4_ge(held, count))))) continue;
+    /* What marks a key: another texture than the last drawn that is no other frame of the same clip playing. And a still
+       sprite's frame past its clip, which starts it over. */
+    const v128_t sameClip = wasm_v128_and(plays, wasm_u32x4_lt(wasm_i32x4_sub(drawn, first), count));
+    bad = wasm_v128_or(bad, wasm_v128_or(wasm_v128_andnot(moved, sameClip), wasm_v128_andnot(wasm_i32x4_ge(held, count), plays)));
+    if (wasm_v128_any_true(bad)) {
+      key = wasm_v128_or(key, wasm_v128_and(bad, odd));
+      wasm_v128_store(keys + r, key);
+    }
+    const uint32_t good = ~(uint32_t)wasm_i32x4_bitmask(wasm_i32x4_shl(key, 2));
+    const uint32_t turned = wasm_i32x4_bitmask(stepped) & good;
+    if (turned & 1u) new_frame(e, id[0], wasm_i32x4_extract_lane(first, 0), wasm_i32x4_extract_lane(frame, 0));
+    if (turned & 2u) new_frame(e, id[1], wasm_i32x4_extract_lane(first, 1), wasm_i32x4_extract_lane(frame, 1));
+    if (turned & 4u) new_frame(e, id[2], wasm_i32x4_extract_lane(first, 2), wasm_i32x4_extract_lane(frame, 2));
+    if (turned & 8u) new_frame(e, id[3], wasm_i32x4_extract_lane(first, 3), wasm_i32x4_extract_lane(frame, 3));
+    const uint32_t other = wasm_i32x4_bitmask(moved) & good;
+    if (other & 1u) wasm_v128_store32_lane(e->aLastTex + id[0], tex, 0);
+    if (other & 2u) wasm_v128_store32_lane(e->aLastTex + id[1], tex, 1);
+    if (other & 4u) wasm_v128_store32_lane(e->aLastTex + id[2], tex, 2);
+    if (other & 8u) wasm_v128_store32_lane(e->aLastTex + id[3], tex, 3);
+  }
+}
+
+/* The rest, for every row of the block, odd or not: the depth, the pose where the collect did not write it into the queue
+   (`inq`: it did), a sprite's own facing, the shadow terms, the alpha and the scale. */
+INLINE void block_columns(Emit *e, const uint32_t *ids, uint32_t i, uint32_t out, uint32_t m, uint64_t runs, const int inq) {
+  const v128_t zero = wasm_i32x4_splat(0);
+#define EACH_FOUR(r) uint64_t left = runs; for (uint32_t r = 0; r < m; r += RUN, left >>= 1)
+#define FOUR_OF(kind, column) ((left & 1u) ? kind(column, ids + r, 1) : kind(column, ids + r, 0))
+  /* orderSortKey, in doubles where a sprite has a zIndex (its band times 0 is nothing). */
+  if (e->sortKey) {
+    EACH_FOUR(r) {
+      const v128_t y = wasm_v128_load(e->cY + i + r);
+      v128_t key = e->ySort ? wasm_f32x4_add(y, wasm_f32x4_splat(0.0f)) : zero;
+      const v128_t z = e->sZ ? FOUR_OF(four_shorts, (const uint16_t *)e->sZ) : zero;
+      if (wasm_v128_any_true(z)) {
+        const v128_t zi = wasm_i32x4_shr(wasm_i32x4_shl(z, 16), 16);
+        if (e->ySort) {
+          const v128_t band = wasm_f64x2_splat(e->band);
+          const v128_t lo = wasm_f64x2_add(wasm_f64x2_mul(wasm_f64x2_convert_low_i32x4(zi), band), wasm_f64x2_promote_low_f32x4(y));
+          const v128_t hi = wasm_f64x2_add(wasm_f64x2_mul(wasm_f64x2_convert_low_i32x4(wasm_i32x4_shuffle(zi, zi, 2, 3, 2, 3)), band),
+                                           wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(y, y, 2, 3, 2, 3)));
+          key = wasm_i32x4_shuffle(wasm_f32x4_demote_f64x2_zero(lo), wasm_f32x4_demote_f64x2_zero(hi), 0, 1, 4, 5);
+        } else {
+          key = wasm_f32x4_convert_i32x4(zi);
+        }
+      }
+      wasm_v128_store(e->qSortKey + out + r, key);
+    }
+  }
+  if (!inq) {
+    v128_t up = zero;
+    for (uint32_t r = 0; r < m; r += RUN) {
+      const v128_t z = wasm_v128_load(e->stZ + i + r);
+      up = wasm_v128_or(up, z);
+      wasm_v128_store(e->qX + out + r, wasm_v128_load(e->stX + i + r));
+      wasm_v128_store(e->qY + out + r, wasm_v128_load(e->stY + i + r));
+      wasm_v128_store(e->qZ + out + r, z);
+    }
+    e->poseWords |= (uint64_t)wasm_v128_any_true(up) << 32;
+  }
+  {
+    v128_t turned = zero;
+    EACH_FOUR(r) {
+      const v128_t own = wasm_i32x4_eq(FOUR_OF(four_bytes, e->sInherit), zero);
+      const int owns = wasm_v128_any_true(own);
+      if (inq && !owns) continue;
+      v128_t rc = wasm_v128_load(inq ? e->qRotC + out + r : e->stRc + i + r);
+      v128_t rs = wasm_v128_load(inq ? e->qRotS + out + r : e->stRs + i + r);
+      if (owns) {
+        rc = wasm_v128_bitselect(FOUR_OF(four_words, e->sRotC), rc, own);
+        rs = wasm_v128_bitselect(FOUR_OF(four_words, e->sRotS), rs, own);
+      }
+      wasm_v128_store(e->qRotC + out + r, rc);
+      wasm_v128_store(e->qRotS + out + r, rs);
+      const v128_t turn = wasm_v128_or(wasm_v128_xor(rc, wasm_i32x4_const_splat(0x3f800000)), rs);
+      turned = wasm_v128_or(turned, inq ? wasm_v128_and(turn, own) : turn);
+    }
+    e->poseWords |= (uint64_t)wasm_v128_any_true(turned);
+  }
+  /* queue_shadow_k. */
+  if (e->qShadowH) {
+    const int casts = e->scActive && e->scH && e->scOx && e->scOy;
+    EACH_FOUR(r) {
+      v128_t h = zero, x = zero, y = zero;
+      if (casts) {
+        const v128_t cast = wasm_i32x4_ne(FOUR_OF(four_bytes, e->scActive), zero);
+        h = wasm_v128_and(four_or0(FOUR_OF(four_words, e->scH)), cast);
+        x = wasm_v128_and(four_or0(FOUR_OF(four_words, e->scOx)), cast);
+        y = wasm_v128_and(four_or0(FOUR_OF(four_words, e->scOy)), cast);
+      }
+      wasm_v128_store(e->qShadowH + out + r, h);
+      wasm_v128_store(e->qShadowOffX + out + r, x);
+      wasm_v128_store(e->qShadowOffY + out + r, y);
+    }
+  }
+  {
+    EACH_FOUR(r) {
+      wasm_v128_store(e->qAlpha + out + r, FOUR_OF(four_words, e->sAlpha));
+      wasm_v128_store(e->qScaleX + out + r, FOUR_OF(four_words, e->sScaleX));
+      wasm_v128_store(e->qScaleY + out + r, FOUR_OF(four_words, e->sScaleY));
+    }
+  }
+  for (uint32_t r = 0; r < m; r += RUN) __builtin_memset(e->qType + out + r, 0, 4);
+#undef FOUR_OF
+#undef EACH_FOUR
+}
+
+/* sprite_row for the sprites from collector row i on, at queue rows from out on, while they are sprites one after the other:
+   a multiple of four, at most BLOCK_ROWS and `most`; returns how many. But for the odd ones (ROW_ODD in the key column),
+   which the caller writes with sprite_row, every word is the one sprite_row writes. `inq` as sprite_row's. */
+INLINE uint32_t sprite_block(Emit *e, uint32_t i, uint32_t out, uint32_t most, const int inq) {
+  const uint32_t end = most < BLOCK_ROWS ? most & ~(RUN - 1u) : BLOCK_ROWS;
+  const uint32_t *ids = (const uint32_t *)e->cIndex + i;
+  /* A bit for each four whose ids follow each other. */
+  uint64_t runs = 0;
+  uint32_t m = 0;
+  for (; m < end && four8(e->cType + i + m) == 0u; m += RUN) {
+    const uint64_t run = (uint64_t)wasm_i32x4_all_true(wasm_i32x4_eq(wasm_v128_load(ids + m), run_of(ids[m])));
+    runs |= run << (m >> 2);
+  }
+  if (m == 0u) return 0;
+  block_flags(e, ids, e->qKey + out, m, runs);
+  block_change(e, ids, e->qKey + out, m, runs);
+  block_frames(e, ids, e->qKey + out, e->qTexture + out, m, runs);
+  block_columns(e, ids, i, out, m, runs, inq);
+  return m;
+}
+
+/* The odd ones of four rows whose keys are at `keys`, a bit each. */
+INLINE uint32_t odd_rows(const uint32_t *keys) { return wasm_i32x4_bitmask(wasm_i32x4_shl(wasm_v128_load(keys), 2)); }
+
 /* emitSpriteQueue's sprite branch: collector row i at queue row out. E-320: with `inq` (a constant) the stash is this
    queue's pose columns and out is i (E-98d), so the pose is already in the row: only a rotation of the sprite's own is
-   written. */
-INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
+   written. `blocked` (a constant): an odd row of a block, whose key holds the flags block_flags took. */
+INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int blocked) {
   const int32_t idx = e->cIndex[i];
   /* E-177: whether this sprite's statics changed since the emit before: its keyed flag, taken (an atomic exchange, a full
      barrier) before its columns are read, so a change after this sets it again for the next frame; the clock below
@@ -535,7 +844,22 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
      phase 4: texSet, the setters' part of it (a clock restarted or re-anchored), which alone marks a record. */
   uint32_t texMoved = 0;
   uint32_t texSet = 0;
-  if (HAS(e->sKeyedDirty) && e->sKeyedDirty[idx]) {
+  if (blocked) {
+    const uint32_t state = e->qKey[out];
+    if ((state & ROW_RECYCLED) || recycled(e, idx)) {
+      /* Recycled since the flags were taken: they are the new entity's (or were the old one's), for the frame that draws it. */
+      if (state & (KEY_CHANGED | KEY_TEX_ONLY)) {
+        const uint8_t back = (uint8_t)(((state & KEY_CHANGED) != 0 ? KEYED_DIRTY_STATICS : 0u)
+                                       | ((state & KEY_TEX_ONLY) != 0 ? KEYED_DIRTY_TEXTURE : 0u));
+        __atomic_fetch_or(&e->sKeyedDirty[idx], back, __ATOMIC_SEQ_CST);
+      }
+      recycled_row(e, out);
+      return;
+    }
+    changed = state >> 31;
+    texSet = (state >> 30) & 1u;
+    texMoved = texSet;
+  } else if (e->sKeyedDirty && e->sKeyedDirty[idx]) {
     /* N-677: a spawn sets the flag, so a slot recycled since the collect is found here, off the rows that changed
        nothing. Before the flag is taken: it stays for the frame that draws the new entity. */
     if (recycled(e, idx)) {
@@ -546,21 +870,21 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
     texSet = (d & KEYED_DIRTY_TEXTURE) != 0;
     texMoved = texSet;
-  } else if (!HAS(e->sKeyedDirty) && recycled(e, idx)) {
+  } else if (!e->sKeyedDirty && recycled(e, idx)) {
     /* A queue without keyed flags tests every row (none in the copy with every column). */
     recycled_row(e, out);
     return;
   }
   /* E-312: the frame this sprite's statics changed in, now; its key is marked for a change after K_SINCE. N-238: the
      frame it enters the view in too (missing from the queue frame before). */
-  uint32_t *kc = HAS(e->qKey) && HAS(e->kChange) ? e->kChange + K_CHANGE_WORDS * (uint32_t)idx : 0;
-  if (HAS(kc)) {
+  uint32_t *kc = e->qKey && e->kChange ? e->kChange + K_CHANGE_WORDS * (uint32_t)idx : 0;
+  if (kc) {
     const uint32_t seen = kc[2];
     kc[2] = e->kFrame;
     if (changed | (e->kFrame - seen > 1u)) kc[0] = e->kFrame;
   }
-  const uint32_t lastTex = HAS(e->qKey) && HAS(e->aLastTex) ? e->aLastTex[idx] : 0;
-  if (FLAG(e->sortKey)) e->qSortKey[out] = (float)order_key_k(e, i, idx, all);
+  const uint32_t lastTex = e->qKey && e->aLastTex ? e->aLastTex[idx] : 0;
+  if (e->sortKey) e->qSortKey[out] = (float)order_key(e, i, idx);
   const float x = inq ? 0.0f : e->stX[i];
   const float y = inq ? 0.0f : e->stY[i];
   const int inherit = e->sInherit[idx];
@@ -575,7 +899,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     rc = e->sRotC[idx];
     rs = e->sRotS[idx];
   }
-  queue_shadow_k(e, out, idx, all);
+  queue_shadow(e, out, idx);
   const uint32_t rx = e->sRepeatX[idx];
   const uint32_t ry = e->sRepeatY[idx];
   /* E-312 step 2: an unmarked keyed row's tint and anchor are read by no one when K_SKIP says so: they stay unwritten.
@@ -585,30 +909,30 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
      sign: gpuPack.c casters_keyed_scan; the opaque pass takes the opaque rows by alpha and their cover by scale:
      opaque_keyed_rows). Left unwritten they held whatever sprite this buffer last put in that row: a mirrored tree's
      sun shadow came out unmirrored in one buffer and mirrored in the other, every other frame. */
-  const int statics = !e->kSkip || !HAS(kc) || changed || e->kAll || kc[0] > e->kSince || rx != 0 || ry != 0;
+  const int statics = !e->kSkip || !kc || changed || e->kAll || kc[0] > e->kSince || rx != 0 || ry != 0;
   e->qAlpha[out] = e->sAlpha[idx];
   if (rx != 0 || ry != 0) {
     e->tiled = 1;
-    if (HAS(e->qRepeatX)) e->qRepeatX[out] = (uint16_t)rx;
-    if (HAS(e->qRepeatY)) e->qRepeatY[out] = (uint16_t)ry;
+    if (e->qRepeatX) e->qRepeatX[out] = (uint16_t)rx;
+    if (e->qRepeatY) e->qRepeatY[out] = (uint16_t)ry;
     /* writeEntityTileFields */
     const uint32_t mode = e->sTileMode[idx];
-    if (HAS(e->qTileMode)) e->qTileMode[out] = (uint8_t)mode;
-    if (HAS(e->qTileOffU)) e->qTileOffU[out] = e->sTileOffU[idx];
-    if (HAS(e->qTileOffV)) e->qTileOffV[out] = e->sTileOffV[idx];
+    if (e->qTileMode) e->qTileMode[out] = (uint8_t)mode;
+    if (e->qTileOffU) e->qTileOffU[out] = e->sTileOffU[idx];
+    if (e->qTileOffV) e->qTileOffV[out] = e->sTileOffV[idx];
     double mx = 0.0;
     double my = 0.0;
     if (rx > 0) mx = mode == TILE_MODE_LOCAL ? -((double)e->sHalfW[idx] * 2.0) / (double)rx : 1.0 / (double)rx;
     if (ry > 0) my = mode == TILE_MODE_LOCAL ? -((double)e->sHalfH[idx] * 2.0) / (double)ry : 1.0 / (double)ry;
-    if (HAS(e->qTileMulX)) e->qTileMulX[out] = (float)mx;
-    if (HAS(e->qTileMulY)) e->qTileMulY[out] = (float)my;
+    if (e->qTileMulX) e->qTileMulX[out] = (float)mx;
+    if (e->qTileMulY) e->qTileMulY[out] = (float)my;
   } else if (e->tilesDirty) {
-    if (HAS(e->qRepeatX)) e->qRepeatX[out] = 0;
-    if (HAS(e->qRepeatY)) e->qRepeatY[out] = 0;
-    if (HAS(e->qTileOffU)) e->qTileOffU[out] = 0;
-    if (HAS(e->qTileOffV)) e->qTileOffV[out] = 0;
-    if (HAS(e->qTileMulX)) e->qTileMulX[out] = 0.0f;
-    if (HAS(e->qTileMulY)) e->qTileMulY[out] = 0.0f;
+    if (e->qRepeatX) e->qRepeatX[out] = 0;
+    if (e->qRepeatY) e->qRepeatY[out] = 0;
+    if (e->qTileOffU) e->qTileOffU[out] = 0;
+    if (e->qTileOffV) e->qTileOffV[out] = 0;
+    if (e->qTileMulX) e->qTileMulX[out] = 0.0f;
+    if (e->qTileMulY) e->qTileMulY[out] = 0.0f;
   }
   if (!inq) {
     const float z = e->stZ[i];
@@ -629,7 +953,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     e->qAnchorX[out] = e->sAnchorX[idx];
     e->qAnchorY[out] = e->sAnchorY[idx];
   }
-  if (HAS(e->qType)) e->qType[out] = 0;
+  if (e->qType) e->qType[out] = 0;
 
   const uint32_t sheet = e->sSheet[idx];
   const uint32_t anim = e->sAnim[idx];
@@ -643,21 +967,8 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
       const uint32_t units = clock_units(e->clockNow, e->sStart[idx], e->sRate[idx]);
       const uint32_t frame = sprite_frame(units, e->sLoop[idx] == 1, (uint32_t)fc);
       if (frame != e->aFrame[idx]) {
-        e->aFrame[idx] = (uint16_t)frame;
+        new_frame(e, (uint32_t)idx, known ? e->frameStart[g] : 0, (int32_t)frame);
         texMoved = 1;
-        if (e->bounds) {
-          /* Bounds may change (variable frame sizes). */
-          const int32_t texId = (known ? e->frameStart[g] : 0) + (int32_t)frame;
-          const int inRange = texId >= 0 && (uint32_t)texId < e->nFrames;
-          const double w = inRange ? (double)e->frameW[texId] : 0.0;
-          const double h = inRange ? (double)e->frameH[texId] : 0.0;
-          double ax = fabs_d((double)e->sScaleX[idx]);
-          double ay = fabs_d((double)e->sScaleY[idx]);
-          if (ax == 0.0 || ax != ax) ax = 1.0;
-          if (ay == 0.0 || ay != ay) ay = 1.0;
-          e->sHalfW[idx] = (float)((w * ax) * 0.5);
-          e->sHalfH[idx] = (float)((h * ay) * 0.5);
-        }
       }
     } else if ((int32_t)e->aFrame[idx] >= fc) {
       e->aFrame[idx] = 0;
@@ -665,7 +976,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     }
     if (known) {
       tex = (uint32_t)(e->frameStart[g] + (int32_t)e->aFrame[idx]);
-      if (HAS(e->aLastTex)) e->aLastTex[idx] = tex;
+      if (e->aLastTex) e->aLastTex[idx] = tex;
     } else {
       e->warns[2 * e->nWarns] = (uint32_t)idx;
       e->warns[2 * e->nWarns + 1] = WARN_NO_START;
@@ -673,7 +984,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     }
   } else {
     /* Never reuse a stale last texture (pool recycle, spawn before setSprite). */
-    if (HAS(e->aLastTex)) e->aLastTex[idx] = INVALID_TEXTURE;
+    if (e->aLastTex) e->aLastTex[idx] = INVALID_TEXTURE;
     if (sheet) {
       e->warns[2 * e->nWarns] = (uint32_t)idx;
       e->warns[2 * e->nWarns + 1] = WARN_NO_ANIM;
@@ -683,8 +994,8 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   e->qTexture[out] = tex;
   /* A repeating sprite is always flagged: its local tile multiplier follows the frame size the clock changes for the
      next frame. */
-  if (HAS(e->qKey)) {
-    const uint32_t moved = HAS(e->aLastTex) && lastTex != tex;
+  if (e->qKey) {
+    const uint32_t moved = e->aLastTex && lastTex != tex;
     /* E-189: a repeating sprite's tile multiplier follows its frame's size, so it always sends every static. E-312: a
        change after the frame Pixi last drew keyed marks the key, the texture's alone the texture word. */
     uint32_t full = changed | (rx != 0) | (ry != 0);
@@ -701,7 +1012,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
                        : (texMoved | moved);
     }
     uint32_t texOnly = !full && texMark;
-    if (HAS(kc)) {
+    if (kc) {
       if (texMark) kc[1] = e->kFrame;
       full |= e->kAll | (kc[0] > e->kSince);
       texOnly = !full && (kc[1] > e->kSince);
@@ -710,7 +1021,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     /* DX-GPUANIM phase 4: the record goes with a mark only. Pixi's keyed pack reads it for the rows it sends (a marked
        key), and takes it from entities' keys alone; written on every row, its two columns cost the emit 13 % (it is
        bound by its stores). */
-    if (HAS(e->qAnimWord) && (full | texOnly)) {
+    if (e->qAnimWord && (full | texOnly)) {
       if (record == 2) record = sprite_record(e, g, idx, rx, ry);
       e->qAnimWord[out] = record ? ANIM_RECORD | ((uint32_t)g << 16) | half_bits(e->sRate[idx]) : 0u;
       e->qAnimStart[out] = record ? anim_start_word(e->sStart[idx], e->sLoop[idx] == 1) : 0u;
@@ -720,15 +1031,13 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
 
 /* What emitSpriteQueue writes first on a row that is no sprite and casts no shadow (a LiquidFun particle): the sort key
    with z 0 (_orderKey), the tile columns cleared, the shadow terms zeroed. */
-INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
-  if (FLAG(e->sortKey)) e->qSortKey[out] = (float)(FLAG(e->ySort) ? 0.0 * e->band + (double)e->cY[i] : 0.0);
-  if (e->tilesDirty) clear_tiles_k(e, out, all);
-  if (HAS(e->qShadowH)) e->qShadowH[out] = 0.0f;
-  if (HAS(e->qShadowOffX)) e->qShadowOffX[out] = 0.0f;
-  if (HAS(e->qShadowOffY)) e->qShadowOffY[out] = 0.0f;
+INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) {
+  if (e->sortKey) e->qSortKey[out] = (float)(e->ySort ? 0.0 * e->band + (double)e->cY[i] : 0.0);
+  if (e->tilesDirty) clear_tiles(e, out);
+  if (e->qShadowH) e->qShadowH[out] = 0.0f;
+  if (e->qShadowOffX) e->qShadowOffX[out] = 0.0f;
+  if (e->qShadowOffY) e->qShadowOffY[out] = 0.0f;
 }
-
-INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) { plain_head_k(e, i, out, 0); }
 
 /* E-312: whether a keyed LiquidFun particle's key is marked (`changed`: its record moved in this
    row), from its change words `c` (CHANGE_WORDS: the frame its record last changed or it entered the view, the last frame
@@ -888,47 +1197,31 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = e->lfKeyed ? lf_key(e, idx, out) : KEY_NONE;
 }
 
-/* _resolveAdobeFrameIndex for an asset in the tables: the clip's frame after `units` frames of its clock (sprite_frame),
-   or -1 when the root draws nothing (no frames, no frame rate). */
-INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, int loop) {
-  const int32_t frameCount = clip < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[clip] : 0;
-  const float frameRate = clip < as->clipRateLen ? AT(float, as->clipRate)[clip] : 0.0f;
-  if (frameCount <= 0 || !(frameRate > 0.0f)) return -1;
-  /* DX-GPUANIM phase 5: a clip with a timing row (a .lpc clip: its unit a millisecond, its frames of different
-     durations) picks its frame from the LUT (animationClips.js pieceClipFrame). */
-  if ((uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen) {
-    const uint32_t *T = AT(uint32_t, as->timing) + clip * CLIP_TIMING_WORDS;
-    const uint32_t q = T[1] & 0xffffu;
-    const uint32_t duration = T[2];
-    const uint32_t loopStart = T[3];
-    uint32_t t = units;
-    if (loop && t >= duration && duration > loopStart) t = loopStart + (t - loopStart) % (duration - loopStart);
-    else if (t > duration) t = duration;
-    const uint32_t slot = T[0] + t / (q ? q : 1u);
-    return slot < as->lutLen ? (int32_t)AT(uint16_t, as->lut)[slot] : -1;
-  }
-  return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
-}
-
 /* DX-GPUANIM phase 6: the bit of a record's word 4 that makes it a piece root's (animRecord.js ANIM_PIECE: a sprite's
-   start stays under 2^30), the most instances a root row takes (qPieces is a u8), and a root's record of what it last
-   emitted: its two record words, its scale, alpha, tint and anchor, and the queue frame it was last emitted in as one
-   row. That frame is the root's own, not K_CHANGE's third word: a sprite row of the entity reads that one to see its
-   slot held something else (it enters the view), and a root row reads this one, so a slot passed between a root and a
-   sprite goes in full either way, in the frame it changes hands. */
+   start stays under 2^30), the most instances a root row takes (qPieces is a u8), a root's record of what it last emitted
+   (its two record words, its scale, alpha, tint and anchor), and the bit its frame in K_CHANGE's third word is kept with: a
+   sprite row of the entity reads that word without it and a root row with it, so to each a frame the other left is long
+   past, and a slot passed between a root and a sprite goes in full either way, in the frame it changes hands. */
 #define ANIM_PIECE 0x80000000u
 #define PIECE_ROOT_MAX_LAYERS 255u
 /* A root row's texture: no frame (a texture id is under the atlas's frames), so whatever reads the row's texture and not
    its record draws nothing for it (an unexpanded row's quad has no size) and the opaque pass leaves its instances out
    (gpuPack.c opaque_keyed_rows). */
 #define PIECE_ROOT_TEXTURE INVALID_TEXTURE
-#define ROOT_KEYED_WORDS 9
+#define ROOT_KEYED_WORDS 8
+#define ROOT_SEEN 0x80000000u
 
-/* The key of root row `out` of entity idx (its statics written), with its marks. A root's component columns change
-   without a keyed flag (play, a column written directly), so its statics and record are compared with the last ones
-   emitted; SpriteRenderer's flags, which its setters raise, are taken too. A record that alone changed marks its words
-   (E-189's texture update); sprite_row's rules otherwise. */
-INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
+INLINE uint32_t float_bits(float f) {
+  union { float f; uint32_t u; } v = {f};
+  return v.u;
+}
+
+/* The key of a root of entity idx, with its marks, from its statics and its record (w4, w6). A root's component columns
+   change without a keyed flag (play, a column written directly), so they are compared with the last ones emitted, which
+   rootKeyed keeps (written only where one differs); SpriteRenderer's flags, which its setters raise, are taken too. A record
+   that alone changed marks its words (E-189's texture update); sprite_row's rules otherwise. */
+INLINE uint32_t root_key(const Emit *e, int32_t idx, float sx, float sy, float alpha, uint32_t tint, float ax, float ay,
+                         uint32_t w4, uint32_t w6) {
   uint32_t changed = 0;
   uint32_t recordMoved = 0;
   if (e->sKeyedDirty && e->sKeyedDirty[idx]) {
@@ -936,28 +1229,23 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
     recordMoved = (d & KEYED_DIRTY_TEXTURE) != 0;
   }
-  union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]},
-                                 ax = {e->qAnchorX[out]}, ay = {e->qAnchorY[out]};
   uint32_t *r = e->rootKeyed + (uint32_t)idx * ROOT_KEYED_WORDS;
-  const uint32_t w4 = e->qAnimStart[out];
-  const uint32_t w6 = e->qAnimWord[out];
-  const uint32_t tint = e->qTint[out];
-  recordMoved |= (r[0] != w4) | (r[1] != w6);
-  changed |= (r[1] == 0u) | (r[2] != sx.u) | (r[3] != sy.u) | (r[4] != al.u) | (r[5] != tint) | (r[6] != ax.u) | (r[7] != ay.u);
-  r[0] = w4;
-  r[1] = w6;
-  r[2] = sx.u;
-  r[3] = sy.u;
-  r[4] = al.u;
-  r[5] = tint;
-  r[6] = ax.u;
-  r[7] = ay.u;
-  const uint32_t seen = r[8];
-  r[8] = e->kFrame;
+  const v128_t a = wasm_u32x4_make(w4, w6, float_bits(sx), float_bits(sy));
+  const v128_t b = wasm_u32x4_make(float_bits(alpha), tint, float_bits(ax), float_bits(ay));
+  const v128_t da = wasm_v128_xor(wasm_v128_load(r), a);
+  const v128_t db = wasm_v128_xor(wasm_v128_load(r + 4), b);
+  if (wasm_v128_any_true(wasm_v128_or(da, db))) {
+    recordMoved |= wasm_i64x2_extract_lane(da, 0) != 0;
+    changed |= (r[1] == 0u) | (wasm_i64x2_extract_lane(da, 1) != 0) | (uint32_t)wasm_v128_any_true(db);
+    wasm_v128_store(r, a);
+    wasm_v128_store(r + 4, b);
+  }
   uint32_t full = changed;
   uint32_t recordOnly = !full && recordMoved;
   uint32_t *kc = e->kChange ? e->kChange + K_CHANGE_WORDS * (uint32_t)idx : 0;
   if (kc) {
+    const uint32_t seen = kc[2] ^ ROOT_SEEN;
+    kc[2] = e->kFrame ^ ROOT_SEEN;
     if (changed | (e->kFrame - seen > 1u)) kc[0] = e->kFrame;
     if (recordMoved) kc[1] = e->kFrame;
     full |= e->kAll | (kc[0] > e->kSince);
@@ -990,8 +1278,6 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   const AdobeAsset *as = &e->dir[id];
   if (as->kind != ASSET_IN) return w;
   const uint32_t clip = PC(clip)[idx];
-  const uint32_t units = clock_units(e->clockNow, PC(start)[idx], PC(rate)[idx]);
-  if (adobe_frame(as, clip, units, PC(loop)[idx] != 0) < 0) return w;
   if ((e->sActive && e->sActive[idx]) || clip >= as->maxLayersLen || as->pieceBase + clip > ANIM_CLIP_MAX) {
     return w;
   }
@@ -1011,20 +1297,32 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   e->qRotC[w] = rc;
   e->qRotS[w] = rs;
   e->poseWords |= aloft_word(z) | turn_word(rc, rs);
-  e->qScaleX[w] = PC(scaleX)[idx];
-  e->qScaleY[w] = PC(scaleY)[idx];
-  e->qAnchorX[w] = PC(anchorX)[idx];
-  e->qAnchorY[w] = PC(anchorY)[idx];
-  e->qAlpha[w] = PC(alpha)[idx];
-  e->qTint[w] = PC(tint)[idx];
+  const float sx = PC(scaleX)[idx];
+  const float sy = PC(scaleY)[idx];
+  const float ax = PC(anchorX)[idx];
+  const float ay = PC(anchorY)[idx];
+  const float alpha = PC(alpha)[idx];
+  const uint32_t tint = PC(tint)[idx];
+  const uint32_t w4 = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
+  const uint32_t w6 = ANIM_RECORD | ((as->pieceBase + clip) << 16) | half_bits(PC(rate)[idx]);
+#undef PC
+  e->qScaleX[w] = sx;
+  e->qScaleY[w] = sy;
+  e->qAlpha[w] = alpha;
   e->qTexture[w] = PIECE_ROOT_TEXTURE;
   if (e->qType) e->qType[w] = 6;
-  e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
-  e->qAnimWord[w] = ANIM_RECORD | ((as->pieceBase + clip) << 16) | half_bits(PC(rate)[idx]);
-#undef PC
   e->qPieces[w] = (uint8_t)layers;
   e->pieceInstances += layers;
-  e->qKey[w] = root_key(e, idx, w);
+  const uint32_t key = root_key(e, idx, sx, sy, alpha, tint, ax, ay, w4, w6);
+  e->qKey[w] = key;
+  /* E-312 step 2, as a sprite's: an unmarked row's tint, anchor and record are read by no one when K_SKIP says so. */
+  if (!e->kSkip || !e->kChange || key >= KEY_CHANGED) {
+    e->qAnchorX[w] = ax;
+    e->qAnchorY[w] = ay;
+    e->qTint[w] = tint;
+    e->qAnimStart[w] = w4;
+    e->qAnimWord[w] = w6;
+  }
   if (e->tilesDirty) clear_tiles(e, w);
   if (e->qSortKey) e->qSortKey[w] = (float)sortKey;
   queue_shadow(e, w, idx);
@@ -1033,15 +1331,14 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
 
 /* The rows of a frame without Adobe roots, where row i is collector row i: every type, or with `othersOnly` every type
    but the sprites (a persist frame: persist_frame wrote them); `inq` (E-320) says the stash is this queue's pose
-   columns; `all` (E-330) that the frame passed all_columns. All three are constants, so each copy carries no test of
-   them. Returns how many rows it listed for the JS. */
-INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int othersOnly, int inq, int all) {
+   columns. Both are constants, so each copy carries no test of them. Returns how many rows it listed for the JS. */
+INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int othersOnly, int inq) {
   const uint8_t *cType = e->cType;
   uint32_t nForeign = 0;
   for (uint32_t i = 0; i < n; i++) {
     const uint8_t ty = cType[i];
     if (ty == 0) {
-      if (!othersOnly) sprite_row(e, i, i, inq, all);
+      if (!othersOnly) sprite_row(e, i, i, inq, 0);
     } else if (ty == 3 && e->lColor) {
       glow_row(e, i, i);
     } else if (ty == 7) {
@@ -1050,6 +1347,42 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
       foreign[2 * nForeign] = i;
       foreign[2 * nForeign + 1] = i;
       nForeign++;
+    }
+  }
+  return nForeign;
+}
+
+/* rows_in_place for a frame with the poses in the queue, its sprites a block at a time (sprite_block). */
+INLINE uint32_t rows_by_four(Emit *e, uint32_t n, uint32_t *foreign) {
+  const uint8_t *cType = e->cType;
+  uint32_t nForeign = 0;
+  uint32_t i = 0;
+  while (i < n) {
+    const uint32_t m = sprite_block(e, i, i, n - i, 1);
+    if (m) {
+      for (const uint32_t end = i + m; i < end; i += RUN) {
+        for (uint32_t odd = odd_rows(e->qKey + i); odd; odd &= odd - 1u) {
+          const uint32_t r = i + (uint32_t)__builtin_ctz(odd);
+          sprite_row(e, r, r, 1, 1);
+        }
+      }
+      continue;
+    }
+    /* Four rows that are not four sprites. */
+    const uint32_t end = n - i < RUN ? n : i + RUN;
+    for (; i < end; i++) {
+      const uint8_t ty = cType[i];
+      if (ty == 0) {
+        sprite_row(e, i, i, 1, 0);
+      } else if (ty == 3 && e->lColor) {
+        glow_row(e, i, i);
+      } else if (ty == 7) {
+        lf_row(e, i, i);
+      } else {
+        foreign[2 * nForeign] = i;
+        foreign[2 * nForeign + 1] = i;
+        nForeign++;
+      }
     }
   }
   return nForeign;
@@ -1087,19 +1420,33 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   const int inQueue = e.stX == e.qX && e.stY == e.qY && e.stRc == e.qRotC && e.stRs == e.qRotS && e.stZ == e.qZ;
   if (flags & F_OTHERS_ONLY) {
     if (roots) return DECLINED;
-    nForeign = rows_in_place(&e, n, foreign, 1, 0, 0);
+    nForeign = rows_in_place(&e, n, foreign, 1, 0);
     w = n;
   } else if (!roots) {
-    /* E-330: with every column present, keyed frames v2 and Y-sorted keys (the frames the in-place copy runs in the
-       scenes it is for), a further copy without the tests of them. */
-    if (inQueue && all_columns(&e)) nForeign = rows_in_place(&e, n, foreign, 0, 1, 1);
-    else if (inQueue) nForeign = rows_in_place(&e, n, foreign, 0, 1, 0);
-    else nForeign = rows_in_place(&e, n, foreign, 0, 0, 0);
+    if (inQueue && fours(&e)) nForeign = rows_by_four(&e, n, foreign);
+    else if (inQueue) nForeign = rows_in_place(&e, n, foreign, 0, 1);
+    else nForeign = rows_in_place(&e, n, foreign, 0, 0);
     w = n;
   } else {
     /* emitSpriteQueue's loop: until the collector or the queue runs out (the collector holds at most maxItems). */
     w = 0;
+    const int byFour = fours(&e);
     for (uint32_t i = 0; i < n && w < maxItems; i++) {
+      if (byFour) {
+        const uint32_t m = sprite_block(&e, i, w, maxItems - w < n - i ? maxItems - w : n - i, 0);
+        if (m) {
+          for (uint32_t r = 0; r < m; r += RUN) {
+            for (uint32_t odd = odd_rows(e.qKey + w + r); odd; odd &= odd - 1u) {
+              const uint32_t j = r + (uint32_t)__builtin_ctz(odd);
+              sprite_row(&e, i + j, w + j, 0, 1);
+            }
+            if (e.qPieces) __builtin_memset(e.qPieces + w + r, 0, 4);
+          }
+          i += m - 1u;
+          w += m;
+          continue;
+        }
+      }
       const uint8_t ty = cType[i];
       if (ty == 6) {
         const double sk = e.sortKey ? order_key(&e, i, e.cIndex[i]) : (double)e.cY[i];

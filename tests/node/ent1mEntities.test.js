@@ -50,8 +50,8 @@ test('the 32-bit ceiling is 1 048 575 and a scene of that many entities builds',
   assert.ok(Holder.freeList instanceof Uint32Array && Holder.freeList.length === N);
   assert.equal(Holder.freeListTop.length, 4, 'the FL4 head');
   assert.equal(popEntity, popFl4, 'entities pop through FL4');
-  assert.ok(GameObject.activeEntitiesData instanceof Uint32Array && GameObject.activeEntitiesData.length === N + 1);
-  assert.equal(Holder._activeList.length, N + 1);
+  const living = Holder._living.reserve();
+  assert.ok(living instanceof Uint32Array && living.length === N + 1, "the page's list of them has room for every one");
   assert.equal(getFreeListCount(Holder.freeListTop), N);
   assert.throws(() => buildPoolScene({ entities: N + 1 }), /totalEntityCount must be an integer in \[0, 1048575\]/);
 });

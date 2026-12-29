@@ -34,6 +34,20 @@ function markIn(words, base, slotAt, i) {
   if (old === 0) Atomics.or(words, base + (w >>> 5), 1 << (w & 31));
 }
 
+/**
+ * The slots that word `w`'s `bits` name, into `out` from `n` on; the count after them. A function for its loop, which was the inner one of
+ * three in takeFrom: a load marks every slot, V8 compiled that loop there, and left the code at every marked word of the frames
+ * after it (N-738).
+ */
+function takeBits(bits, w, out, n) {
+  while (bits !== 0) {
+    const s = 31 - Math.clz32(bits & -bits);
+    bits &= bits - 1;
+    out[n++] = (w << 5) | s;
+  }
+  return n;
+}
+
 /** The marked slots of the set at `base` (slot words at `slotAt`) into `out`, their marks cleared. */
 function takeFrom(words, base, slotAt, out) {
   let n = 0;
@@ -44,12 +58,7 @@ function takeFrom(words, base, slotAt, out) {
       const b = 31 - Math.clz32(summary & -summary);
       summary &= summary - 1;
       const w = ((k - base) << 5) | b;
-      let bits = Atomics.exchange(words, slotAt + w, 0);
-      while (bits !== 0) {
-        const s = 31 - Math.clz32(bits & -bits);
-        bits &= bits - 1;
-        out[n++] = (w << 5) | s;
-      }
+      n = takeBits(Atomics.exchange(words, slotAt + w, 0), w, out, n);
     }
   }
   return n;

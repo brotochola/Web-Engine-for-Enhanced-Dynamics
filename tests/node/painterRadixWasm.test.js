@@ -1,19 +1,19 @@
 // E-76 W10: the painter sort kernel (wasm/painterRadix.c, in src/wasm/engine.wasm) against the JS
-// radixSortIndicesBySortKey, radixPainterOrder, reinsertChangedSlots and orderPainterSlots
-// (src/util/sortIndexByKey.js), bit for bit, every variant, and the client's orderPainterSlotsWasm and
-// radixSortIndicesWasm (what packSpriteLayer calls) on each. Keys are float32 bits as pre-render writes
-// them: round(y) * 128 sprite keys (Predator's world, the painter stress scenes' grid with its five foot
-// offsets), fractional keys, keys above the world origin (negative Y), zIndex bands with negative bands,
-// -0, all equal, all zero, a few distinct values, ascending and descending, raw bits (NaN, infinities,
-// denormals), keys whose only differing bits sit at each digit edge (0, 7, 8, 10, 11, 21, 22, 23, 31) or
-// apart (0 and 31, 3 and 20: a middle digit that never differs), and spans of 11, 12, 22 and 23 bits (one,
-// two, two and three adaptive passes); slot lists in order, reversed, shuffled, with gaps and with repeats.
+// radixSortIndicesBySortKey, radixPainterOrder and orderPainterSlots (tests/reference/painterJs.mjs), bit for
+// bit, every variant, and the client's orderPainterSlotsWasm and radixSortIndicesWasm (what packSpriteLayer
+// calls) on each. Keys are float32 bits as pre-render writes them: round(y) * 128 sprite keys (Predator's
+// world, the painter stress scenes' grid with its five foot offsets), fractional keys, keys above the world
+// origin (negative Y), zIndex bands with negative bands, -0, all equal, all zero, a few distinct values,
+// ascending and descending, raw bits (NaN, infinities, denormals), keys whose only differing bits sit at each
+// digit edge (0, 7, 8, 10, 11, 21, 22, 23, 31) or apart (0 and 31, 3 and 20: a middle digit that never
+// differs), and spans of 11, 12, 22 and 23 bits (one, two, two and three adaptive passes); slot lists in
+// order, reversed, shuffled, with gaps and with repeats.
 // radixPainterOrder: runs that pay, runs that fail at the 1024-row check and at the end, a slot list with
-// gaps and one with repeats, all-zero keys (cold). reinsert: from none to every slot changed, ties against
-// stable rows, keys crossing zero, slots outside the order changing, and an order that is not a
-// permutation (-1, then the rebuild). Every call: the same order, prevKey, slotMoved, runHeads, runLen and
-// moved arrays and return value as the JS (merge too where the variant merges forward, scratch too for the
-// scalar variant, the JS line for line), and no byte written outside the arrays the call may write.
+// gaps and one with repeats, all-zero keys. painter_same_frame: one key, or one row, that differs at every
+// edge of its blocks of 64 rows, and keys that differ outside the list. Frame after frame (N-740): the order
+// kept is the one a sort of every row gives, whatever stayed or changed. Every call: the same order, prevKey,
+// prevRows, runHeads and runLen arrays as the JS (scratch too for the scalar variant, the JS line for line),
+// and no byte written outside the arrays the call may write.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -21,8 +21,8 @@ import { orderSortKey, spriteYSortKey, zSortBand } from '../../src/util/sortInde
 import { layoutRegions, NULL_GUARD_BYTES, painterStateLayout, painterStateRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { PAINTER_VARIANT, orderPainterSlotsWasm, radixSortIndicesWasm, wasmPainterState } from '../../src/render/painterRadixClient.js';
-import { CORES, INPLACE_VARIANTS, VARIANTS, loadPainterVariants, painterRadixVariant, variantCore } from '../reference/painterVariants.mjs';
-import { createPainterState, orderPainterSlots, radixPainterOrder, radixSortIndicesBySortKey, reinsertChangedSlots } from '../reference/painterJs.mjs';
+import { VARIANTS, loadPainterVariants, painterRadixVariant } from '../reference/painterVariants.mjs';
+import { createPainterState, orderPainterSlots, painterSameFrame, radixPainterOrder, radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const CAP = 20480;
 
@@ -43,24 +43,20 @@ const idx = new Uint32Array(buffer, R.idx.byte, CAP + 16);
 const idxE = new Uint32Array(buffer, R.idxE.byte, CAP);
 const ws = wasmPainterState(buffer, painterStateLayout(R, 'w.', CAP));
 wasmPainterState(buffer, painterStateLayout(R, 'other.', 64));
-// Every variant: the test module (N-303 CR-11; engine.wasm ships PAINTER_VARIANT's three exports).
+// Every variant: the test module (N-303 CR-11; engine.wasm ships PAINTER_VARIANT's).
 const kernel = await loadPainterVariants(memory);
 const variants = Object.fromEntries(VARIANTS.map((v) => [v, painterRadixVariant(kernel, v, buffer)]));
 
 /** Back to a cold state: its arrays 0 (the ordinal buffers are scratch every call writes first). */
 function resetWasmPainterState(state) {
   for (const value of Object.values(state)) if (ArrayBuffer.isView(value)) value.fill(0);
-  state.ready = false;
   state.n = 0;
-  state.gen = 0;
-  state.frame = 0;
-  state.orderGen = (state.orderGen + 1) | 0;
+  state.listed = false;
 }
 
 const ALL_REGIONS = Object.keys(R);
 const RADIX_WRITES = ['idx', 'w.Scratch', 'w.Hist', 'w.OrdsA', 'w.OrdsB'];
-const ORDER_WRITES = ['w.Order', 'w.Scratch', 'w.Hist', 'w.OrdsA', 'w.OrdsB', 'w.RunHeads', 'w.RunLen', 'w.PrevKey'];
-const REINSERT_WRITES = ['w.Order', 'w.Scratch', 'w.Hist', 'w.OrdsA', 'w.OrdsB', 'w.Moved', 'w.Merge', 'w.PrevKey', 'w.SlotMoved'];
+const ORDER_WRITES = ['w.Order', 'w.Scratch', 'w.Hist', 'w.OrdsA', 'w.OrdsB', 'w.RunHeads', 'w.RunLen', 'w.PrevKey', 'w.PrevRows'];
 
 /** Run `call`; every region outside `writes` must be byte for byte as before. */
 function writesOnly(writes, call) {
@@ -162,7 +158,7 @@ test('radix_sort_* = radixSortIndicesBySortKey on every key family and slot list
     for (const n of LARGE) for (const list of ['shuffled', 'gaps']) runs.push([n, list]);
     for (const [n, list] of runs) {
       // The region check copies most of the memory: one variant per family and size, in turn.
-      const checked = list === 'shuffled' ? CORES[checks++ % CORES.length] : null;
+      const checked = list === 'shuffled' ? VARIANTS[checks++ % VARIANTS.length] : null;
       const S = slotsFor(n);
       const bits = make(S, r);
       const slots = LISTS[list](n, r, S);
@@ -171,13 +167,13 @@ test('radix_sort_* = radixSortIndicesBySortKey on every key family and slot list
       const ref = Uint32Array.from(slots);
       radixSortIndicesBySortKey(ref, n, keys, new Uint32Array(Math.max(1, n)), new Uint32Array(256));
       const tail = Math.min(idx.length, n + 64);
-      for (const core of CORES) {
+      for (const variant of VARIANTS) {
         idx.fill(0xdeadbeef, 0, tail);
         idx.set(slots);
-        const sort = () => variants[core].radixSort(ws, R.idx.byte, n, R.keys.byte);
-        if (core === checked) writesOnly(RADIX_WRITES, sort);
+        const sort = () => variants[variant].radix(ws.table, R.idx.byte, n, R.keys.byte);
+        if (variant === checked) writesOnly(RADIX_WRITES, sort);
         else sort();
-        const label = `${core} ${family} ${list} n=${n}`;
+        const label = `${variant} ${family} ${list} n=${n}`;
         sameArray(idx, ref, n, label);
         for (let i = n; i < tail; i++) if (idx[i] !== 0xdeadbeef) assert.fail(`${label}: wrote idx[${i}]`);
       }
@@ -202,22 +198,18 @@ function freshPair() {
   return createPainterState(CAP);
 }
 
-/** The state both sides keep: what later calls read, and the scratch where it is the JS line for line. */
-function sameState(js, variant, label, { order = true, moved = true } = {}) {
-  if (order) sameArray(ws.order, js.order, CAP, `${label} order`);
+/** The arrays both sides keep: what later calls read, and the scratch where it is the JS line for line. */
+function sameState(js, variant, label) {
+  sameArray(ws.order, js.order, CAP, `${label} order`);
   sameArray(ws.prevKey, js.prevKey, CAP, `${label} prevKey`);
-  sameArray(ws.slotMoved, js.slotMoved, CAP, `${label} slotMoved`);
+  sameArray(ws.prevRows, js.prevRows, CAP, `${label} prevRows`);
   sameArray(ws.runHeads, js.runHeads, CAP, `${label} runHeads`);
   sameArray(ws.runLen, js.runLen, CAP, `${label} runLen`);
-  if (moved) sameArray(ws.moved, js.moved, CAP, `${label} moved`);
-  if (!INPLACE_VARIANTS.includes(variant)) sameArray(ws.merge, js.merge, CAP, `${label} merge`);
   if (variant === 'scalar') sameArray(ws.scratch, js.scratch, CAP, `${label} scratch`);
-  assert.equal(ws.n, js.n, `${label} n`);
-  assert.equal(ws.ready, js.ready, `${label} ready`);
 }
 
 /** radixPainterOrder on both sides from fresh states. */
-function orderCase(core, bits, list, label) {
+function orderCase(variant, bits, list, label) {
   const js = freshPair();
   keys.fill(0);
   keys.set(bits);
@@ -225,11 +217,11 @@ function orderCase(core, bits, list, label) {
   if (list) idxE.set(list);
   const jsIdxE = list ? Uint32Array.from(list) : null;
   radixPainterOrder(js, jsIdxE, ne, keys);
-  writesOnly(ORDER_WRITES, () => variants[core].painterOrder(ws, list ? R.idxE.byte : 0, ne, R.keys.byte));
-  sameState(js, core, label);
+  writesOnly(ORDER_WRITES, () => variants[variant].order(ws.table, list ? R.idxE.byte : 0, ne, R.keys.byte));
+  sameState(js, variant, label);
 }
 
-test('painter_order_* = radixPainterOrder: runs that pay, runs that do not, gaps, repeats, cold keys', () => {
+test('painter_order_* = radixPainterOrder: runs that pay, runs that do not, gaps, repeats, keys all zero', () => {
   const r = mulberry32(0x0bde);
   const cases = [];
   for (const [n, maxRun, distinct] of [
@@ -249,19 +241,12 @@ test('painter_order_* = radixPainterOrder: runs that pay, runs that do not, gaps
   cases.push(['runs of exactly two, one single row', f32((i) => (i < 1023 ? pairKey(i) : pairKey(i + 1)))(3001, r), null]);
   // A row per stress-scene entity: runs of 400 equal keys when every scale is the same.
   cases.push(['stress rows, one scale', f32((i) => spriteYSortKey(40 + Math.floor(i / 400) * 22, 128))(CAP, r), null]);
-  cases.push(['all zero (cold)', FAMILIES.allZero(3000, r), null]);
-  const oneLive = FAMILIES.allZero(3000, r);
-  oneLive[1234] = 0x80000000; // -0: not the integer 0, so live
-  cases.push(['all zero but a -0', oneLive, null]);
-  // E-338: the dense list's keys are copied and ORed four at a time, then the rows past the last block of four.
-  const tailLive = FAMILIES.allZero(3001, r);
-  tailLive[3000] = 0x80000000;
-  cases.push(['all zero but a -0 in the last row, past the blocks of four', tailLive, null]);
-  const blockLive = FAMILIES.allZero(3001, r);
-  blockLive[2999] = 1;
-  cases.push(['all zero but one in the last block of four', blockLive, null]);
-  cases.push(['one row, live', Uint32Array.of(0x3f800000), null]);
-  cases.push(['one row, cold', Uint32Array.of(0), null]);
+  cases.push(['all zero', FAMILIES.allZero(3000, r), null]);
+  const oneNegative = FAMILIES.allZero(3000, r);
+  oneNegative[1234] = 0x80000000; // -0 sorts below 0
+  cases.push(['all zero but a -0', oneNegative, null]);
+  cases.push(['one row', Uint32Array.of(0x3f800000), null]);
+  cases.push(['one row of a list', FAMILIES.sprite(50, r), [42]]);
   for (const name of ['sprite', 'stressGrid', 'aboveOrigin', 'zBands', 'rawBits', 'allEqual']) {
     const bits = FAMILIES[name](CAP, r);
     cases.push([`${name}, slot list with gaps`, bits, LISTS.gaps(Math.floor(CAP * 0.55), r, CAP)]);
@@ -272,48 +257,12 @@ test('painter_order_* = radixPainterOrder: runs that pay, runs that do not, gaps
   for (let i = 0; i < CAP; i++) if (r() > 0.05) kept.push(i);
   cases.push(['runs, glow rows left out', runBits, kept]);
   cases.push(['runs, repeated slots', runBits, [...kept.slice(0, 500), ...kept.slice(200, 900), 7, 7, 7, ...kept.slice(0, 50)]]);
-  // E-338: keys that bail out of the runs on a list that repeats slots: the radix's order is the list permuted.
+  // Keys that bail out of the runs on a list that repeats slots: the radix's order is the list permuted.
   cases.push(['sprite, repeated slots (the radix)', FAMILIES.sprite(CAP, r), [...LISTS.shuffled(3000, r), ...LISTS.gaps(2000, r, 5000), 9, 9]]);
-  for (const core of CORES) {
-    for (const [label, bits, list] of cases) orderCase(core, bits, list, `${core} ${label}`);
+  for (const variant of VARIANTS) {
+    for (const [label, bits, list] of cases) orderCase(variant, bits, list, `${variant} ${label}`);
   }
 });
-
-/**
- * Frames of reinsert on both sides from one rebuild: each frame `step(frame, keysNow)` edits the keys in
- * place; both sides then reinsert and must agree. A -1 rebuilds both, as orderPainterSlots does (on that
- * path the in-place merges leave the stable rows at the end of order, the JS at its start: the rebuild
- * rewrites it).
- */
-function reinsertRun(variant, bits, list, frames, step, label) {
-  const js = freshPair();
-  const core = variantCore(variant);
-  keys.fill(0);
-  keys.set(bits);
-  const n = list ? list.length : bits.length;
-  if (list) idxE.set(list);
-  const jsList = list ? Uint32Array.from(list) : null;
-  const rebuild = () => {
-    radixPainterOrder(js, jsList, n, keys);
-    variants[core].painterOrder(ws, list ? R.idxE.byte : 0, n, R.keys.byte);
-  };
-  rebuild();
-  sameState(js, variant, `${label} rebuild`);
-  const counts = [];
-  for (let f = 1; f <= frames; f++) {
-    step(f, keys);
-    const want = reinsertChangedSlots(js.order, n, keys, js.prevKey, js.slotMoved, js.moved, js.merge, js.scratch, js.hist);
-    const got = writesOnly(REINSERT_WRITES, () => variants[variant].reinsertChanged(ws, n, R.keys.byte));
-    assert.equal(got, want, `${label} frame ${f}: returned ${got}, the JS ${want}`);
-    sameState(js, variant, `${label} frame ${f}`, { order: want >= 0 || !INPLACE_VARIANTS.includes(variant) });
-    if (want < 0) {
-      rebuild();
-      sameState(js, variant, `${label} frame ${f} rebuild`);
-    }
-    counts.push(want);
-  }
-  return counts;
-}
 
 const asF32 = new Float32Array(keys.buffer, keys.byteOffset, keys.length);
 
@@ -328,120 +277,124 @@ function mover(n, share, maxPx, r) {
   };
 }
 
-test('reinsert_* = reinsertChangedSlots from no slot changed to every slot changed', () => {
-  const r = mulberry32(0x7e15);
-  for (const variant of VARIANTS) {
-    for (const [n, share, maxPx] of [[CAP, 0, 1], [CAP, 0.0001, 3], [CAP, 0.01, 3], [CAP, 0.1, 24], [CAP, 0.5, 2], [CAP, 1, 2], [5000, 1, 4000], [1000, 0.3, 1], [2, 1, 1], [3, 0.7, 1], [4, 1, 2]]) {
-      const bits = FAMILIES.stressGrid(n, r);
-      const counts = reinsertRun(variant, bits, null, 4, mover(n, share, maxPx, r), `${variant} grid n=${n} share=${share}`);
-      if (share === 0) assert.deepEqual(counts, [0, 0, 0, 0]);
-      if (share === 1 && n === CAP) assert.ok(counts.every((c) => c > CAP * 0.5));
+test('painter_same_frame: only the rows and keys of the last order are its frame', () => {
+  const r = mulberry32(0x5a3e);
+  const { order, sameFrame } = variants[PAINTER_VARIANT];
+  // Blocks of 64 rows, then the rest one by one: each edge, and somewhere in the middle.
+  for (const n of [1, 2, 3, 63, 64, 65, 127, 128, 130, 1000, 4096, CAP - 1]) {
+    const places = [...new Set([0, 1, 62, 63, 64, 65, 127, 128, n >> 1, n - 2, n - 1])].filter((p) => p >= 0 && p < n);
+    for (const list of [null, LISTS.gaps(n, r, CAP), LISTS.shuffled(n, r)]) {
+      freshPair();
+      keys.set(FAMILIES.sprite(CAP, r));
+      if (list) idxE.set(list);
+      const rowsByte = list ? R.idxE.byte : 0;
+      const label = `${n} rows${list ? ', a list' : ''}`;
+      const same = () => sameFrame(ws.table, rowsByte, n, R.keys.byte);
+      order(ws.table, rowsByte, n, R.keys.byte);
+      assert.equal(writesOnly([], same), 1, `${label}: nothing changed`);
+      for (const p of places) {
+        const slot = list ? list[p] : p;
+        keys[slot] ^= 1;
+        assert.equal(same(), 0, `${label}: the key at ${p}`);
+        keys[slot] ^= 1;
+        if (!list) continue;
+        // Another row under the same key is another picture.
+        const other = slot === 7 ? 8 : 7;
+        const was = keys[other];
+        keys[other] = keys[slot];
+        const kept = list.includes(other);
+        idxE[p] = other;
+        assert.equal(same(), 0, `${label}: the row at ${p}`);
+        idxE[p] = slot;
+        // The key of a row the list does not hold is not the frame's.
+        if (!kept) assert.equal(same(), 1, `${label}: a key outside the list`);
+        keys[other] = was;
+      }
+      assert.equal(same(), 1, `${label}: put back`);
     }
-    // Predator-like keys and a slot list with gaps; slots outside the list change too.
-    const bits = FAMILIES.sprite(CAP, r);
-    const list = LISTS.gaps(12000, r, CAP);
-    reinsertRun(variant, bits, list, 6, (f) => {
-      for (let s = 0; s < CAP; s++) if (r() < 0.4) asF32[s] = Math.round(asF32[s] / 128 + (r() * 4 - 2)) * 128;
-    }, `${variant} sprite gaps`);
-    // One slot at a time, onto an existing key (a tie against a stable row), up and down.
-    reinsertRun(variant, FAMILIES.fewDistinct(3000, r), null, 8, () => {
-      const s = (r() * 3000) | 0;
-      keys[s] = keys[(r() * 3000) | 0];
-      if (r() < 0.5) keys[(s + 1) % 3000] = keys[(r() * 3000) | 0];
-    }, `${variant} ties`);
-    // Across the world origin: negative keys order before positive ones.
-    reinsertRun(variant, FAMILIES.aboveOrigin(4000, r), null, 5, () => {
-      for (let s = 0; s < 4000; s++) if (r() < 0.3) asF32[s] = -asF32[s];
-    }, `${variant} across zero`);
-    // Raw bits, zIndex bands, and every key moved to one value.
-    reinsertRun(variant, FAMILIES.zBands(6000, r), null, 3, () => {
-      for (let s = 0; s < 6000; s++) if (r() < 0.2) keys[s] = (r() * 2 ** 32) >>> 0;
-    }, `${variant} raw`);
-    reinsertRun(variant, FAMILIES.sprite(3000, r), null, 2, () => {
-      keys.fill(0x45000000, 0, 3000);
-    }, `${variant} all to one key`);
-    // A slot list that repeats slots: the runs leave rows of the slot list behind the expanded runs, so
-    // the stable rows are not in key order and the merge's exact steps decide the result.
-    const runBits = runKeys(4000, 6, 40, r);
-    const repeated = [...LISTS.inOrder(1500), ...LISTS.inOrder(700), 9, 9, ...LISTS.gaps(800, r, 4000)];
-    reinsertRun(variant, runBits, repeated, 4, mover(4000, 0.2, 2, r), `${variant} repeated slots`);
   }
 });
 
-test('reinsert_* on an order that is not a permutation: the same -1 and the same rebuild after it', () => {
-  const r = mulberry32(0xd0b1e);
+test('an order kept from frame to frame is the one a sort of every row gives, rows with one key too (N-740)', () => {
+  const r = mulberry32(0x740);
+  const LINES = 12; // few foot lines, so most rows share theirs
+  const n = 2400;
   for (const variant of VARIANTS) {
-    const core = variantCore(variant);
-    for (const changeDuplicate of [true, false]) {
-      const n = 5000;
-      const js = freshPair();
-      keys.fill(0);
-      keys.set(FAMILIES.sprite(n, r));
-      radixPainterOrder(js, null, n, keys);
-      variants[core].painterOrder(ws, 0, n, R.keys.byte);
-      // Row 3000 repeats row 1000's slot (and that slot's own row goes missing).
-      js.order[3000] = js.order[1000];
-      ws.order[3000] = ws.order[1000];
-      const dup = js.order[1000];
-      for (let s = 0; s < n; s++) if (s !== dup && r() < 0.05) asF32[s] += 128 * 3;
-      if (changeDuplicate) asF32[dup] += 128 * 5;
-      const want = reinsertChangedSlots(js.order, n, keys, js.prevKey, js.slotMoved, js.moved, js.merge, js.scratch, js.hist);
-      const got = writesOnly(REINSERT_WRITES, () => variants[variant].reinsertChanged(ws, n, R.keys.byte));
-      const label = `${variant} duplicate ${changeDuplicate ? 'changed' : 'unchanged'}`;
-      assert.equal(got, want, label);
-      assert.equal(want < 0, changeDuplicate, `${label}: the JS returns ${want}`);
-      sameArray(ws.prevKey, js.prevKey, CAP, `${label} prevKey`);
-      sameArray(ws.slotMoved, js.slotMoved, CAP, `${label} slotMoved`);
-      sameArray(ws.moved, js.moved, CAP, `${label} moved`);
-      // On the -1 path the in-place merges have the stable rows at the end of order, the JS at its start;
-      // the rebuild rewrites it.
-      if (!INPLACE_VARIANTS.includes(variant) || !changeDuplicate) sameArray(ws.order, js.order, CAP, `${label} order`);
-      if (want < 0) {
-        radixPainterOrder(js, null, n, keys);
-        variants[variant].painterOrder(ws, 0, n, R.keys.byte);
-      }
-      sameState(js, variant, `${label} after`);
+    freshPair();
+    const { k, calls } = counted(variants[variant]);
+    ws.kernel = k;
+    keys.fill(0);
+    // The world: sprites wider than the view, each on a foot line. The queue's row k is the k-th in view.
+    const feet = Array.from({ length: n + 400 }, () => (100 + ((r() * LINES) | 0)) * 128);
+    const glows = LISTS.gaps(n - 60, r, n);
+    let first = 0;
+    let changed = 0;
+    let before = null;
+    for (let frame = 0; frame < 60; frame++) {
+      // The camera moves two frames of three; now and then a lamp's glow rows are split out (a list), or a row leaves.
+      if (frame % 3 !== 2) first++;
+      const lamp = frame % 16 >= 12;
+      const rows = frame % 20 === 19 ? n - 1 : n;
+      const list = lamp ? glows : null;
+      if (list) idxE.set(list);
+      for (let row = 0; row < n; row++) asF32[row] = feet[first + row];
+      const count = list ? list.length : rows;
+      const got = orderPainterSlotsWasm(ws, list ? idxE : null, count, keys);
+      const whole = (list ? [...list] : Array.from({ length: count }, (_, row) => row)).sort((a, b) => asF32[a] - asF32[b] || a - b);
+      sameArray(got, whole, count, `${variant} frame ${frame}`);
+      const now = `${first} ${lamp} ${count}`;
+      if (now !== before) changed++;
+      before = now;
+      assert.equal(calls.order, changed, `${variant} frame ${frame}: sorted when something changed, and only then`);
     }
+    assert.ok(changed > 40 && changed < 60, `${changed} of 60 frames changed`);
   }
+  ws.kernel = null;
 });
 
 test('orderPainterSlotsWasm with each variant = orderPainterSlots, frame after frame', () => {
   const r = mulberry32(0xf4a3e);
+  const still = () => {};
   for (const variant of VARIANTS) {
     const js = freshPair();
     const { k, calls } = counted(variants[variant]);
     ws.kernel = k;
     keys.fill(0);
     const frames = [];
-    // Cold (every key 0), then keys land, then they move; the slot count changes; a filtered list, the
-    // same list moving, a list with the same count but other slots; one row; none.
-    frames.push({ ne: 500, list: null, edit: () => {} });
+    // Every key 0, then keys land, then they move, then nothing does; the slot count changes; a filtered list, the
+    // same list moving, the same rows without a list, a list with the same count but other slots; one row; none.
+    frames.push({ ne: 500, list: null, edit: still }, { ne: 500, list: null, edit: still });
     frames.push({ ne: 500, list: null, edit: () => keys.set(FAMILIES.sprite(500, r)) });
     for (let k = 0; k < 4; k++) frames.push({ ne: 500, list: null, edit: mover(500, 0.3, 2, r) });
+    frames.push({ ne: 500, list: null, edit: still }, { ne: 500, list: null, edit: still });
     frames.push({ ne: 640, list: null, edit: () => keys.set(FAMILIES.sprite(640, r)) });
     frames.push({ ne: 640, list: null, edit: mover(640, 0.05, 30, r) });
     const listA = LISTS.gaps(3000, r, CAP - 1);
     frames.push({ ne: listA.length, list: listA, edit: () => keys.set(FAMILIES.mixed(CAP, r)) });
     for (let k = 0; k < 3; k++) frames.push({ ne: listA.length, list: listA, edit: mover(CAP, 0.2, 3, r) });
+    frames.push({ ne: listA.length, list: listA, edit: still });
+    frames.push({ ne: listA.length, list: null, edit: still }, { ne: listA.length, list: listA, edit: still });
     const listB = listA.map((s) => s + 1);
     frames.push({ ne: listB.length, list: listB, edit: mover(CAP, 0.2, 3, r) });
-    frames.push({ ne: listB.length, list: listB, edit: () => {} });
-    // A list that repeats slot 5: the same set every frame, so reinsert runs, and returns -1 (the rebuild) once
-    // slot 5's key changes.
+    frames.push({ ne: listB.length, list: listB, edit: still });
+    // A list that repeats slots.
     const listR = [...LISTS.inOrder(1200), 5, 5, 9];
-    frames.push({ ne: listR.length, list: listR, edit: () => {} });
+    frames.push({ ne: listR.length, list: listR, edit: still });
     frames.push({ ne: listR.length, list: listR, edit: mover(1200, 0.1, 2, r) });
     frames.push({ ne: listR.length, list: listR, edit: () => { asF32[5] += 128 * 7; } });
-    frames.push({ ne: listR.length, list: listR, edit: () => { asF32[9] -= 128 * 3; } });
-    frames.push({ ne: 1, list: null, edit: () => {} });
-    frames.push({ ne: 1, list: [42], edit: () => {} });
-    frames.push({ ne: 0, list: null, edit: () => {} });
-    frames.push({ ne: 2, list: null, edit: () => {} });
+    frames.push({ ne: listR.length, list: listR, edit: still });
+    frames.push({ ne: 1, list: null, edit: still });
+    frames.push({ ne: 1, list: [42], edit: still });
+    frames.push({ ne: 0, list: null, edit: still });
+    frames.push({ ne: 0, list: [], edit: still });
+    frames.push({ ne: 2, list: null, edit: still });
     frames.push({ ne: 2, list: null, edit: () => { keys[0] = keys[1] + 128; } });
+    let sorts = 0;
     frames.forEach(({ ne, list, edit }, f) => {
       edit();
       if (list) idxE.set(list);
       const view = list ? idxE : null;
+      if (ne > 0 && !painterSameFrame(js, view, ne, keys)) sorts++;
       const want = orderPainterSlots(js, view, ne, keys);
       const got = orderPainterSlotsWasm(ws, view, ne, keys);
       const label = `${variant} frame ${f}`;
@@ -449,32 +402,25 @@ test('orderPainterSlotsWasm with each variant = orderPainterSlots, frame after f
       assert.equal(got === view, want === view, `${label}: returned idxE`);
       if (want) sameArray(got, want, ne, `${label} returned order`);
       sameState(js, variant, label);
-      assert.equal(ws.frame, js.frame, `${label} frame`);
-      assert.equal(ws.gen, js.gen, `${label} gen`);
+      assert.equal(ws.n, js.n, `${label} n`);
+      assert.equal(ws.listed, js.listed, `${label} listed`);
+      assert.equal(calls.order, sorts, `${label}: sorted when something changed, and only then`);
     });
-    assert.ok(calls.order >= 4 && calls.reinsert >= 8, `${variant}: the kernel rebuilt ${calls.order} times, reinserted ${calls.reinsert}`);
+    assert.ok(sorts >= 18 && sorts <= frames.length - 8, `${variant}: sorted ${sorts} of ${frames.length} frames`);
   }
   ws.kernel = null;
 });
 
 /** A variant whose calls are counted, as a state's kernel. */
 function counted(v) {
-  const calls = { radix: 0, order: 0, reinsert: 0 };
-  const k = {
-    ...v,
-    radix: (...a) => {
-      calls.radix++;
-      return v.radix(...a);
-    },
-    reinsert: (...a) => {
-      calls.reinsert++;
-      return v.reinsert(...a);
-    },
-    painterOrder: (...a) => {
-      calls.order++;
-      return v.painterOrder(...a);
-    },
-  };
+  const calls = { radix: 0, order: 0, sameFrame: 0 };
+  const k = { ...v };
+  for (const name of Object.keys(calls)) {
+    k[name] = (...a) => {
+      calls[name]++;
+      return v[name](...a);
+    };
+  }
   return { k, calls };
 }
 
@@ -515,7 +461,7 @@ test('a kernel state has createPainterState\'s shape; off the memory a call keep
     assert.equal(orderPainterSlotsWasm(ws, null, 3000, ownKeys), null, 'keys outside the memory: queue order');
     const list = idx.subarray(0, 3000);
     assert.equal(orderPainterSlotsWasm(ws, list, 3000, ownKeys), list, 'the slot list as given');
-    assert.equal(calls.order + calls.reinsert, 0, 'no kernel call');
+    assert.equal(calls.order + calls.sameFrame, 0, 'no kernel call');
   } finally {
     console.error = error;
   }

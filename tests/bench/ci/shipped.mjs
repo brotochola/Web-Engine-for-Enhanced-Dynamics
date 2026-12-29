@@ -8,7 +8,7 @@ import fs from 'node:fs';
 export const SHIPPED_ARGS = Object.freeze({
   bulletTickWasmMicrobench: ['--variant wasm_lean'],
   meshCornersWasmMicrobench: ['--variant wasm'],
-  painterRadixWasmMicrobench: ['--variant simd_inplace'],
+  painterRadixWasmMicrobench: ['--variant shipped'],
   preRenderCollectWasmMicrobench: ['--variant wasm'],
   preRenderEmitAdobeMicrobench: ['--variant wasm'],
   preRenderEmitWasmMicrobench: ['', '--variant wasmKeyedSkip'],

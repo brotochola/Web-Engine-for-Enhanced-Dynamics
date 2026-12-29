@@ -43,7 +43,6 @@ function bindClass() {
   Link.entityType = 0;
   Link.freeList = null;
   Link.freeListTop = null;
-  Link._activeList = null;
   Link.instances = [];
   for (let i = 0; i < N; i++) Link.instances.push(entity(i));
 }

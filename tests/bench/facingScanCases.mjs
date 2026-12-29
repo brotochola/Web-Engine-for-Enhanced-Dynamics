@@ -3,7 +3,7 @@
  * Chrome (chromeKernel.mjs). One crowd of N DirectionalSprite entities with bodies in a shared wasm memory, as the engine
  * block holds them (Transform, DirectionalSprite, RigidBody, the velocities, the logicScan region), facing their
  * velocity; a frame turns the walkers (not timed), then the pass (timed):
- *   js      the logic worker's loop as it is without the kernel (logicWorker.js _resolveListDirections, no hook)
+ *   js      the logic worker's loop as it is without the kernel (logicWorker.js _resolveFacings, no hook)
  *   simd    the scan kernel's SIMD form then the kept ids' loop (logicWorker.js _scanDirections, _resolveKeptDirections)
  * standing: the share of the crowd that stands for good (0.97 is Predator crowd's, E-597; 1 all; 0 all walk: the kernel
  * leaves nothing out). order: ordered (the active list in spawn order: the kernel's runs of four), shuffled. cold: a
@@ -107,7 +107,7 @@ function step(n, heading, walks) {
   }
 }
 
-/** logicWorker.js _resolveListDirections (no hook: the direction heard is only written). */
+/** logicWorker.js _resolveFacings (no hook: the direction heard is only written). */
 function jsPass(list, from, to) {
   const C = DirectionalSprite;
   const active = Transform.active;

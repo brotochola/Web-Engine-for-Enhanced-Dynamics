@@ -361,10 +361,8 @@ export async function shadowSceneWorkers(seed = 0x1b2c3d) {
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
   LightingControl.updateInterval = 1;
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
   Query.queryActiveEntities = () => lightIds;
-  Query.queryPublishedFrame = () => 1;
   const publish = (k, { camera = [1, -40 + 6 * k, -20 + 3 * k, 0], pieces = 0 } = {}) => {
     pre.selectWriteBuffers();
     writeShadowComponents(s, k, r);
@@ -383,7 +381,6 @@ export async function shadowSceneWorkers(seed = 0x1b2c3d) {
   };
   const close = () => {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
     LightingControl.unbind();
   };
   return { ...boot, s, publish, close };
@@ -435,11 +432,9 @@ export async function runShadowFrames(hooks = {}) {
   Sun._float32[Sun.F32.SHADOW_DIR_Y] = Math.sin(-0.9);
   keyed[PIXI_KEYED_HEADER.LIVE] = 1;
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   const savedError = console.error;
   const lightIds = Uint32Array.from({ length: LIGHTS }, (_, i) => i);
   Query.queryActiveEntities = () => lightIds;
-  Query.queryPublishedFrame = () => 1;
   const errors = [];
   console.error = (...a) => errors.push(a.join(' '));
   const h = {};
@@ -481,7 +476,6 @@ export async function runShadowFrames(hooks = {}) {
     }
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
     console.error = savedError;
     LightingControl.unbind();
   }

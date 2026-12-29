@@ -7,7 +7,6 @@ import { Grid } from '../../src/core/grid.js';
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
-import { setActiveList } from '../bench/workerHarness.mjs';
 
 // DX-ENT1M: neighbours at 1 048 575 entities. Two real spatial workers (spatialGather.wasm, spatialPublish.wasm) on a
 // scene of 32-bit ids, every slot to 1 048 574, a few hundred of them active. The gather marks each candidate B with
@@ -78,7 +77,7 @@ test('neighbours at 1 048 575 entities: ids 2^19 apart in one cluster each list 
       ids.push(e);
     });
   }
-  setActiveList(k.workers[0].activeEntitiesData.buffer, ids);
+  k.living.set(ids);
 
   const check = (label) => {
     let pairs = 0;

@@ -735,8 +735,7 @@ export class AutoIA extends Auto {
     this.x = AutoState.homeX[index];
     this.y = AutoState.homeY[index];
     this.rotation = AutoState.homeRotation[index];
-    RigidBody.vx[index] = 0;
-    RigidBody.vy[index] = 0;
+    this.setVelocity(0, 0);
     AutoState.laneX[index] = Math.cos(AutoState.homeRotation[index]);
     AutoState.laneY[index] = Math.sin(AutoState.homeRotation[index]);
     return true;
@@ -945,13 +944,11 @@ export class AutoIA extends Auto {
         RigidBody.angularAccel[index] += turn * AutoState.turnTorque[index] * steering * (speedAlong >= 0 ? 1 : -1);
       }
     }
-    if (forward || turn) RigidBody.sleeping[index] = 0;
   }
 
   /** Its velocity times `factor` (a brake that keeps its direction). */
   brakeBy(factor) {
-    RigidBody.vx[this.index] *= factor;
-    RigidBody.vy[this.index] *= factor;
+    this.scaleVelocity(factor);
   }
 
   /** Brakes towards the speed the people in its lane allow, losing at most EMERGENCY_BRAKE_MS2 m/s² this frame. */
@@ -963,9 +960,7 @@ export class AutoIA extends Auto {
   }
 
   stopDead() {
-    const index = this.index;
-    RigidBody.vx[index] = 0;
-    RigidBody.vy[index] = 0;
-    RigidBody.angularVelocity[index] = 0;
+    this.setVelocity(0, 0);
+    this.angularVelocity = 0;
   }
 }

@@ -2,8 +2,10 @@
 # still runs; it measures nothing (a kernel's time there is one VM's, not a verdict). Linux only: kept cheap.
 # - ubuntu-24.04, ubuntu-24.04-arm: the node suite, a handful of fast kernels, and the engine's cross-thread protocols
 #   hammered by real threads (raceStress).
-# - webgpu: a scene drawn with WebGPU, which the checks of every push do not cover (they draw with WebGL).
-# The last two are here and not in checks.yml so that a VM's bad night does not mark a commit red.
+# - browser: a scene drawn with WebGPU, which the checks of every push do not cover (they draw with WebGL), and the counts of
+#   a scene whose entities are born, hit, touched and written to on several logic workers (one tick a frame each, all of it
+#   on their own worker).
+# These are here and not in checks.yml so that a VM's bad night does not mark a commit red.
 name: nightly
 on:
   schedule:
@@ -57,10 +59,10 @@ jobs:
         timeout-minutes: 8
         run: node tests/bench/ci/raceStress.mjs --seconds 3
 
-  webgpu:
-    name: webgpu
+  browser:
+    name: browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -90,3 +92,8 @@ jobs:
           --scene-export DxCaptureScene --channel chromium --chrome-arg --mute-audio
           --chrome-arg --enable-features=Vulkan --chrome-arg --use-vulkan=swiftshader --chrome-arg --use-angle=swiftshader
           --query ysort=1 --query backend=webgpu --query-b pack=preRender --min-drawn 10000
+      # fixedOwnerStressScene keeps the books of 100 000 entities: any wrong count fails the run (E-726).
+      - name: An entity's logic worker
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: node tests/bench/fixedOwnerCheck.mjs --logic 2,3 --seconds 6 --headless

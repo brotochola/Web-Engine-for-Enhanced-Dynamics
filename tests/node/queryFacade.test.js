@@ -21,18 +21,15 @@ test('Query calls the system it is bound to (a worker\'s QuerySystem.fromSeriali
   Query.bindSystem({
     query: () => new Uint16Array([7, 8]),
     queryActiveEntities: () => new Uint16Array([9]),
-    queryActiveEntitiesSlow: () => new Uint16Array([10, 11, 12]),
   });
   assert.deepEqual(Array.from(Query.query([])), [7, 8]);
   assert.deepEqual(Array.from(Query.queryActiveEntities([])), [9]);
-  assert.deepEqual(Array.from(Query.queryActiveEntitiesSlow([])), [10, 11, 12]);
 });
 
 test('Query.reset drops the bound system and starts a fresh one', { concurrency: false }, () => {
   Query.bindSystem({
     query: () => new Uint16Array([1]),
     queryActiveEntities: () => new Uint16Array([2]),
-    queryActiveEntitiesSlow: () => new Uint16Array([3]),
   });
   Query.reset();
   assert.deepEqual(Array.from(Query.query([])), []);

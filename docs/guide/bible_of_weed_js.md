@@ -28,7 +28,7 @@ The engine's API and how it works, section by section.
 | Audio playback rate range | `0.25..4` |
 | Sound ID type | `Int32` (index into per-name ID map) |
 
-`entityIdWidth` is decided when the scene is built, from every pool it declares (its `static entities` and the Flash pool lighting adds), and bound once when the scene allocates shared buffers. Width 32 widens active lists, queries, grid slots, and neighbor lists to 4 bytes; a scene of up to 65535 entities keeps 16-bit ids and pays nothing for it. Bunny mark (250 001 entities, physics off) gets 32.
+`entityIdWidth` is decided when the scene is built, from every pool it declares (its `static entities` and the Flash pool lighting adds), and bound once when the scene allocates shared buffers. Width 32 widens the threads' lists of entities, grid slots, and neighbor lists to 4 bytes; a scene of up to 65535 entities keeps 16-bit ids and pays nothing for it. Bunny mark (250 001 entities, physics off) gets 32.
 
 ---
 
@@ -40,7 +40,7 @@ Every scene defines:
 - `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
 - `static audios` (optional: each sound once, with its channel, volume, pitch and recordings; see "Sound")
 - `static entities = [[EntityClass, poolSize], ...]`
-- `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
+- `static queries = [[ComponentClass, ...], ...]` (the combinations `Query.queryActiveEntities()` is asked for)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
 - `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame's path; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
 
@@ -395,7 +395,8 @@ this.adobeAnimComponent.setAsset('hero', 'idle', { anchorX: 0.454, anchorY: 0.94
 - Spawn and despawn through the class, the same call in the scene and in entities: `const e = Enemy.spawn({ x, y })` returns the Enemy (`null` when the pool is full), `Enemy.despawn(e)` (or its index), `Enemy.despawnAll()`. An entity ends itself with `this.despawn()`.
 - A spawn is live at once when your thread sets it up. From the scene, or for a class pinned to another logic worker, a logic worker sets it up next frame: pass its setup in the spawn config, because the spawn overwrites anything written to it before.
 - The page holds an instance per pool slot too, so `GameObject.get(i)`, `Enemy.getFirstActiveInstance()` and the components (`e.health.hp`, `e.x`) work in scene code. `tick` and the callbacks run on the logic workers only. Page instances are frozen: a plain field written there (`e.hp = 2`) throws, since no `tick` would read it.
-- **Components are the entity's state; plain fields are per-thread scratch.** Every logic worker has its own copy of each instance, and an entity's code moves: with two or more logic workers its `tick` changes worker as the active list changes, and collision callbacks run on the worker of the pair's lower index (`min(a, b) % workers`), messages on `index % workers`, `onSpawned` on the thread that spawned it. A class pinned with `forceProcessOnLogicWorker` runs its tick, callbacks and messages on its worker. A plain field is right only where it was written. Use them for caches and temp buffers you can rebuild; anything another hook, a later frame, the page or a save must see goes in a component.
+- **Components are the entity's state; plain fields are per-thread scratch.** Every logic worker has its own copy of each instance, and so has the page. One logic worker runs an entity's `tick`, callbacks and messages from its spawn to its despawn: the one its class or its spawn is pinned to (`forceProcessOnLogicWorker`), or the one its index says. `onSpawned` runs on the thread that spawned it and `onDespawned` on the one that despawned it, which may be others, and an instance is its pool slot's: the next entity there finds the fields as the last one left them. Use plain fields for caches and temp buffers you can rebuild; what `onSpawned` sets, what another entity's code, the page or a save must see goes in a component.
+- **Two logic workers can write another entity's numbers at the same moment.** `Health.hp[other] -= 10` reads and then writes: of two such hits in one instant, one is lost. Either the entity does it itself, in its own `onCollisionEnter` or on a message (`Enemy.sendFast(10, other)`), since one worker runs all its code; or the number is in an `Int32Array` column (hundredths, if it takes fractions) and the hit is `Atomics.sub(Health.hp, other, 10)`. Where only one may do a thing, the call that does it says who did, in ONE of the two hooks of a contact: `if (Coin.despawn(coin)) score++`. Do not end or change `other` only because you touched it.
 - **A per-entity number that takes fractions every tick goes in a component, not a plain field.** Chrome keeps such a field as a pointer to a boxed number, so each write (`this.phase += dt * 0.01`) allocates one: a stress scene with that in every entity's tick made 21 MB/s of garbage. A component column is a typed array and allocates nothing. Integers and objects in plain fields are fine; start a field that will hold fractions as a fraction (`0.5`, or `NaN` for "not set"), never `0`.
 - Neighbor access in hot paths:
   - `this.neighborCount`
@@ -462,7 +463,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | A hook | `onGotShot(damage, x, y)` | `static onGotShot(i, damage, x, y)` |
 | A component's value | `this.x`, `this.rigidBody.vx` | `Transform.x[i]`, `RigidBody.vx[i]` |
 | Push this tick | `this.addAcceleration(ax, ay)` | `RigidBody.ax[i] += ax` |
-| Set the velocity | `this.setVelocity(vx, vy)` | `RigidBody.setVelocity(i, vx, vy)` |
+| Set the velocity | `this.setVelocity(vx, vy)` | `RigidBody.setVelocity(i, vx, vy)` (a write to `RigidBody.vx[i]` does not reach Box2D) |
 | A force or an impulse | `this.applyForce(fx, fy)` | `RigidBody.applyForce(i, fx, fy)` |
 | The animation's rate | `this.setAnimationSpeed(s)` | `SpriteRenderer.setAnimationSpeed(i, s)` |
 | The sprite, its animation, its look | `this.setAnimation('walk')`, `this.setTint(c)`, `this.setAlpha(a)` | `SpriteRenderer.setAnimation(i, 'walk')`, `SpriteRenderer.setTint(i, c)`, `SpriteRenderer.setAlpha(i, a)` |
@@ -881,9 +882,9 @@ Some lifecycle callbacks are expensive to check every frame for every entity. Th
 
 Tag components have no `ARRAY_SCHEMA` and allocate no `SharedArrayBuffer`. They exist purely as a declaration in `static components`. The logic worker reads this once at startup and stores per-type flags. The hot loop checks these flags -- not per-entity, but per-type -- so the branch predictor handles it with near-zero overhead.
 
-**Collision:** if no type in the scene has `CollisionListener`, the logic workers skip contacts entirely (zero Set operations, zero iteration — `isCollidingWith()` included). When at least one type has the tag, logic drains the Box2D **contact ring** (begin/end + sensors), keys every live pair (Cantor `min,max`) into a per-worker Set so `isCollidingWith()` works during `tick()`, and dispatches enter/stay/exit only when at least one side's type lists `CollisionListener`. Callback ownership is partitioned by `minEntity % totalLogicWorkers`; Set population is not. Entities need an active `Collider` (Box2D body with a shape) to show up in the ring — Collider-only entities get an **implicit static** body; RigidBody-only (shapeless) bodies never generate contacts. Toggle at runtime with `this.collider.active` / `this.rigidBody.active` (see [PHYSICS.md](./PHYSICS.md#rigidbody--collider-composition)). Compound extras use `Collider.replacePolygons` / `replacePolygonsFlat` and `physics.maxFixturePoolSize`. Contacts stay entity-keyed. Walls (`shadowCaster.setWall()`) walk the fixtures too (see Walls of compound bodies).
+**Collision:** if no type in the scene has `CollisionListener`, the logic workers skip contacts entirely (zero Set operations, zero iteration — `isCollidingWith()` included). When at least one type has the tag, logic drains the Box2D **contact ring** (begin/end + sensors), keys every live pair (Cantor `min,max`) into a per-worker Set so `isCollidingWith()` works during `tick()`, and dispatches enter/stay/exit only when at least one side's type lists `CollisionListener`. Each side is told on the worker that runs its entity; every worker's Set holds every pair. Entities need an active `Collider` (Box2D body with a shape) to show up in the ring — Collider-only entities get an **implicit static** body; RigidBody-only (shapeless) bodies never generate contacts. Toggle at runtime with `this.collider.active` / `this.rigidBody.active` (see [PHYSICS.md](./PHYSICS.md#rigidbody--collider-composition)). Compound extras use `Collider.replacePolygons` / `replacePolygonsFlat` and `physics.maxFixturePoolSize`. Contacts stay entity-keyed. Walls (`shadowCaster.setWall()`) walk the fixtures too (see Walls of compound bodies).
 
-**Forced logic worker:** `static forceProcessOnLogicWorker = 1` (or the spawn field) makes `tick` / callbacks / `onSpawned` run only on that worker so a `SharedResource` has one writer. SoA is `GameObject.forceProcessOnLogicWorker` (`Int16`, −1 = stride). Not `this.logicWorker` (the API object).
+**Forced logic worker:** `static forceProcessOnLogicWorker = 1` (or the spawn field) makes `tick` / callbacks / `onSpawned` run only on that worker so a `SharedResource` has one writer. SoA is `GameObject.forceProcessOnLogicWorker` (`Int16`, −1 = not pinned). Not `this.logicWorker` (the API object).
 
 ### SharedResource (world blobs)
 
@@ -969,8 +970,8 @@ Tag components participate in the query system like any other component:
 
 ```javascript
 const listeners = Query.query([CollisionListener]); // all matching slots, including inactive pooled ones
-const listenerSlots = Query.queryActiveEntities([CameraInOutListener]); // active precomputed query
-const visibleListeners = Query.queryActiveEntitiesSlow([CameraInOutListener, SpriteRenderer]); // explicit slow path
+const listenerSlots = Query.queryActiveEntities([CameraInOutListener]); // the living ones
+const visibleListeners = Query.queryActiveEntities([CameraInOutListener, SpriteRenderer]); // a combination: declared in the scene's static queries
 ```
 
 ### TypeScript and your own components
@@ -1009,7 +1010,7 @@ Add it to `static components` and use `Query.query([MyTag])` to find entities. N
 |---|---:|---|
 | `spatialWorker` | 0..N | The spatial hash grid and each entity's neighbor list. **0** (`spatial.numberOfSpatialWorkers: 0`) makes no grid |
 | `physics` (classic) | 0..1 | Box2D **3.2.0** and LiquidFun in WASM: steps the world, answers the synchronous queries, publishes the pose, the contacts, hits and joint breaks. **0** when `physics.enabled` is `false` |
-| `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also keeps the active lists |
+| `logicWorker` | 1..N | The game's code: `tick()`, hooks, collision callbacks, entity messages, spawn and despawn. Logic 0 also sets up what the page and the custom workers spawn |
 | `miscWorker` | 1 | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping (the particles are the GPU's: it moves and draws them) |
 | `preRenderWorker` | 1 | Culling and the render queues: sprite rows, shadow casters, lights in view, wall polygons. A sprite's row carries its animation, not a frame: the GPU works the frame out from the scene's clock. One writer; there is no `numberOfPreRenderWorkers` |
 | `lightingWorker` | 0..1 | The light's CPU work, a frame or two behind the sprites: the shadow casters' rows for the sun and the lamps, and the walls' sweep, from the newest render queue pre-render published (it steps on each publish). Nobody waits for it: the renderer draws the light it finished the frame before. A scene has one when its light is on with shadows or walls (`lighting.shadows`, `lighting.walls`); there is no setting for it |
@@ -1135,8 +1136,7 @@ Hero.send({ quest: 'rescue', reward: 50 }, heroIndex);
 - Both return `false` when nothing was sent: no entity type of the scene defines `onMessage` (a warning, once), the
   inbox is full (`sendFast`), or `i` is neither a live entity nor one being spawned (`send`).
 - `onMessage(data)`, or `static onMessage(i, data)` without an instance, runs **next frame, before `tick`**, on the
-  logic worker that runs the target (its pinned worker, else `target % numberOfLogicWorkers`, like collision
-  callbacks). A message sent while that worker delivers waits for its next frame. A message to an entity that despawns
+  logic worker that runs the target, like its `tick` and its callbacks. A message sent while that worker delivers waits for its next frame. A message to an entity that despawns
   before delivery is dropped, even if a new entity took its index. Messages of one kind from one sender keep their
   order; a `send` and a `sendFast` travel by different roads and keep none between them.
 - A message to an entity that is spawned but not set up yet waits for it, from any sender: a spawn from the page or a
@@ -2229,11 +2229,11 @@ WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, 30, aimX * 800, aimY *
 
 // Query (same call from Scene and GameObject). Box2d.queryAABB is fixtures; Query.query is ECS.
 const all = Query.query([WEED.Transform, WEED.Collider]); // all matching slots, active or inactive
-const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // active precomputed query
-const customActive = Query.queryActiveEntitiesSlow([WEED.Transform, WEED.SpriteRenderer]); // explicit slow path
+const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // the living ones
+const customActive = Query.queryActiveEntities([WEED.RigidBody, MyCustomComponent]); // a combination: declared in the scene's static queries
 ```
 
-These single-component queries are precomputed by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. Active precomputed queries are published as complete snapshots by the first logic worker: a reader may see a slightly stale result, but never a half-shifted list. `Query.queryActiveEntities()` only accepts precomputed combinations. Use `Query.queryActiveEntitiesSlow()` for deliberate ad hoc active component queries; do not put that path in hot loops unless benchmarked.
+These single-component queries are declared by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Any other combination is declared by the scene, with `static queries = [[ComponentA, ComponentB], ...]`: `Query.queryActiveEntities()` throws for one that is not. The living ones of a query are the thread's own list, made at its first look of a frame after one of its types had a birth or a death, and the same for the whole frame: a loop over it may spawn and despawn.
 
 ```javascript
 // Public utility helpers intentionally exposed on WEED
@@ -3305,8 +3305,8 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
     }
   }
   ```
-- Do not write an empty `tick(){}`. If the type has no tick override, or `static tickInterval = 0`, logic workers skip that type's active list. `CameraInOutListener` still visits. Collision / hit / impact callbacks still run. Do not assign `this.tick` on an instance.
-- Optional batch: define `static tickAll(list, count, dtRatio)` and do **not** override `tick()`. The logic worker packs this worker's live indices and calls `tickAll` once. Write SoA (`SpriteRenderer.alpha[list[i]]`), not `this.spriteRenderer`. A sprite whose statics you write that way (alpha, tint, scale, anchor, sprite, animation, tiles) needs `SpriteRenderer.renderDirty[i] = 1` and `SpriteRenderer.keyedDirty[i] = 1`, what `markDirty()` sets: without them, frames that reuse the last queue draw the old values. The animation's rate has its call, `SpriteRenderer.setAnimationSpeed(i, speed)`, and a body's velocity `RigidBody.setVelocity(i, vx, vy)`. Positions need nothing. If both `tick` and `tickAll` exist, instance `tick` wins. A `tickAll` type that lists `CameraInOutListener` keeps `tickAll`: its `onScreenEnter` / `onScreenExit` run after the ticks, with no instance in their static form. `tickInterval` works as for `tick()`: with `static tickInterval = 4` and `logic.staggeredUpdates` on, each frame's `list` holds the quarter of the entities `tick()` would tick on that frame, so each one comes once in 4 frames. `dtRatio` is the frame's, as `tick()` gets it: scale by the interval what accumulates between calls. A type with FSM components and neither `tick()` nor `tickAll` ticks this way, its `tickAll` being `FSM.tickAll` (see State machines).
+- Do not write an empty `tick(){}`. If the type has no tick override, or `static tickInterval = 0`, logic workers run nothing of that type each frame. `CameraInOutListener` still visits. Collision / hit / impact callbacks still run. Do not assign `this.tick` on an instance.
+- Optional batch: define `static tickAll(list, count, dtRatio)` and do **not** override `tick()`. The logic worker calls `tickAll` once, with the indices of its living entities (`list` is the worker's own: read it, do not write in it). Write SoA (`SpriteRenderer.alpha[list[i]]`), not `this.spriteRenderer`. A sprite whose statics you write that way (alpha, tint, scale, anchor, sprite, animation, tiles) needs `SpriteRenderer.renderDirty[i] = 1` and `SpriteRenderer.keyedDirty[i] = 1`, what `markDirty()` sets: without them, frames that reuse the last queue draw the old values. The animation's rate has its call, `SpriteRenderer.setAnimationSpeed(i, speed)`, and a body's velocity `RigidBody.setVelocity(i, vx, vy)`. Positions need nothing. If both `tick` and `tickAll` exist, instance `tick` wins. A `tickAll` type that lists `CameraInOutListener` keeps `tickAll`: its `onScreenEnter` / `onScreenExit` run after the ticks, with no instance in their static form. `tickInterval` works as for `tick()`: with `static tickInterval = 4` and `logic.staggeredUpdates` on, each frame's `list` holds the quarter of the entities `tick()` would tick on that frame, so each one comes once in 4 frames. `dtRatio` is the frame's, as `tick()` gets it: scale by the interval what accumulates between calls. A type with FSM components and neither `tick()` nor `tickAll` ticks this way, its `tickAll` being `FSM.tickAll` (see State machines).
 - Use particles/decorations for short-lived or static visuals instead of full entities. A particle cannot be read back: for something the game must follow, use an entity or a decoration.
 - Bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `bullet.maxBullets` when they appear. A particle layer's capacity is finite too: past it the oldest particles in view are left out, with one warning ([PARTICLES.md](./PARTICLES.md#capacity-and-limits)). A bullet gives its slot back when it hits, when it has left the world going away, or when it has flown its preset's `lifespan` (1000 ms by default; one standing still ends at once). A frame tells at most `bullet.maxImpactsPerFrame` hits (by default a quarter of `maxBullets`, from 64 to 4 096); a bullet that hits past them waits and hits a frame later, with one warning.
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.

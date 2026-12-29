@@ -21,6 +21,7 @@ import {
 import { POSE_BLOCKS, gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { LIGHT_STATE_WORDS } from '../render/lightSlots.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
+import { fillOffsets } from '../core/liveListLayout.js';
 import { GPU_PACK_COLUMNS } from '../wasm/kernelTables.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -299,6 +300,9 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
     if (collect) new Uint8Array(memory.buffer, r.netState.byte, r.netState.bytes).fill(0);
     // WS-7: and no child's local pose copied in any frame.
     if (collect) new Uint8Array(memory.buffer, r.captureLocals.byte, r.captureLocals.bytes).fill(0);
+    // E-726: nobody alive on any logic worker, and the table the scan of the living reads.
+    if (collect) new Uint8Array(memory.buffer, r.liveOwner.byte, r.liveOwner.bytes).fill(0);
+    if (collect && r.liveList.bytes > 0) fillOffsets(memory.buffer, r.liveList.byte);
     return {
       memory,
       buffer: memory.buffer,
@@ -603,6 +607,11 @@ function collectLayout(r, collect) {
     childPlaceByte: r.childPlace.byte,
     // N-714, WS-7: the captured children's local poses (logicCapture.js bindCaptureLocals; buffers.captureLocals).
     captureLocalsByte: r.captureLocals.byte,
+    // E-726: which logic worker runs each living entity, -1 with one; the threads' lists of the living (liveListClient.js),
+    // and what the region is sized by.
+    liveOwnerByte: block(r.liveOwner),
+    liveListByte: block(r.liveList),
+    liveList: collect.liveList || null,
     // The network's (core/network/netStateLayout.js), -1 in a scene of one page.
     netStateByte: block(r.netState),
   };

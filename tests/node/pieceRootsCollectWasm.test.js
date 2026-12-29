@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { customLayerCollector, loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory, rootComponent, rowIndexMismatches, staleRowIndex, useBodies } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, castShadows, collectMemory, fillCasters, rootComponent, rowIndexMismatches, staleRowIndex, useBodies } from '../bench/preRenderCollectKernel.mjs';
 import { collectPieceRootsJs } from '../reference/preRenderRootsJs.mjs';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
@@ -61,6 +61,8 @@ const CASES = [
   { name: 'a camera with height (pitch)', pitch: 0.82 },
   { name: 'shadows from the air, the sun', land: [0.8, -0.5, 0, 0], pitch: 0.82 },
   { name: 'shadows from the air, lamps', land: [0.1, 0.2, 2.5, 320] },
+  { name: 'shadows from the floor, a low sun', land: [1.9, -1.1, 0, 0, 1.4, 20, 10], pitch: 0.82 },
+  { name: 'shadows from the floor, a turned camera, lamps', land: [-0.4, 0.6, 3, 280, 1, 12, 12], rot: 0.6 },
   { name: 'characters of a custom layer', fx: true },
   { name: 'a full collector', skipCull: true, maxItems: 1000 },
   { name: 'a full collector and a custom layer', skipCull: true, maxItems: 1000, fx: true },
@@ -84,9 +86,10 @@ for (const [c, seed] of CASES.map((one, k) => [one, 0x598a + k])) {
       canvasWidth: W, canvasHeight: H, cullingRatio: 0.05, _skipCullMode: c.skipCull ? 1 : 0, skipCull: Boolean(c.skipCull),
       _frameCameraZoom: 0.8, _frameCameraX: 600, _frameCameraY: 420, _frameCameraRot: c.rot ?? 0,
       renderQueueEnabled: true, _entitySortY: false, _collectEntityGlow: () => {}, _poseX: null, _rbActive: null,
-      _collectWasm: await bindCollect(m), _castAloft: Boolean(c.land),
+      _collectWasm: await bindCollect(m),
     });
-    if (c.land) pre._land.set(c.land);
+    fillCasters(m, mulberry32(seed ^ 0xca57));
+    castShadows(pre, c.land);
     if (c.bodies) useBodies(pre, m, c.bodies);
     const ids = Uint16Array.from({ length: N }, (_, i) => (i * 7) % N);
     const run = (roots) => {

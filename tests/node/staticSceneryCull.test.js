@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { bindCollect, collectMemory } from '../bench/preRenderCollectKernel.mjs';
+import { bindCollect, castShadows, collectMemory, fillCasters, useFrameSizes } from '../bench/preRenderCollectKernel.mjs';
 import { collectVisibleEntitiesJs } from '../reference/preRenderCollectJs.mjs';
 import { Query } from '../../src/core/query.js';
 import { Layer } from '../../src/core/layer.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import {
@@ -137,6 +138,11 @@ test('static scenery through the grid leaves the collectors as the linear cull d
   try {
     const m = collectMemory(pre, N, N);
     fill(m, 2026);
+    fillCasters(m, mulberry32(0xca57));
+    m.views.frameW.fill(90);
+    m.views.frameH.fill(160);
+    useFrameSizes(pre, m);
+    pre._staticGrid.bindFrameSizes(pre.frameWidth, pre.frameHeight);
     const ids = publishedList(m.views);
     Query.queryActiveEntities = () => ids;
     const kernel = await bindCollect(m);
@@ -169,21 +175,19 @@ test('static scenery through the grid leaves the collectors as the linear cull d
     };
 
     let shown = 0;
-    let aloft = 0;
-    for (const cam of [...CAMERAS, ...CAMERAS.map((c) => ({ ...c, name: `${c.name}, things in the air`, land: [1.5, -0.6, 0.4, 900] }))]) {
-      // Static scenery in the air, casting: the cells reach as far as its shadows land (kites tied to a place, say).
-      for (let i = 0; i < N; i++) {
-        m.views.z[i] = cam.land && i % 9 === 0 ? 100 + (i % 5) * 150 : 0;
-        m.views.casts[i] = 1;
-      }
-      pre._castAloft = cam.land !== undefined;
-      pre._land.set(cam.land ?? [0, 0, 0, 0]);
+    // How many each kind of camera keeps for their shadows alone.
+    const cast = { air: 0, floor: 0 };
+    // The cells reach as far as the static scenery's shadows land: in the air (kites tied to a place, say), and standing.
+    const casting = (kind, land) => CAMERAS.map((c) => ({ ...c, name: `${c.name}, shadows from the ${kind}`, kind, land }));
+    for (const cam of [...CAMERAS, ...casting('air', [1.5, -0.6, 0.4, 900]), ...casting('floor', [-2, 1.1, 0, 0, 1.3, 20, 12]), ...casting('floor', [0, 0, 3, 700, 1, 20, 12])]) {
+      for (let i = 0; i < N; i++) m.views.z[i] = cam.kind !== 'air' ? 0 : i % 9 === 0 ? 100 + (i % 5) * 150 : i % 31 === 0 ? -80 : 0;
+      castShadows(pre, cam.land);
       for (const wasm of [false, true]) {
         const linear = run(cam, false, wasm);
         if (cam.land) {
-          pre._castAloft = false;
-          aloft += linear.n - run(cam, false, wasm).n;
-          pre._castAloft = true;
+          castShadows(pre);
+          cast[cam.kind] += linear.n - run(cam, false, wasm).n;
+          castShadows(pre, cam.land);
           run(cam, false, wasm);
         }
         assert.equal(walked, -1, 'no static type: the published list');
@@ -197,9 +201,9 @@ test('static scenery through the grid leaves the collectors as the linear cull d
       }
     }
     assert.ok(shown > 500, `the cameras show sprites (${shown})`);
-    assert.ok(aloft > 50, `some were kept for their shadow alone (${aloft})`);
+    assert.ok(cast.air > 50 && cast.floor > 50, `some were kept for their shadow alone (${JSON.stringify(cast)})`);
     m.views.z.fill(0);
-    pre._castAloft = false;
+    castShadows(pre);
 
     // A static entity moved through the setters' counter is binned again where it went.
     const s = 1500;
@@ -249,17 +253,25 @@ test('static scenery through the grid leaves the collectors as the linear cull d
 function gridWorld(count, classes, seed) {
   const rng = mulberry32(seed);
   const names = ['x', 'y', 'z', 'active', 'entityType'];
-  const sprite = ['boundsHalfW', 'boundsHalfH', 'anchorX', 'anchorY'];
+  const sprite = ['boundsHalfW', 'boundsHalfH', 'anchorX', 'anchorY', 'scaleX', 'scaleY'];
+  const caster = ['heightMultiplier', 'textureScaleX', 'textureScaleY', 'textureAnchorX', 'textureAnchorY'];
   const saved = [names.map((k) => Transform[k]), sprite.map((k) => SpriteRenderer[k])];
+  const savedCaster = { ...ShadowCaster };
   for (const k of ['x', 'y', 'z']) Transform[k] = new Float32Array(count);
   Transform.active = new Uint8Array(count);
   Transform.entityType = new Uint8Array(count);
   for (const c of classes) Transform.entityType.fill(c.entityType, c.startIndex, c.endIndex);
   for (const k of sprite) SpriteRenderer[k] = new Float32Array(count).fill(0.5);
+  for (const k of caster) ShadowCaster[k] = new Float32Array(count).fill(1);
+  ShadowCaster.active = new Uint8Array(count);
+  ShadowCaster.textureId = new Uint32Array(count);
   bindStaticSceneryGen(new SharedArrayBuffer(staticSceneryBytes(classes, count)));
   bindStaticTypes(classes);
   const grid = new StaticSceneryGrid();
   grid.bindTypes(classes, count);
+  const FRAME_W = Uint16Array.of(40, 300);
+  const FRAME_H = Uint16Array.of(500, 70);
+  grid.bindFrameSizes(FRAME_W, FRAME_H);
   const looked = { blocks: 0, builds: 0 };
   const { _moveBlock: move, _build: build } = grid;
   grid._moveBlock = function spy(b) {
@@ -293,7 +305,16 @@ function gridWorld(count, classes, seed) {
     const reach = (i) => spriteCullReach(SpriteRenderer.boundsHalfW[i], SpriteRenderer.boundsHalfH[i], SpriteRenderer.anchorX[i],
       SpriteRenderer.anchorY[i], 0) + Math.abs(z[i]) * heightScaleY;
     assert.equal(grid.maxHalf, live.reduce((m, i) => Math.max(m, reach(i)), 0), `${what}: the largest half extent`);
-    assert.equal(grid.maxZ, live.reduce((m, i) => Math.max(m, Math.abs(z[i])), 0), `${what}: the highest`);
+    // The casters: their tops, 1 / heightScaleY px of height a px drawn, how deep they stand, and how far their pictures reach.
+    const casters = live.filter((i) => ShadowCaster.active[i] !== 0);
+    const own = (i) => ShadowCaster.textureId[i] - 1;
+    const tall = (i) => Math.max(2 * SpriteRenderer.boundsHalfH[i], own(i) < 0 ? 0 : FRAME_H[own(i)]) / heightScaleY;
+    // Its own frame stands on its anchor (1, 1): its diagonal.
+    const span = (i) => Math.max(reach(i) - Math.abs(z[i]) * heightScaleY, own(i) < 0 ? 0 : spriteCullReach(FRAME_W[own(i)] / 2, FRAME_H[own(i)] / 2, 1, 1, 0));
+    const most = (of) => casters.reduce((m, i) => Math.max(m, of(i)), 0);
+    assert.equal(grid.maxTop, most((i) => z[i] + tall(i)), `${what}: the highest top`);
+    assert.equal(grid.maxDeep, most((i) => -z[i]), `${what}: the deepest`);
+    assert.ok(Math.abs(grid.maxCast - most(span)) < 1e-3, `${what}: the farthest reach (${grid.maxCast}, ${most(span)})`);
     const moving = [];
     for (let i = 0; i < count; i++) if (active[i] !== 0 && !statics.includes(i)) moving.push(i);
     const published = Uint16Array.from([...moving, ...live].sort((a, b) => a - b));
@@ -315,6 +336,7 @@ function gridWorld(count, classes, seed) {
   const end = () => {
     names.forEach((k, j) => { Transform[k] = saved[0][j]; });
     sprite.forEach((k, j) => { SpriteRenderer[k] = saved[1][j]; });
+    Object.assign(ShadowCaster, savedCaster);
     bindStaticSceneryGen(null);
     bindStaticTypes(null);
   };
@@ -361,8 +383,12 @@ test('the grid looks again only at the blocks that were marked, and holds what e
           else if (what < 0.9) {
             SpriteRenderer.boundsHalfW[i] = rng() * (rng() < 0.1 ? 700 : 60);
             staticSceneryChangedAt(i);
-          } else {
+          } else if (what < 0.95) {
             Transform.z[i] = (rng() - 0.3) * 300;
+            staticSceneryChangedAt(i);
+          } else {
+            ShadowCaster.active[i] = rng() < 0.7 ? 1 : 0;
+            ShadowCaster.textureId[i] = (rng() * 3) | 0;
             staticSceneryChangedAt(i);
           }
         }

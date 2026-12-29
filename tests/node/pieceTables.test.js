@@ -7,7 +7,6 @@ import { PLACE_FLOATS, PieceLayers, PlaceTable, sharePieceTables } from '../../s
 import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { packAnimClips } from '../../src/render/animClipTable.js';
-import { emitAdobeTablesBytes } from '../../src/workers/preRenderEmitClient.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { layerOf, pieceTablesOf } from '../helpers/pieceLayers.mjs';
 
@@ -83,11 +82,8 @@ test('a worker gets references: a clone of the registry keeps the one buffer and
   a[0] += 1;
   assert.equal(assets.a.framePieceStart[0], a[0], 'the same memory');
   a[0] -= 1;
-  // What is equal is laid once in the emit's tables and the clip table too.
+  // What is equal is laid once in the clip table too.
   const apart = [lpcPieceAsset('a', doc), lpcPieceAsset('b', doc)];
-  const each = emitAdobeTablesBytes([apart[0]]);
-  assert.equal(emitAdobeTablesBytes(apart), 2 * each);
-  assert.ok(emitAdobeTablesBytes([assets.a, assets.b]) < 1.2 * each);
   assert.ok(packAnimClips([], [], null, [null, assets.a, assets.b]).data.length < packAnimClips([], [], null, [null, ...apart]).data.length);
   AdobeAnimRegistry.clearForSceneUnload();
 });

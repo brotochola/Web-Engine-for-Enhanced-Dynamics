@@ -1,24 +1,19 @@
 /**
- * QuerySystem - Entity query system with SharedArrayBuffer support
+ * QuerySystem: which entities have these components, by the bits of their types' components (up to 64, a BigInt).
  *
- * Features:
- * - Bitmask-based component matching (up to 64 components via BigInt)
- * - Entity indices stored as Uint16 (max 65535 entities)
- * - Shared query results across all workers via SABs
- * - Pre-computed queries for engine components
- * - Lazy computation for developer-defined component queries
+ *   const allLights = Query.query([LightEmitter]);                // every slot of a type with it, alive or not
+ *   const activeLights = Query.queryActiveEntities([LightEmitter]); // the living ones
  *
- * Usage:
- *   const allLights = Query.query([LightEmitter]);                // All matching entity slots, active or inactive
- *   const activeLights = Query.queryActiveEntities([LightEmitter]); // Only active entities
- * Box2d.queryAABB is fixtures; Query.query is ECS.
+ * Each thread answers for itself: a query's living entities are a LivingList of the types that have its components
+ * (livingList.js). Box2d.queryAABB is fixtures; Query.query is ECS.
  */
 
 import { collectComponents } from '../util/utils.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { Transform } from '../components/transform.js';
 import { GameObject } from './gameObject.js';
-import { EntityIdArray, entityIdBytes, entityIdWidth, maxEntitiesForWidth } from '../util/entityIdWidth.js';
+import { EntityIdArray } from '../util/entityIdWidth.js';
+import { livingOfTypes } from './livingList.js';
 
 // =============================================================================
 // CONSTANTS
@@ -35,45 +30,9 @@ const ABSENT_COMPONENT_BIT = 1n << BigInt(MAX_COMPONENTS);
 /** Maximum entities (fits in Uint16) */
 export const MAX_ENTITIES = 65535;
 
-/** Complete snapshots per pre-computed active query (readers may lag without seeing torn writes) */
-export const QUERY_SNAPSHOT_COUNT = 3;
-
-/**
- * Int32 header per query: [publishedSnapshot, publishedCount, publishedFrame, publishSeq]. publishSeq counts the
- * publishes (stored after the index), so a reader that read it before the index knows its snapshot is no older than
- * that publish (E-217).
- */
-const QUERY_RESULT_HEADER_INTS = 4;
-const QUERY_RESULT_HEADER_BYTES = QUERY_RESULT_HEADER_INTS * Int32Array.BYTES_PER_ELEMENT;
-
-/**
- * Uint16 entries per snapshot: [count, entity0, ...]
- * Sized to scene entity capacity (not always MAX_ENTITIES).
- * @param {number} entityCapacity
- */
-export function getQuerySnapshotElements(entityCapacity) {
-  const n = Math.max(0, Math.min(entityCapacity | 0, maxEntitiesForWidth()));
-  return 1 + n;
-}
-
-/** Bytes for one complete snapshot at the given entity capacity. */
-export function getQuerySnapshotBytes(entityCapacity) {
-  return getQuerySnapshotElements(entityCapacity) * (entityIdBytes() === 4 ? 4 : 2);
-}
-
-/** Bytes per pre-computed query: atomic header + QUERY_SNAPSHOT_COUNT snapshots (4-byte aligned). */
-export function calculateQueryResultBufferSize(entityCapacity) {
-  const raw =
-    QUERY_RESULT_HEADER_BYTES + QUERY_SNAPSHOT_COUNT * getQuerySnapshotBytes(entityCapacity);
-  return (raw + 3) & ~3;
-}
-
-/** Bytes in the shared active-query version counter */
-const QUERY_VERSION_BUFFER_SIZE = Int32Array.BYTES_PER_ELEMENT;
-
-/** Reusable empty result view for query misses */
+/** What a query of a component no type of the scene has finds. */
 const EMPTY_QUERY_RESULT = new Uint16Array(0);
-/** Result buffers query() and queryActiveEntitiesSlow() take in turn. */
+/** Result buffers query() takes in turn. */
 const QUERY_BUFFER_POOL_SIZE = 4;
 
 // E-265: query masks by the classes themselves, for a classes array the identity cache has not seen (a literal written
@@ -110,63 +69,6 @@ function maskIntoTrie(trie, componentClasses, mask) {
   node.set(MASK_LEAF, mask);
 }
 
-// =============================================================================
-// SAB LAYOUT HELPERS
-// =============================================================================
-
-/**
- * Calculate total size needed for queryResultsSAB
- * Layout:
- *   Per pre-computed query (calculateQueryResultBufferSize(entityCapacity) bytes each):
- *     [0-15]  Int32 header [publishedSnapshot, publishedCount, publishedFrame, publishSeq]
- *     [16+]   QUERY_SNAPSHOT_COUNT snapshots, each [count, entity indices...]
- *             snapshot length = 1 + min(entityCapacity, MAX_ENTITIES)
- *
- * @param {number} numQueries - Number of pre-computed queries
- * @param {number} [entityCapacity=MAX_ENTITIES] - Scene total entity slots
- * @returns {number} Buffer size in bytes
- */
-export function calculateQueryResultsSABSize(numQueries, entityCapacity = MAX_ENTITIES) {
-  return numQueries * calculateQueryResultBufferSize(entityCapacity);
-}
-
-function copyTypeActiveListToBuffer(typeActiveList, buffer, writeIndex) {
-  const typeCount = typeActiveList[0];
-  for (let i = 1; i <= typeCount; i++) {
-    buffer[writeIndex++] = typeActiveList[i];
-  }
-  return writeIndex;
-}
-
-function copySortedRangeToBuffer(activeEntitiesData, start, end, buffer, writeIndex) {
-  const totalCount = activeEntitiesData[0];
-  if (totalCount === 0) {
-    return writeIndex;
-  }
-
-  let lo = 1;
-  let hi = 1 + totalCount;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (activeEntitiesData[mid] < start) lo = mid + 1;
-    else hi = mid;
-  }
-  const first = lo;
-
-  hi = 1 + totalCount;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (activeEntitiesData[mid] < end) lo = mid + 1;
-    else hi = mid;
-  }
-
-  for (let i = first; i < lo; i++) {
-    buffer[writeIndex++] = activeEntitiesData[i];
-  }
-
-  return writeIndex;
-}
-
 /**
  * The entity type indices a type mask selects, lowest first: the order a walk of its bits visits
  * them. Computed once per mask; the walks below read this list, because walking the BigInt
@@ -179,149 +81,6 @@ function typeIndicesOf(typeMask) {
     if ((m & 1n) !== 0n) out.push(i);
   }
   return Int32Array.from(out);
-}
-
-/** A precomputed query's type indices (set when the query is built; computed once if not). */
-function queryTypeIndices(query) {
-  return query.typeIndices || (query.typeIndices = typeIndicesOf(query.typeMask));
-}
-
-function copyActiveMatchesToBuffer(
-  typeIndices,
-  entityMetadata,
-  activeEntitiesData,
-  buffer,
-  getTypeActiveList,
-  initialWriteIndex = 0
-) {
-  let writeIndex = initialWriteIndex;
-
-  for (let t = 0; t < typeIndices.length; t++) {
-    const typeIndex = typeIndices[t];
-    const typeActiveList = getTypeActiveList ? getTypeActiveList(typeIndex) : null;
-
-    if (typeActiveList) {
-      writeIndex = copyTypeActiveListToBuffer(typeActiveList, buffer, writeIndex);
-    } else if (activeEntitiesData) {
-      const meta = entityMetadata[typeIndex];
-      writeIndex = copySortedRangeToBuffer(
-        activeEntitiesData,
-        meta.startIndex,
-        meta.endIndex,
-        buffer,
-        writeIndex
-      );
-    }
-  }
-
-  return writeIndex;
-}
-
-function createCachedQueryEntry(totalEntityCount) {
-  return {
-    version: -1,
-    count: -1,
-    buffer: new (EntityIdArray())(totalEntityCount),
-    subarray: EMPTY_QUERY_RESULT,
-  };
-}
-
-function updateCachedQueryEntry(entry, count, version) {
-  entry.version = version;
-  if (entry.count !== count) {
-    entry.count = count;
-    entry.subarray = count === 0 ? EMPTY_QUERY_RESULT : entry.buffer.subarray(0, count);
-  }
-  return entry.subarray;
-}
-
-function createQuerySnapshotViews(sab, queryIndex, entityCapacity) {
-  const bufferSize = calculateQueryResultBufferSize(entityCapacity);
-  const snapshotElements = getQuerySnapshotElements(entityCapacity);
-  const snapshotBytes = getQuerySnapshotBytes(entityCapacity);
-  const baseOffset = queryIndex * bufferSize;
-  const header = new Int32Array(sab, baseOffset, QUERY_RESULT_HEADER_INTS);
-  const snapshots = [];
-
-  for (let i = 0; i < QUERY_SNAPSHOT_COUNT; i++) {
-    const snapshotOffset = baseOffset + QUERY_RESULT_HEADER_BYTES + i * snapshotBytes;
-    snapshots.push(new (EntityIdArray())(sab, snapshotOffset, snapshotElements));
-  }
-
-  return {
-    header,
-    snapshots,
-    cachedSnapshot: -1,
-    cachedCount: -1,
-    cachedSeq: -1,
-    subarray: null,
-  };
-}
-
-function readPublishedQuerySnapshot(snapshotView) {
-  // The publisher writes the snapshot payload, then the count, then the index
-  // last. Reading index-then-count therefore lets a publish land between our two
-  // loads and hands us the old index with the new count - old data, new length,
-  // and the tail is stale entity ids from an earlier frame.
-  //
-  // Fix: accept the pair only when the count we read is the count that snapshot
-  // actually holds. The per-snapshot count is written before the index is
-  // published, so a matching pair means both loads saw the same publish. On a
-  // mismatch, re-read. Bounded because the publisher always converges.
-  //
-  // E-217: the same view back means no publish since it was made, so a reader that copied it may keep its copy. The
-  // publish sequence is read first: the publisher stores it after the index, so the snapshot read next is no older
-  // than that publish, and a sequence that did not move means the contents did not either (the index alone comes
-  // back round after QUERY_SNAPSHOT_COUNT publishes).
-  const seq = Atomics.load(snapshotView.header, 3);
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const snapshotIndex = Atomics.load(snapshotView.header, 0);
-    const count = Atomics.load(snapshotView.header, 1);
-    const snapshot = snapshotView.snapshots[snapshotIndex] || snapshotView.snapshots[0];
-    if ((snapshot[0] | 0) !== (count | 0)) continue;
-
-    if (
-      snapshotView.cachedSnapshot === snapshotIndex &&
-      snapshotView.cachedCount === count &&
-      snapshotView.cachedSeq === seq &&
-      snapshotView.subarray !== null
-    ) {
-      return snapshotView.subarray;
-    }
-    const subarray = count === 0 ? EMPTY_QUERY_RESULT : snapshot.subarray(1, 1 + count);
-    snapshotView.cachedSnapshot = snapshotIndex;
-    snapshotView.cachedCount = count;
-    snapshotView.cachedSeq = seq;
-    snapshotView.subarray = subarray;
-    return subarray;
-  }
-
-  // Contended the whole way through. Trust the snapshot's own count header
-  // rather than the shared one: it is the value that actually describes the
-  // bytes we are about to hand out.
-  const snapshotIndex = Atomics.load(snapshotView.header, 0);
-  const snapshot = snapshotView.snapshots[snapshotIndex] || snapshotView.snapshots[0];
-  const count = snapshot[0] | 0;
-  const subarray = count === 0 ? EMPTY_QUERY_RESULT : snapshot.subarray(1, 1 + count);
-  snapshotView.cachedSnapshot = snapshotIndex;
-  snapshotView.cachedCount = count;
-  snapshotView.cachedSeq = seq;
-  snapshotView.subarray = subarray;
-  return subarray;
-}
-
-function publishQuerySnapshot(snapshotView, count, frameNumber) {
-  const currentSnapshot = Atomics.load(snapshotView.header, 0);
-  const nextSnapshot = (currentSnapshot + 1) % QUERY_SNAPSHOT_COUNT;
-  const snapshot = snapshotView.snapshots[nextSnapshot];
-
-  snapshot[0] = count;
-  Atomics.store(snapshotView.header, 1, count);
-  Atomics.store(snapshotView.header, 2, frameNumber | 0);
-  // Publish the index last so readers never observe the new buffer before its data/count.
-  Atomics.store(snapshotView.header, 0, nextSnapshot);
-  // E-217: then the sequence, which a reader loads before the index.
-  Atomics.add(snapshotView.header, 3, 1);
 }
 
 function getQueryComponentNames(componentClasses) {
@@ -340,32 +99,13 @@ export class QuerySystem {
      */
     this.entityMetadata = [];
 
-    /**
-     * Map from queryMask (BigInt) to typeMask (BigInt)
-     * Cached locally for query() calls (all entities, no SAB needed)
-     */
-    this.queryToTypeMask = new Map();
     /** queryMask (BigInt) → its type indices (Int32Array), for the walks (E-104). */
     this.queryToTypeIndices = new Map();
 
-    /**
-     * Pre-computed query definitions
-     * Array of { name, componentClasses, queryMask, typeMask, typeIndices, resultOffset }
-     */
+    /** The queries queryActiveEntities() takes: the engine's components and the scene's static queries. { name, queryMask } */
     this.precomputedQueries = [];
-
-    /**
-     * Map from queryMask (BigInt) to index in precomputedQueries
-     * For quick lookup in queryActiveEntities()
-     */
-    this.queryMaskToIndex = new Map();
-
-    // SAB references (set after createSharedBuffers)
-    this.queryResultsSAB = null;
-    this.queryVersionSAB = null;
-
-    /** Entity slots used to size query result snapshots (≤ MAX_ENTITIES). */
-    this.queryEntityCapacity = 0;
+    /** Their living entities as this thread lists them, by queryMask; null until one is asked. @type {Map<bigint, LivingList|null>} */
+    this._declaredLists = new Map();
 
     /**
      * Cache for queryMask generation to avoid repeated BigInt allocations
@@ -382,66 +122,26 @@ export class QuerySystem {
     /** E-265: masks by the classes themselves (maskFromTrie), for arrays the identity cache has not seen. */
     this.queryMaskByTrie = new Map();
 
-    // Typed array views into SABs
-    this.entityMetadataView = null;
-    this.queryCacheView = null;
-    this.queryVersionData = null;
-    this.queryResultViews = []; // Snapshot views, one per pre-computed query
-    this._fallbackActiveQueryCache = new Map();
-    // One closure for every copy, not one per query per publish.
-    this._typeActiveListOf = (typeIndex) => this._getTypeActiveList(typeIndex);
-
     /**
-     * Reusable buffers for query() and queryActiveEntitiesSlow() results, taken in turn (QUERY_BUFFER_POOL_SIZE: a few
-     * queries in one tick keep their results). Made once entityMetadata is known (buildQueries, fromSerialized). A
-     * result is a temporary view: consume it at once, do not store it.
+     * Reusable buffers for query() results, taken in turn (QUERY_BUFFER_POOL_SIZE: a few queries in one tick keep their
+     * results). Made once entityMetadata is known (buildQueries, fromSerialized). A result is a temporary view: consume
+     * it at once, do not store it.
      */
     this._queryResultBuffers = [];
     this._queryResultBufferIndex = 0;
-    /** The active entity list the walks read; null: GameObject.activeEntitiesData (fromSerialized may give its own). */
-    this.activeEntitiesData = null;
-    /** Each type's active list, found once: its class's _activeList (a worker finds the class on its global scope). */
-    this._typeActiveLists = [];
     /** Component classes already warned about (no componentId, or one past MAX_COMPONENTS): once each. */
     this._warnedComponents = new Set();
-    /**
-     * E-343: per precomputed query, its types' list versions (GameObject.typeListVersions) when it was last published,
-     * in its typeIndices' order; undefined until its first publish.
-     * @type {Int32Array[]}
-     */
-    this._publishedListVersions = [];
   }
 
   /**
-   * N-303 CR-26: a worker's QuerySystem, from the page's serialize() and the shared buffers: the same class the page
-   * runs, reading the published snapshots (queryActiveEntities), the type ranges (query) and the active list
-   * (queryActiveEntitiesSlow, publishPrecomputedActiveQueries).
+   * N-303 CR-26: a worker's QuerySystem, from the page's serialize(): the same class the page runs.
    * @param {Object} queryData - serialize()'s output
-   * @param {{ queryResultsSAB: SharedArrayBuffer }} buffers
-   * @param {Uint16Array|Uint32Array|null} activeEntitiesData - the active entity list (null: GameObject's)
-   * @param {Int32Array|null} queryVersionData - the shared invalidation counter of the slow queries' caches
    * @returns {QuerySystem}
    */
-  static fromSerialized(queryData, buffers, activeEntitiesData, queryVersionData = null) {
+  static fromSerialized(queryData) {
     const system = new QuerySystem();
     system.entityMetadata = queryData.metadata.map((m) => ({ ...m, componentMask: BigInt(m.componentMask) }));
-    system.precomputedQueries = queryData.precomputedQueries.map((q) => ({
-      ...q,
-      queryMask: BigInt(q.queryMask),
-      typeMask: BigInt(q.typeMask),
-      typeIndices: typeIndicesOf(BigInt(q.typeMask)),
-    }));
-    for (let i = 0; i < system.precomputedQueries.length; i++) {
-      const q = system.precomputedQueries[i];
-      system.queryMaskToIndex.set(q.queryMask, i);
-      system.queryToTypeIndices.set(q.queryMask, q.typeIndices);
-    }
-    system.queryEntityCapacity =
-      queryData.queryEntityCapacity ?? system.entityMetadata.reduce((sum, m) => sum + (m.poolSize || 0), 0);
-    system.queryResultsSAB = buffers.queryResultsSAB;
-    system._initializeQueryResultViews();
-    system.activeEntitiesData = activeEntitiesData || null;
-    system.queryVersionData = queryVersionData;
+    for (const { name, queryMask } of queryData.precomputedQueries) system._declare(name, BigInt(queryMask));
     system._makeResultBuffers(system.entityMetadata.reduce((sum, m) => sum + m.poolSize, 0));
     return system;
   }
@@ -460,11 +160,6 @@ export class QuerySystem {
     const buffer = buffers[this._queryResultBufferIndex];
     this._queryResultBufferIndex = (this._queryResultBufferIndex + 1) % buffers.length;
     return buffer;
-  }
-
-  /** The active entity list the walks read. @private */
-  _activeData() {
-    return this.activeEntitiesData || GameObject.activeEntitiesData;
   }
 
   /** One warning per component class. @private */
@@ -535,10 +230,11 @@ export class QuerySystem {
   }
 
   /**
-   * Define which queries to pre-compute for engine components
-   * Call this after buildQueries() and before createSharedBuffers()
+   * The queries queryActiveEntities() takes in this scene: the engine components', and the scene's own.
+   * Call this after buildQueries().
    *
    * @param {Object} componentClasses - Map of component names to classes
+   * @param {Array<Function[]>} [sceneQueries] the scene class's static queries
    */
   definePrecomputedQueries(componentClasses, sceneQueries = []) {
     const {
@@ -598,98 +294,22 @@ export class QuerySystem {
 
     const allQueries = [...singleComponentQueries, ...multiComponentQueries, ...customQueries];
 
-    // Compute queryMask and typeMask for each
     this.precomputedQueries = [];
-    this.queryMaskToIndex.clear();
-    const entityCapacity = this.entityMetadata.reduce((sum, meta) => sum + (meta.poolSize || 0), 0);
-    this.queryEntityCapacity = Math.min(entityCapacity, maxEntitiesForWidth());
-    const resultBufferSize = calculateQueryResultBufferSize(this.queryEntityCapacity);
-    let resultOffset = 0;
-    const seenQueryMasks = new Set();
+    this._declaredLists.clear();
+    for (const { name, components } of allQueries) this._declare(name, this._generateQueryMask(components));
 
-    for (const queryDef of allQueries) {
-      const queryMask = this._generateQueryMask(queryDef.components);
-      if (seenQueryMasks.has(queryMask)) continue;
-      seenQueryMasks.add(queryMask);
-      const typeMask = this._computeTypeMask(queryMask);
-
-      this.precomputedQueries.push({
-        name: queryDef.name,
-        componentClasses: queryDef.components,
-        queryMask,
-        typeMask,
-        typeIndices: typeIndicesOf(typeMask),
-        resultOffset,
-      });
-
-      this.queryMaskToIndex.set(queryMask, this.precomputedQueries.length - 1);
-      this.queryToTypeMask.set(queryMask, typeMask);
-
-      resultOffset += resultBufferSize;
-    }
-
-    debugWorkerLog(`[QuerySystem] Defined ${this.precomputedQueries.length} pre-computed queries:`);
-    for (const q of this.precomputedQueries) {
-      const matchingTypes = this._getMatchingTypeNames(q.typeMask);
-      debugWorkerLog(`  - ${q.name}: matches [${matchingTypes.join(', ')}]`);
+    debugWorkerLog(`[QuerySystem] ${this.precomputedQueries.length} declared queries:`);
+    for (const { name, queryMask } of this.precomputedQueries) {
+      const types = Array.from(this._typeIndicesForQuery(queryMask), (i) => this.entityMetadata[i].className);
+      debugWorkerLog(`  - ${name}: matches [${types.join(', ')}]`);
     }
   }
 
-  /**
-   * Create SharedArrayBuffers for query system
-   * Call this after definePrecomputedQueries()
-   *
-   * @returns {Object} - { queryResultsSAB, queryVersionSAB }
-   */
-  createSharedBuffers() {
-    const numPrecomputed = this.precomputedQueries.length;
-
-    // Create queryVersionSAB
-    this.queryVersionSAB = new SharedArrayBuffer(QUERY_VERSION_BUFFER_SIZE);
-    this.queryVersionData = new Int32Array(this.queryVersionSAB);
-    this.queryVersionData[0] = 1;
-
-    // Create queryResultsSAB (triple snapshots sized to scene entity capacity)
-    if (!this.queryEntityCapacity) {
-      this.queryEntityCapacity = Math.min(
-        this.entityMetadata.reduce((sum, meta) => sum + (meta.poolSize || 0), 0),
-        maxEntitiesForWidth()
-      );
-    }
-    const queryResultsSize = calculateQueryResultsSABSize(
-      numPrecomputed,
-      this.queryEntityCapacity
-    );
-    this.queryResultsSAB = new SharedArrayBuffer(queryResultsSize);
-    this._initializeQueryResultViews();
-
-    debugWorkerLog(`[QuerySystem] Created SABs:`);
-    debugWorkerLog(
-      `  - queryResultsSAB: ${queryResultsSize} bytes (${numPrecomputed} result buffers × ${this.queryEntityCapacity} entity cap)`
-    );
-    debugWorkerLog(`  - queryVersionSAB: ${QUERY_VERSION_BUFFER_SIZE} bytes (shared invalidation counter)`);
-
-    return {
-      queryResultsSAB: this.queryResultsSAB,
-      queryVersionSAB: this.queryVersionSAB,
-    };
-  }
-
-  /**
-   * Initialize query result views
-   * @private
-   */
-  _initializeQueryResultViews() {
-    this.queryResultViews = [];
-    // Keep 0 when scene has no entity pools — do NOT fall back to MAX_ENTITIES
-    // (SAB was sized with queryEntityCapacity; mismatch throws RangeError on Uint16Array).
-    const capacity = this.queryEntityCapacity | 0;
-
-    for (let i = 0; i < this.precomputedQueries.length; i++) {
-      this.queryResultViews.push(
-        createQuerySnapshotViews(this.queryResultsSAB, i, capacity)
-      );
-    }
+  /** @private */
+  _declare(name, queryMask) {
+    if (this._declaredLists.has(queryMask)) return;
+    this._declaredLists.set(queryMask, null);
+    this.precomputedQueries.push({ name, queryMask });
   }
 
   /**
@@ -776,20 +396,6 @@ export class QuerySystem {
   }
 
   /**
-   * Get entity type names that match a typeMask
-   * @private
-   */
-  _getMatchingTypeNames(typeMask) {
-    const names = [];
-    for (let i = 0; i < this.entityMetadata.length; i++) {
-      if ((typeMask & (1n << BigInt(i))) !== 0n) {
-        names.push(this.entityMetadata[i].className);
-      }
-    }
-    return names;
-  }
-
-  /**
    * Query for ALL entities with specified components (regardless of active state)
    * Returns cached static result - component composition never changes at runtime
    *
@@ -808,12 +414,7 @@ export class QuerySystem {
   _typeIndicesForQuery(queryMask) {
     let typeIndices = this.queryToTypeIndices.get(queryMask);
     if (typeIndices === undefined) {
-      let typeMask = this.queryToTypeMask.get(queryMask);
-      if (typeMask === undefined) {
-        typeMask = this._computeTypeMask(queryMask);
-        this.queryToTypeMask.set(queryMask, typeMask);
-      }
-      typeIndices = typeIndicesOf(typeMask);
+      typeIndices = typeIndicesOf(this._computeTypeMask(queryMask));
       this.queryToTypeIndices.set(queryMask, typeIndices);
     }
     return typeIndices;
@@ -842,173 +443,31 @@ export class QuerySystem {
   }
 
   /**
-   * Query for ACTIVE entities with specified components
-   * Requires a pre-computed query. Use queryActiveEntitiesSlow() for explicit ad hoc queries.
+   * The living entities with these components, as this thread lists them in this frame.
+   * Takes the queries a scene declared (definePrecomputedQueries).
    *
    * @param {Array} componentClasses - Array of component classes
-   * @returns {Uint16Array} - Active entity indices (view into SAB, do not modify)
+   * @returns {Uint16Array|Uint32Array} their indices, going up (do not modify): another object when the list changed
    */
   queryActiveEntities(componentClasses) {
     const queryMask = this._generateQueryMask(componentClasses);
-
-    // Check if this is a pre-computed query
-    const queryIndex = this.queryMaskToIndex.get(queryMask);
-
-    if (queryIndex !== undefined) {
-      return readPublishedQuerySnapshot(this.queryResultViews[queryIndex]);
-    }
+    const living = this._declaredLists.get(queryMask);
+    if (living !== undefined) return (living ?? this._listOf(queryMask)).look().view;
     // A component no entity type of this scene has (_generateQueryMask's bit past every id): it finds nothing, as query().
     if (queryMask >= ABSENT_COMPONENT_BIT) return EMPTY_QUERY_RESULT;
 
     throw new Error(
       `[QuerySystem] queryActiveEntities([${getQueryComponentNames(componentClasses)}]) is not precomputed. ` +
-      `Declare it as a scene query or call queryActiveEntitiesSlow() explicitly.`
+      `Declare it in the scene class's static queries.`
     );
   }
 
-  /** publishedFrame of a precomputed active query. -1 if that query is not precomputed. */
-  queryPublishedFrame(componentClasses) {
-    const queryMask = this._generateQueryMask(componentClasses);
-    const queryIndex = this.queryMaskToIndex.get(queryMask);
-    if (queryIndex === undefined) return -1;
-    const header = this.queryResultViews[queryIndex]?.header;
-    if (!header) return -1;
-    return Atomics.load(header, 2);
-  }
-
-  /**
-   * Explicit slow active query path for ad hoc component combinations.
-   * Prefer GameObject/type APIs or precomputed scene queries in hot code.
-   *
-   * @param {Array} componentClasses - Array of component classes
-   * @returns {Uint16Array} - Active entity indices
-   */
-  queryActiveEntitiesSlow(componentClasses) {
-    const queryMask = this._generateQueryMask(componentClasses);
-    return this._computeActiveQueryFromMask(queryMask);
-  }
-
-  /**
-   * Compute active query result on-demand (fallback for non-precomputed queries)
-   * @private
-   */
-  _computeActiveQueryFromMask(queryMask) {
-    const typeIndices = this._typeIndicesForQuery(queryMask);
-
-    const currentVersion = this.queryVersionData ? Atomics.load(this.queryVersionData, 0) : -1;
-    let cachedEntry = currentVersion !== -1 ? this._fallbackActiveQueryCache.get(queryMask) : null;
-
-    if (cachedEntry && cachedEntry.version === currentVersion) {
-      return cachedEntry.subarray;
-    }
-
-    const activeData = this._activeData();
-    if (currentVersion !== -1) {
-      if (!cachedEntry) {
-        cachedEntry = createCachedQueryEntry(this._queryResultBuffers.length > 0 ? this._queryResultBuffers[0].length : 0);
-        this._fallbackActiveQueryCache.set(queryMask, cachedEntry);
-      }
-      if (activeData && activeData[0] === 0) {
-        return updateCachedQueryEntry(cachedEntry, 0, currentVersion);
-      }
-      const count = copyActiveMatchesToBuffer(
-        typeIndices,
-        this.entityMetadata,
-        activeData,
-        cachedEntry.buffer,
-        this._typeActiveListOf
-      );
-      return updateCachedQueryEntry(cachedEntry, count, currentVersion);
-    }
-
-    if (activeData && activeData[0] === 0) {
-      return EMPTY_QUERY_RESULT;
-    }
-    const buffer = this._nextResultBuffer();
-    if (!buffer) return EMPTY_QUERY_RESULT;
-
-    const count = copyActiveMatchesToBuffer(
-      typeIndices,
-      this.entityMetadata,
-      activeData,
-      buffer,
-      this._typeActiveListOf
-    );
-
-    return count === 0 ? EMPTY_QUERY_RESULT : buffer.subarray(0, count);
-  }
-
-  _getTypeActiveList(typeIndex) {
-    const cached = this._typeActiveLists[typeIndex];
-    if (cached) return cached;
-    const meta = this.entityMetadata[typeIndex];
-    if (!meta) return null;
-    // The page's metadata holds the class; a worker's (serialized) names it, and the worker's scope has it.
-    const EntityClass = meta.entityClass || globalThis[meta.className];
-    const activeList = EntityClass?._activeList || null;
-    if (activeList) this._typeActiveLists[typeIndex] = activeList;
-    return activeList;
-  }
-
-  /**
-   * Publishes each precomputed query whose result may have changed. E-343: a query reads only its types' active lists,
-   * so one whose types' list versions (GameObject.typeListVersions, moved after each change of a list) are the ones it
-   * was last published with is left as it is: a Flash spawned no longer republishes the sprite query, nor makes the
-   * pre-render collect copy it again (E-217). Without the versions, or with a type that has no list of its own (the
-   * copy reads the active list then), the query is published every time, as before.
-   */
-  publishPrecomputedActiveQueries(frameNumber = 0) {
-    const activeData = this._activeData();
-    const versions = GameObject.typeListVersions;
-
-    for (let q = 0; q < this.precomputedQueries.length; q++) {
-      const query = this.precomputedQueries[q];
-      const typeIndices = queryTypeIndices(query);
-      // The versions are read before the copy: a change during it moves a version past the one kept, and the next
-      // publish copies again.
-      if (versions !== null && this._listsUnchangedSincePublish(q, typeIndices, versions)) continue;
-      const snapshotView = this.queryResultViews[q];
-      const writeSnapshot =
-        (Atomics.load(snapshotView.header, 0) + 1) % QUERY_SNAPSHOT_COUNT;
-      const buffer = snapshotView.snapshots[writeSnapshot];
-      const count =
-        copyActiveMatchesToBuffer(
-          typeIndices,
-          this.entityMetadata,
-          activeData,
-          buffer,
-          this._typeActiveListOf,
-          1
-        ) - 1;
-      publishQuerySnapshot(snapshotView, count, frameNumber);
-    }
-  }
-
-  /**
-   * E-343: true when query `q` was published before and none of its types' lists changed since; otherwise keeps the
-   * versions read now as the ones this publish is made from, and returns false.
-   * @private
-   */
-  _listsUnchangedSincePublish(q, typeIndices, versions) {
-    const n = typeIndices.length;
-    let seen = this._publishedListVersions[q];
-    let unchanged = seen !== undefined;
-    if (!unchanged) {
-      seen = new Int32Array(n);
-      this._publishedListVersions[q] = seen;
-    }
-    let ownLists = true;
-    for (let t = 0; t < n; t++) {
-      const typeIndex = typeIndices[t];
-      if (this._getTypeActiveList(typeIndex) === null) ownLists = false;
-      const meta = this.entityMetadata[typeIndex];
-      const v = Atomics.load(versions, meta ? meta.entityType : typeIndex);
-      if (seen[t] !== v) {
-        seen[t] = v;
-        unchanged = false;
-      }
-    }
-    return unchanged && ownLists;
+  /** The list of a declared query asked for the first time on this thread. @private */
+  _listOf(queryMask) {
+    const types = new Set(Array.from(this._typeIndicesForQuery(queryMask), (i) => this.entityMetadata[i].entityType));
+    const living = livingOfTypes((type) => types.has(type.entityType));
+    this._declaredLists.set(queryMask, living);
+    return living;
   }
 
   /**
@@ -1024,13 +483,7 @@ export class QuerySystem {
         endIndex: meta.endIndex,
         poolSize: meta.poolSize,
       })),
-      queryEntityCapacity: this.queryEntityCapacity | 0,
-      precomputedQueries: this.precomputedQueries.map((q) => ({
-        name: q.name,
-        queryMask: q.queryMask.toString(),
-        typeMask: q.typeMask.toString(),
-        resultOffset: q.resultOffset,
-      })),
+      precomputedQueries: this.precomputedQueries.map(({ name, queryMask }) => ({ name, queryMask: queryMask.toString() })),
     };
   }
 
@@ -1052,9 +505,7 @@ export class QuerySystem {
     }
   }
 
-  /**
-   * Get number of pre-computed queries
-   */
+  /** How many queries queryActiveEntities() takes. */
   getPrecomputedQueryCount() {
     return this.precomputedQueries.length;
   }

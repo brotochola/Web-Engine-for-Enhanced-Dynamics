@@ -333,7 +333,7 @@ async function run(withKernel) {
   });
   if (kernel !== null) {
     // A chunk whose ends came too thick finishes in the JavaScript loop, on the chunk's ids.
-    for (const name of ['_scanBucketAnimationEnds', '_scanBucketAdobeEnds', '_scanBucketLpcEnds']) {
+    for (const name of ['_scanSpriteEnds', '_scanAdobeEnds', '_scanLpcEnds']) {
       const loop = fake[name];
       fake[name] = function (ids, from, to, now) {
         if (ids === kernel.ids) counts.thick++;

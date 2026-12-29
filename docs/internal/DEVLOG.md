@@ -6,6 +6,196 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 — The Shadow Comes In With the Camera
+
+**The want.** I was watching the film of Red Harvest, the war at sunset, and at 1:19 the shadow of a tree appears on the left of the screen.
+All of it, at once. The camera was moving slowly, so it should have come in slowly too.
+
+**Why.** The engine draws only what is near the screen, and it decided that by the picture of the tree. But at sunset a tree has a shadow
+several times its own size: the tree was still outside, left out, and its shadow already belonged in the middle of the grass. When the tree
+came near enough it was let in, and the shadow with it. I had fixed this once, for things that fly, and never thought of a tree standing still.
+
+**Now** the engine asks one more question of what it is about to leave out: does your shadow reach the screen? From where the foot lands to
+where the top does, for the sun and for the lamps outside. The answer costs 0.15 ms a frame in a city of thirteen thousand
+lamps, and nothing where there are no shadows.
+
+**What I learned.** That no test was going to tell me. Every number was fine, every suite was green, and it took a minute and nineteen
+seconds of film and somebody looking.
+
+## Monday 28 December 2026 (late night) — v0.25.0: Somebody Looked at Everything
+
+**The want.** I asked for a review of the whole engine and I asked for it brutal: tell me what is bad, I can take it. v0.25.0 is that review,
+and the three days of putting it right.
+
+**What was fine** was what I had worried about: garbage, the size of the bundle, repeated code, the kernels. **What was not** was in places
+nobody had looked at with more than one logic worker, or with everything happening at once. An entity had no thread of its own, so some got
+two ticks and some none. Bullets past the sixty-fourth of a frame hit and told nobody. Two workers that swept the same tuft of grass broke
+the pool for the rest of the scene. None of that shows in a demo with one worker and thirty bullets, and all of it would have shown in a game.
+
+**So it is a release about being right**, and the speed came along: animated sprites, decorations, crowds and bullets all cost less than they did
+in v0.24.0. The entries below tell each piece.
+
+**What is new to write with:** `hits` and `pierce` for bullets, `list: false` for a type that reads no neighbours. What is gone: two calls
+for asking who is alive, because the one that is left does it all.
+
+**And what I learned.** That the tools which measure have bugs like everything else, forty-six of them. And that "it runs well" and "it is
+correct" are two different questions, and I had been asking only the first.
+
+## Monday 28 December 2026 (night) — Don't Ask Twice
+
+**The want.** Pre-render decides what goes on the screen, every frame. After three days of work on the engine the big crowds had gained
+almost nothing there, and I had a suspicion: isn't it working out things the graphics card already knows?
+
+**It was.** For each `.lpc` and Adobe character it worked out which frame of the animation was due: a clock, two divisions, a table. Then it
+looked at whether the answer was below zero, and threw it away. The card had been doing that sum by itself for weeks. Gone.
+
+**The rest is about not asking twice.** A crowd that walks changes its positions and little else, and pre-render was asking each of them
+everything: how tall, how turned, what color, which shadow. Now it goes by blocks of 256, and a block where nothing else changed is not
+asked. In the ecosystem it was also going down a list every frame looking for the dead. Eight tenths of a millisecond, to find nobody.
+
+| Pre-render, ms a frame | before | after |
+|---|---|---|
+| bunnyMark, 500 000 | 6.43 | 4.90 |
+| LPC Crowd, 20 000 people | 2.69 | 2.23 |
+| ecosystem | 2.84 | 2.41 |
+| Predator, 37 900 in view | 4.25 | 3.83 |
+| Red Harvest | 4.19 | 3.88 |
+
+The API is the same, and so is the picture, compared pixel by pixel. Nobody will see one more frame a second: these scenes already ran at 60, or wait for
+somebody else. It is room.
+
+**What I learned.** That the sums are not what costs. A soldier of Red Harvest takes 180 nanoseconds and a person of LPC Crowd 74, through the
+same code: forty thousand soldiers do not fit in the processor's cache, and most of the time goes in waiting for memory. No clever arithmetic
+fixes that. Fewer bytes do, and that is another job.
+
+## Monday 28 December 2026 (evening) — How Many Lamps
+
+**The want.** To know where the lights give up. Not "it is fast": a number, and the scene that reaches it.
+
+**So I built the scene that breaks them.** Lamps, people who cast shadows, walls, lamps that swing, one knob up at a time until the
+lighting worker's step passes 16 ms. As the engine comes, with fifteen shadows a lamp, twenty lamps never get there: 400 000 people in view,
+11 ms. You have to take the cap off, and then it takes 350 lamps over a crowd of 20 000 (300 000 shadows a frame), or 165 000 people under
+twenty lamps. Walls are dearer than people: 870 lamps that move among a thousand walls. If the lamps stand still, what they light is kept,
+and I ran out of lamps at 12 800.
+
+**And the card?** It waits for the worker, not the other way round: 3 to 9 ms at those same loads. It gives up later, at 8 000 lamps.
+
+**What I learned from being wrong.** My first numbers were too kind and too harsh. The average lied, because a renderer that is late makes
+the lighting worker skip its work, and a skipped step is a very fast step. And the timers I had left on cost more than what they timed. The
+median, and the timers off.
+
+## Monday 28 December 2026 (late afternoon) — What the Browser Throws Away
+
+**The want.** The browser watches our code run, writes a fast version of it for what it saw, and throws that away when something else comes.
+Once is fine. Again and again is a leak nobody sees: no error, no garbage, a function that never gets to be fast. After a week of changes to
+the engine's insides I wanted to know if we had made one of those.
+
+**So every scene was read**, 135 of them, before and after. In play nothing repeats, but for one burst in a hundred and forty runs, while the
+browser was still writing the fast version of a long loop. But four loops of the renderer did it in the first seconds after a load, and all for the same reason: there was something to do after
+the loop, in the same function. The fast version had been written while the loop was running, by somebody who had never seen what comes next.
+Each is now alone in its function, or it is the last thing there.
+
+**And one box.** I had made a function a little longer, two days ago, to count how far a leaning tree reaches. It grew past the size the
+browser is willing to copy into the caller, and from then on each answer came back in a small box of its own: one kilobyte a frame, in the
+trees that sway. Now it answers in whole pixels, which need no box.
+
+These are microseconds, not frames. The point is that nothing is thrown away over and over, and that somebody looked.
+
+## Monday 28 December 2026 (afternoon) — Who Stands in Front
+
+**The want.** Two people on the same line of the floor. One covers the other. It should always be the same one.
+
+**What was wrong.** For a single frame, now and then, they swapped. To draw who is behind first, the engine sorts everybody by where their
+feet are, and to save work it did not sort again: it took yesterday's queue and moved only those who had stepped. A good idea, until the
+camera moves. Then the places in the queue belong to other people, and if there are as many as before, nobody notices. The ones who "had
+not moved" went in front of the ones who "had", and neither had done anything.
+
+**The shortcut was the long way.** I went to mend the shortcut and timed it first. With 13 000 people, from about ten who move, putting
+them back in their place costs more than sorting everybody from zero. With 100 000 and the camera moving, three and a half times more. It had
+been chosen months ago by a sentence that sounded right, "sorting everything costs more", and nobody had put a clock on it.
+
+**So now there are two answers.** Is this frame the same as the last one? Then nothing is touched. Is anything different? Then sort it all.
+Four pieces of clever code went away, and with them the only place where the bug could live.
+
+## Monday 28 December 2026 — Every Entity Has One Thread
+
+**The want.** Two logic workers, twice the game code. The price, until today, was in the small print: with more than one, an entity had
+no thread of its own. Its tick ran on one worker, picked by its place in a list that logic0 was editing meanwhile; a bullet that hit it,
+on another; its contacts, on a third. A soldier could be hurt on two threads at once, and one of the two wounds was lost.
+
+**First, count it.** I made a scene that does nothing else: 100 000 entities, 2 000 born and 2 000 dead a frame, bullets, letters, touches,
+and every one of them keeps the books of what happened to it and where. With one worker the books of the ticks balanced. With four,
+62 316 entities had the wrong number of ticks after 451 frames.
+
+**The rule now.** Each entity has an owner, one byte, written before the entity exists and never changed while it lives. Shots, contacts,
+hits, broken joints and letters go to the owner. The two sides of a touch run each on its own thread. And the ticks: no worker asks a shared
+list for its share any more, each keeps a list of its own and makes it again when somebody was born or died. The books balance with four.
+
+**What that opens.** The other one of the touch may be gone when you hear of it: it was told first, on its thread, and it ended itself, as
+a coin does. You are told all the same, because you did touch it. And if two players touch one coin, `if (Coin.despawn(coin)) score++`
+counts it once: despawn had been telling every worker that it was the one, and 60 000 coins had been scored 74 252 times.
+
+**The kernel that did not look like a game.** Which worker owns which entity? I dealt them out in turns of 64 and a kernel said it cost
+nothing: every entity, every frame, two columns. Then Predator got slower with cheaper lists. Its people think once in four frames and read
+a dozen columns, so a turn of 64 had 16 of them to visit, and the processor, which fetches ahead of you, kept bringing the other worker's.
+Now each worker has one stretch of every pool, and you are born where the fewest live.
+
+**The one nobody was looking for.** The scene counted another thing, with one worker too: touches told to strangers. An entity dies, its slot
+goes to a new one, and physics, a step behind, tells the new one that it touched somebody at the other end of the world. 35 times a frame
+when 200 die at once and leave their slot. It had always been there. Now physics checks that both slots still have the body that touched.
+
+**And then the lists went.** Every type had a shared list of who is alive, and one worker, logic0, kept it in order for all the others:
+births merged in, deaths taken out, rings of news between the workers so that it knew. In a scene with 2 000 births and 2 000 deaths a frame
+that was 3 milliseconds of every frame. But the truth was already somewhere else: a byte an entity, alive or not. So nobody keeps a list for
+anybody now. A thread that wants one looks at the bytes, 16 at a time, and has its own: 100 000 places in 18 millionths of a second. More
+than 3 000 lines went with the shared ones.
+
+**What it costs, and where it is hidden.** I measured Predator first from a save where the battle was nearly over, and it looked 12 % cheaper.
+In full battle, with 20 000 bodies moving, it is not: the same, and physics a quarter of a millisecond dearer with two logic workers. I
+tried two explanations and both were wrong, so the number stays and the reason does not. A save is a scene too: look at what is in it.
+
+## Sunday 27 December 2026 (evening) — Two People Writing on the Same Page
+
+**The want.** I tell a soldier "take a step back" and he takes one. Not two. Not none.
+
+**What was wrong.** The game's logic and the physics run at the same time, each on its own core, and to go fast they shared one page: where
+each body is and how fast it goes. Logic writes "faster by 24" on it and also sends a note to physics, "faster by 24". Physics read the
+note, looked at the page to know how fast the body was going, and found the 24 already there. So it added them again: the kick counted
+double. Unless physics happened to write on the page in between, and then it counted once. The same game, the same kick, two strengths, and
+which one you got depended on which core was faster in that thousandth of a second.
+
+It was worse where somebody dies. His place goes at once to the next one who is born, and physics may still be finishing the dead one's
+step: it wrote where he had fallen over the place where the new one was standing.
+
+**Now physics writes on the page and never reads it.** It has its own memory of where everything is, which nobody else touches, and
+everything that is asked of a body arrives as a note, in order. One rule, and seven bugs went away with it, none of which anybody had
+reported: a car that took a third of a second to start, a turret that trembled on its tank, a platform that could be thrown off the map.
+
+**What it taught me.** I found the first one in a test that counts, not in a game: 100 000 entities that are born and die, and nine
+collisions told to somebody who was a thousand pixels away. Nine, in a minute. Nobody would ever have seen them. But a number that should be
+zero and is nine is a thread to pull, and the other six bugs were on it.
+
+**And two of my own.** The last of the seven looked like one line: give every life its own number, so that what a dead soldier still asks
+for is not done to the one who takes his place. Before writing it I asked who else reads that number. A child looks at its father's while he is
+still on his way: mine would have made orphans. And the drawing keeps a copy, so every newborn would have blinked when somebody else died.
+A test would have caught the first. For the second there was none, and now there is.
+
+**The price of asking.** Then I measured, and every birth had become dearer. For two cores to agree on a number there is a special way
+to read it, and in a browser each of those costs some twenty-five plain ones: a call to a little function, every time. I had put seven more of them
+in every birth. One is enough to line everybody up, and the rest can just look. And when a hundred die and a hundred are born in the same
+frame, physics is waited for once, not a hundred times.
+
+**A ruler with nothing on it.** I had also timed what each note costs physics, and the numbers were good. Too good: the balls in my test had
+no shape, so physics had never made them, and I had been timing letters sent to nobody. With real balls every note had become dearer. Looking
+for why, I found that physics used that special way of reading four times for each note it opened, and had for weeks. Once is enough. So now a
+note costs it half of what it did before I began. A test has to check first that the thing it measures is there.
+
+**The one who kept looking.** That same change had one more lesson. At the top of the pile of notes physics says "I have read up to here", and
+I had made it say so every time it looked, also with nothing new. On my computer nobody noticed. On the other kind of processor, ARM,
+to take your turn you read a number and write the next one, and if anybody touched that line in the meantime you start over.
+So the one who kept writing "still here" never let the others take their turn: from three million notes a second to half a million. The test
+said "no errors", and it was right. What was odd was how few notes there were. If you only came to look, do not write.
+
 ## Sunday 27 December 2026 (noon) — One Big Cloud, and the Grass Nobody Sees
 
 **The want.** A meadow with 300 000 tufts of grass, and somewhere in it one enormous thing: a cloud's shadow, a felled tree, a mural on the floor. The big

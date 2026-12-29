@@ -28,8 +28,7 @@ test('an active query of a component no entity of the scene has finds nothing, o
     const page = new QuerySystem();
     page.buildQueries([{ class: Crate, count: 4, startIndex: 0, entityType: 0 }]);
     page.definePrecomputedQueries({ Transform, RigidBody, LightEmitter }, [[RigidBody, Burning]]);
-    const buffers = page.createSharedBuffers();
-    const worker = QuerySystem.fromSerialized(JSON.parse(JSON.stringify(page.serialize())), buffers, null);
+    const worker = QuerySystem.fromSerialized(JSON.parse(JSON.stringify(page.serialize())));
     for (const system of [page, worker]) {
       assert.equal(system.queryActiveEntities([LightEmitter]).length, 0, 'an engine component');
       assert.equal(system.queryActiveEntities([RigidBody, Burning]).length, 0, 'declared in static queries');

@@ -23,13 +23,14 @@
  * engine's own wasm://), with game and bench code (demos/, tests/) added up apart since that code
  * stays in JS, and the engine's steady-state deopts and allocation rates when those passes ran.
  *
- *   node tests/bench/profileSceneSweep.mjs [--pass cpu|deopt|heap|code|boot] [--set demos|stress|all]
+ *   node tests/bench/profileSceneSweep.mjs [--pass cpu|deopt|heap|code|boot, or some of them: cpu,code] [--set demos|stress|all]
  *        [--only name,name] [--warmup-ms 6000] [--duration-ms 8000] [--out tests/results/wasm-q1b]
  *        [--inventory-only] [--keep-traces] [--browser firefox] [--dist] [--query k=v&k=v] [--cpu-from <dir>]
- *        [--channel chrome|chromium] [--headless] [--game]
+ *        [--channel chrome|chromium] [--headless] [--game] [--no-bytecode]
  *
  * --only takes any scene, those no sweep runs too (NOT_SWEPT). --headless: Chromium without a window, nothing drawn (a
  * machine without a screen or a GPU). --game: the code pass counts the scene's own functions with the engine's.
+ * --no-bytecode: the code pass keeps its summary alone (many scenes on GitHub's machines).
  * --query goes to every scene of the run, after its own SCENE_ARGS (with --only, one scene's knob: Predator's crowd=2.5).
  * --channel goes to the runner of the cpu, deopt and code passes: chrome (its default, the installed Chrome) draws on the
  * GTX 1650 here, chromium (Playwright's) on the Radeon iGPU.
@@ -47,8 +48,8 @@ import path from 'node:path';
 import { isCli, parseArgs, pickNamed } from './microbenchHelpers.mjs';
 import { repoRoot } from './measureLib.mjs';
 
-/** A scene class a module exports. */
-const SCENE_CLASS = /export\s+class\s+(\w*Scene\w*)\s+extends\b/;
+/** A scene class a module exports: named …Scene…, or any that extends Scene (LpcCrowdDemo was in no sweep until 2026-12-28). */
+export const SCENE_CLASS = /export\s+class\s+(\w*Scene\w*(?=\s+extends\b)|\w+(?=\s+extends\s+(?:\w+\.)?Scene\b))/;
 
 /** Every module in `dir` that exports a scene class, as a path from the repository's root. */
 function scenesIn(dir) {
@@ -87,6 +88,8 @@ export const STRESS = [
   'lpcCrowdScene',
   // Children under bodies (DX-PARENT): logic's walk, pre-render's children passes (WS-7).
   'parentStressScene',
+  // Ticks, shots, contacts, letters and list reads with births and deaths, on several logic workers (E-726).
+  'fixedOwnerStressScene',
   // Searches, messages, queries and ticks: the nearest enemy, A*, circles over decorations, rays, tick buckets.
   'nearestEnemyStressScene', 'astarStressScene', 'decoQueryCircleStressScene', 'rayVsBox2dStressScene',
   'messageStormScene', 'queryChurnScene', 'tickBucketChurnScene', 'minimalTickScene', 'screenEdgeStressScene',
@@ -107,7 +110,8 @@ export const NOT_SWEPT = {
     'volumeReceiveScene', 'wallShadowScene', 'ySortOverlayScene',
   ].map(stressPath),
   'a check with its own runner': [
-    'bootFailureScene', 'colliderRotationScene', 'inputsTogetherScene', 'sunOverrideScene', 'toolTruthScene',
+    'bootFailureScene', 'colliderRotationScene', 'inputsTogetherScene', 'lightingLimitStressScene', 'sunOverrideScene',
+    'toolTruthScene',
   ].map(stressPath),
   'the load of a scene in STRESS, at another size or setting': [
     'ballsEntityIdWidth32Scene', 'bunnyMarkEntityIdWidth32Scene', 'bunnyMarkFpsHuntScene', 'bunnyMarkN1HuntScene',
@@ -234,7 +238,7 @@ function codePass(file, dir, opts) {
   if (run.status !== 0 || !fs.existsSync(logs)) return failed(run);
   const cpu = cpuSummaryFor(dir, opts, 'ranks the code');
   const sum = spawn([
-    bench('summarizeV8Code.mjs'), logs, '--output', path.join(dir, 'code.json'), '--dump', bytecode,
+    bench('summarizeV8Code.mjs'), logs, '--output', path.join(dir, 'code.json'), ...(opts.bytecode ? ['--dump', bytecode] : []),
     ...(cpu ? ['--cpu', cpu] : []), ...(opts.game ? ['--game'] : []),
   ], opts);
   fs.writeFileSync(path.join(dir, 'code.md'), sum.stdout || sum.stderr || '');
@@ -249,7 +253,7 @@ function heapPass(file, dir, opts) {
   const run = spawn([
     bench('heapSampleWorkers.mjs'), '--scene', file, '--scene-export', sceneExport(file), '--workers', 'Worker,box2d',
     '--warmup-ms', String(opts.warmupMs), '--sample-ms', String(opts.durationMs), '--output', path.join(dir, 'heap.json'),
-    ...(opts.channel ? ['--channel', opts.channel] : []), ...sceneArgs(name, opts),
+    ...(opts.channel ? ['--channel', opts.channel] : []), ...(opts.headless ? ['--no-draw'] : []), ...sceneArgs(name, opts),
   ], opts);
   fs.writeFileSync(path.join(dir, 'run.log'), `${run.stdout || ''}\n${run.stderr || ''}`);
   return run.status === 0 && fs.existsSync(path.join(dir, 'heap.json')) ? '' : failed(run);
@@ -399,11 +403,16 @@ export function writeInventory(out, results, cpuFrom = out) {
   fs.writeFileSync(path.join(out, 'inventory.md'), lines.join('\n'));
 }
 
+/** One pass after another over the same scenes: `cpu,code` where the code pass has no other summary to read (a VM). */
 function main() {
   const args = parseArgs();
+  const passes = String(args.pass || 'cpu').split(',');
+  for (const pass of passes) if (!PASSES.includes(pass)) throw new Error(`unknown pass ${pass}`);
+  for (const pass of passes) runPass(pass, args);
+}
+
+function runPass(pass, args) {
   const set = String(args.set || 'all');
-  const pass = String(args.pass || 'cpu');
-  if (!PASSES.includes(pass)) throw new Error(`unknown pass ${pass}`);
   let files = set === 'demos' ? DEMOS : set === 'stress' ? STRESS : [...DEMOS, ...STRESS];
   if (args.only) files = pickNamed([...DEMOS, ...STRESS, ...Object.values(NOT_SWEPT).flat()], args.only, sceneName);
   const opts = {
@@ -419,6 +428,7 @@ function main() {
     headless: Boolean(args.headless),
     channel: args.channel ? String(args.channel) : args.headless ? 'chromium' : '',
     game: Boolean(args.game),
+    bytecode: !args['no-bytecode'],
     dist: Boolean(args.dist),
     cpuFrom: '',
   };

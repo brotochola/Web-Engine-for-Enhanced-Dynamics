@@ -165,24 +165,14 @@ async function setup(classes, { staggered = false } = {}) {
   lw.directionalTypes = [];
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   slotClass = new Array(N);
   lw.registeredClasses = classes.map((C, t) => {
     for (let k = 0; k < PER_TYPE; k++) slotClass[t * PER_TYPE + k] = C;
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
-  for (let t = 0; t < classes.length; t++) {
-    const list = classes[t]._activeList;
-    list[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) {
-      list[1 + k] = t * PER_TYPE + k;
-      Transform.active[t * PER_TYPE + k] = 1;
-    }
-  }
+  Transform.active.fill(1, 0, classes.length * PER_TYPE);
   log = [];
   boomSlot = -1;
   return lw;

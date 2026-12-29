@@ -269,7 +269,7 @@ export function bindNetworkTicks(classes, network) {
  * (GameObject._puppetsClosed). Their places have no free list here: the host's says which is whose.
  */
 export function closeNetworkPuppets() {
-  for (const EntityClass of GameObject.networkPuppets) EntityClass.freeList = EntityClass.freeListTop = null;
+  for (const EntityClass of GameObject.networkPuppets) EntityClass.freeList = EntityClass.freeListTop = EntityClass.freeListTops = null;
   GameObject._puppetsClosed = true;
 }
 
