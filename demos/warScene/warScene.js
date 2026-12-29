@@ -38,6 +38,7 @@ import { BlueSoldier, RedSoldier, armyAssets } from './soldier.js';
 import { ORDER, Unit } from './unit.js';
 import { FIRST_BUILDING, GOODS, MAN_ROOM, WORKER } from './units.js';
 import { Turret, Vehicle } from './vehicle.js';
+import { flameSheets } from './flames.js';
 import { LooseTurret, Piece, Wreck } from './wreck.js';
 import { NARROW, Wall, Walls, gatePicture, solidWalls } from './walls.js';
 import { Nodes, PHASE, War, nearestNode } from './war.js';
@@ -205,6 +206,7 @@ export class WarScene extends Scene {
       // What is left of them, of either side (wreck.js, tools/burnt.py).
       apc_burnt: { json: `${IMG}apc_burnt.json`, png: `${IMG}apc_burnt.png`, heightMap: `${IMG}apc_burnt_h.png` },
       turrets_burnt: { json: `${IMG}turrets_burnt.json`, png: `${IMG}turrets_burnt.png`, heightMap: `${IMG}turrets_burnt_h.png` },
+      ...flameSheets,
       // A bunker's, on a roof and not on a hull: it stands whole where the bunker does.
       ...Object.fromEntries(SIDE_NAMES.map((side) => [`turret_bunker_${side}`, { json: `${IMG}turret.json`, png: `${IMG}turret_heavy_${side}.png` }])),
     },

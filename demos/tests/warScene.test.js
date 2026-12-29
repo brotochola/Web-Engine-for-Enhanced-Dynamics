@@ -712,6 +712,26 @@ test('what a blast throws goes up, comes down when it should and lies on the flo
   }
 });
 
+test('each tongue of flame has the eight pictures of its life, whole, and its middle does not move from one to the next', () => {
+  const { json, png } = WarScene.assets.spritesheets.flames;
+  const { frames, animations } = JSON.parse(readFileSync(root + json.slice(1), 'utf8'));
+  const { data, width } = decodePng(readFileSync(root + png.slice(1)));
+  assert.deepEqual(Object.keys(animations), [0, 1, 2, 3, 4].map((k) => `flame_${k}`));
+  for (const names of Object.values(animations)) {
+    assert.equal(names.length, 8);
+    for (const name of names) {
+      const { x, y, w, h } = frames[name].frame;
+      const alpha = (px, py) => data[((y + py) * width + x + px) * 4 + 3];
+      // A particle goes by the middle of what is drawn: these two keep it at the cell's.
+      assert.ok(alpha(0, 0) > 0 && alpha(w - 1, h - 1) > 0, name);
+      let edge = 0;
+      for (let px = 0; px < w; px++) edge = Math.max(edge, alpha(px, 0), alpha(px, h - 1));
+      for (let py = 0; py < h; py++) edge = Math.max(edge, alpha(0, py), alpha(w - 1, py));
+      assert.ok(edge < 12, `${name} is cut by its cell: ${edge}`);
+    }
+  }
+});
+
 test('a turret that burns on the floor goes from its color to black', () => {
   assert.deepEqual([between(0x26211e, 0x7c6e66, 1), between(0x26211e, 0x7c6e66, 0), between(0x000000, 0x806040, 0.5)], [0x7c6e66, 0x26211e, 0x403020]);
 });

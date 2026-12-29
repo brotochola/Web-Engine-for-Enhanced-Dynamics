@@ -2,7 +2,7 @@
 // entity, on one logic worker. Each page of a war for two has its own: the bombs it drops are for that page to see, and only the
 // host's hurt anybody.
 
-import { feedFire, lightFireflies } from '../mistyFieldScene/mist.js';
+import { lightFireflies } from '../mistyFieldScene/mist.js';
 import { SHOT, Shot, explode, setFire } from './arms.js';
 import { ROLL } from './aim.js';
 import { POWERS } from './buildings.js';
@@ -123,4 +123,3 @@ export class Director extends GameObject {
     });
   }
 }
-export { feedFire };
