@@ -28,7 +28,8 @@ import { chromium } from '../benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { menuScenes } from '../demoWarnings.mjs';
 import { repoRoot } from '../measureLib.mjs';
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
+import { watchFaults } from '../pageFaults.mjs';
 import { sceneExport } from '../profileSceneSweep.mjs';
 
 const BOOT_TIMEOUT_MS = 120000;
@@ -308,11 +309,12 @@ async function runScene(browser, port, { file, exportName }, opts) {
   let page = null;
   try {
     page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    page.on('pageerror', (e) => note(`[page error] ${String(e).slice(0, 300)}`));
-    page.on('console', (m) => {
-      if (m.type() === 'error' || m.type() === 'warning') note(`[${m.type()}] ${m.text().slice(0, 300)}`);
-      else if (row.trace && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
-    });
+    await watchFaults(page, (kind, text) => note(`[${kind}] ${text.slice(0, 300)}`));
+    if (row.trace) {
+      page.on('console', (m) => {
+        if (m.type() !== 'error' && m.type() !== 'warning' && row.trace.length < 400) row.trace.push(`${sec()} [${m.type()}] ${m.text().slice(0, 300)}`);
+      });
+    }
     if (row.trace) page.on('crash', () => note('[harness] the page crashed'));
     const query = [opts.query, opts.webgl.includes(name) ? 'rendererBackend=webgl' : ''].filter(Boolean).map((q) => `&${q}`).join('');
     await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query}`, { waitUntil: 'load', timeout: 60000 });
@@ -363,7 +365,7 @@ async function main() {
     if (!scenes.some((s) => path.basename(s.file, '.js') === n)) console.warn(`--webgl ${n}: no such scene in --set ${set}`);
   }
   if (set === 'boot') scenes = scenes.filter((s) => BOOT_SET.includes(path.basename(s.file, '.js')));
-  if (args.only) scenes = scenes.filter((s) => String(args.only).split(',').includes(path.basename(s.file, '.js')));
+  scenes = pickNamed(scenes, args.only, (s) => path.basename(s.file, '.js'));
   if (args.skip) scenes = scenes.filter((s) => !String(args.skip).split(',').includes(path.basename(s.file, '.js')));
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);

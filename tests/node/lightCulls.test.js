@@ -53,14 +53,11 @@ function twoNearest() {
 
 async function withLights(ids, fn) {
   const savedActive = Query.queryActiveEntities;
-  const savedFrame = Query.queryPublishedFrame;
   Query.queryActiveEntities = () => Uint32Array.from(ids);
-  Query.queryPublishedFrame = () => 1;
   try {
     return await fn();
   } finally {
     Query.queryActiveEntities = savedActive;
-    Query.queryPublishedFrame = savedFrame;
   }
 }
 

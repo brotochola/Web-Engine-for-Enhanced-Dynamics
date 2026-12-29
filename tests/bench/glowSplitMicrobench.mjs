@@ -1,29 +1,24 @@
 #!/usr/bin/env node
 /**
  * Kernel (E-456): the glow split Pixi runs on its entity queue every frame when it packs with lighting on
- * (pixiWorker.js: splitGlow), through the shipped packSpriteLayer: fillQueueIndices excluding type 3 into the entity
- * list, then fillQueueIndices of type 3 into the glow list. The sprites' pack (writeSprites) is the wasm keyed pack in
- * the engine; here it returns its row count, so an op is the split's JS alone. The queue is keyedPackStressScene's
- * (`n=250000`): `--rows` sprite rows (type 0) in a Uint8Array on a SharedArrayBuffer (the render-queue memory), with
- * `--glow` type-3 rows spread over it (a few lights' glows; 0: the scene as it is); the two lists are Uint32Arrays as
- * Pixi makes them without a painter (no ySort). The spec object has the shape PixiLayerBatches gives entityPack.
+ * (pixiWorker.js: splitGlow), through the shipped packSpriteLayer: one read of the queue's types writes the entity list
+ * and the glow list (splitGlowQueueIndices). The sprites' pack (writeSprites) is the wasm keyed pack in the engine; here
+ * it returns its row count, so an op is the split's JS alone. The queue is keyedPackStressScene's (`n=250000`): `--rows`
+ * sprite rows (type 0) in a Uint8Array on a SharedArrayBuffer (the render-queue memory), with `--glow` type-3 rows
+ * spread over it (a few lights' glows; 0: the scene as it is); the two lists are Uint32Arrays as Pixi makes them without a
+ * painter (no ySort). The spec object has the shape PixiLayerBatches gives entityPack.
  *
  * Candidates (copies, never src/), on the same queue and lists, each checked against the shipped lists:
- *   twoFills   the two shipped fillQueueIndices calls (shipped minus this: packSpriteLayer's own);
- *   lateDelete those two fills from a copy of fillQueueIndices whose WeakMap delete comes after each filtered loop,
- *              nothing else changed;
- *   fused      one pass writes the entity list and the glow list (E-456's second half);
+ *   twoFills   a filtered read of the queue for each list (the split before E-456);
+ *   fused      the shipped pass alone (shipped minus this: packSpriteLayer's own);
  *   fusedFlat  the same pass with the stores unconditional and the counters stepped by compares (no branch a row);
  *   copyOnly   the floor of a pass: the entity list's identity (what a split with no glow row writes), no type read.
- * Every case's lists must match the first case's; the checksum folds them. Shipped, packSpriteLayer inlines the glow
- * fill and calls the entity fill (its 920-byte budget holds one fillQueueIndices); in one process the cases share
- * fillQueueIndices' feedback, so time a comparison with one case a process (`--cases shipped`, then `--cases fused`,
- * alternating).
+ * Every case's lists must match the first case's; the checksum folds them. Time a comparison with one case a process
+ * (`--cases shipped`, then `--cases twoFills`, alternating).
  *
  *   node tests/bench/glowSplitMicrobench.mjs [--rows 250000] [--glow 24] [--cases shipped,fused]
  *   node tests/bench/glowSplitMicrobench.mjs --output path
  */
-import { fillQueueIndices } from '../../src/render/gpuQueueLayout.js';
 import { packSpriteLayer } from '../../src/render/packSpriteLayer.js';
 import { checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
@@ -91,64 +86,15 @@ function fusedFlatSplit(typeArr, count, idxE, idxG, out) {
   out[1] = ng;
 }
 
-/**
- * gpuQueueLayout.js' fillQueueIndices (with its own identity WeakMap and fillIdentity), the WeakMap's delete moved
- * after each filtered loop and nothing else changed. Shipped, that call (a builtin) sits between the function's first
- * look at outIdx (its length) and the loop, so TurboFan checks outIdx's map and decodes its data pointer again at every
- * row it stores, and steps the loop one row at a time.
- */
-const _lateIdentity = new WeakMap();
-function fillIdentityLate(outIdx, limit) {
-  const held = _lateIdentity.get(outIdx) | 0;
-  for (let i = held; i < limit; i++) outIdx[i] = i;
-  if (limit > held) _lateIdentity.set(outIdx, limit);
-  return limit;
-}
-function fillLateDelete(typeArr, count, includeType, excludeType, outIdx) {
-  const cap = outIdx.length;
-  const inc = includeType | 0;
-  const exc = excludeType | 0;
-  const hasInc = inc >= 0;
-  const hasExc = exc >= 0;
-  const nSrc = count | 0;
-  const limit = nSrc < cap ? nSrc : cap;
+/** The rows of one kind (`glow`: the light glows; else every other row) into `outIdx`: the split's two reads before E-456. */
+function fillRows(typeArr, count, glow, outIdx) {
+  const limit = count < outIdx.length ? count : outIdx.length;
   let n = 0;
-
-  if (!hasInc && !hasExc) return fillIdentityLate(outIdx, limit);
-
-  if (hasInc && !hasExc) {
-    if (!typeArr) {
-      if (inc === 0) return fillIdentityLate(outIdx, limit);
-      return 0;
-    }
-    for (let i = 0; i < limit; i++) {
-      if (typeArr[i] === inc) outIdx[n++] = i;
-    }
-    _lateIdentity.delete(outIdx);
-    return n;
+  if (glow) {
+    for (let i = 0; i < limit; i++) if (typeArr[i] === 3) outIdx[n++] = i;
+  } else {
+    for (let i = 0; i < limit; i++) if (typeArr[i] !== 3) outIdx[n++] = i;
   }
-
-  if (!hasInc && hasExc) {
-    if (!typeArr) {
-      if (exc !== 0) return fillIdentityLate(outIdx, limit);
-      return 0;
-    }
-    for (let i = 0; i < limit; i++) {
-      if (typeArr[i] !== exc) outIdx[n++] = i;
-    }
-    _lateIdentity.delete(outIdx);
-    return n;
-  }
-
-  if (!typeArr) {
-    if (inc === 0 && exc !== 0) return fillIdentityLate(outIdx, limit);
-    return 0;
-  }
-  for (let i = 0; i < limit; i++) {
-    const t = typeArr[i];
-    if (t === inc && t !== exc) outIdx[n++] = i;
-  }
-  _lateIdentity.delete(outIdx);
   return n;
 }
 
@@ -180,12 +126,8 @@ export function makeCase(name, q) {
   let count = q.type.length;
   const fns = {
     twoFills: () => {
-      out[0] = fillQueueIndices(q.type, count, -1, 3, q.idxE);
-      out[1] = fillQueueIndices(q.type, count, 3, -1, q.idxG);
-    },
-    lateDelete: () => {
-      out[0] = fillLateDelete(q.type, count, -1, 3, q.idxE);
-      out[1] = fillLateDelete(q.type, count, 3, -1, q.idxG);
+      out[0] = fillRows(q.type, count, false, q.idxE);
+      out[1] = fillRows(q.type, count, true, q.idxG);
     },
     fused: () => fusedSplit(q.type, count, q.idxE, q.idxG, out),
     fusedFlat: () => fusedFlatSplit(q.type, count, q.idxE, q.idxG, out),
@@ -207,7 +149,7 @@ async function main() {
   const args = parseArgs();
   const rows = Number(args.rows ?? 250000);
   const glow = Number(args.glow ?? 24);
-  const names = String(args.cases ?? 'shipped,twoFills,lateDelete,fused,fusedFlat,copyOnly').split(',');
+  const names = String(args.cases ?? 'shipped,twoFills,fused,fusedFlat,copyOnly').split(',');
   const cases = {};
   const lists = {};
   let glowRows = 0;
@@ -235,12 +177,12 @@ async function main() {
   for (const name of names) checksum = Math.imul(checksum ^ lists[name], 16777619) >>> 0;
   const report = {
     feature: 'glow-split',
-    functions: ['packSpriteLayer', 'fillQueueIndices'],
+    functions: ['packSpriteLayer', 'splitGlowQueueIndices'],
     rows,
     glow: glowRows,
     checksum,
     tier: 'TurboFan normal compile (warmNormalCompile on 512-row frames)',
-    note: 'writeSprites returns its row count: an op is the split alone (both fills).',
+    note: 'writeSprites returns its row count: an op is the split alone.',
     cases,
   };
   if (args.output) writeReport(String(args.output), report);

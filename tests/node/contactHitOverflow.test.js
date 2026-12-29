@@ -29,9 +29,8 @@ import { AbstractWorker } from '../../src/workers/abstractWorker.js';
  *       used here as the reference.
  */
 
-// These rings do NOT share the command ring's header layout. They have no
-// HDR_READ: each consumer keeps its own cursor and passes it in. Verified in
-// box2dContactRingImpl / box2dContactHitRingImpl / box2dJointBreakRingImpl.
+// These rings do NOT share the command ring's header layout (src/util/eventRing.js). They have no
+// HDR_READ: each consumer keeps its own cursor and passes it in.
 const HDR_WRITE = 0;
 const HDR_CAP = 1;
 const HDR_OVERFLOW = 2;
@@ -59,7 +58,6 @@ test('B-12: the contact ring is the reference: it counts its overruns', { concur
   const sab = createContactRingSab(8);
   forceOverrun(sab);
 
-  // Signature note: drainContactRing(i32, cursor, cb) - three params, no f32.
   const res = drainContactRing(new Int32Array(sab), 0, () => {});
   assert.equal(res.overrun, true);
   assert.equal(overflowOf(sab), 1, 'the contact ring has always counted its overruns');
@@ -69,8 +67,7 @@ test('B-12: the contact-hit ring counts its overruns', { concurrency: false }, (
   const sab = createContactHitRingSab(8);
   forceOverrun(sab);
 
-  // Signature note: drainContactHitRing(i32, f32, cursor, cb) - four params.
-  const res = drainContactHitRing(new Int32Array(sab), new Float32Array(sab), 0, () => {});
+  const res = drainContactHitRing(new Int32Array(sab), 0, () => {});
   assert.equal(res.overrun, true, 'the overrun must still be reported to the caller');
   assert.equal(
     overflowOf(sab),
@@ -83,7 +80,6 @@ test('B-12: the joint-break ring counts its overruns', { concurrency: false }, (
   const sab = createJointBreakRingSab(8);
   forceOverrun(sab);
 
-  // Signature note: drainJointBreakRing(i32, cursor, cb) - three params, no f32.
   const res = drainJointBreakRing(new Int32Array(sab), 0, () => {});
   assert.equal(res.overrun, true);
   assert.equal(overflowOf(sab), 1, 'an overrun drops joint breaks; it must be counted');
@@ -92,10 +88,9 @@ test('B-12: the joint-break ring counts its overruns', { concurrency: false }, (
 test('B-12: repeated overruns accumulate', { concurrency: false }, () => {
   const sab = createContactHitRingSab(8);
   const i32 = new Int32Array(sab);
-  const f32 = new Float32Array(sab);
   for (let i = 0; i < 3; i++) {
     forceOverrun(sab);
-    const res = drainContactHitRing(i32, f32, 0, () => {});
+    const res = drainContactHitRing(i32, 0, () => {});
     assert.equal(res.overrun, true, `overrun ${i} must be reported`);
   }
   assert.equal(overflowOf(sab), 3, 'each lost batch is counted, so the total is meaningful');
@@ -104,7 +99,7 @@ test('B-12: repeated overruns accumulate', { concurrency: false }, () => {
 test('B-12: an empty drain does not count an overrun', { concurrency: false }, () => {
   const sab = createContactHitRingSab(8);
   assert.equal(overflowOf(sab), 0);
-  drainContactHitRing(new Int32Array(sab), new Float32Array(sab), 0, () => {});
+  drainContactHitRing(new Int32Array(sab), 0, () => {});
   assert.equal(overflowOf(sab), 0, 'a clean drain must stay quiet');
 });
 

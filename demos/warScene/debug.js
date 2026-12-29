@@ -235,7 +235,6 @@ export class Debug {
       if (Unit.alive[i] !== 1) continue;
       Unit.health[i] = 0;
       Unit.cause[i] = CAUSE.SHOT;
-      Unit.flashMs[i] = 1;
     }
   }
 
@@ -472,7 +471,7 @@ export class Debug {
       const [i] = units;
       const kind = Unit.kind[i];
       const order = Object.keys(ORDER).find((key) => ORDER[key] === Unit.order[i])?.toLowerCase();
-      return `${kind < FIRST_BUILDING ? TRAINED[kind].name : BUILDINGS[kind - FIRST_BUILDING].name} #${i}: health ${Math.round(Unit.health[i])} of ${Math.round(Unit.full[i])}, rank ${Unit.rank[i]}, ${order}, target ${Unit.target[i] < 0 ? 'none' : `#${Unit.target[i]}`}`;
+      return `${kind < FIRST_BUILDING ? TRAINED[kind].name : BUILDINGS[kind - FIRST_BUILDING].name} #${i}: health ${Math.round(Unit.health[i] / 100)} of ${Math.round(Unit.full[i] / 100)}, rank ${Unit.rank[i]}, ${order}, target ${Unit.target[i] < 0 ? 'none' : `#${Unit.target[i]}`}`;
     });
     const box = el('div', 'body live');
     box.show = () => { box.hidden = chosen().length === 0; };

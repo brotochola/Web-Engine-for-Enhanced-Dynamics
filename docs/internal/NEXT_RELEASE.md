@@ -43,6 +43,96 @@ In the next release (since v0.24.0):
 - **A type with `static isStatic` costs only what changes** (E-720, E-721). The spatial workers leave its sprites in their
   cells, and pre-render looks again only at the blocks of 64 ids where one was born, died, moved or was resized. 200 000
   still sprites with 300 births and 300 deaths a second: spatial 10.0 → 6.9 ms, pre-render 8.8 → 0.6. No API change.
+- **Two logic workers may despawn the same decoration** (N-730). With `logic.numberOfLogicWorkers` above 1, a decoration that two
+  workers despawned at once (two blasts that reach one tuft) went back to the pool twice, and the pool then gave its place to two
+  decorations for the rest of the scene. Now one of them takes it and the other is told `false`. The rows of the decorations attached
+  to an entity had the same fault. No API change.
+- **A moving lamp's shadows start at what casts them** (N-731). They lay beside it, as far off as the lamp moves in a step: 20 px
+  at 1 200 px/s. No API change.
+- **A contact, a hit or a broken joint is never two events mixed** (N-732). With logic more than a whole ring behind physics, a
+  callback could get the bodies of one event and the point of another (2 in 55 million in a stress test). What is that late is now
+  lost as a whole, and counted. Telling an event also costs less than it did: 22 → 3 ns where a step has thousands, 22 → 13 where it has four.
+- **`SoundManager.play` warns of a name no scene audio has** (N-733), once a name, with the one it looks like. It was silent. No API
+  change.
+- **The memory report charges the bullets their own block** (N-733), not the whole render-queue memory. No API change.
+- **The guide says how to step physics at 30 and draw at 60** (N-733): `physics.fixedFps: 30` with `preRender.interpolation: true`,
+  what it saves and what to watch ([PHYSICS.md](../guide/PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
+- **Scenes with normal or height maps load a little sooner** (N-738): the smaller copies of a 4 096 px map page take 21 to 24 ms
+  instead of 57 to 73. No API change.
+- **With WebGPU, no more "the resource 'uDecoCopy' matches no binding"** in the console of a scene with shadows (N-737). It was
+  harmless.
+- **No bullet's hit is lost** (N-734). Past `bullet.maxImpactsPerFrame` a bullet that hit was taken out and nobody was told: of volleys
+  of 16 384 landing at once, logic heard half. Now a bullet with no room waits where it was and hits a frame later, or a few; its
+  lifespan counts distance, so waiting costs it none. The console says once that hits wait, and which key gives them room.
+- **`bullet.maxImpactsPerFrame` follows `bullet.maxBullets` when you do not set it** (N-734): a quarter of it, from 64 to 4 096 (it
+  was 64). A number of yours stays. The impacts' memory grows with it: 98 KB with 2 048 bullets, 786 KB from 16 384 on (12 KB before).
+- **`hits` in a bullet preset** (E-725), new and optional: `hits: [ENEMY, WALL]`, the collision layers its bullets hit. They fly
+  through every other collider, their own side's too, and nobody's `onGotShot` has to ignore them. Without it they hit every
+  layer, as before.
+- **`pierce: n` in a bullet preset** (E-725), new and optional: a bullet hits n targets and flies on, and the next one stops it.
+  Each is told once, nearest first, also when one step crosses several. A wall stops it whatever it has left: with physics a chain, a
+  static body, and anything with a Collider and no RigidBody; without physics, a chain.
+- **An entity whose despawn is running is hit by no bullet** (E-725), and a shot whose `ownerId` is no entity is nobody's:
+  `onGotShot` hears -1 (N-734).
+- **Cops & Crops and the Buenos Aires game**: shots fly past the shooter's own side, so more of the cops' reach the hero.
+- **Animated sprites on a still scene cost pre-render a third less** (E-727). When only sprite-sheet animations moved in a frame (no sprite came into view or
+  left it, nothing was set), pre-render went over every sprite to send nothing: the GPU picks those frames by itself. 100 000 animated sprites, pre-render
+  2.9 → 1.8 ms a frame; one animated in a hundred, 1.0 → 0.2. A frame in which sprites come and go costs as before. No API change.
+- **A huge decoration no longer has the others drawn** (E-728). The renderer grew the view by the reach of the largest decoration of the scene, wherever it
+  was, and drew every other one that far out of the picture. Now only those near it look that far: 300 000 tufts and one decoration of 2 000 px in a corner,
+  40 000 → 6 500 drawn a frame; Cops & Crops 5 200 → 1 700, the Buenos Aires game 6 000 → 3 900. No API change.
+- **A decoration that leans shows to its last corner** (E-728). One with `skewX`/`skewY`, or swaying with `swaySkew`, was dropped at the screen's edge with
+  its top still in the picture. No API change.
+- **A first visit waits less for its first lit frame on WebGL** (N-739). The engine compiles its GPU programs while a scene loads, so that no
+  frame waits for one. Three of the light's were not on that list and compiled in the first lit frames: the one that lights a crowd, and
+  the shadow maps' for rendered sheets with heights and for round volumes (`shadowCaster.setLathe`). With nothing in the browser's cache,
+  Hold the Barn took 1.5 to 1.8 s from ready to its first frame, now 0.6; the longest first frame of Cops & Crops, 0.5 to 1.0 s, now 0.2. No
+  API change.
+- **A decoration whose `x` or `y` is not a number shows nowhere, and takes no other with it** (N-743). It cost the frame it was
+  spawned in, and the decorations spawned after it in that frame did not show. No API change.
+- **What a tick asks of a body counts once, whatever physics is doing at that moment** (N-744, N-745, N-747). Physics steps while logic
+  ticks, and both write a body's position and velocity in the same columns. So since v0.21.0 `addVelocity` often counted twice
+  (24 on top of 60 gave 108), a body moved and stopped in one tick could say its old place for as long as it stood there, and an entity born in the slot of one
+  that had just died could start where that one was, with its velocity. Physics now takes nothing from those columns: a kick is added to
+  the velocity the body has. A kick tuned by eye while it counted twice pushes half as much. No API change.
+- **What a tick asks of its entity after despawning it no longer reaches the next one born in its slot** (N-751), a velocity or an impulse.
+- **`this.rigidBody.vx`, `vy`, `angularVelocity` and `sleeping` reach the body when you set them** (N-748), as the entity's own setters
+  do; before, the next step wrote over them. A body with an acceleration starts by itself, whatever its `sleeping` says: Car Scene's car
+  leaves 20 to 32 ms after the key (47 to 384 before). By index the setters are the way, as they were: `RigidBody.setVx(i, v)`, not
+  `RigidBody.vx[i] = v`, which nobody reads.
+- **A kinematic body that hangs from a parent stays on it** (N-749). When logic was a frame ahead of physics, a turret with a body of its
+  own was put a frame ahead of its hull, and shook; and a platform given a new place while `moveKinematicTo` was still on its way flew off.
+- **A body whose rotation is locked stands upright** (N-746), also when it had turned before `fixedRotation` was set.
+- **The Buenos Aires game brakes.** The handbrake, a car nobody drives and the traffic's brakes wrote the velocity's column, so none of them
+  braked. The traffic now touches 52 people a minute where it touched 275.
+- **What a tick asks of a body costs the physics worker less** (N-744): a velocity 59 → 31 ns, an impulse 54 → 35, a position 113 → 84.
+- **One logic worker runs an entity's code** (E-726). With `logic.numberOfLogicWorkers` above 1, `tick`, `onGotShot`, `onCollisionEnter`,
+  `Stay`, `Exit` and `Hit`, `onJointBreak`, `onMessage` and the screen and animation hooks run on the logic worker that owns the entity, the same
+  one all its life, one tick a frame. They ran on two or three, sometimes at once, and while others were born and died some entities had two ticks
+  in a frame and some none. A hit that writes another entity's number still needs `Atomics.sub`, or a message. The two of a contact are told each
+  on its own worker, so do not end or change `other` in that hook because you touched it; who takes a thing is said by the call that takes it,
+  `if (Coin.despawn(coin))`, in ONE of the two hooks. With one logic worker nothing changes.
+- **`Coin.despawn(coin)` says whether this call ended it** (E-726). When several logic workers despawn one entity at once, one gets `true`:
+  `if (Coin.despawn(coin)) score++` counts a coin that two players touch once. All of them got `true`.
+- **No list of the living is shared any more** (E-726). A worker that asks who is alive (`getAllActive()`, a query, the spatial grid, the
+  sprites) lists them for itself in the frame after a birth or a death, 16 slots a step in WebAssembly on the threads that do it every frame.
+  A list holds for the whole frame of the thread, so a loop over it may spawn and despawn; a newborn shows in it from the next frame.
+  `active = false` takes an entity out of the lists, the queries and the spatial grid from the next frame, and `true` puts it back.
+- **`Query.queryActiveEntitiesSlow()` and `Query.queryPublishedFrame()` are gone** (E-726). Every query of the living is a list of the
+  thread that asks, made the same way, so there is one call: `Query.queryActiveEntities([A, B])`, with the combination in the scene's
+  `static queries = [[A, B]]`. One component of the engine (`[RigidBody]`) needs no declaring. To know whether the list changed, compare it
+  with the one you had: it is another object when it did.
+- With `onCollisionStay` in the scene, an entity born in a slot in the frame its last one died in, that touches what that one was touching,
+  hears its `onCollisionEnter`: it was lost.
+- **Two sprites with their feet on one line keep who is in front** (N-740). With `renderer.ySort` and the camera moving, they could swap
+  for a frame whenever two frames in a row drew as many sprites. Now a tie is settled by the entities' ids, in every frame the same way.
+  Sorting costs less too, but for one case: with 100 000 sprites and the camera moving 1.87 → 0.52 ms of pre-render a frame, with 13 000 of
+  which one moves 0.05 → 0.08. No API change.
+- **Pre-render does less work for each sprite in view** (E-730). What did not change since the last frame is no longer read again: sprites are
+  looked at in blocks of 256, a row that never turned nor left the floor keeps those words, and the frame of an `.lpc` or Adobe character is
+  worked out by the GPU alone. Pre-render, ms a frame: bunnyMark with 500 000 bunnies 6.4 → 4.9, LPC Crowd with 20 000 people 2.7 → 2.2,
+  ecosystem 2.8 → 2.4, Predator with 37 900 in view 4.2 → 3.8, Red Harvest 4.2 → 3.9. The engine's WebAssembly grows by 8 KB gzipped. The
+  same picture, and no API change.
 
 In v0.24.0 (since v0.23.0):
 

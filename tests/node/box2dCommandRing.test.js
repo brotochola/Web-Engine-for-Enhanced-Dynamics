@@ -92,6 +92,55 @@ if (!isMainThread) {
     }
     assert.equal(ok, capacity);
   });
+
+  test('a full ring has room again while its drain runs: the slots are freed every 32 commands', () => {
+    const capacity = 64;
+    const sab = createCommandRingSab(capacity);
+    bindCommandRing(sab);
+    for (let i = 0; i < capacity; i++) enqueueSetVelocity(i, 0, 0);
+    const taken = [];
+    const found = [];
+    const drained = drainCommandRing(new Int32Array(sab), f32View(sab), {
+      setVelocity(entity) {
+        taken.push(entity);
+        // Logic, on its thread, asks for one more as physics takes the 11th, the 41st and the 42nd.
+        if (entity === 10 || entity === 40 || entity === 41) found.push(enqueueSetVelocity(100 + entity, 0, 0));
+      },
+    });
+    assert.deepEqual(found, [false, true, true]);
+    assert.equal(drained, capacity + 2);
+    assert.deepEqual(taken, [...Array(capacity).keys(), 140, 141], 'and those are taken in their turn');
+    assert.equal(drainCommandRing(new Int32Array(sab), f32View(sab), {}), 0, 'once');
+  });
+
+  test('a drain of an empty ring writes nothing, one of 100 commands four times', () => {
+    const sab = createCommandRingSab(128);
+    bindCommandRing(sab);
+    const i32 = new Int32Array(sab);
+    const store = Atomics.store;
+    let stores = 0;
+    const drain = () => {
+      stores = 0;
+      Atomics.store = (array, at, value) => {
+        stores++;
+        return store(array, at, value);
+      };
+      try {
+        return drainCommandRing(i32, f32View(sab), {});
+      } finally {
+        Atomics.store = store;
+      }
+    };
+    // READ is in the line where the writers take their counts: on ARM a thread that wrote it on every look kept two
+    // writers from getting one, for seconds.
+    assert.equal(drain(), 0);
+    assert.equal(stores, 0);
+    for (let i = 0; i < 100; i++) enqueueSetVelocity(i, 0, 0);
+    assert.equal(drain(), 100);
+    assert.equal(stores, 4, 'at the 32nd, the 64th, the 96th and the end');
+    assert.equal(drain(), 0);
+    assert.equal(stores, 0);
+  });
 }
 
 function f32View(sab) {

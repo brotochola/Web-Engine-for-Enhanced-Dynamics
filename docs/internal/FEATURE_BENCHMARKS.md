@@ -68,8 +68,9 @@ knobs. By area:
   pieces), and the stills `decalCaptureScene` and `snapSeamScene`.
 - **Particles, bullets and decorations:** `particleEmitStressScene`, `particleIntegrateStressScene`,
   `bulletStressScene`, `bulletStormScene`, `decorationSwayStressScene`, `decoFixedStressScene`,
-  `decoChurnStressScene`, `decoQueryCircleStressScene`, `gpuParticlesStressScene` (GPU and CPU particles among
-  y-sorted sprites).
+  `decoChurnStressScene`, `decorationReachStressScene` (a few huge decorations in a field of grass: what one costs the
+  others; counted by `decorationReachCheck.mjs`), `decoQueryCircleStressScene`, `gpuParticlesStressScene` (GPU and CPU
+  particles among y-sorted sprites).
 - **Spatial and queries:** `stationarySpatialScene` (and its 30k, 32-bit and hunt variants),
   `queryChurnScene`, `queryAabbStressScene`, `rayStressScene`, `rayVsBox2dStressScene`.
 - **Physics and LiquidFun:** `ballsHeavyStressScene`, `movedBodiesStillScene`, `movedBodiesMixedScene`,

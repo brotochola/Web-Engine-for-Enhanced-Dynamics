@@ -23,6 +23,7 @@ import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng, diffPngs } from '../helpers/visualPngCompare.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
@@ -41,7 +42,7 @@ function parseCli(argv) {
     else if (arg === '--step-ms') opts.stepMs = Number(next());
     else if (arg === '--headless') opts.headless = true;
     else if (arg === '--save') opts.save = next();
-    else throw new Error(`layerPropsProbe: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('layerPropsProbe: --scene and --scene-export are required');
   if (opts.sets.length === 0) throw new Error('layerPropsProbe: at least one --set <layer>.<prop>=<value>');

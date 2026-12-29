@@ -36,6 +36,10 @@
  * D:/perf-tools/weed-scripts/wprScene.sh DCRefillFromSystem <dir> <scene> <export> crowd=2.5, then wprPmc.mjs and
  * pmcCompare.mjs (refills per instruction by function), before and after the fix. Memory: the engine block (405 MB at
  * Predator crowd 2.5) and a Box2D instance (128 MB) are committed while it runs.
+ *
+ * What it lists are suspicions. The layouts are the engine's of today; who writes what (WRITERS) was written by hand on
+ * 2026-11-16, and its line numbers have moved. The counters were asked about its candidates (E-433 to E-443 of the
+ * register) and none was worth more than a cleanup: measure one before changing anything for it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -159,10 +163,10 @@ export const WRITERS = {
   'VolumeShadowCaster.*': { w: [c('logic', 'rare')], r: [c('preRender', 'entity')] },
   'LightOccluder.*': { w: [c('logic', 'rare')], r: [c('preRender', 'entity')] },
   'AdobeAnimComponent.*': { w: [c('logic', 'tick'), c('preRender', 'entity')], r: [c('preRender', 'entity')] },
-  // The scene's own components (Predator's): written by the logic worker that ticks the entity, and by the one that hits
-  // it: impacts go to logic worker targetId % workers (logicWorker.js:1859), ticks to a contiguous half (logicOwner.js:55).
-  '*Component.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:1569', 'the ticking worker; a hit\'s writes from worker targetId % workers (logicWorker.js:1859)')], r: [c('logic', 'tick')] },
-  '*FSM.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:1569', 'the ticking worker; forceChangeState of a victim from its hitter\'s worker (person.js:545)')], r: [c('logic', 'tick')] },
+  // The scene's own components (Predator's): written by the logic worker that ticks the entity, which hears its hits too
+  // (E-726), and by the ones whose code reaches for it (a panic that spreads, an explosion).
+  '*Component.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:1569', 'the ticking worker, which its hits reach too')], r: [c('logic', 'tick')] },
+  '*FSM.*': { w: [c('logic', 'tick', 'src/workers/logicWorker.js:1569', 'the ticking worker; forceChangeState of a neighbour (person.js:545)')], r: [c('logic', 'tick')] },
 
   // ---- Engine block regions (renderQueueMemoryRegions, spatialPublishRegionList) ----
   'block.guard': { w: [], r: [] },
@@ -192,6 +196,8 @@ export const WRITERS = {
   'block.bullet*': { w: [c('misc', 'entity', 'src/util/wasmMemoryMap.js:304', 'the bullet tick\'s lists and records')], r: [c('logic', 'event')] },
   'block.preRenderPainter*': { w: [c('preRender', 'entity', 'src/util/wasmMemoryMap.js:328')], r: [] },
   'block.pixiPainter*': { w: [c('pixi', 'entity', 'src/util/wasmMemoryMap.js:329')], r: [] },
+  'block.liveOwner': { what: 'a byte per entity, only with several logic workers', w: [c('logic', 'event', 'src/core/gameObject.js _entityBorn, _despawnAt', 'a birth, a death')], r: [c('logic', 'tick', 'src/workers/logicWorker.js', 'the tick loops, and the lists of a type when its version moved')] },
+  'block.liveList': { what: 'the ids of the lists of the living, a slice a thread, a line apart', w: [c('logic', 'event', 'src/core/livingList.js _make', 'after a birth or a death, each its own slice'), c('spatial', 'event', 'src/core/livingList.js _make'), c('preRender', 'event', 'src/core/livingList.js _make')], r: [] },
   'block.*': { w: [c('preRender', 'frame', 'src/util/wasmMemoryMap.js:119')], r: [] },
   'spatial.guard': { w: [], r: [] },
   'spatial.pos': { what: '[x, y, halfExtent, pad] f32 per entity', w: [c('spatial', 'entity', 'src/workers/spatialWorker.js:1314', 'every worker owning a row the entity\'s box touches stores it, unconditionally (also 644, 952)')], r: [c('spatial', 'entity', 'wasm/spatialGather.c')] },
@@ -215,10 +221,6 @@ export const WRITERS = {
   'sab.cameraData': { what: '24 f32: words 0..17 (seq at 16), the drawn camera 18..22 (seq at 23)', w: [c('main', 'frame', 'src/core/camera.js:919', 'Camera.follow every frame (cameraController.js:80), seqlock'), c('preRender', 'frame', 'src/core/camera.js:840', 'the drawn camera every frame, its own seqlock')], r: [c('preRender', 'frame'), c('pixi', 'frame'), c('logic', 'frame')] },
   'sab.sunData': { w: [c('main', 'event', 'src/core/sun.js:167')], r: [c('preRender', 'frame'), c('pixi', 'frame')] },
   'sab.typeListVersions': { w: [c('logic', 'event', 'src/core/gameObject.js:780', 'logic0, per type list change')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1545')] },
-  'sab.queryVersion': { w: [c('logic', 'event', 'src/core/querySystem.js:928')], r: [c('logic', 'frame'), c('spatial', 'frame', 'src/workers/spatialWorker.js:835')] },
-  'sab.query*': { w: [c('logic', 'event', 'src/core/querySystem.js:283', 'logic0 republishes on a population change')], r: [c('logic', 'frame')] },
-  'sab.activeEntitiesData': { w: [c('logic', 'event', 'src/util/gameObjectActiveState.js:28', 'logic0: copyWithin per despawn')], r: [c('spatial', 'entity', 'src/workers/spatialWorker.js:564'), c('logic', 'frame')] },
-  'sab.perTypeActiveLists.*': { w: [c('logic', 'event', 'src/workers/logicWorker.js:915', 'logic0 merges spawns, removes despawns')], r: [c('logic', 'tick', 'src/workers/logicWorker.js:1620')] },
   'sab.entityFreeLists.*': { w: [c('logic', 'event', 'src/util/atomicFreeList.js:56'), c('main', 'event')], r: [] },
   'sab.entityFreeListTops.*': { what: 'i32 [head, count] (CAS per spawn and despawn)', w: [c('logic', 'event', 'src/util/atomicFreeList.js:70', 'CAS on [0] then sub/add on [1]'), c('main', 'event', 'src/core/scene.js:3124')], r: [] },
   'sab.bulletFreeListTop': { what: 'i32 [head, count]', w: [c('logic', 'event', 'src/core/bulletPool.js:110'), c('misc', 'event', 'src/core/bulletPool.js:228', 'a push per freed bullet')], r: [] },
@@ -230,7 +232,7 @@ export const WRITERS = {
   'sab.activeDecorationsData': { w: [c('logic', 'rare', 'src/core/decorationPool.js:165')], r: [c('misc', 'frame')] },
   'sab.activeBulletsData': { w: [c('logic', 'event', 'src/core/bulletPool.js:109'), c('misc', 'event', 'src/core/bulletPool.js:228')], r: [c('misc', 'frame')] },
   'sab.attachedDecoration*': { w: [c('logic', 'rare', 'src/core/decorationPool.js')], r: [c('preRender', 'frame', 'src/workers/preRender/drawnPoseLists.js writeParentPoses', 'the parents list, rebuilt when PARENTS_EPOCH moves')] },
-  'sab.impactBuffer': { what: 'impact ring: 64-B header, 24-B records', w: [c('misc', 'event', 'src/util/impactRing.js:28', 'records, then Atomics.store of the count')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1829', 'both logic workers read every record')] },
+  'sab.impactBuffer': { what: 'impact ring (src/util/eventRing.js): 16-B header, 24-B records', w: [c('misc', 'event', 'src/util/impactRing.js publishImpacts', 'a frame\'s records between two Atomics.store of the header')], r: [c('logic', 'frame', 'src/workers/logicWorker.js _pollImpacts', 'both logic workers copy every record')] },
   'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 44-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('misc', 'event', 'src/core/decal.js:205', 'its own Decal.stamp calls, the same CAS'), c('pixi', 'event', 'src/render/pixi/decalStamps.js', 'stores READ (DX-GPUDECALS: the renderer drains it)')], r: [c('pixi', 'frame')] },
   'sab.navigationData': { what: 'nav memory (NavGrid at byte 0, flowfield scratch)', w: [c('misc', 'event', 'src/workers/navFlowfieldClient.js'), c('logic', 'event', 'src/core/navGrid.js:898', 'LRU touch once a second a slot')], r: [c('logic', 'tick', 'src/core/navGrid.js:952')] },
   'sab.staticSceneryGen': { what: 'the counter, then a count per 64 ids in a scene with static types', w: [c('logic', 'rare', 'src/core/staticScenery.js changedAt')], r: [c('preRender', 'frame'), c('spatial', 'frame', 'src/workers/stillPoints.js:126')] },
@@ -240,6 +242,8 @@ export const WRITERS = {
   'sab.bodyGeneration': { w: [c('logic', 'event', 'src/box2d/box2dBodySync.js:237', 'Atomics.add per respawn')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:649', 'publishPose after a respawn (649, 670), syncBodySlot (1205)')] },
   'sab.bodyGenEpoch': { w: [c('logic', 'event', 'src/box2d/box2dBodySync.js:238', 'Atomics.add per respawn')], r: [c('physics', 'frame', 'src/box2d/weedjsPost.js:633', 'two loads per publish (633, 665)')] },
   'sab.nextTickData': { w: [c('logic', 'rare', 'src/core/gameObject.js:3492', 'spawn; the countdown path runs only for screen-callback or forced types')], r: [] },
+  'sab.logicOwnerData': { what: 'a byte per entity', w: [c('logic', 'rare', 'src/core/gameObject.js writeForceProcessOnLogicWorker', 'a pinned spawn and its despawn')], r: [c('logic', 'frame')] },
+  'sab.liveOwnerData': { same: 'block.liveOwner' },
   'sab.forceProcessOnLogicWorkerData': { w: [c('logic', 'rare', 'src/core/gameObject.js:645')], r: [c('logic', 'frame')] },
   'sab.poolExhaustionData': { w: [c('logic', 'rare', 'src/util/poolExhaustion.js:39')], r: [] },
   'sab.tweenData': { w: [c('logic', 'tick', 'src/core/tween.js:464', 'slots split by logicBlockRange: one writer a slot')], r: [] },
@@ -257,7 +261,6 @@ export const WRITERS = {
   'sab.frameClock': { what: '32-B header, then a 32-B slot per worker (b)', w: [c('*', 'frame', 'src/util/frameClock.js:153', 'stampStep once a frame, each worker its slot'), c('main', 'frame', 'src/util/frameClock.js:109')], r: [c('*', 'frame', 'src/util/frameClock.js:133', 'readGen of the header')] },
   'sab.frameTotals': { w: [c('*', 'frame', 'src/util/frameTotals.js:57', 'each worker its own 4160-B slot')], r: [c('main', 'frame')] },
   'sab.spawnCommandRing': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B slots', w: [c('main', 'event', 'src/util/spawnCommandRing.js:81', 'CAS on WRITE'), c('logic', 'frame', 'src/util/spawnCommandRing.js:122', 'logic0 consumes, stores READ')], r: [] },
-  'sab.listUpdateRings': { what: 'a ring per logic worker 1..N: WRITE at 0, READ at 64', w: [c('logic', 'event', 'src/util/listUpdateRing.js:43', 'logic1 writes, logic0 reads')], r: [c('logic', 'frame')] },
   'sab.navRequestRings': { what: 'a ring per logic worker: WRITE at 0, READ at 64', w: [c('logic', 'event', 'src/util/navRequestRing.js:43'), c('misc', 'event', 'src/util/navRequestRing.js:60')], r: [] },
   'sab.meshPoseLists*': { w: [c('preRender', 'frame', 'src/util/meshPoseList.js')], r: [c('pixi', 'frame')] },
   'sab.layer.config': { what: 'Layer config (alpha, uniforms, flags)', w: [c('main', 'rare', 'src/core/layer.js:799', 'setters')], r: [c('pixi', 'frame')] },
@@ -265,9 +268,9 @@ export const WRITERS = {
   'sab.*': { w: [c('?', 'rare', '', 'not in the writer map')], r: [] },
   // ---- The physics host's rings (physicsHost.js:663-689) ----
   'ring.command': { what: 'MPSC: [WRITE, READ, CAP, OVERFLOW] then 32-B records', w: [c('logic', 'event', 'src/box2d/box2dCommandRing.js enqueue', 'CAS on WRITE, then the record'), c('physics', 'frame', 'src/box2d/box2dCommandRing.js drainCommandRing', 'drain: stores READ')], r: [c('physics', 'frame')] },
-  'ring.contact': { what: 'SPMC: [head, cap, overflow, -] then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', 'Atomics.add head, 5 stores, seq-cst store of seq, per event')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:2365', 'each logic worker reads every record')] },
-  'ring.hit': { what: 'SPMC: 16-B header then 40-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1905')] },
-  'ring.jointBreak': { w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/workers/logicWorker.js:1948')] },
+  'ring.contact': { what: 'SPMC: [whole, cap, overruns, reserved] then 20-B records', w: [c('physics', 'event', 'src/box2d/box2dContactRing.js publishContactEvent', '5 plain stores an event; the header three times a step (src/util/eventRing.js)')], r: [c('logic', 'frame', 'src/box2d/box2dContactRing.js drainContactRing', 'each logic worker copies every record, 64 at a time')] },
+  'ring.hit': { what: 'SPMC: 16-B header then 36-B records', w: [c('physics', 'event', 'src/box2d/box2dContactHitRing.js publishContactHit')], r: [c('logic', 'frame', 'src/box2d/box2dContactHitRing.js drainContactHitRing')] },
+  'ring.jointBreak': { what: 'SPMC: 16-B header then 24-B records', w: [c('physics', 'event', 'src/box2d/box2dJointBreakRing.js publishJointBreak')], r: [c('logic', 'frame', 'src/box2d/box2dJointBreakRing.js drainJointBreakRing')] },
   'ring.moved': { what: 'moved bodies: 16-B header, list, bits, fellAsleep', w: [c('physics', 'frame', 'src/box2d/box2dMovedBodies.js publishMovedBodies')], r: [c('spatial', 'frame', 'src/workers/spatialWorker.js:704')] },
   'ring.*': { what: 'sync query slot (single flight; Predator makes none)', w: [c('logic', 'event', 'src/box2d/box2dSyncSlot.js claimSync'), c('physics', 'event', 'src/box2d/box2dSyncSlot.js waitForNextRequest')], r: [] },
 };
@@ -357,15 +360,15 @@ export const LINE_CASES = [
     perFrame: (a) => 2 * a.commandsPerFrame,
     who: 'logic0, logic1 (CAS and records, commandsPerFrame), physics (drain once a step)',
     ref: 'src/box2d/box2dCommandRing.js (its header, enqueue, drainCommandRing); demos/predatorScene/gameObjects/person.js:185',
-    fix: 'a command ring per producer (as listUpdateRings and navRequestRings), or claim a line of records per CAS; WRITE and READ on separate lines',
+    fix: 'a command ring per producer (as navRequestRings), or claim a line of records per CAS; WRITE and READ on separate lines',
   },
   {
-    id: 'contactRing', buffer: 'ring.contact', bytes: 'header 0..15 + 24-B records from 16',
-    words: '[0] head (Atomics.add per event, physics serial), [2] overflow; record 0 in the header line; 24-B records straddle lines; both logic workers read every record',
+    id: 'contactRing', buffer: 'ring.contact', bytes: 'header 0..15 + 20-B records from 16',
+    words: '[0] records written whole and [3] how far physics may write, stored three times a step; [2] overruns; record 0 in the header line; every logic worker copies every record',
     perFrame: () => 6,
     who: 'physics (a burst of events after the step), logic0 and logic1 (drain once a frame each)',
-    ref: 'src/box2d/box2dContactRing.js (its header, publishContactEvent); src/workers/logicWorker.js:2365; R-1104',
-    fix: 'header on a line of its own, 32-B records (one per half line), head published once per afterStep instead of an add per event',
+    ref: 'src/util/eventRing.js (its header, EventRingWriter, EventRingReader); R-1104, N-732',
+    fix: 'none worth it: the header moves twice a step, and the records are read a block at a time after they are whole',
   },
   {
     id: 'soundChannel', buffer: 'SoundManager slot and channel SABs', bytes: 'slot header + 40-B slots; channel words beside channel 0',
@@ -902,37 +905,20 @@ export async function entityFindings(L, buffers, A) {
     });
   }
 
-  // C7: cross-entity writes: impacts routed by targetId % workers while ticks go by contiguous halves.
+  // C7: cross-entity writes: a hit is told on its target's own worker (E-726), the panic it spreads writes the neighbours'.
   {
     const W = scene.config.logic.numberOfLogicWorkers | 0;
     const other = W > 1 ? (W - 1) / W : 0;
-    const lines = (A.impactsPerFrame * 6 + A.impactsPerFrame * A.panicWritesPerHit * 3) * other;
+    const lines = A.impactsPerFrame * A.panicWritesPerHit * 3 * other;
     out.push({
       cls: 'c', id: 'crossEntityWrites', kind: 'false', transfers: 2 * lines,
-      title: 'Hits write the victim\'s columns from logic worker targetId % workers, panic spreads to neighbours from the hit civilian\'s worker, while each entity\'s own tick runs on the worker owning its half: two logic workers write the same lines in one frame',
-      regions: 'LootableComponent.health, PersonComponent.dead, *FSM state/time/nextState, CivilianComponent.panicOrigin*, SpriteRenderer.animationState and its dirty flags, RigidBody.linearDamping (buffers of their own and the engine block)',
-      writers: 'logic0 and logic1 on interleaved victims (parity) against the contiguous tick halves',
-      evidence: 'src/workers/logicWorker.js:1859 (targetId % totalWorkers), 2113-2117 (pairs by minE % workers), src/util/logicOwner.js:55-64 (tick halves), demos/predatorScene/gameObjects/person.js:443-445, 511-545, civilian.js:56-66, explosion.js:143-170',
-      estimate: `~${Math.round(lines)} lines a frame (${A.impactsPerFrame} impacts, ~6 columns each, ${A.panicWritesPerHit} panic writes of 3 columns), ~${Math.round(2 * lines)} transfers`,
+      title: 'Panic spreads to the neighbours from the hit civilian\'s worker, while each entity\'s own tick runs on the worker that owns it: two logic workers write the same lines in one frame',
+      regions: '*FSM nextState, CivilianComponent.panicOrigin* (buffers of their own)',
+      writers: 'the logic workers, each on the neighbours of its own victims',
+      evidence: 'src/util/logicOwner.js (whose each entity is), demos/predatorScene/gameObjects/person.js:511-545, civilian.js:56-66, explosion.js:143-170',
+      estimate: `~${Math.round(lines)} lines a frame (${A.impactsPerFrame} impacts, ${A.panicWritesPerHit} panic writes of 3 columns each), ~${Math.round(2 * lines)} transfers`,
       confirm: 'DCRefillFromSystem per function: processImpacts / onGotShot / recieveDamage and the FSM ticks, in a firefight window',
-      fix: 'route impacts to the worker that ticks the target (the same logicBlockRange split over the type\'s active list) or hand cross-entity writes to the owner through a per-worker queue',
-    });
-  }
-
-  // C8: E-344: a despawn shifts the shared active lists (activeEntitiesData and the type's list) under their readers.
-  {
-    const idBytes = scene.config.entityIdWidth === 32 ? 4 : 2;
-    const biggest = types.reduce((m, t) => Math.max(m, t.count), 0);
-    const perDespawn = (people / 2) * idBytes / LINE + (biggest / 2) * idBytes / LINE;
-    out.push({
-      cls: 'c', id: 'activeListShifts', kind: 'true (rewrites)', transfers: 2 * perDespawn * A.despawnsPerFrame,
-      title: 'A despawn shifts the shared active lists one entity at a time (copyWithin of activeEntitiesData and of the type\'s list), rewriting every line after the removed id under spatial\'s and the other logic worker\'s reads',
-      regions: `sab.activeEntitiesData (${idBytes}-B ids) and sab.perTypeActiveLists.<type> (${types.map((t) => `${t.name} ${t.count}`).join(', ')})`,
-      writers: 'logic0 (processListUpdates), read by spatial (every frame, the whole list) and both logic workers (tick buckets)',
-      evidence: 'src/util/gameObjectActiveState.js:18-30 (copyWithin per despawn; spawns shift too: 10-12), src/workers/spatialWorker.js:564-567, src/workers/logicWorker.js:915-925, E-344 (R-1103, R-1104)',
-      estimate: `~${Math.round(perDespawn)} lines rewritten a despawn (half of each list), ~${Math.round(2 * perDespawn * A.despawnsPerFrame)} transfers a frame at ${A.despawnsPerFrame} despawn a frame`,
-      confirm: 'count despawns a frame in Predator crowd 2.5 (a debug counter); DCRefillFromSystem per function: removeFromActiveEntities (logic0), rebuildOwnedRows (spatial)',
-      fix: 'E-344: sort the frame\'s despawns and compact each list once (one pass rewrites the tail once, from the first removed id)',
+      fix: 'hand cross-entity writes to the owner through a per-worker queue (Messages does)',
     });
   }
 
@@ -1106,6 +1092,7 @@ async function main() {
     + `${s.config.physics.numberOfPhysicsWorkers} physics threads; engine block ${L.memory ? (L.memory.buffer.byteLength / 1048576).toFixed(0) : 0} MB at byte ${L.base}`);
   if (!args.findings) printRegions(buffers, typeof args.regions === 'string' ? args.regions : null);
   console.log('\nAssumptions (--assume k=v,...): ' + Object.entries(assumptions).map(([k, v]) => `${k}=${v}`).join(', '));
+  console.log('\nSuspicions, not measurements: who writes what is a list made by hand on 2026-11-16. E-433 to E-443 hold what the counters said of them.');
   console.log('\nCandidates, ranked by estimated cache-line transfers between cores per frame (a: boundaries, b: words and handshakes, c: per-entity columns):');
   ranked.forEach((f, i) => printFinding(f, i + 1));
   console.log('\nNot counted in lines (d):');

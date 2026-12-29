@@ -10,7 +10,9 @@ import { LINK_COUNT } from '../../src/components/transformLayout.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { GameObject } from '../../src/core/gameObject.js';
 import { Grid } from '../../src/core/grid.js';
+import { newLivingFrame } from '../../src/core/livingList.js';
 import { Messages } from '../../src/core/messages.js';
 import { staticSceneryChangedAt } from '../../src/core/staticScenery.js';
 import { setDevChecks } from '../../src/core/debug/devChecks.js';
@@ -64,9 +66,8 @@ const k = await setupSpatialKernel({
 });
 const { workers } = k;
 setDevChecks(false);
-const queryVersion = new Int32Array(new SharedArrayBuffer(4));
+const versions = (GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * classes.length)));
 for (const w of workers) {
-  w.queryVersionData = queryVersion;
   w._gridMoversMode = mode;
   w.collectDetailedStats = true;
 }
@@ -81,7 +82,6 @@ const rng = mulberry32(seed);
 const present = new Uint8Array(n);
 const vx = new Float32Array(n);
 const vy = new Float32Array(n);
-const list = workers[0].activeEntitiesData;
 let moved = [];
 /** In physics' list when it moves, comes, goes or changes shape: a collider alone has a body too. */
 const hasBody = (i) => kindOf(i) === 'B' || kindOf(i) === 'C';
@@ -125,11 +125,9 @@ function despawn(i) {
   if (hasBody(i)) moved.push(i);
   staticSceneryChangedAt(i);
 }
-function writeList() {
-  let c = 0;
-  for (let i = 0; i < n; i++) if (present[i]) list[1 + c++] = i;
-  list[0] = c;
-  Atomics.add(queryVersion, 0, 1);
+/** Somebody was born, died, was hidden or shown: the types tell it, as the spawns, the despawns and entity.active do. */
+function tellTypes() {
+  for (let t = 0; t < classes.length; t++) Atomics.add(versions, t, 1);
 }
 const pick = (want) => {
   for (let t = 0; t < 200; t++) {
@@ -144,7 +142,7 @@ for (let i = 0; i < n; i++) {
   Transform.active[i] = SpriteRenderer.active[i] = Collider.active[i] = RigidBody.active[i] = 0;
   if (rng() < 0.7) spawn(i);
 }
-writeList();
+tellTypes();
 
 function script(f) {
   let population = false;
@@ -184,7 +182,10 @@ function script(f) {
     const what = (f + t) % 4;
     if (what === 0) place(i);
     else if (what === 1) SpriteRenderer.active[i] ^= 1;
-    else if (what === 2) Transform.active[i] ^= 1;
+    else if (what === 2) {
+      Transform.active[i] ^= 1;
+      population = true;
+    }
     else Transform.x[i] += 3;
     staticSceneryChangedAt(i);
   }
@@ -211,7 +212,7 @@ function script(f) {
     script.child = i;
   }
   if (link && f > 25 && present[script.child]) Transform.x[script.child] += 9;
-  if (population) writeList();
+  if (population) tellTypes();
   if (physics) publishMovedBodies(Int32Array.from(new Set(moved)), null, new Set(moved).size, null, 0, null);
   moved = [];
 }
@@ -264,6 +265,7 @@ const processed = [];
 for (let f = 0; f < frames; f++) {
   script(f);
   handOver(f);
+  newLivingFrame();
   for (const w of workers) w.update(16.67, 1, false);
   out.push(sums());
   paths.push(workers[0]._gridMoversThisFrame);

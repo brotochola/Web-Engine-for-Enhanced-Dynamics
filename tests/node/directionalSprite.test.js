@@ -446,10 +446,9 @@ test('the logic worker resolves after the ticks and tells the entity once per ch
     workerIndex: 0,
     gameObjects: [0, 1, 2].map((i) => ({ directionalSprite: { get direction() { return ['right', 'down', 'left', 'up'][DirectionalSprite.directionIndex[i]]; } }, onDirectionChanged: (d) => heard.push([i, d]) })),
     _directionChanged: logic._directionChanged,
-    // N-214: the entity loops are methods of their own.
-    _resolveBucketDirections: logic._resolveBucketDirections,
-    _resolveForcedDirections: logic._resolveForcedDirections,
-    _resolveListDirections: logic._resolveListDirections,
+    // N-214: the entity loop is a method of its own.
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
     // WS-1: no scan kernel (the JavaScript loops).
     _facingScan: null,
     _facingScanTables: new Int32Array([-1, -1]),
@@ -496,10 +495,9 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
     workerIndex: 0,
     gameObjects: [],
     _directionChanged: logic._directionChanged,
-    // N-214: the entity loops are methods of their own.
-    _resolveBucketDirections: logic._resolveBucketDirections,
-    _resolveForcedDirections: logic._resolveForcedDirections,
-    _resolveListDirections: logic._resolveListDirections,
+    // N-214: the entity loop is a method of its own.
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
     // WS-1: no scan kernel (the JavaScript loops).
     _facingScan: null,
     _facingScanTables: new Int32Array([-1, -1]),
@@ -516,6 +514,52 @@ test('E-364: a type that ticks every N frames through its buckets resolves the e
   RigidBody.vy.fill(40, 0, 4);
   logic._resolveDirections.call(fake, 8);
   assert.deepEqual(dirs(), ['down', 'down', 'down', 'down'], 'a frame the buckets did not tick (countdown path): every entity');
+});
+
+test("E-726: born on another worker in the slot of one that died this frame: that worker alone resolves it and tells it", async () => {
+  const { loadWorker } = await import('../bench/workerHarness.mjs');
+  const logic = await loadWorker('logicWorker.js', 'logicWorker');
+  SpriteSheetRegistry.clearForSceneUnload();
+  bind();
+  const id = sheet('civil', LPC);
+  for (let i = 0; i < 2; i++) {
+    entity(i, id, { from: FACING_FROM.VELOCITY });
+    RigidBody.active[i] = 1;
+    DirectionalSprite.setGroup(i, 'walk');
+  }
+  Transform.active.fill(1, 0, 2);
+  RigidBody.vx[1] = 40;
+  const heard = [];
+  const worker = (workerIndex, ...ids) => ({
+    directionalTypes: [{ activeList: Int32Array.of(ids.length, ...ids), entityType: 0, component: DirectionalSprite, hook: true, decimated: null }],
+    totalLogicWorkers: 2,
+    workerIndex,
+    gameObjects: [0, 1].map((i) => ({ onDirectionChanged: (d) => heard.push([workerIndex, i, d]) })),
+    _directionChanged: logic._directionChanged,
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
+    _facingScan: null,
+    _facingScanTables: new Int32Array([-1, -1]),
+    _entityThrew: () => assert.fail('threw'),
+    staticHooks: createStaticHookTables(256),
+    _entityClassByType: [],
+  });
+  const row = () => [DirectionalSprite.directionIndex[1], DirectionalSprite.notified[1], SpriteRenderer.animationState[1]];
+  const born = row();
+  const liveOwner = GameObject._liveOwner;
+  try {
+    // Worker 0 listed both at its frame's start; 1 died since, and a spawn pinned to worker 1 has its slot.
+    GameObject._liveOwner = Uint8Array.of(1, 2);
+    logic._resolveDirections.call(worker(0, 0, 1));
+    assert.deepEqual(heard, [[0, 0, 'down']]);
+    assert.deepEqual(row(), born, 'the loops leave it as its spawn did');
+    logic._resolveKeptDirections.call(worker(0), Int32Array.of(0, 1), 2, DirectionalSprite);
+    assert.deepEqual(row(), born, 'and so does the pass over what the kernel kept');
+    logic._resolveDirections.call(worker(1, 1));
+    assert.deepEqual(heard, [[0, 0, 'down'], [1, 1, 'right']], 'its first direction, on its own worker');
+  } finally {
+    GameObject._liveOwner = liveOwner;
+  }
 });
 
 test('a sheet drawn for an oblique camera: the frame that points where the facing does on the screen', () => {

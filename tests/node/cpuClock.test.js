@@ -68,12 +68,18 @@ test("the capacity record keeps each run's clock and warns when a run was thrott
 });
 
 // The sampler itself (PowerShell, PDH's English counter names): on a Windows machine with the counter it reads a
-// clock. Virtual machines (CI) may lack the counter.
+// clock. Virtual machines (CI) may lack the counter. PowerShell starts and compiles the script's C# before its first line:
+// 2.2 s on a quiet machine, 7.5 beside 8 busy processes (a suite's own test files) and 23 beside 16, so it is given longer
+// each time it has said nothing.
 test('on Windows the sampler reads the processor clock', { skip: process.platform !== 'win32' || !!process.env.CI }, async () => {
-  const clock = startCpuClock({ intervalMs: 250 });
-  await new Promise((r) => setTimeout(r, 6000));
-  const samples = await clock.stop();
-  assert.ok(samples.length > 0, 'no sample in 6 s (cpuClockSampler.ps1 failed?)');
+  let samples = [];
+  for (const wait of [4000, 15_000, 45_000]) {
+    const clock = startCpuClock({ intervalMs: 250 });
+    await new Promise((r) => setTimeout(r, wait));
+    samples = await clock.stop();
+    if (samples.length > 0) break;
+  }
+  assert.ok(samples.length > 0, 'no sample in 45 s (cpuClockSampler.ps1 failed?)');
   for (const s of samples) {
     assert.ok(s.clockPct > 5 && s.clockPct < 400, `clock ${s.clockPct} % of base`);
     assert.ok(Math.abs(s.t - Date.now()) < 60_000, 'a sample carries the Unix time in ms');

@@ -10,14 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 import { repoRoot } from '../revWorktree.mjs';
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const dir = path.join(repoRoot, 'tests/bench');
-  let files = fs.readdirSync(dir).filter((f) => /(Microbench|Kernel)\.mjs$/.test(f)).sort();
-  if (args.only) files = files.filter((f) => String(args.only).split(',').includes(f.replace('.mjs', '')));
+  let files = pickNamed(fs.readdirSync(dir).filter((f) => /(Microbench|Kernel)\.mjs$/.test(f)).sort(), args.only,
+    (f) => f.replace('.mjs', ''));
   if (args.shard) {
     const [k, n] = String(args.shard).split('/').map(Number);
     files = files.filter((_, i) => i % n === k - 1);

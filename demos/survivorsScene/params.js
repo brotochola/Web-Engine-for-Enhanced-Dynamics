@@ -44,6 +44,9 @@ export const BACKEND = param('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const LAYER = Object.freeze({ COP: 2, HERO: 3, SOLID: 4 });
 export const COPS_MASK = 1 << LAYER.COP;
 export const SOLIDS_MASK = 1 << LAYER.SOLID;
+/** What each side's bullets hit (BulletPool's `hits`): they fly through their own. */
+export const HERO_SHOOTS = [LAYER.COP, LAYER.SOLID];
+export const COPS_SHOOT = [LAYER.HERO, LAYER.SOLID];
 export const QUERY_BIT = 1;
 
 /** A person's circle on the floor, px, and the guns' height over it. */

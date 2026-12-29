@@ -10,20 +10,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isCli, parseArgs } from '../microbenchHelpers.mjs';
+import { isCli, parseArgs, pickNamed } from '../microbenchHelpers.mjs';
 import { repoRoot } from '../revWorktree.mjs';
 import { SCENES, runScene } from './sceneAb.mjs';
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const modes = String(args.modes ?? 'shell,headless,window').split(',');
-  const keys = String(args.scenes ?? 'bunnyMark,boids,balls,particleEmit,predator').split(',');
   const runs = Number(args.runs ?? 1);
   const out = { kind: 'frameProbe', rows: [] };
   const file = path.resolve(String(args.output ?? 'frame-probe.json'));
   const tmp = path.join(repoRoot, 'tests/results/ci-scenes');
   fs.mkdirSync(tmp, { recursive: true });
-  for (const scene of SCENES.filter((s) => keys.includes(s.key))) {
+  for (const scene of pickNamed(SCENES, args.scenes ?? 'bunnyMark,boids,balls,particleEmit,predator', (s) => s.key)) {
     for (const mode of modes) {
       for (let r = 0; r < runs; r++) {
         const got = runScene(repoRoot, scene, {

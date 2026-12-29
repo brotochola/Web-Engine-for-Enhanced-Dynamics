@@ -9,6 +9,7 @@ import path from 'node:path';
 import { page } from '../../scripts/measureAll.mjs';
 import { framesDoubt, readJobs, sceneTable } from '../bench/ci/collect.mjs';
 import { ALL_SCENE_PATHS, changedModules, exportedScene, sceneModules, scenesOfBoth } from '../bench/ci/sceneList.mjs';
+import { DEMOS, NOT_SWEPT, STRESS } from '../bench/profileSceneSweep.mjs';
 import { repoRoot } from '../bench/revWorktree.mjs';
 
 function tree(files) {
@@ -44,6 +45,15 @@ test('a scene is the same on both sides when its file and every demo module it r
 
 test('every scene of the list exports its class in this tree', () => {
   for (const file of ALL_SCENE_PATHS) assert.ok(exportedScene(repoRoot, file), file);
+});
+
+test('no scene is forgotten: every demo is in the sweeps, and every stress scene is in them or says why not', () => {
+  for (const game of ['predatorScene', 'survivorsScene', 'towerDefenseScene', 'warScene', 'lpcCrowdDemo']) {
+    assert.ok(DEMOS.includes(`/demos/${game}/${game}.js`), game);
+  }
+  const dir = '/tests/bench/stressScenes';
+  const scenes = fs.readdirSync(path.join(repoRoot, dir)).map((f) => `${dir}/${f}`).filter((f) => f.endsWith('.js') && exportedScene(repoRoot, f));
+  assert.deepEqual([...STRESS, ...Object.values(NOT_SWEPT).flat()].sort(), scenes.sort());
 });
 
 test('a worker that ran a few frames, or other frames than its other side, is not to be read', () => {

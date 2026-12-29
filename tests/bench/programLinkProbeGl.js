@@ -1,6 +1,8 @@
 // The Pixi worker's WebGL2 program links and frames, for tests/bench/programLinkProbe.mjs (E-475), installed before the
-// worker's own modules run (programLinkProbeWorker.js imports this first). Each link: its program's name (the shaders'
-// SHADER_NAME), when linkProgram was called, when LINK_STATUS was first read and how long that call blocked (the link's
+// worker's own modules run (programLinkProbeWorker.js imports this first, then programLinkProbeGpu.js, WebGPU's side, which
+// writes in the same record). Each link: its program's name (the shaders'
+// SHADER_NAME), when linkProgram was called, when a poll first found it done (doneAt, -1 for one nobody polled), when
+// LINK_STATUS was first read and how long that call blocked (the link's
 // wait: Pixi reads it right after linkProgram, or at the first bind of a program linked ahead); the COMPLETION_STATUS_KHR
 // polls and their time; every draw call; and each requestAnimationFrame callback's start, length and draws. Read back as
 // self.__programLinkProbe; times are the worker's performance.now().
@@ -15,8 +17,16 @@ const probe = {
   pollMs: 0,
   draws: 0,
   firstDrawAt: -1,
+  /** When the worker told the page it was ready (AbstractWorker's workerReady); -1 before. */
+  readyAt: -1,
 };
 self.__programLinkProbe = probe;
+
+const postMessage = self.postMessage.bind(self);
+self.postMessage = (message, ...rest) => {
+  if (message?.msg === 'workerReady') probe.readyAt = performance.now();
+  return postMessage(message, ...rest);
+};
 
 const shaderNames = new WeakMap();
 const programNames = new WeakMap();
@@ -37,7 +47,7 @@ P.attachShader = function (program, shader) {
 };
 const linkProgram = P.linkProgram;
 P.linkProgram = function (program) {
-  const link = { name: programNames.get(program) || '?', linkAt: performance.now(), readAt: -1, blockedMs: -1 };
+  const link = { name: programNames.get(program) || '?', linkAt: performance.now(), doneAt: -1, readAt: -1, blockedMs: -1 };
   probe.links.push(link);
   openLinks.set(program, link);
   return linkProgram.call(this, program);
@@ -50,6 +60,8 @@ P.getProgramParameter = function (program, pname) {
   if (pname === COMPLETION_STATUS_KHR) {
     probe.polls++;
     probe.pollMs += end - start;
+    const link = value === true ? openLinks.get(program) : undefined;
+    if (link !== undefined && link.doneAt < 0) link.doneAt = end;
   } else if (pname === this.LINK_STATUS) {
     const link = openLinks.get(program);
     if (link !== undefined) {

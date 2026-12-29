@@ -104,9 +104,8 @@ test('E-597: the pass that leaves out who stands draws and tells exactly what re
     workerIndex: 0,
     gameObjects: Array.from({ length: N }, (_, i) => ({ directionalSprite: { get direction() { return DirectionalSprite.directionIndex[i]; } }, onDirectionChanged: (d) => heard.push([i, d]) })),
     _directionChanged: logic._directionChanged,
-    _resolveBucketDirections: logic._resolveBucketDirections,
-    _resolveForcedDirections: logic._resolveForcedDirections,
-    _resolveListDirections: logic._resolveListDirections,
+    _resolveFacings: logic._resolveFacings,
+    _elsewhere: logic._elsewhere,
     // WS-1: no scan kernel (the JavaScript loops).
     _facingScan: null,
     _facingScanTables: new Int32Array([-1, -1]),

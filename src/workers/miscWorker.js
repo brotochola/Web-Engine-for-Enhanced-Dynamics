@@ -9,10 +9,11 @@ import { RigidBody as RigidBodyImport } from '../components/rigidBody.js';
 import { Collider as ColliderImport } from '../components/collider.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { AbstractWorker } from './abstractWorker.js';
+import { countOutOfPools } from '../core/livingList.js';
 import { Query as QueryImport } from '../core/query.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { NavGrid as NavGridImport } from '../core/navGrid.js';
-import { IMPACT_FLOATS, bindImpactRing, publishImpacts } from '../util/impactRing.js';
+import { bindImpactRing, publishImpacts } from '../util/impactRing.js';
 import { MISC_STATS, createStatsWriter } from '../util/workersUtils.js';
 import { NAVIGATION_DEFAULTS } from '../util/configDefaults.js';
 import { bindBulletTick } from '../core/bulletTickClient.js';
@@ -238,6 +239,8 @@ class PathRequestQueue {
 class MiscWorker extends AbstractWorker {
   constructor(selfRef) {
     super(selfRef);
+    /** The scene's entity classes, whose pools the detailed stats count. */
+    this._entityClasses = [];
 
     this.needsGameScripts = false;
 
@@ -283,14 +286,9 @@ class MiscWorker extends AbstractWorker {
 
     // Bullets
     this.maxBullets = 0;
-    // N-129: the bullet tick writes a frame's impacts here ([0] their count, then IMPACT_FLOATS a record), and the
-    // worker appends them to the ring the logic workers read (impactRing.js).
-    this._impactHeader = null;
-    this._impactData = null;
     this._maxImpactsPerFrame = 0;
-    // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a hit still kills its bullet but loses its impact).
+    // DX-CONFIGCHECK: a frame filled the impact cap (said once: past it a bullet that hits waits for the next frame).
     this._impactCapWarned = false;
-    this._impactRing = null;
   }
 
   /**
@@ -305,14 +303,11 @@ class MiscWorker extends AbstractWorker {
 
     this.maxBullets = data.maxBullets || 0;
     this.globalEntityCount = data.globalEntityCount || 0;
+    this._entityClasses = this.registeredClasses.map(({ name }) => self[name]).filter(Boolean);
 
     if (data.impactBuffer && this.maxBullets > 0) {
-      // Sizes derive from config (buffer is allocated as 8 + maxImpactsPerFrame * 24)
-      const maxImpacts = data.config?.bullet?.maxImpactsPerFrame ?? 64;
-      this._maxImpactsPerFrame = maxImpacts;
-      this._impactHeader = new Int32Array(2);
-      this._impactData = new Float32Array(maxImpacts * IMPACT_FLOATS);
-      this._impactRing = bindImpactRing(data.impactBuffer, maxImpacts);
+      this._maxImpactsPerFrame = data.config.bullet.maxImpactsPerFrame;
+      bindImpactRing(data.impactBuffer);
     }
 
     // console.log(`[MISC WORKER] Decorations: ${this.maxDecorations}, Entities: ${this.globalEntityCount}`);
@@ -460,20 +455,14 @@ class MiscWorker extends AbstractWorker {
     // the ends, a function with no loop ends them: BulletPool._endFound.)
     if (activeData) BulletPool._endFound(BulletPool._findAsked(activeData));
 
-    const { activeCount } = BulletPool.tick(
-      dtRatio,
-      activeData,
-      this._impactHeader,
-      this._impactData,
-      this._maxImpactsPerFrame
-    );
-    // N-129: this frame's impacts after the ones the logic workers have not all read.
-    if (this._impactRing !== null) publishImpacts(this._impactRing, this._impactData, this._impactHeader[0], Transform.life);
-    if (!this._impactCapWarned && this._maxImpactsPerFrame > 0 && this._impactHeader[0] >= this._maxImpactsPerFrame) {
+    const { activeCount, impactWrite, impacts } = BulletPool.tick(dtRatio, activeData, this._maxImpactsPerFrame);
+    // N-129: this frame's impacts after the ones the logic workers have not all read, in the ring they read (impactRing.js).
+    publishImpacts(impacts, impactWrite);
+    if (!this._impactCapWarned && this._maxImpactsPerFrame > 0 && impactWrite >= this._maxImpactsPerFrame) {
       this._impactCapWarned = true;
       console.warn(
         `WeedJS: ${this._maxImpactsPerFrame} bullets hit in one frame, bullet.maxImpactsPerFrame: a bullet that hits past ` +
-          'it is gone without its impact (no onGotShot). Raise bullet.maxImpactsPerFrame in the scene config.',
+          'it waits, and its onGotShot comes a frame or more later. Raise bullet.maxImpactsPerFrame in the scene config.',
       );
     }
 
@@ -803,7 +792,7 @@ class MiscWorker extends AbstractWorker {
     this.stats[MISC_STATS.PATHS_COMPUTED] = this.pathsComputedThisFrame;
     if (!this.collectDetailedStats) return;
     this.stats[MISC_STATS.FLASHES_UPDATED] = 0; // Flash.tick runs on logic workers
-    this.stats[MISC_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
+    this.stats[MISC_STATS.ACTIVE_ENTITIES] = countOutOfPools(this._entityClasses);
     this.stats[MISC_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
     this.stats[MISC_STATS.MSG_MS] = this.messageTimeThisFrame;
   }

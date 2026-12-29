@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSaveWorld } from '../helpers/saveWorld.mjs';
-import { cloneWorker } from '../bench/workerHarness.mjs';
+import { cloneWorker, quietly } from '../bench/workerHarness.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
 import { CameraInOutListener } from '../../src/components/cameraInOutListener.js';
@@ -34,18 +34,24 @@ async function world(workers) {
   Camera._canvasWidth = 800;
   Camera._canvasHeight = 600;
   told = [];
-  const copies = Array.from({ length: workers }, (_, w) => {
+  const copies = [];
+  for (let w = 0; w < workers; w++) {
     const copy = cloneWorker(logic);
     copy.workerIndex = w;
     copy.totalLogicWorkers = workers;
     // As initialize() binds it, from the scene's shared buffers.
     copy.previousScreenVisibility = new Uint8Array(scene.buffers.screenVisibilityData || POOL);
-    return copy;
-  });
+    // Each with the types' loops and lists of its own.
+    copy.screenTypes = [];
+    await quietly(() => copy.createGameObjectInstances());
+    copies.push(copy);
+  }
   logic.previousScreenVisibility = copies[0].previousScreenVisibility; // the worker the spawns run on
   const look = () => {
-    logic.processListUpdates();
-    for (const w of copies) w._runScreenTypes(Transform.active);
+    for (const w of copies) {
+      w._listOwnEntities();
+      w._runScreenTypes(Transform.active);
+    }
   };
   return { look };
 }
@@ -65,21 +71,20 @@ test('an enemy spawned on screen in the slot of one that died on screen is told 
   assert.deepEqual(told, [`enter ${first}`, `enter ${first}`]);
 });
 
-test('an enemy whose ticks move to another logic worker is told each change once', async () => {
+test('with two logic workers each enemy is told each change once', async () => {
   const { look } = await world(2);
   const all = [spawnAt(ON), spawnAt(ON), spawnAt(ON), spawnAt(ON)].sort((a, b) => a - b);
-  const last = all[3]; // in logic1's half of the list
   look();
   assert.deepEqual(told.sort(), all.map((i) => `enter ${i}`));
   told = [];
   for (const i of all.slice(0, 3)) Enemy.despawn(i);
-  look(); // alone in the list: logic0's
-  look();
-  assert.deepEqual(told, [], 'it never left the screen');
-  Transform.x[last] = OFF;
   look();
   look();
-  assert.deepEqual(told, [`exit ${last}`]);
+  assert.deepEqual(told, [], 'the last one never left the screen');
+  Transform.x[all[3]] = OFF;
+  look();
+  look();
+  assert.deepEqual(told, [`exit ${all[3]}`]);
 });
 
 test('an enemy that despawned in its tick is told nothing', async () => {

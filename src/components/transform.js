@@ -34,7 +34,7 @@ import {
 } from '../core/entityTypes.js';
 import { isStaticScenery, setSceneryTransform, staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { POSE_WORK as POSE_WORKImport } from '../core/poseWork.js';
-import { isSpawningBodiless as isSpawningBodilessImport } from '../core/spawningHere.js';
+import { isSpawningHere as isSpawningHereImport } from '../core/spawningHere.js';
 import {
   enqueueSetRotCS as enqueueSetRotCSImport,
   enqueueSetTransform as enqueueSetTransformImport,
@@ -84,7 +84,7 @@ const HAS_COLLIDER = HAS_COLLIDERImport;
 const typeBitsOf = typeBitsOfImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 const POSE_WORK = POSE_WORKImport;
-const isSpawningBodiless = isSpawningBodilessImport;
+const isSpawningHere = isSpawningHereImport;
 const enqueueSetRotCS = enqueueSetRotCSImport;
 const enqueueSetTransform = enqueueSetTransformImport;
 const isCommandRingBound = isCommandRingBoundImport;
@@ -132,8 +132,9 @@ export class Transform extends Component {
   /** The life of each child's parent when it was linked (logic writes it; the child walk and logic0 compare it). */
   static parentLife = new Int32Array(0);
   /**
-   * Each entity's life: it moves when the entity despawns (or its spawn is undone), so a child
-   * whose parent despawned is an orphan whoever takes the slot next (endLife).
+   * Each entity's life: an odd number of its own, from when its slot is taken for it (beginLife) until it despawns or its
+   * spawn is undone (endLife). A child whose parent despawned is an orphan whoever takes the slot next, and what is still
+   * asked for an entity that died is not for the one born after it.
    */
   static life = new Int32Array(0);
   /**
@@ -251,17 +252,30 @@ export class Transform extends Component {
   }
 
   /**
+   * Slot i was taken from its pool: the life of the entity that goes in it begins, before a logic worker has set it up (a
+   * child may be linked to it already). N-751: the number the slot has had since its last entity died is not its own: a
+   * tick that goes on after its own despawn still gives it to its commands. Not counted in LINK_LIVES_ENDED: logic's
+   * captures may hold the number from before (logicCapture.js dropGoneEntities).
+   */
+  static beginLife(i) {
+    const life = Transform.life;
+    if (i < life.length) life[i] = (life[i] + 1) | 1;
+  }
+
+  /**
    * The end of entity i's life (its despawn, or its spawn undone): its life moves, so its children are orphans from now
    * on. Always, links or not: a link made on another worker while this despawn runs reads either the old life (and
    * the child walk finds it orphaned) or the new one with the entity not active (and logic refuses it), never a life that a
    * later entity in the slot goes on with. N-677: the pre-render frame it ended in, stamped before the slot is free
    * (the free list's push, an atomic, comes after). N-701: then the count of lives ended moves, after the life, so
-   * pre-render, drawing a logic frame captured before it, looks for the entities gone since.
+   * pre-render, drawing a logic frame captured before it, looks for the entities gone since. N-744: and so do physics'
+   * exports, which look at the life before they write the slot's columns: a spawn that takes the slot waits for them, by
+   * that count (box2d/columnWriters.js), whose atomic add is what puts the life before the wait.
    */
   static endLife(i) {
     const life = Transform.life;
     if (i < life.length) {
-      life[i] = (life[i] + 1) | 0;
+      life[i] = ((life[i] | 1) + 1) | 0;
       const links = Transform.links;
       Transform.lifeEnd[i] = links[LINK_DRAW_FRAME];
       Atomics.add(links, LINK_LIVES_ENDED, 1);
@@ -630,12 +644,6 @@ export const POSE_X = 1;
 export const POSE_Y = 2;
 export const POSE_XY = 3;
 
-/** A body's whole pose as a SET_TRANSFORM, from its columns (a spawn's: sendSpawnedMotion; the ring stores float32). */
-export function enqueuePoseOf(i) {
-  const T = TransformClass;
-  enqueueSetTransform(i, T.x[i], T.y[i], T.rotC ? T.rotC[i] : 1, T.rotS ? T.rotS[i] : 0);
-}
-
 /**
  * N-218: whether child i (transform.parent) was written. The parent column is read only while some link exists: at
  * 250 000 entities it missed the cache on every write. A plain read of the shared count: a link made on another worker
@@ -695,14 +703,14 @@ export function hasPoseWork(i) {
 }
 
 /**
- * A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it), in a
- * slot with no body of its last entity (sendSpawnedMotion). R-2869: only the axes written; NaN for the rest, which
- * physics takes from the body as it applies the command (weedjsPost.js setTransform). Physics steps beside logic's
- * frame, so its export may write over these columns between two setters (this.x = a; this.y = b): a command that read
- * the other axis back from its column could carry physics's pose and undo the setter before it.
+ * A body moved by a pose setter: its SET_TRANSFORM, unless in its spawn here (SST-20: its body is made after it, from
+ * the columns). R-2869: only the axes written; NaN for the rest, which physics takes from the body as it applies the
+ * command (weedjsPost.js setTransform). Physics steps beside logic's frame, so its export may write over these columns
+ * between two setters (this.x = a; this.y = b): a command that read the other axis back from its column could carry
+ * physics's pose and undo the setter before it.
  */
 function bodyPoseMovedAt(i, axes) {
-  if (isSpawningBodiless(i)) return;
+  if (isSpawningHere(i)) return;
   const T = TransformClass;
   enqueueSetTransform(i, (axes & POSE_X) !== 0 ? T.x[i] : NaN, (axes & POSE_Y) !== 0 ? T.y[i] : NaN, NaN, NaN);
 }
@@ -732,7 +740,7 @@ export function positionAt(i, bits) {
   T._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
   // R-2869: the rotation the body has (NaN), not the column's, which physics's export may be writing now.
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, x, y, NaN, NaN);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0 && !isSpawningHere(i)) enqueueSetTransform(i, x, y, NaN, NaN);
 }
 
 /**
@@ -756,7 +764,7 @@ export function moveByAt(i, bits) {
   ys[i] += dy;
   T._poseMoved[i] = 1;
   staticSceneryChangedAt(i);
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetTransform(i, xs[i], ys[i], NaN, NaN);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0 && !isSpawningHere(i)) enqueueSetTransform(i, xs[i], ys[i], NaN, NaN);
 }
 
 /**
@@ -775,7 +783,6 @@ export function rotationAt(i, bits) {
     Transform._ignoredPoseWrite(i);
     return;
   }
-  if (rotation) rotation[i] = r;
   const c = Math.cos(r);
   const s = Math.sin(r);
   const rotC = T.rotC;
@@ -784,14 +791,18 @@ export function rotationAt(i, bits) {
     rotC[i] = c;
     rotS[i] = s;
   }
+  // After its cosine and sine: physics, writing the angle an earlier setRotationCS left to it, takes these for logic's
+  // next ones and leaves the angle alone (state_export.c, b2ExportCommandedPose).
+  if (rotation) rotation[i] = r;
   T._poseTurned[i] = 1;
   // R-2869: the values given, not the columns read back (physics's export may be writing them now).
-  if (isCommandRingBound() && (bits & BODY_BITS) !== 0) enqueueSetRotCS(i, c, s);
+  if (isCommandRingBound() && (bits & BODY_BITS) !== 0 && !isSpawningHere(i)) enqueueSetRotCS(i, c, s);
 }
 
 /**
- * setRotationCS's work, cos and sin in SETTER_ARGS64[0] and [1]. A RigidBody's angle comes back from physics after its
- * next step; any other entity gets it here (atan2), and a Collider alone is told too.
+ * setRotationCS's work, cos and sin in SETTER_ARGS64[0] and [1]. A RigidBody's angle comes back from physics as it
+ * takes the command (N-747); any other entity gets it here (atan2), one in its spawn too (no command goes, N-744), and a
+ * Collider alone is told as well.
  * @param {number} i - entity index
  * @param {number} bits - its component bits
  */
@@ -809,10 +820,11 @@ export function rotationCSAt(i, bits) {
     T.rotS[i] = s;
   }
   T._poseTurned[i] = 1;
-  if (isCommandRingBound() && (bits & HAS_BODY) !== 0) {
-    enqueueSetRotCS(i, c, s);
+  const tell = isCommandRingBound() && (bits & BODY_BITS) !== 0 && !isSpawningHere(i);
+  if (tell && (bits & HAS_BODY) !== 0) {
+    enqueueSetRotCS(i, c, s, 1);
     return;
   }
   if (T.rotation) T.rotation[i] = Math.atan2(s, c);
-  if (isCommandRingBound() && (bits & HAS_COLLIDER) !== 0) enqueueSetRotCS(i, c, s);
+  if (tell) enqueueSetRotCS(i, c, s);
 }

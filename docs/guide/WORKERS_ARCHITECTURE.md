@@ -2,7 +2,7 @@
 
 A WeedJS scene runs on several threads at once: the page (the main thread), a fixed set of engine workers, the
 browser's audio thread and, when the game declares them, its own workers. They share the game's state through
-SharedArrayBuffers: component columns, active lists, rings and double-buffered queues. Messages (`postMessage`,
+SharedArrayBuffers: component columns, the pools, rings and double-buffered queues. Messages (`postMessage`,
 `MessagePort`) carry the setup, the controls, and the rare case a ring has no room for. Most shared data has a single
 writer, so the hot paths take no locks.
 
@@ -18,7 +18,7 @@ writer, so the hot paths take no locks.
 | -------------------------- | ----: | -------------- | ----------------------------------------------------------------------------------------- |
 | `spatialWorker`            |  0..N | No             | The spatial hash grid and each entity's neighbor list. **0** makes no grid                |
 | `physics`                  |  0..1 | No             | Box2D 3.2 and LiquidFun (WebAssembly): steps the world, contacts, joints, the published pose. **0** when `physics.enabled` is `false` |
-| `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also keeps the active lists |
+| `logicWorker`              |  1..N | **Yes**        | `tick()`, hooks, collision callbacks, entity messages; logic 0 also sets up what the page and the custom workers spawn |
 | `miscWorker`               |     1 | No             | Bullets' flight and hits, attached and swaying decorations, navigation, cell sleeping |
 | `preRenderWorker`          |     1 | No             | Culling and the render queues: sprite rows with their shadow terms, animation records, the frame's light inputs |
 | `lightingWorker`           |  0..1 | No             | In a scene whose light is on with shadows or walls: packs the shadow casters and sweeps the walls from the newest queue |
@@ -116,8 +116,8 @@ compares the workers' frame times and moves the range edges (on multiples of `sp
 one worker takes more than 1.5 % over the mean; a row changes owner only after its old owner has let it go. A read of
 another worker's rows may see the previous frame's data; distance checks and `Transform.active` filter it.
 
-It reads `Transform`, `Collider` (shape, radius, visual range), `RigidBody`, `colliderFixtureData` (compound shapes)
-and the active lists. It writes `gridBuffer`, `neighborData`, `entityPosData` (each entity's cached
+It reads `Transform`, `Collider` (shape, radius, visual range), `RigidBody` and `colliderFixtureData` (compound
+shapes), and lists for itself who is alive. It writes `gridBuffer`, `neighborData`, `entityPosData` (each entity's cached
 `[x, y, halfExtent, pad]`), `spatialStats` and its frame-rate slot.
 
 Details: [SPATIAL_HASHING.md](./SPATIAL_HASHING.md)
@@ -174,37 +174,58 @@ entity messages, screen enter and exit, spawn and despawn.
    worker's particle ring.
 2. Read the bullet impacts the misc worker published since this worker's last read: a ring, so each impact is
    handled once however the two workers' frames fall (see [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md)).
-3. **(Logic 0 only)** Despawn the children physics found orphaned, drain the spawn ring and the other logic workers'
-   list updates, then update the active lists (despawns first, spawns second) and publish the active-query snapshots.
+3. **(Logic 0 only)** Despawn the children physics found orphaned and drain the spawn ring. Then every worker lists its
+   own entities of each type that had a birth or a death since its last frame.
 4. Snapshot the mouse's edge flags (`isButton0Pressed` and the like stay stable for the whole frame).
 5. Dispatch collision, hit and joint-break callbacks (`onCollisionEnter`, `onCollisionStay`, `onCollisionExit`), before
    any tick, and fill the frame's pair set that `isCollidingWith()` reads.
 6. Deliver the entity messages that arrived (`sendFast`, then `send`).
-7. Run `tick(dtRatio)` on this worker's share of each type's active list, then the screen enter and exit hooks.
+7. Run `tick(dtRatio)` on the living entities this worker owns, type by type and by index, then the screen enter and
+   exit hooks.
 8. `Mouse.snapshotPreviousFrame()`, for the next frame's deltas.
 
-**Entity partition:** each worker ticks one contiguous block of each type's active list (`logicBlockRange`: the list
-cut into `totalWorkers` runs in order, the first `count % totalWorkers` of them one longer). While a type has a live
-entity pinned with `forceProcessOnLogicWorker` (the class's or the spawn field), the pinned ones tick on their worker
-and the rest by stride, slot `idx` on worker `idx % totalWorkers`.
+**Entity partition:** one logic worker owns each entity and runs all its code from its spawn to its despawn: `tick`, the
+collision, hit, joint-break and impact callbacks, its messages, its screen and animation hooks. (`onSpawned` runs on the
+thread that spawns it and `onDespawned` on the one that despawns it.) An entity pinned with `forceProcessOnLogicWorker`
+(the class's or the spawn field) is that worker's. The others' worker is the one their slot is of
+(`src/util/logicOwner.js`): each has a stretch of the type's pool, and a spawn takes a slot of the stretch with the fewest
+alive (`src/core/entityPool.js`). So the workers have as many of a type each, and of those that tick on one frame with a
+`tickInterval`, and each one's lie together in the columns.
+
+Each worker keeps a list of its own living entities of each type and makes it again at its frame's start when one of the
+type was born or died since. An entity born during a frame ticks from the next one.
+
+**Who is alive:** no list of the living is shared. A spawn and a despawn write `Transform.active` and move their type's
+number in `typeListVersions`; a thread that wants the entities of some types (a query, `getAllActive()`, spatial's grid,
+pre-render's sprites) keeps a list of its own, and makes it again by a scan of those slots at its first look of a frame
+after one of the numbers moved (`src/core/livingList.js`; in WebAssembly, 16 slots a step, on the threads that do it every
+frame: logic, spatial and pre-render). A list holds for the thread's whole frame, so a loop over it
+may spawn and despawn: who is born or dies meanwhile shows in the next frame's, and `Transform.active` says of each
+whether it lives still.
 
 **Collision set:** every logic worker records every physics pair (normalized `min,max` key) so `isCollidingWith()` works
 during `tick()` on any worker. Pairs the worker fires callbacks for are checked against the bodies' generations and
 `Transform.active` every frame (when some type defines `onCollisionStay`); the others only when `isCollidingWith()` asks
 for them, plus a sweep every 30 frames. Skipped entirely when no entity type has `CollisionListener`.
 
-**Collision callback partition:** enter, stay and exit run only on the worker where
-`minEntity % totalWorkers === myIndex`. Listener gating applies to the callbacks only, not to the pair set.
+**Collision callback partition:** each of the two entities of a pair hears of it on its own worker, so with two or more
+workers the pair's two callbacks may run at the same moment, or one after the other has ended its entity. So do not end
+or change `other` in that hook because you touched it: who takes a thing is said by the call that takes it, in ONE of the
+two hooks (`if (Coin.despawn(coin)) score++` in the player's, nothing in the coin's). The engine checks that both are still
+the ones that touched, then calls the hook. If another worker ends one and gives its slot to a newborn in between, the hook
+is about the newborn: seen twice in some 50 million, on machines whose thread had lost its core right there, with 200 slots
+changing hands every frame. Listener gating applies to the callbacks only, not to the pair set.
 
 **Tickless types:** a type with no `tick()`, no `tickAll` and no state machines (or with `tickInterval === 0`, which
-stops all three: the explicit opt-out for an empty `tick(){}` override) runs nothing per frame. Its active lists,
-queries, spatial, physics, rendering and collision and impact callbacks stay.
+stops all three: the explicit opt-out for an empty `tick(){}` override) runs nothing per frame. Its queries, spatial,
+physics, rendering and collision and impact callbacks stay.
 
-**tickAll:** a class that defines `static tickAll(list, count, dtRatio)` and does not override `tick()` gets one call a
-type a frame, with the ids this worker would tick in an `EntityIdArray` (`Uint16` or `Uint32`, as wide as the scene's
-ids). With `tickInterval > 1` and `logic.staggeredUpdates`, the list is that frame's bucket. A type with FSM components
-and neither `tick()` nor `tickAll` runs `FSM.tickAll` this way. A type without `tick()` that lists
-`CameraInOutListener` gets its screen hooks from a pass after the ticks.
+**tickAll:** a class that defines `static tickAll(list, count, dtRatio)` and does not override `tick()` gets one call
+a type a frame, with the ids this worker would tick in an `EntityIdArray` (`Uint16` or `Uint32`, as wide as the
+scene's ids). It is the worker's own list, not a copy: read it, do not write in it. With `tickInterval > 1` and
+`logic.staggeredUpdates`, the list is that frame's bucket. A type with FSM components and neither `tick()` nor
+`tickAll` runs `FSM.tickAll` this way. A type without `tick()` that lists `CameraInOutListener` gets its screen hooks
+from a pass after the ticks.
 
 **Hooks:** each entity hook has a static form (`static onCollisionEnter(entityIndex, otherIndex)`, the class as `this`;
 `src/core/entityHooks.js` lists them). Where a type has the static form, every dispatch calls it with no instance;
@@ -219,19 +240,16 @@ It reads and writes the component columns (the entities' state), `nextTickData`,
 screen at the last look), `cameraData` (keep a single writer) and `Joint` (`Joint.addDistance`, `addRevolute`,
 `addPrismatic`, `addWeld`). It reads the contact ring, the impact ring, `inputData`, `mouseData`, `gamepadData`, the
 grid and neighbor lists, `colliderFixtureData` (ray casts walk the extra shapes) and the navigation results. It writes
-its particle rings (emits and bullet shots), the spawn ring, its list-update and navigation request rings, the entity
-inboxes, the sound slots, `logicStats` and its frame-rate slot.
+its particle rings (emits and bullet shots), the spawn ring, its navigation request ring, the entity inboxes, the sound
+slots, `logicStats` and its frame-rate slot.
 
 **Logic 0 special duties:**
 
-- It alone edits the active lists (`activeEntitiesData`, the per-type lists) and publishes complete pre-computed
-  active-query snapshots in `queryResults`: a reader may see a slightly stale result, never a list being shifted.
 - **The spawn ring** (many writers, one reader): the page, the custom workers and the other workers push spawns and
   despawns for logic 0 (`tryPushSpawn` / `tryPushDespawn`); a spawn pinned to another logic worker goes to that worker
   by message. A spawn or despawn on the entity's own thread (`Type.spawn`, `despawn()`) takes effect in place.
-- **List updates** from logic workers 1..N come through a ring per worker (a `listUpdates` message when it is full).
-- Before `start` or the first `stepFrame`, `create()` / `createNewGame()` spawns are drained behind a barrier: logic 0
-  runs `onSpawned`, merges the list updates and acknowledges, and the scene waits for every acknowledgement.
+- Before `start` or the first `stepFrame`, `create()` / `createNewGame()` spawns are set up behind a barrier: the
+  workers that got pinned ones acknowledge them, then logic 0 drains the ring, runs `onSpawned` and acknowledges.
 - **`config.entityIdWidth`** `'auto'` (default) | 16 | 32: 16-bit entity ids while the scene's pools hold at most
   65 535 entities, 32-bit past that (up to 1 048 575). The scene writes the width it chose back into its config, so
   every worker binds the same one. Decoration and bullet pools size their own slot ids from their own maximum.
@@ -254,8 +272,10 @@ side jobs that need no game code.
    on the GPU, so that list holds only the attached ones and those routed to a custom layer.
 2. **Bullets** (`BulletPool`, in WebAssembly): each bullet moves and its step is cast as a ray against the spatial
    grid. A hit writes an impact (target, damage, point, shooter) into the impact ring, then publishes the ring's count
-   for the logic workers (`onGotShot`). A bullet that hit, ran out its lifespan, left the world or was despawned ends,
-   and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU particle.
+   for the logic workers (`onGotShot`). A frame writes at most `bullet.maxImpactsPerFrame`: a bullet that hits past them
+   waits where it was and hits a frame later, so no hit is lost. A bullet that hit, ran out its lifespan, left the world
+   or was despawned ends, and its end goes into the table the renderer reads: the bullet itself is drawn as a GPU
+   particle.
 3. **Sway** of the decorations the CPU draws.
 4. **Navigation.** The logic workers' path and flowfield requests (a ring per logic worker; a message when the sender
    has no ring or it is full) are computed into `navigationData`: flowfields in WebAssembly, A\* paths. Walkability is
@@ -284,7 +304,8 @@ publishes.
 2. Latch, once, the pose of physics' step of the refresh before (the newest published whose step began half a frame or
    more before this frame): every sprite, shadow and attached decoration of the frame is drawn from that snapshot (live
    `Transform` before physics' first publish). `preRender.interpolation: true` takes the newest and blends the last two
-   physics poses (the display then lags by up to one physics frame; it does not guess ahead).
+   physics poses (the display then lags by up to one physics frame; it does not guess ahead): with it, physics can step at
+   30 and the bodies still move at the display's rate ([PHYSICS.md](./PHYSICS.md#physics-at-30-steps-a-second-drawn-at-60)).
 3. Step the drawn camera (`Camera.stepDrawnCamera`: a follow eased toward the followed entity's drawn pose, by its
    smoothing on the time since the last drawn frame), publish it for every thread's getters, add the shake and write it
    beside the queue, so the renderer draws the queue with the camera it was built for.
@@ -618,7 +639,6 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 | From                     | To            | Message                                           | Purpose                                                    |
 | ------------------------ | ------------- | ------------------------------------------------- | ---------------------------------------------------------- |
-| Logic 1..N               | Logic 0       | `listUpdates`                                     | Spawns and despawns for the active lists, when the worker's ring is full |
 | Logic 1..N               | Logic 0       | `despawnAll`                                      | `Type.despawnAll()` called on another logic worker         |
 | Page, logic, custom      | Logic 0..N    | `weedSend`                                        | `Type.send(data, i)` to an entity, queued for the target worker's next frame |
 | Page, logic, custom      | Custom        | `weedCustomSend`                                  | `MyWorker.send(data, workerIndex?)`, to the copy's `onMessage(data)` |
@@ -638,9 +658,9 @@ Frame rates are not messages: each worker writes its own slot of `frameRateData`
 
 ### Logic Workers
 
-- Active entities split by `idx % totalWorkers === workerIndex` over each type's active list (a pinned type on its worker).
-- Collision pairs split by `min(entityA, entityB) % totalWorkers === myIndex`.
-- Bullet impacts split by `targetId % totalWorkers === myIndex` (a pinned target on its worker).
+- Each entity is one worker's, for its ticks, its callbacks and its messages: the one it is pinned to, or the one its index
+  says (`src/util/logicOwner.js`). Each side of a collision is told on its own entity's worker.
+- Tweens split by their slot.
 - Logic worker 0 has the extra duties above: list changes, spawn and despawn processing.
 - Keyboard, mouse and gamepads: the page writes their shared buffers; every worker reads them.
 
@@ -703,8 +723,8 @@ cycles within one session reuse compiled worker modules.
   slow stage makes the next one draw older data, never stall.
 - Atomics guard the places where workers share mutable coordination state: the render queues' double buffer
   (pre-render ↔ renderer), the physics pose publish (physics ↔ pre-render; the misc worker reads it without marking
-  it taken), the rings (spawns, list updates, contacts, impacts, navigation requests, entity messages), the free-list
-  heads, the layers' dirty flags, the sound slots, the query snapshots, and assorted stats and debug fields. Component
+  it taken), the rings (spawns, contacts, impacts, navigation requests, entity messages), the free-list
+  heads, the layers' dirty flags, the sound slots, the types' versions, and assorted stats and debug fields. Component
   columns rely on single-writer ownership instead of per-field atomics.
 - A few short sections take a lock in one shared word: the decoration list and grid, the joints' list, the mesh spans, a
   layer's feed list and a sound channel's voice list. A worker that finds one taken spins briefly (10 to 100 µs,

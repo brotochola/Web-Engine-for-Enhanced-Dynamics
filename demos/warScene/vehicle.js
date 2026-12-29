@@ -10,7 +10,7 @@ import { isFree, treads, viaNear, wayTo } from './nav.js';
 import { heedKnobs } from './knobs.js';
 import { SPLASH, wetAt } from './river.js';
 import { STEEL } from './tuning.js';
-import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen } from './unit.js';
+import { CAUSE, ORDER, Unit, enlist, gapTo, hurt, isEnemy, learn, listen, mend } from './unit.js';
 import { ARM, ARMOR, FIRST_VEHICLE, HULL_RADIUS, VEHICLES } from './units.js';
 import { War, playing } from './war.js';
 import { mark } from './watch.js';
@@ -149,11 +149,11 @@ export class Vehicle extends GameObject {
     for (let k = 0; k < count; k++) {
       const i = list[k];
       if (Unit.alive[i] !== 1) continue;
+      if (Unit.health[i] <= 0) {
+        wreck(i);
+        continue;
+      }
       if (Unit.flashMs[i] > 0) {
-        if (Unit.health[i] <= 0) {
-          wreck(i);
-          continue;
-        }
         Unit.kickX[i] = Unit.kickY[i] = 0;
         SpriteRenderer.setTint(i, (Unit.flashMs[i] -= ms) > 0 ? 0xffc8b8 : 0xffffff);
       }
@@ -424,7 +424,7 @@ function gun(i, ms, s) {
   if (turret >= 0) DirectionalSprite.setFacing(turret, aim);
   if (Wheels.recoilMs[i] > 0 && (Wheels.recoilMs[i] -= ms) <= 0 && turret >= 0) SpriteRenderer.setAnimation(turret, 'aim');
   const mends = (is.mends ?? 0) + (Unit.rank[i] === 2 ? 6 : 0);
-  if (mends > 0 && Unit.health[i] < Unit.full[i]) Unit.health[i] = Math.min(Unit.full[i], Unit.health[i] + mends * s);
+  if (mends > 0) mend(i, mends * s);
   const worn = Unit.health[i] / Unit.full[i];
   if (worn < 0.5 && rng() < (worn < 0.25 ? 0.16 : 0.06) && watched(x, y, 60)) {
     ParticleEmitter.emitPreset(ROCKET_SMOKE, x + (rng() - 0.5) * 24, y - 4, 34, 1, 0.2, -0.4);

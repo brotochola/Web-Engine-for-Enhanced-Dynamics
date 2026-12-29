@@ -12,6 +12,7 @@ import { chromium } from '../benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng } from '../../helpers/visualPngCompare.mjs';
+import { pageFaults } from '../pageFaults.mjs';
 import { ensureCheckArt } from './makeCheckArt.mjs';
 
 export const repoRoot = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -19,11 +20,12 @@ export const VIEWPORT = { width: 1280, height: 720 };
 
 /**
  * The flags every check takes: --backend webgl|webgpu|both (both), --tolerance N, --headless, --wait-ms N (3000),
- * --save dir (the captures), --query k=v (the scene's knobs, repeatable). `flags` adds a check's own: name → default
- * (a boolean flag when the default is false, else it takes a value of the default's type).
+ * --save dir (the captures), --query k=v (the scene's knobs, repeatable), --channel chrome|chromium (chrome: the one
+ * installed; chromium: Playwright's, for a machine without Chrome, as every ARM Linux). `flags` adds a check's own:
+ * name → default (a boolean flag when the default is false, else it takes a value of the default's type).
  */
 export function parseCheckCli(argv, { tolerance = 3, flags = {}, usage = '' } = {}) {
-  const opts = { backends: ['webgl', 'webgpu'], tolerance, headless: false, waitMs: 3000, save: null, query: [], ...flags };
+  const opts = { backends: ['webgl', 'webgpu'], tolerance, headless: false, waitMs: 3000, save: null, query: [], channel: 'chrome', ...flags };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
@@ -35,6 +37,7 @@ export function parseCheckCli(argv, { tolerance = 3, flags = {}, usage = '' } = 
     else if (a === '--wait-ms') opts.waitMs = Number(next());
     else if (a === '--save') opts.save = next();
     else if (a === '--query') opts.query.push(next());
+    else if (a === '--channel') opts.channel = next();
     else if (a === '--help' || a === '-h') {
       console.log(usage);
       process.exit(0);
@@ -52,7 +55,10 @@ function camel(s) {
   return s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
-/** The checks' art made if missing, a server and a windowed Chrome for `fn`, everything closed after. */
+/**
+ * The checks' art made if missing, a server and a browser (`opts.channel`, in a window unless `opts.headless`) for `fn`,
+ * everything closed after.
+ */
 export async function withCheckBrowser(opts, fn) {
   const written = ensureCheckArt();
   if (written.length) console.log(`made the checks' art: ${written.join(', ')}`);
@@ -65,7 +71,7 @@ export async function withCheckBrowser(opts, fn) {
     '--disable-backgrounding-occluded-windows',
   ];
   if (process.platform === 'win32') args.push('--disable-features=CalculateNativeWinOcclusion');
-  const browser = await chromium.launch({ channel: 'chrome', headless: opts.headless, args });
+  const browser = await chromium.launch({ channel: opts.channel ?? 'chrome', headless: opts.headless, args });
   try {
     return await fn({ browser, server });
   } finally {
@@ -153,11 +159,7 @@ export function decodePng(buf) {
  */
 export async function captureStill({ browser, server }, { scene, sceneExport, query, waitMs, save = null, drawn = null, ceilingMs = 15000 }) {
   const page = await browser.newPage({ viewport: VIEWPORT });
-  const errors = [];
-  page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const errors = await pageFaults(page);
   try {
     const params = new URLSearchParams('src=1');
     for (const [k, v] of Object.entries(query)) params.set(k, String(v));

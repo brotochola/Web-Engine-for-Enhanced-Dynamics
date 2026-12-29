@@ -60,10 +60,8 @@ export function collectVisibleEntitiesJs(pre) {
         iterCount = spriteEntities.length;
         iterSource = spriteEntities;
     } else {
-        // Do not walk live activeEntitiesData — logic0 may be mid-merge
-        // with count=1. Empty published query falls back to a full scan
-        // (inactive slots skip). create() drain publishes before start.
-        iterCount = pre.globalEntityCount;
+        // An empty list: no live sprite. Without queries (a scene made by hand): every slot, the inactive ones skipped.
+        iterCount = Query._system !== null ? 0 : pre.globalEntityCount;
         iterSource = null;
     }
 

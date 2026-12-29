@@ -11,7 +11,9 @@ export const BULLET_TICK_SLOTS = [
   'oActive', // the active list, u16 (u32 with wideSlots): [0] the count, then the bullets that stay
   'oImpacts', // f32 × 6 per impact: entity, damage, x, y, owner, shooter type + 256 × the owner's life
   'oReturned', // u32: the bullets that hit, in the walk's order, for returnToPool
-  'results', // i32: [0] the active list's next slot, [1] impacts written, [2] their cap, [3] returned
+  // i32: [0] the active list's next slot, [1] impacts written, [2] their cap, [3] returned; and the hit of a bullet that the
+  // tick's loop left to go through it: [4] whom, [6] an f64, how far. [5]: the step's own (gone_t's met).
+  'results',
   'tActive', 'tX', 'tY', 'tRotC', 'tRotS', 'tLife',
   'cActive', 'cShape', 'cLayer', 'cOffX', 'cOffY', 'cRadius', 'cWidth', 'cHeight',
   'cPolyCount', 'cFixtureCount', 'cPvx', 'cPvy', 'cPnx', 'cPny', 'cTrigger',
@@ -23,6 +25,10 @@ export const BULLET_TICK_SLOTS = [
   'fMax', // a value: the pool's size, which bounds a walk whose list another worker is relinking
   // ChainPoints: x, y pairs, and each entity's first point, count and whether the last joins the first.
   'pXY', 'pBegin', 'pCount', 'pLoop',
+  'bHits', // u32: the collision layers the bullet hits, a bit each
+  'bPierce', // u16: how many it can still go through, and 0x100 once it has gone through one
+  'bThrough', // u32 × 8: whom it has gone through, the last seven (an id, 12 bits of its life above it) and a bit for each before
+  'rActive', 'rStatic', // RigidBody's, in a scene with physics: what stands still stops a bullet that goes through others
 ];
 
 /** wasm/rayCast.c's. */
@@ -165,6 +171,7 @@ export const COLLECT_SLOTS = [
   // E-702: per entity, the row the collect wrote for its sprite or piece root this frame (int32), stored beside the row:
   // pre-render's _spriteRowOf, which its _drawnPose reads (the collectRowOf region).
   'oRowOf',
+  'oFlatRows', // a value: how many of the collector's first rows hold a turn of (1, +0) and a z of +0 already
 ];
 
 /** wasm/preRenderEmit.c's. */
@@ -289,12 +296,12 @@ export const AGGREGATE_SLOTS = [
 ];
 
 /**
- * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, moved, merge (u32 per row),
- * prevKey (u32 per slot), slotMoved (u8 per slot), runHeads (u32 per row) and runLen (u32 per slot)
+ * wasm/painterRadix.c's: a painter state's arrays, the JS painter state's order, scratch, prevKey and prevRows (the keys
+ * and rows the order was made from, by place in the list), runHeads (u32 per row) and runLen (u32 per slot)
  * (createPainterState, tests/reference/painterJs.mjs), then the kernel's histograms (PAINTER_HIST_WORDS u32, the JS
  * radix's radixHist4) and its two ordinal buffers for the key-value variants (u32 per row).
  */
-export const PAINTER_SLOTS = ['order', 'scratch', 'moved', 'merge', 'prevKey', 'slotMoved', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
+export const PAINTER_SLOTS = ['order', 'scratch', 'prevKey', 'prevRows', 'runHeads', 'runLen', 'hist', 'ordsA', 'ordsB'];
 
 /** wasm/navFlowfield.c's. */
 export const FLOWFIELD_SLOTS = [

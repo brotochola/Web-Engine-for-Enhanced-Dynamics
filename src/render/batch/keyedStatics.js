@@ -326,23 +326,10 @@ export class KeyedStatics {
    * @param {number} count
    */
   writeDecorations(records, count) {
-    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
-    if (heldKeys > 0) {
-      const held = this._heldU32;
-      const tex = this._heldTexU32;
-      for (let r = 0; r < count; r++) {
-        const at = r * GPU_KEYED_ROW_WORDS;
-        const s = records[at + GPU_KEYED_KEY_WORD];
-        if (s >= heldKeys) continue;
-        for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
-        if (tex.length > 0) {
-          tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
-          tex[2 * s + 1] = records[at + 4];
-        }
-      }
-    }
+    if (this._heldWords.length > 0) this._holdRows(records, count);
     const chunk = (this._updates.length / GPU_KEYED_ROW_WORDS) | 0;
     if (chunk === 0) return;
+    this._counts.staticsScattered++;
     const mirror = this.mirror.length > 0 && this.columnTexCount !== 0;
     for (let r0 = 0; r0 < count; r0 += chunk) {
       const n = Math.min(chunk, count - r0);
@@ -353,7 +340,26 @@ export class KeyedStatics {
         this._texUpdates, 0, this._tintUpdates, 0,
       );
     }
-    this._counts.staticsScattered++;
+  }
+
+  /**
+   * writeDecorations' rows into the held words. The loop alone, as _mirrorRows': a load's calls are thousands of rows long, and
+   * V8 left the code it made of the loop there at the first line after it, in the frames that followed (N-738).
+   */
+  _holdRows(records, count) {
+    const held = this._heldU32;
+    const tex = this._heldTexU32;
+    const heldKeys = this._heldWords.length / GPU_KEYED_HELD_WORDS;
+    for (let r = 0; r < count; r++) {
+      const at = r * GPU_KEYED_ROW_WORDS;
+      const s = records[at + GPU_KEYED_KEY_WORD];
+      if (s >= heldKeys) continue;
+      for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) held[s * GPU_KEYED_HELD_WORDS + w] = records[at + w];
+      if (tex.length > 0) {
+        tex[2 * s] = records[at + GPU_INDEXED_TEX_WORD];
+        tex[2 * s + 1] = records[at + 4];
+      }
+    }
   }
 
   /**
@@ -429,6 +435,14 @@ export class KeyedStatics {
     // E-549: nothing reads the copy in an atlas without a texture that casts columns.
     const count = this.columnTexCount;
     if (count === 0) return;
+    // Before the atlas's table: every update.
+    const all = count < 0 || this._columnSlot.length < ((this.mirror.length / 3) | 0);
+    if (n > 0) this._mirrorRows(n, all);
+    if (nt > 0) this._mirrorTextures(nt, all);
+  }
+
+  /** The rows' updates of _mirrorUpdates. Its loop alone, as the textures': V8 left the code of one at the other (N-738). */
+  _mirrorRows(n, all) {
     const M = this.mirror;
     const U = this._updates;
     const UF = this._updatesF;
@@ -436,8 +450,6 @@ export class KeyedStatics {
     const C = this._columnTex;
     const ids = C.length;
     const S = this._columnSlot;
-    // Before the atlas's table: every update.
-    const all = count < 0 || S.length < max;
     for (let k = 0; k < n; k++) {
       const at = k * GPU_KEYED_ROW_WORDS;
       const s = U[at + GPU_KEYED_KEY_WORD];
@@ -463,8 +475,17 @@ export class KeyedStatics {
       M[s * 3 + 1] = UF[at];
       M[s * 3 + 2] = UF[at + 1];
     }
+  }
+
+  /** The texture updates of _mirrorUpdates. */
+  _mirrorTextures(nt, all) {
+    const M = this.mirror;
     const T = this._texUpdates;
     const TF = this._texUpdatesF;
+    const max = (M.length / 3) | 0;
+    const C = this._columnTex;
+    const ids = C.length;
+    const S = this._columnSlot;
     for (let k = 0; k < nt; k++) {
       const s = T[k * GPU_KEYED_TEX_WORDS];
       if (s >= max) continue;

@@ -16,6 +16,7 @@ import { META, AutoState, PersonaState } from '../buenosAiresScene/town.js';
 import { PartidaState, addMoney, partida, playerHealth, playerIndex, setStars } from './busqueda.js';
 import { Civil, CivilState, STYLE } from './civil.js';
 import { DanoState } from './vidaAuto.js';
+import { WHOLE, healthOf } from './vida.js';
 import { AutoEstacionadoJuego } from './targets.js';
 
 const {
@@ -287,7 +288,7 @@ export class Central extends GameObject {
       return;
     }
     addMoney(-TALLER_COST);
-    DanoState.health[player] = 1;
+    DanoState.health[player] = WHOLE;
     DanoState.burning[player] = 0;
     SpriteRenderer.setTint(player, REPAINTS[Math.floor(rng() * REPAINTS.length)]);
     // A new colour: if no officer sees the player now, nobody knows the car.
@@ -382,72 +383,6 @@ export class Central extends GameObject {
     if (kind === MISSION.LLEVAR) {
       if (playerDistance(player, MisionState.goalX[m], MisionState.goalY[m]) < reach) this.end(m, true);
     } else if (kind === MISSION.ROBAR) {
-      const car = MisionState.target[m];
-      if (car === player) {
-        // At the wheel of it: to the garage, not too broken.
-        if (DanoState.health[car] < 0.3) return this.end(m, false);
-        if (playerDistance(player, MisionState.goalX[m], MisionState.goalY[m]) < REACH_CAR_PX) this.end(m, true);
-        return;
-      }
-      if (Transform.active[car] === 1 && AutoState.car[car] === 1) {
-        // Parked still, or the player left it: it waits.
-        MisionState.targetX[m] = Transform.x[car];
-        MisionState.targetY[m] = Transform.y[car];
-        return;
-      }
-      if (AutoState.car[player] === 1 && playerDistance(player, MisionState.targetX[m], MisionState.targetY[m]) < 60) {
-        // Gone where the player now drives: the player got in it (E: the parked car became the player's).
-        MisionState.target[m] = player;
-        MisionState.goalX[m] = MisionState.tallerX[m];
-        MisionState.goalY[m] = MisionState.tallerY[m];
-        return;
-      }
-      this.end(m, false);
-    } else if (kind === MISSION.ESCAPAR) {
-      const p = partida();
-      if (p >= 0 && PartidaState.stars[p] < 3) {
-        setStars(3);
-        PartidaState.unseenMs[p] = 0;
-      }
-      seconds = 120;
-    } else if (kind === MISSION.AJUSTE) {
-      if (!spotNear(px, py, 800, 600, 'veredas')) return this.skip(m);
-      const boss = Civil.spawn({ x: _spot.x, y: _spot.y });
-      if (!boss) return this.skip(m);
-      markPerson(boss.index, 0xff9090);
-      CivilState.style[boss.index] = STYLE.RUN;
-      MisionState.target[m] = boss.index;
-      const guards = ['guard0', 'guard1', 'guard2'];
-      for (let k = 0; k < guards.length; k++) {
-        const angle = (k / guards.length) * Math.PI * 2;
-        const guard = Civil.spawn({ x: _spot.x + Math.cos(angle) * 18, y: _spot.y + Math.sin(angle) * 9 });
-        MisionState[guards[k]][m] = guard ? guard.index : -1;
-        if (!guard) continue;
-        markPerson(guard.index, 0xffffff);
-        CivilState.courage[guard.index] = 1;
-        CivilState.strength[guard.index] = 1.4;
-      }
-      seconds = 150;
-    }
-    MisionState.kind[m] = kind;
-    MisionState.endsAtMs[m] = now + seconds * 1000;
-    MisionState.nextKind[m] = kind >= MISSION.AJUSTE ? MISSION.LLEVAR : kind + 1;
-    notify(m, NOTICE.STARTED, REWARD[kind]);
-  }
-
-  /** A mission that found no place this time: the next kind is offered instead. */
-  skip(m) {
-    MisionState.nextKind[m] = MisionState.nextKind[m] >= MISSION.AJUSTE ? MISSION.LLEVAR : MisionState.nextKind[m] + 1;
-  }
-
-  /** The mission on: done, lost, or on. */
-  follow(m, player) {
-    const kind = MisionState.kind[m];
-    if (playerHealth() <= 0 || Time.simNowMs > MisionState.endsAtMs[m]) return this.end(m, false);
-    const reach = AutoState.car[player] === 1 ? REACH_CAR_PX : REACH_PX;
-    if (kind === MISSION.LLEVAR) {
-      if (playerDistance(player, MisionState.goalX[m], MisionState.goalY[m]) < reach) this.end(m, true);
-    } else if (kind === MISSION.ROBAR) {
       let car = MisionState.target[m];
       if (car !== player) {
         if (Transform.active[car] === 1 && GameObject.is(car, Central.ParkedClass)) {
@@ -464,7 +399,7 @@ export class Central extends GameObject {
         }
       }
       if (car === player) {
-        if (DanoState.health[car] < 0.3) return this.end(m, false);
+        if (healthOf(DanoState.health, car) < 0.3) return this.end(m, false);
         if (playerDistance(player, MisionState.goalX[m], MisionState.goalY[m]) < REACH_CAR_PX) this.end(m, true);
       } else if (Transform.active[car] !== 1 && MisionState.target[m] !== player) {
         this.end(m, false);

@@ -12,7 +12,9 @@
  * both sides of a change, base and branch, with the same scene and flags.
  *
  * `--headed` opens a window (where the bench's windows open, benchWindow.mjs) instead of running headless: a visible
- * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way.
+ * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way. `--channel
+ * chromium`: Playwright's browser instead of the installed Chrome. `--no-draw`: nothing is drawn (noDrawSource.mjs), for a
+ * machine without a GPU, where a software rasterizer takes the cores the workers run on.
  *
  * `--callers N`: each site's callers as the chain of its N nearest (caller < its caller < …), not the caller alone, for
  * a site reached through a library's shared code (Pixi's event emitter, its bind calls).
@@ -20,7 +22,9 @@
  * `main-thread` among --workers samples the page's own thread too (the scene's loop and input), reported as `main`.
  *
  * From Git Bash set MSYS_NO_PATHCONV=1, as for the benchmark runner. Prints, per
- * worker, the top allocating functions in KB/s and their callers. Sampling, so a
+ * worker, the top allocating functions in KB/s and their callers. What a function
+ * allocates counts as its caller's once V8 has inlined it there: a row that grows
+ * as another shrinks may be one function that moved. Sampling, so a
  * site is accurate to about samplingInterval (1 KB) per sample; compare totals
  * of the same scene, not single small rows. The scene's numbers mean nothing
  * here: the profiler slows every allocation. Only workers the page itself starts
@@ -39,24 +43,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { benchWindowArgs } from './benchWindow.mjs';
+import { NO_DRAW_SOURCE } from './noDrawSource.mjs';
 import { attachWorkers } from './workerCdp.mjs';
+import { parseArgs } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) continue;
-    const key = a.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) out[key] = true;
-    // --query given more than once keeps every pair (microbenchHelpers.mjs parseArgs's rule).
-    else if (key === 'query' && typeof out.query === 'string') out.query = `${out.query}&${argv[++i]}`;
-    else out[key] = argv[++i];
-  }
-  return out;
-}
 
 // Runs inside each worker: the engine worker object on self and its workerIndex (the physics host has none).
 const WORKER_ID_PROBE = `(() => {
@@ -96,9 +87,9 @@ function readFrameTotals(page) {
   }).catch(() => null);
 }
 
-const args = parseArgs(process.argv.slice(2));
+const args = parseArgs();
 if (!args.scene || !args['scene-export'] || !args.workers) {
-  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--callers N] [--output file]');
+  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--no-draw] [--callers N] [--output file]');
   process.exit(2);
 }
 const sceneModule = args.scene;
@@ -109,18 +100,20 @@ const sampleMs = Number(args['sample-ms'] ?? 8000);
 
 // --root: the tree whose src/ and scenes are served (default this checkout).
 const serveRoot = typeof args.root === 'string' ? path.resolve(args.root) : repoRoot;
-const server = await createStaticBenchmarkServer(serveRoot);
+const noDraw = Boolean(args['no-draw']);
+const server = await createStaticBenchmarkServer(serveRoot, 0, noDraw ? { append: { '/src/workers/pixiWorker.js': NO_DRAW_SOURCE } } : {});
 const headed = Boolean(args.headed);
 const launchArgs = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
 if (os.platform() === 'win32') launchArgs.push('--disable-features=CalculateNativeWinOcclusion');
 if (headed) launchArgs.push(...benchWindowArgs());
-const browser = await chromium.launch({ channel: 'chrome', headless: !headed, args: launchArgs });
+if (noDraw) launchArgs.push('--disable-gl-drawing-for-tests', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader');
+const browser = await chromium.launch({ channel: typeof args.channel === 'string' ? args.channel : 'chrome', headless: !headed, args: launchArgs });
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   const cdp = await page.context().newCDPSession(page);
 
-  const { sessions, sendTo: sendToWorker } = await attachWorkers(cdp, (url) => wanted.some((w) => url.includes(w)));
+  const { sessions, sendTo: sendToWorker } = await attachWorkers(cdp, { wants: (url) => wanted.some((w) => url.includes(w)) });
   // `main-thread` in --workers: the page's own thread too (the scene's loop, input), through the page's session.
   const MAIN = 'main-thread';
   const sendTo = (sessionId, method, params = {}) =>

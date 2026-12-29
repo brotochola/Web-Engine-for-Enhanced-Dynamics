@@ -4,7 +4,7 @@
 import { ZenithalCar } from './gameObjects/zenithalCar.js';
 import { ZenithalLight } from './gameObjects/zenithalLight.js';
 
-const { rng, GameObject, ParticleEmitter, Scene, Camera, Mouse, Transform, RigidBody, LAYER_KIND } = WEED;
+const { rng, GameObject, ParticleEmitter, Scene, Camera, Mouse, Transform, LAYER_KIND } = WEED;
 
 const DRAG_PICK_RADIUS_SQ = 50 * 50;
 
@@ -140,7 +140,6 @@ export class ZenithalParticleTestScene extends Scene {
         const body = GameObject.get(this._dragIdx);
         body.setPosition(Mouse.x, Mouse.y);
         body.setVelocity(0, 0);
-        RigidBody.sleeping[this._dragIdx] = 0;
       } else {
         this._dragIdx = null;
       }

@@ -462,7 +462,8 @@ numbers.
   - The record words are written with a mark only (`sprite_row`, and `persist_walk`'s keys loop), and whether a row is a
     record is decided only for a row whose texture moved or that is written. Written on every row they cost the emit
     kernel 13.5 % (it is bound by its stores); now 3–5 % (keyed microbenches).
-  - The persist walk no longer flags record rows' frame moves.
+  - The persist walk no longer flags record rows' frame moves, nor (E-727) the repair of one in the other buffer's rows: a
+    persist frame in which only records moved does not walk over the keys.
   - The CPU still picks every frame (`qTexture`, `aFrame`) for its readers.
 - **Pack** (`wasm/gpuPack.c`): `COL_ANIM_START`, `COL_ANIM_WORD` (optional columns: a queue without them packs
   textures).

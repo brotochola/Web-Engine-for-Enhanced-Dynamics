@@ -4,14 +4,13 @@ import assert from 'node:assert/strict';
 import { Tagger, Spawner, fieldOf, lateOf, columnOf } from '../helpers/onSpawnedFieldsWorld.mjs';
 import { startWorld } from '../helpers/onSpawnedFieldsPage.mjs';
 
-// N-471. With two or more logic workers, an entity's tick runs on the worker whose block of its type's active list
-// holds it (logicBlockRange), and its onSpawned on the thread that set it up: logic0 for the page's spawns (before the
+// N-471. With two or more logic workers, an entity's tick runs on the worker that owns it (GameObject._logicOwner), all
+// its life, and its onSpawned on the thread that set it up: logic0 for the page's spawns (before the
 // first frame and during play), the spawning worker for a spawn made in game code, the pinned worker for a pinned
 // class. Each worker has its own instance of the entity: a plain field onSpawned writes is on that thread's object
 // only, so a tick on another worker reads its own object's value (the constructor's, or a past life's of that slot).
 // A component column is shared memory and every worker reads what onSpawned wrote. As the guide says
-// (COMING_FROM.md, FIRST_GAME.md, bible_of_weed_js.md: "plain fields are per-thread scratch"),
-// and not only at the start: a spawn or despawn of the type moves the blocks' borders, and entities change worker.
+// (COMING_FROM.md, FIRST_GAME.md, bible_of_weed_js.md: "plain fields are per-thread scratch").
 //
 // Two real logic workers, each in its own thread, on one scene's shared buffers; the page's real spawn routing
 // (Scene._spawnFromPage, _flushCreateSpawns) on the test's thread; frames by 'step', logic0 then logic1
@@ -45,13 +44,13 @@ function readTick(world, i, label) {
   return { ...s, read: 'past' };
 }
 
-/** Every live Tagger's read, by index, each ticked by the worker whose block holds it. */
+/** Every live Tagger's read, by index, each ticked by the worker that owns it. */
 function readAll(world, label) {
-  const owner = world.blocks(Tagger);
+  const owner = world.owners(Tagger);
   const out = new Map();
   for (const [i, w] of owner) {
     const s = readTick(world, i, label);
-    assert.equal(s.tickedBy, w, `${label}: ${i} ticked by the worker whose block of the list holds it`);
+    assert.equal(s.tickedBy, w, `${label}: ${i} ticked by the worker that owns it`);
     out.set(i, s);
   }
   return out;
@@ -74,14 +73,14 @@ test('N-471: a plain field onSpawned writes is on that worker\'s object only, at
     const start = readAll(world, 'start');
     assert.equal(start.size, 4);
     for (const s of start.values()) assert.equal(s.spawnedBy, 0, 'the start\'s unpinned spawns are set up on logic0');
-    assert.equal(reads(start, 'own'), 2, 'the start: logic0\'s half of the list reads its fields');
+    assert.equal(reads(start, 'own'), 2, 'the start: logic0\'s half reads its fields');
     assert.equal(reads(start, 'constructor'), 2, 'logic1\'s half never sees what onSpawned wrote');
     // A pinned class is set up on its worker and ticked there: its plain fields hold.
     const p = world.read(spawner);
     assert.deepEqual([p.spawnedBy, p.tickedBy, p.field], [1, 1, fieldOf(spawner, 1)], 'pinned: onSpawned and tick on logic1');
 
     // During play: the page spawns one (by the ring: logic0 sets it up) and the pinned Spawner one from its tick (set
-    // up on logic1). The list grows from 4 to 6 and the blocks' border moves.
+    // up on logic1).
     const fromPage = scene._spawnFromPage(Tagger, { x: 50, y: 0 });
     Atomics.store(world.cmd, 0, 1);
     await world.frame(); // logic0 sets up the page's spawn and lists it; logic1's Spawner spawns its Tagger
@@ -93,11 +92,10 @@ test('N-471: a plain field onSpawned writes is on that worker\'s object only, at
     const fromTick = [...play.values()].find((s) => s.spawnedBy === 1);
     assert.ok(fromTick, 'one Tagger set up on logic1, spawned in its tick');
     const moved = [...start.keys()].filter((i) => play.get(i).tickedBy !== start.get(i).tickedBy);
-    assert.ok(moved.length > 0, 'a start entity changed worker when the list grew');
-    assert.ok(moved.some((i) => play.get(i).read !== start.get(i).read), 'and what its tick reads changed with it');
+    assert.deepEqual(moved, [], 'who was there before keeps its worker');
+    for (const [i, s] of start) assert.equal(play.get(i).read, s.read, `${i}: and what its tick reads`);
     assert.ok(reads(play, 'constructor') >= 2, 'in play too, ticks on the other worker read no field');
 
-    // A despawn moves the border back: an entity that returns to a worker reads that worker's object as it left it.
     const live = [...play.keys()];
     scene._despawnFromPage(live[0]);
     await world.frame();

@@ -1,14 +1,11 @@
-// The game's shots, blood and debris, defined once when this module loads (in every thread that imports it), fired with
-// BulletPool.spawnPreset, Flash.spawnPreset and ParticleEmitter.emitPreset: nothing built per shot. Units: px/s, px/s²,
-// radians, ms (the engine's since DX-APIUNITS).
+// The game's muzzle flash, blood and debris, defined once when this module loads (in every thread that imports it), fired
+// with Flash.spawnPreset and ParticleEmitter.emitPreset: nothing built per shot. Units: px/s, px/s², radians, ms (the
+// engine's since DX-APIUNITS).
 
-const { BulletPool, Flash, ParticleEmitter, RigidBody, Transform, rng } = WEED;
+const { Flash, ParticleEmitter, RigidBody, Transform, rng } = WEED;
 
 const ALL_AROUND = { min: 0, max: Math.PI * 2 };
 const ANY_TURN = { min: 0, max: Math.PI * 2 };
-
-/** The player's gun: the engine's tracer, each shot 5 % faster or slower. One hit kills (Civil.onGotShot). */
-export const PLAYER_BULLET = BulletPool.define({ damage: 1, lifespan: 900, speedFactor: { min: 0.95, max: 1.05 } });
 
 /** The muzzle's flash: orange, 30 ms, no halo, from the gun's height. */
 export const MUZZLE_FLASH = Flash.define({ lifespan: 30, color: 0xffaa00, radius: 260, glow: 0 });

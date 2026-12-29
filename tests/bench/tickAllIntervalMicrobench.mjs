@@ -20,7 +20,7 @@ import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
-import { EntityIdArray } from '../../src/util/entityIdWidth.js';
+import { fillLogicOwners } from '../../src/util/logicOwner.js';
 
 export const CASES = {
   i1: { interval: 1, body: false, workers: 1, worker: 0 },
@@ -29,6 +29,9 @@ export const CASES = {
   i4: { interval: 4, body: false, workers: 1, worker: 0 },
   'i4-body': { interval: 4, body: true, workers: 1, worker: 0 },
   'i4-w2': { interval: 4, body: false, workers: 2, worker: 1 },
+  'i1-gone': { interval: 1, body: false, workers: 1, worker: 0, gone: true },
+  'i1-body-gone': { interval: 1, body: true, workers: 1, worker: 0, gone: true },
+  'i4-body-gone': { interval: 4, body: true, workers: 1, worker: 0, gone: true },
 };
 
 const RESULT_PREFIX = '@@tickAllInterval ';
@@ -76,24 +79,35 @@ export async function runCase(name, { entities = 200000, frames = 200, rounds = 
   lw.workerIndex = c.worker;
   const Mover = moverClass(c.interval, c.body);
   globalThis.self.Mover = Mover;
-  const list = new (EntityIdArray())(1 + entities);
-  Mover._activeList = list; // the active lists' buffer is bound elsewhere in a scene
+  // Whose each slot is, and with several workers who lives on which, as a scene binds them.
+  GameObject._logicOwner = new Uint8Array(entities);
+  fillLogicOwners(GameObject._logicOwner, 0, entities, c.workers);
+  GameObject._liveOwner = c.workers > 1 ? new Uint8Array(entities) : null;
+  GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4));
   lw.registeredClasses = [{ name: 'Mover', poolSize: entities, startIndex: 0, endIndex: entities - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
-  for (let i = 0; i < entities; i++) {
-    list[1 + i] = i;
-    Transform.active[i] = 1;
-  }
+  /** The first n entities alive, the others not: the worker lists its own in its next frame. */
+  const setAlive = (n) => {
+    Transform.active.fill(0);
+    GameObject._liveOwner?.fill(0);
+    Atomics.add(GameObject.typeListVersions, 0, 1);
+    for (let i = 0; i < n; i++) {
+      GameObject._putActive(i);
+      GameObject._entityBorn(Mover, i);
+    }
+  };
 
   let frameNumber = 0;
   const frame = () => {
     lw.frameNumber = ++frameNumber;
     lw.update(16.67, 1, false);
   };
-  list[0] = WARM_ENTITIES;
+  setAlive(WARM_ENTITIES);
   await quietly(() => warmNormalCompile(frame, 3000));
-  list[0] = entities;
+  setAlive(entities);
   for (let f = 0; f < 50; f++) frame();
+  // gone: the ones at half the list died after it was made (their flag is down, the type's version did not move).
+  if (c.gone) Transform.active.fill(0, entities >> 1, (entities >> 1) + c.interval);
 
   // Each round runs the same frame numbers, so the same buckets: the same ids every round.
   const runRound = () => {

@@ -415,7 +415,7 @@ test('a reused slot inherits nothing: no child follows the next car in its slot,
   car.despawn();
   const next = Car.spawn({ x: 900, y: 900, width: 40, height: 20 });
   assert.equal(next.index, carIndex, 'the same slot');
-  assert.equal(Transform.life[carIndex], life0 + 1, 'the despawn ended its life');
+  assert.equal(Transform.life[carIndex], life0 + 2, 'the despawn ended its life, and the next car has another');
   assert.notEqual(generation[carIndex], 0);
   moveBody(carIndex, 905, 900, 0.3);
   physics.step();
@@ -505,12 +505,7 @@ test('a parent taken from its pool on another thread (the page) and not set up y
   try {
     // The page's two spawns in one frame: the parent's index is reserved, its setup still on its way to logic0, and
     // the child (spawned by message, on another road) is set up first.
-    const take = () => {
-      const i = popFreeIndex(Car.freeListTop, Car.freeList, Car.startIndex);
-      Messages.reserveGeneration(i);
-      return i;
-    };
-    const p = take();
+    const p = GameObject._reserveSlot(Car, -1);
     const warnings = captureWarnings(() => {
       const light = Light.spawn({ parent: p, localX: 30 });
       assert.equal(Transform.parent[light.index], p, 'linked to the parent on its way');
@@ -524,7 +519,7 @@ test('a parent taken from its pool on another thread (the page) and not set up y
     assert.deepEqual(warnings, []);
 
     // A parent whose setup gives up (its spawn undone): that life ends, and the child is an orphan.
-    const q = take();
+    const q = GameObject._reserveSlot(Car, -1);
     const orphan = Light.spawn({ parent: q, localX: 5 }).index;
     class GiveUp extends GameObject {
       onSpawned() {
@@ -727,10 +722,9 @@ test('a saved game remaps parent: the child follows its parent at their new indi
   assert.equal(tableField(records[1], 'Transform', 'localX')[0], 25);
   assert.equal(tableField(records[1], 'Transform', 'localZ')[0], 0, 'DX-WORLD3D: the height columns are saved too');
 
-  const saved = { self: globalThis.self.Car, light: globalThis.self.Light, process: logic.processListUpdates };
+  const saved = { self: globalThis.self.Car, light: globalThis.self.Light };
   globalThis.self.Car = Car;
   globalThis.self.Light = Light;
-  logic.processListUpdates = () => {};
   let reply;
   try {
     reply = restoreSave(logic, {
@@ -743,7 +737,6 @@ test('a saved game remaps parent: the child follows its parent at their new indi
   } finally {
     globalThis.self.Car = saved.self;
     globalThis.self.Light = saved.light;
-    logic.processListUpdates = saved.process;
   }
   assert.equal(reply.restored, 2);
   const map = new Map();
@@ -1108,12 +1101,11 @@ test('a saved tree loads as a tree: a body-less root, two levels under it, and a
   ];
   // Despawned first; the load spawns them again and links each child to its parent's new index.
   const names = ['Sign', 'Light', 'Car', 'Arm'];
-  const saved = { process: logic.processListUpdates };
+  const saved = {};
   for (const [k, C] of [Sign, Light, Car, Arm].entries()) {
     saved[names[k]] = globalThis.self[names[k]];
     globalThis.self[names[k]] = C;
   }
-  logic.processListUpdates = () => {};
   let reply;
   try {
     for (const e of [root, a, b, car, arm]) e.despawn();
@@ -1121,7 +1113,6 @@ test('a saved tree loads as a tree: a body-less root, two levels under it, and a
     reply = restoreSave(logic, { serializableClassNames: names, entities: records, chains: null, fixtures: null, meshes: null });
   } finally {
     for (const name of names) globalThis.self[name] = saved[name];
-    logic.processListUpdates = saved.process;
   }
   assert.equal(reply.restored, 5);
   const map = new Map();

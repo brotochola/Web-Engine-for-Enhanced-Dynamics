@@ -39,6 +39,8 @@ const SQUASH = 0.6;
 const PUFF_TEXTURE = 'smokePuff';
 const PUFF_PX = 96; // its width
 const CLOD_TEXTURE = '_whiteCircle'; // built-in, 8 × 8
+const CLOD_BOUNCINESS = 0.3;
+const CLOD_FADE_MS = 1500; // on the floor, once it is still
 
 /** The puffs' picture, for a scene's static assets.textures. */
 export const bigBlastTextures = { [PUFF_TEXTURE]: '/demos/img/smokePuff.png' };
@@ -200,6 +202,11 @@ function emitDirt(x, y, count, radius) {
     const up = Math.sqrt(2 * gravity * radius * random(0.3, 1.8)); // the speed that reaches that height, px/s
     const flightSeconds = (2 * up) / gravity;
     const out = (radius * random(0.5, 2.4)) / flightSeconds; // px/s
+    // The clod that is up the longest: thrown a quarter harder, from the highest start, it falls, bounces once and fades.
+    // Its place in the layer is free for the next blast from then on.
+    const fastest = 1.25 * up;
+    const landing = Math.sqrt(fastest * fastest + 2 * gravity * 0.1 * radius);
+    const inTheAirMs = (1000 * (fastest + landing + 2 * CLOD_BOUNCINESS * landing)) / gravity;
     ParticleEmitter.emit({
       layer: into.dirt,
       count: n,
@@ -211,10 +218,10 @@ function emitDirt(x, y, count, radius) {
       vz: around(up, up * 0.25),
       gravity,
       bounces: 1,
-      bounciness: 0.3,
+      bounciness: CLOD_BOUNCINESS,
       bounceFriction: 0.5,
-      fadeOnTheFloor: 1500,
-      lifespan: 8000,
+      fadeOnTheFloor: CLOD_FADE_MS,
+      lifespan: inTheAirMs + CLOD_FADE_MS + 100,
       texture: CLOD_TEXTURE,
       scale: { min: 0.12, max: 0.4 },
       tint: { min: 0x2e2012, max: 0x7a5c3a },

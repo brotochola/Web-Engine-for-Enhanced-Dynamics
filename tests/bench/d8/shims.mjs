@@ -3,7 +3,9 @@
 /** The node:* modules a kernel imports, as small ES modules. */
 export const STUBS = {
   'node:fs': `
-    const fs = { writeFileSync() {}, mkdirSync() {}, existsSync() { return false }, readFileSync(p) { throw new Error('d8: no fs ' + p) },
+    const read = (p, as) => { const b = new Uint8Array(readbuffer(String(p))); return as ? new TextDecoder().decode(b) : b; };
+    const exists = (p) => { try { readbuffer(String(p)); return true; } catch { return false; } };
+    const fs = { writeFileSync() {}, mkdirSync() {}, existsSync: exists, readFileSync: read,
       readdirSync() { return [] }, rmSync() {}, statSync() { throw new Error('d8: no fs') } };
     export default fs; export const { writeFileSync, mkdirSync, existsSync, readFileSync, readdirSync, rmSync, statSync } = fs;`,
   'node:path': `
@@ -31,6 +33,8 @@ export const STUBS = {
 STUBS['node:assert'] = STUBS['node:assert/strict'];
 STUBS['node:process'] = 'export default globalThis.process;';
 STUBS['node:perf_hooks'] = 'export const performance = globalThis.performance; export default { performance };';
+// A kernel that starts a process for each case runs one of them here, with --case.
+STUBS['node:child_process'] = "export const spawnSync = () => { throw new Error('d8 starts no process: say one --case'); }; export default { spawnSync };";
 
 /**
  * The plain script that runs before a kernel: `process` with its argv, and the globals d8 has none of.

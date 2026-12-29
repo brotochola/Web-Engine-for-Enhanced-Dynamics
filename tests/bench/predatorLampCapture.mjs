@@ -17,6 +17,7 @@ import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { captureCanvasPng } from '../helpers/visualPngCompare.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const argv = process.argv.slice(2);
@@ -30,7 +31,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--near') opts.near = Number(argv[++i]);
   else if (a === '--save') opts.save = argv[++i];
   else if (a === '--headless') opts.headless = true;
-  else throw new Error(`unknown argument ${a}`);
+  else refuseOption(a);
 }
 if (!opts.save) throw new Error('usage: --save <dir> [--query k=v ...]');
 

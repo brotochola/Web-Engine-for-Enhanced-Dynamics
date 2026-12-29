@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { setupSpatialKernel } from '../bench/spatialWorkerMicrobench.mjs';
-import { setActiveList } from '../bench/workerHarness.mjs';
 import { Collider } from '../../src/components/collider.js';
 import { Transform } from '../../src/components/transform.js';
 import { Grid } from '../../src/core/grid.js';
@@ -28,7 +27,6 @@ async function world(neighborTickInterval) {
   Collider.visualRange[HERO] = 100;
   Collider.radius.fill(8);
   for (let i = 0; i < N; i++) place(i, 400 + (i % 8) * 400, 400 + (i >> 3) * 400);
-  const activeSab = k.workers[0].activeEntitiesData.buffer;
   return {
     frames(count) {
       for (let f = 0; f < count; f++) k.frame();
@@ -36,14 +34,14 @@ async function world(neighborTickInterval) {
     despawn() {
       Transform.active[HERO] = 0;
       Messages.releaseGeneration(HERO);
-      setActiveList(activeSab, Array.from({ length: N - 1 }, (_, i) => i + 1));
+      k.living.set(Array.from({ length: N - 1 }, (_, i) => i + 1));
     },
     spawn(x, y) {
       Messages.reserveGeneration(HERO);
       place(HERO, x, y);
       Transform.active[HERO] = 1;
       Messages.activateGeneration(HERO);
-      setActiveList(activeSab, Array.from({ length: N }, (_, i) => i));
+      k.living.set(Array.from({ length: N }, (_, i) => i));
     },
     neighbours() {
       const base = HERO * Grid._stride;

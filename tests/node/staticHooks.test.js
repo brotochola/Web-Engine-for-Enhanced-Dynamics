@@ -16,8 +16,9 @@ import { drainMessages } from '../../src/util/messageRing.js';
 import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
 import { popFreeIndex } from '../helpers/freeList.mjs';
-import { BOX2D_CONTACT_KIND, bindContactRing, createContactRingSab, publishContactEvent } from '../../src/box2d/box2dContactRing.js';
-import { IMPACT_FLOATS, bindImpactRing, impactRingBytes, publishImpacts } from '../../src/util/impactRing.js';
+import { BOX2D_CONTACT_KIND, bindContactRing, createContactRingSab } from '../../src/box2d/box2dContactRing.js';
+import { contactStep } from '../helpers/physicsEvents.mjs';
+import { IMPACT_FLOATS, bindImpactRing, createImpactRing, newestImpact, publishImpacts } from '../../src/util/impactRing.js';
 import { ENTITY_HOOKS, definesHook, staticHookOf } from '../../src/core/entityHooks.js';
 import { patchClass, shapeChange } from '../../src/core/debug/hotSwap.js';
 
@@ -55,11 +56,8 @@ async function setup(classes) {
   lw.directionalTypes = [];
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
@@ -73,8 +71,8 @@ async function setup(classes) {
   return lw;
 }
 
-const begin = (a, b) => publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, 0, 0);
-const end = (a, b) => publishContactEvent(BOX2D_CONTACT_KIND.CONTACT_END, a, b, 0, 0);
+const begin = (a, b) => contactStep(BOX2D_CONTACT_KIND.CONTACT_BEGIN, a, b, 0, 0);
+const end = (a, b) => contactStep(BOX2D_CONTACT_KIND.CONTACT_END, a, b, 0, 0);
 const made = (lw) => lw.gameObjects.filter((o) => o !== null && o !== undefined).length;
 
 class Coin extends GameObject {
@@ -147,15 +145,10 @@ test('a type with only static hooks gets each one with its index first and its c
   ]);
 
   heard = [];
-  const impacts = new SharedArrayBuffer(impactRingBytes(8));
-  const writer = bindImpactRing(impacts, 8);
-  lw._impactRing = bindImpactRing(impacts, 8);
-  lw._impactData = lw._impactRing.data;
-  lw._impactMask = lw._impactRing.mask;
-  lw._impactRead = Atomics.load(lw._impactRing.header, 0);
+  bindImpacts(lw);
   const shot = new Float32Array(IMPACT_FLOATS);
   shot.set([6, 25, 1, 2, 7, 0]);
-  publishImpacts(writer, shot, 1, Transform.life);
+  publishImpacts(shot, 1);
   lw._pollImpacts();
   assert.deepEqual(heard, [['onGotShot', Coin, 6, 25, 1, 2, 7, 0]]);
 
@@ -247,6 +240,14 @@ test('static onSpawned gets the index and the config, static onDespawned the ind
   Transform.active.fill(0);
 });
 
+/** Binds `lw`, and publishImpacts, to an impact ring of their own, as the two workers' inits do. */
+function bindImpacts(lw) {
+  const impacts = createImpactRing(8);
+  bindImpactRing(impacts);
+  lw._impactRing = new Int32Array(impacts);
+  lw._impactCursor = newestImpact(lw._impactRing);
+}
+
 /** No onGotShot at all, static or method. */
 class Pebble extends GameObject {
   static components = [CollisionListener];
@@ -254,16 +255,11 @@ class Pebble extends GameObject {
 
 test('a bullet hitting a type with no onGotShot makes no instance (it made one for the empty default method)', { concurrency: false }, async () => {
   const lw = await setup([Pebble]);
-  const impacts = new SharedArrayBuffer(impactRingBytes(8));
-  const writer = bindImpactRing(impacts, 8);
-  lw._impactRing = bindImpactRing(impacts, 8);
-  lw._impactData = lw._impactRing.data;
-  lw._impactMask = lw._impactRing.mask;
-  lw._impactRead = Atomics.load(lw._impactRing.header, 0);
+  bindImpacts(lw);
   Transform.active[3] = 1;
   const shot = new Float32Array(IMPACT_FLOATS);
   shot.set([3, 25, 1, 2, 7, 0]);
-  publishImpacts(writer, shot, 1, Transform.life);
+  publishImpacts(shot, 1);
   lw._pollImpacts();
   assert.equal(made(lw), 0, 'no instance made');
   Transform.active.fill(0);
@@ -500,16 +496,9 @@ class Lamp extends GameObject {
   }
 }
 
-/** Every slot of every pool listed and active; the camera a 200 x 200 view of the world's corner. */
+/** Every slot of every pool alive; the camera a 200 x 200 view of the world's corner. */
 function listAll(classes) {
-  for (let t = 0; t < classes.length; t++) {
-    const list = classes[t]._activeList;
-    list[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) {
-      list[1 + k] = t * PER_TYPE + k;
-      Transform.active[t * PER_TYPE + k] = 1;
-    }
-  }
+  Transform.active.fill(1, 0, classes.length * PER_TYPE);
   Camera._data = new Float32Array([1, 0, 0]);
   Camera._canvasWidth = 200;
   Camera._canvasHeight = 200;

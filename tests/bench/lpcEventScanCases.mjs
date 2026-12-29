@@ -4,7 +4,7 @@
  * (onAnimationEvent), in a shared wasm memory as the engine block holds them (Transform, LpcAnimComponent, the
  * logicScan region). A frame is 1000/60 ms of the sim clock; its step (not timed) replays some characters (mix
  * `replay`), then the pass (timed):
- *   js      the logic worker's loop as it is without the kernel (logicWorker.js _scanListLpcEvents, _lpcEventsAt)
+ *   js      the logic worker's loop as it is without the kernel (logicWorker.js _scanLpcEvents, _lpcEventsAt)
  *   simd    the event scan kernel, one logic worker's form, and the survivors' JavaScript (_scanEvents, _lpcEventsNext)
  *   shared  the same with the kernel's several-workers form (a compare-exchange where it moves a told range on)
  * mix (the action every character plays, at a seeded rate of 0.8 to 1.2, from a seeded point of its loop):
@@ -156,7 +156,7 @@ function lpcEventsAt(e, now) {
   }
 }
 
-/** logicWorker.js _scanListLpcEvents, as it is. */
+/** logicWorker.js _scanLpcEvents, as it is. */
 function jsPass(list, from, to, now) {
   const active = Transform.active;
   const lpc = LpcAnimComponent.active;

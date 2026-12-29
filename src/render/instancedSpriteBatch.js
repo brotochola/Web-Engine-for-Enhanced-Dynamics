@@ -1004,6 +1004,7 @@ export class InstancedSpriteBatch {
     // E-203: the decorations' copy (decorationCopy.js) the by-row programs read a decoration row from (uDecoCopy), the
     // scene's (the Pixi worker's, made before its batches: its header at least).
     this._decoCopy = decorationCopy;
+    this._clipRes = {};
     this._animRes = {};
     this._setStaticsRes();
     this._keyedRowsShaders = [];
@@ -1649,21 +1650,18 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * The keyed program on WebGPU (spriteIndexedWgsl, drawing by queue row: spriteRowsWgsl) and its depth twins, and
-   * (E-567) the pose buffer they read, made here once.
-   */
-  /**
-   * The resources every program that reads the statics adds (_animRes): DX-GPUANIM's clip table (and on WebGL its clock's
-   * uniform group), E-203's decorations' copy.
+   * What the programs that read the statics bind besides them: every one DX-GPUANIM's clip table, and on WebGL its clock's
+   * uniform group (_clipRes); one that draws by queue row E-203's decorations' copy too (_animRes). The shadow maps' keyed
+   * rows carry their own poses and no decoration: Pixi warns of a resource the program's WGSL does not declare.
    */
   _setStaticsRes() {
-    const res = {};
+    const clips = {};
     if (this._animClips) {
-      res.uAnimClips = this._animClips;
-      if (this._animClock) res.animClock = this._animClock;
+      clips.uAnimClips = this._animClips;
+      if (this._animClock) clips.animClock = this._animClock;
     }
-    if (this._decoCopy) res.uDecoCopy = this._decoCopy;
-    this._animRes = res;
+    this._clipRes = clips;
+    this._animRes = this._decoCopy ? { ...clips, uDecoCopy: this._decoCopy } : clips;
   }
 
   /**
@@ -1675,13 +1673,17 @@ export class InstancedSpriteBatch {
     if (!source || source === this._decoCopy) return;
     this._decoCopy = source;
     this._setStaticsRes();
-    const list = [this.shader, this._rowShader, ...this._passShaders(), ...this._keyedRowsShaders, ...this._auxShaders()];
+    const list = [this.shader, this._rowShader, ...this._passShaders(), ...this._auxShaders()];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];
       if (sh && sh.resources.uDecoCopy !== undefined) sh.resources.uDecoCopy = source;
     }
   }
 
+  /**
+   * The keyed program on WebGPU (spriteIndexedWgsl, drawing by queue row: spriteRowsWgsl) and its depth twins, and
+   * (E-567) the pose buffer they read, made here once.
+   */
   _makeRowGpuShader(name) {
     // DX-FACEDEPTH: made once; the programs made again (setDepthFaces) keep it.
     this.poses.makeBuffer(name);
@@ -2952,9 +2954,16 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * N-563: the G-buffer's programs, made at load (pixiWorker _makeFirstUsePrograms), start their twins' links with them.
+   * The G-buffer's programs, made at load (pixiWorker _makeFirstUsePrograms) so that their links end before the first frame:
+   * the ones gbufMesh draws with now, N-739 the single one a crowd takes instead (_gbufSplitPays: made with its pass, it
+   * linked in Hold the Barn's first frame, 0.7 s of a first visit with its twin), and N-563 their twins for a repeated
+   * texture. `targetPixels`: the target's texels; a batch whose every row would not make a crowd of it has no single one.
    */
-  prepareGbufTwins() {
+  makeGbufPrograms(heightScaleY, groundScaleY, maps, targetPixels) {
+    if (this.gbufMesh(heightScaleY, groundScaleY, maps) === null) return;
+    if (this._gbufSplit() === GBUF_SPLIT_PIXEL && targetPixels < GBUF_SPLIT_OFF_PIXELS * this.capacity) {
+      this._auxMesh(AUX_GBUF_WHOLE, heightScaleY, groundScaleY, maps);
+    }
     if (this._repeatPrograms === null) return;
     const aux = this._aux;
     const shaders = this._gbufShaderList;
@@ -3048,7 +3057,7 @@ export class InstancedSpriteBatch {
     this._makeCasterWays();
     const shader = new Shader({
       ...program,
-      resources: { ...resources, uStatics: this.keyedStatics.source, ...this._animRes, uCasterWays: this._casterWaysSource },
+      resources: { ...resources, uStatics: this.keyedStatics.source, ...this._clipRes, uCasterWays: this._casterWaysSource },
     });
     this._keyedRowsShaders.push(shader);
     return shader;

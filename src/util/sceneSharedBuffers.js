@@ -64,7 +64,7 @@ import {
   preRenderKeyedPack,
   textureSideMax, ySortEnabled,
 } from '../render/rendererBackend.js';
-import { resetFreeList, resetEntity } from './atomicFreeList.js';
+import { resetFreeList } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
 import { Grid } from '../core/grid.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
@@ -93,10 +93,12 @@ import { Query } from '../core/query.js';
 import { SharedResource } from '../core/sharedResource.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
+import { liveOwnerView } from '../core/liveListLayout.js';
+import { bindEntityPool, fillEntityPool, newEntityPoolBuffers } from '../core/entityPool.js';
+import { bindLivingLists, livingOf } from '../core/livingList.js';
 import {
   bindEntityIdWidth,
   entityIdBytes,
-  EntityIdArray,
   maxEntitiesForWidth,
   resolveEntityIdWidth,
   MAX_ENTITIES_U16,
@@ -107,10 +109,10 @@ import {
 } from '../box2d/box2dBodySync.js';
 import { bindStaticSceneryGen, bindStaticTypes, staticBlocks, staticSceneryBytes } from '../core/staticScenery.js';
 import { createSpawnCommandRingSab, bindSpawnCommandRing } from './spawnCommandRing.js';
-import { createListUpdateRings } from './listUpdateRing.js';
+import { fillLogicOwners } from './logicOwner.js';
 import { poolExhaustionBytes, bindPoolExhaustion } from './poolExhaustion.js';
 import { MAX_POOL_SLOTS, PoolSlotArray, poolFreeListTopBytes, poolSlotBytes } from './poolSlotWidth.js';
-import { impactRingBytes } from './impactRing.js';
+import { createImpactRing } from './impactRing.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.js';
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
 import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
@@ -274,8 +276,8 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.nextTickData = new SharedArrayBuffer(totalEntityCount * 2);
   }
 
-  // onScreenEnter / onScreenExit: whether each entity was on screen when a logic worker last looked. Shared, because the
-  // worker that ticks an entity changes as the entities of its class come and go. WS-5: the engine block's screenSeen
+  // onScreenEnter / onScreenExit: whether each entity was on screen when its logic worker last looked. Shared, because a
+  // slot's next entity may be another worker's. WS-5: the engine block's screenSeen
   // region where it has one (screenScanClient.js screenSeenView), else a buffer of its own.
   buffers.screenVisibilityData = listensToScreen(scene) && !(scene.renderQueueMemory?.layout.collect?.screenSeenByte >= 0)
     ? new SharedArrayBuffer(totalEntityCount)
@@ -289,8 +291,21 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   buffers.entityTypeForcedLogicWorkerCount = new SharedArrayBuffer(
     GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT * 2,
   );
-  // E-180: each entity type's active list version (GameObject.typeListVersions).
+  // E-180: by entity type, a number that its births and deaths move (GameObject.typeListVersions).
   buffers.typeListVersions = new SharedArrayBuffer(GameObject.ENTITY_TYPE_FORCE_PROCESS_FLAG_COUNT * 4);
+  // The logic worker that owns each entity (GameObject._logicOwner); with one worker, zeros.
+  buffers.logicOwnerData = new SharedArrayBuffer(totalEntityCount);
+  const logicWorkers = config.logic.numberOfLogicWorkers;
+  if (logicWorkers > 1) {
+    const owners = new Uint8Array(buffers.logicOwnerData);
+    for (const { startIndex, count } of scene.registeredClasses) fillLogicOwners(owners, startIndex, count, logicWorkers);
+  }
+  // Which of them runs each entity that lives (GameObject._liveOwner): one worker goes by Transform.active.
+  // In the engine block, where the scan of the living reads it (liveListClient.js), when the scene has its collect's regions.
+  buffers.liveOwnerData = logicWorkers > 1
+    ? liveOwnerView(scene.renderQueueMemory, scene.renderQueueMemory?.layout.collect, totalEntityCount)
+      ?? new Uint8Array(new SharedArrayBuffer(totalEntityCount))
+    : null;
 
   GameObject.initializeArrays(
     totalEntityCount,
@@ -301,6 +316,9 @@ function initializeCoreEntityAndComponentBuffers(scene) {
     buffers.entityTypeForcedLogicWorkerCount,
     scene.spatialPublish ? scene.spatialPublish.neighborByte : 0,
     buffers.typeListVersions,
+    buffers.logicOwnerData,
+    logicWorkers,
+    buffers.liveOwnerData,
   );
 
   for (const [componentName, pool] of Object.entries(componentPools)) {
@@ -419,7 +437,6 @@ function initializeDecorationBuffers(scene) {
 function initializeBulletBuffers(scene) {
   const { buffers, config } = scene;
   const maxBullets = config.bullet.maxBullets;
-  const maxImpactsPerFrame = config.bullet.maxImpactsPerFrame ?? 64;
 
   BulletPool.reset();
 
@@ -449,7 +466,7 @@ function initializeBulletBuffers(scene) {
 
   // N-129: the impacts go to the logic workers through a ring (impactRing.js): each reads what the misc worker
   // published since its last read, so a logic worker that misses a particle frame keeps that frame's impacts.
-  buffers.impactBuffer = new SharedArrayBuffer(impactRingBytes(maxImpactsPerFrame));
+  buffers.impactBuffer = createImpactRing(config.bullet.maxImpactsPerFrame);
 
   BulletPool.initialize(maxBullets);
   BulletPool.initializeFreeList(buffers.bulletFreeList, buffers.bulletFreeListTop);
@@ -683,7 +700,7 @@ export function renderQueueMemorySpec(scene) {
         bullets: maxBullets,
         entities: n,
         componentBytes: BulletComponent.getBufferSize(maxBullets),
-        impacts: config.bullet.maxImpactsPerFrame ?? 64,
+        impacts: config.bullet.maxImpactsPerFrame,
       }
     : null;
   // W2b: the visibility gather reads LightOccluder, Transform, Collider, the bodies' poses (with physics) and the
@@ -710,6 +727,11 @@ export function renderQueueMemorySpec(scene) {
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
         // WS-1: a slice of the logicScan region each.
         logicWorkers: config.logic?.numberOfLogicWorkers | 0,
+        // E-726: the threads that list the living every frame, and the room a list of each type takes.
+        liveList: {
+          entities: n, types: scene.registeredClasses.length, idBytes: entityIdBytes(),
+          logicWorkers: config.logic?.numberOfLogicWorkers | 0, spatialWorkers: config.spatial?.numberOfSpatialWorkers | 0,
+        },
         bullets,
         visibility,
         // WS-5: the screen pass's seen bytes, where its scan reads them.
@@ -1193,10 +1215,6 @@ function initializeNavigationAndQueryBuffers(scene) {
     CollisionListener,
     Grab,
   }, scene.constructor.queries || []);
-
-  const querySABs = Query.createSharedBuffers();
-  buffers.queryResults = querySABs.queryResultsSAB;
-  buffers.queryVersion = querySABs.queryVersionSAB;
 }
 
 function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
@@ -1319,45 +1337,19 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
     Sun.publish();
   }
 
-  const idBytes = entityIdBytes();
-  const IdArray = EntityIdArray();
-  const activeEntitiesBufferSize = (1 + totalEntityCount) * idBytes;
-  buffers.activeEntitiesData = new SharedArrayBuffer(activeEntitiesBufferSize);
-  GameObject.activeEntitiesData = new IdArray(buffers.activeEntitiesData);
-
-  buffers.perTypeActiveLists = {};
-  for (const registration of registeredClasses) {
-    const typeName = registration.class.name;
-    const bufferSize = (1 + registration.count) * idBytes;
-    buffers.perTypeActiveLists[typeName] = new SharedArrayBuffer(bufferSize);
-
-    const EntityClass = registration.class;
-    EntityClass._activeList = new IdArray(buffers.perTypeActiveLists[typeName]);
-    EntityClass._activeList[0] = 0;
-  }
+  // Who is alive, as the page lists it (livingList.js).
+  bindLivingLists(registeredClasses.map(({ entityType, startIndex, count }) => ({ entityType, startIndex, poolSize: count })));
+  for (const { class: EntityClass, entityType } of registeredClasses) EntityClass._living = livingOf(entityType);
 
   buffers.entityFreeLists = {};
   buffers.entityFreeListTops = {};
-  const topBytes = idBytes === 4 ? 16 : 8;
-  for (const registration of registeredClasses) {
-    const typeName = registration.class.name;
-    const poolSize = registration.count;
-    if (poolSize === 0) continue;
-
-    // Links are LOCAL slot indices; pops translate to global via startIndex
-    const freeListBuffer = new SharedArrayBuffer(poolSize * idBytes);
-    const freeListTopBuffer = new SharedArrayBuffer(topBytes);
-    buffers.entityFreeLists[typeName] = freeListBuffer;
-    buffers.entityFreeListTops[typeName] = freeListTopBuffer;
-
-    const freeList = new IdArray(freeListBuffer);
-    const freeListTop = new Int32Array(freeListTopBuffer);
-
-    resetEntity(freeListTop, freeList, poolSize);
-
-    const EntityClass = registration.class;
-    EntityClass.freeList = freeList;
-    EntityClass.freeListTop = freeListTop;
+  for (const { class: EntityClass, count } of registeredClasses) {
+    if (count === 0) continue;
+    const { links, heads } = newEntityPoolBuffers(count, config.logic.numberOfLogicWorkers);
+    buffers.entityFreeLists[EntityClass.name] = links;
+    buffers.entityFreeListTops[EntityClass.name] = heads;
+    bindEntityPool(EntityClass, links, heads);
+    fillEntityPool(EntityClass);
   }
 }
 
@@ -1580,8 +1572,6 @@ export function createSceneSharedBuffers(scene) {
   initializeSharedResourceBuffers(scene);
   scene.buffers.spawnCommandRing = createSpawnCommandRingSab(scene.totalEntityCount);
   bindSpawnCommandRing(scene.buffers.spawnCommandRing);
-  // E-208: the list update rings of logic workers 1..N (null with one).
-  scene.buffers.listUpdateRings = createListUpdateRings(scene.config?.logic?.numberOfLogicWorkers | 0, scene.totalEntityCount);
   // N-138: per render-queue buffer, the poses of the sprites whose entity has a mesh (null when no class has both). A
   // ShadowCaster's volume is its entity's mesh too: a place for each volume the scene keeps room for.
   scene.buffers.meshPoseCapacity = meshPoseCapacity(scene.registeredClasses, SpriteRenderer, MeshRenderer) + volumePoseCapacity(scene);
@@ -1648,29 +1638,6 @@ export function teardownSceneSharedState(scene) {
   clearActiveFlags(Collider.active, scene.totalEntityCount);
   clearActiveFlags(SpriteRenderer.active, scene.totalEntityCount);
   clearActiveFlags(MeshRenderer.active, scene.totalEntityCount);
-
-  if (GameObject.activeEntitiesData) {
-    GameObject.activeEntitiesData[0] = 0;
-  }
-
-  if (Query.queryResultViews) {
-    for (const view of Query.queryResultViews) {
-      // Snapshot views are { header, snapshots, ... }; published count lives at header[1].
-      Atomics.store(view.header, 1, 0);
-      for (const snapshot of view.snapshots) snapshot[0] = 0;
-    }
-  }
-
-  if (scene.buffers.perTypeActiveLists) {
-    // Use the entity id width this scene was bound with. A hardcoded Uint16Array
-    // clears only the low half of the count on a 32-bit-id scene.
-    const IdArray = EntityIdArray();
-    for (const typeName in scene.buffers.perTypeActiveLists) {
-      const sab = scene.buffers.perTypeActiveLists[typeName];
-      const view = new IdArray(sab);
-      view[0] = 0;
-    }
-  }
 
   clearActiveFlags(DecorationComponent.active, scene.config.decoration.maxDecorations);
   if (scene.config.bullet?.maxBullets > 0) {

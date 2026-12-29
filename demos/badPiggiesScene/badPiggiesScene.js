@@ -24,7 +24,7 @@ import {
   worldToCell,
 } from './utils/badPiggiesGrid.js';
 
-const { Scene, GameObject, Mouse, Keyboard, Transform, RigidBody, Joint, Noise2D, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE, LAYER_SPLAT_FALLOFF } = WEED;
+const { Scene, GameObject, Mouse, Keyboard, Transform, Joint, Noise2D, LiquidFun, LIQUIDFUN_FLAGS, LIQUIDFUN_GROUP_FLAGS, Camera, BLEND_MODES, LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE, LAYER_SPLAT_FALLOFF } = WEED;
 
 const F = LIQUIDFUN_FLAGS;
 const GF = LIQUIDFUN_GROUP_FLAGS;
@@ -38,6 +38,8 @@ const MOTOR_SPEED = 1000;
 const MOTOR_TORQUE = 80e8;
 /** Alive at once in the fire's layer and in the smoke's: a lit rocket keeps some 200 puffs of smoke and 40 of fire. */
 const ROCKET_PARTICLES = 8192;
+/** Held down, a tool whose every burst is a group of its own (jelly, ice) drops one each so many ms; the loose ones pour every frame. */
+const GROUP_EVERY_MS = 250;
 const MODE_EDITOR = 'editor';
 const MODE_PLAY = 'play';
 
@@ -581,7 +583,6 @@ export class BadPiggiesScene extends Scene {
     view.angularVelocity = 0;
     if (rotation != null) view.rotation = rotation;
     else if (resetPose) view.rotation = 0;
-    RigidBody.sleeping[index] = 0;
   }
 
   _setStatic(index, isStatic) {
@@ -590,7 +591,6 @@ export class BadPiggiesScene extends Scene {
     view.rigidBody.static = isStatic ? 1 : 0;
     view.setVelocity(0, 0);
     view.angularVelocity = 0;
-    RigidBody.sleeping[index] = 0;
   }
 
   _enterPlay() {
@@ -673,9 +673,8 @@ export class BadPiggiesScene extends Scene {
       return;
     }
 
-    const interval = tool.grouped ? 0.25 : 0.05;
     this.spawnTimer += deltaTime;
-    if (!justDown && this.spawnTimer < interval) return;
+    if (tool.grouped && !justDown && this.spawnTimer < GROUP_EVERY_MS) return;
     this.spawnTimer = 0;
 
     const emit = {

@@ -102,14 +102,14 @@ async function tick(w, { bound = true, change = () => {} } = {}) {
   BulletPool._wasm = bound ? await bindBullets(w) : null;
   change();
   const active = new Uint16Array(SIZE.bullets + 1);
-  const header = new Int32Array(2);
+  let impacts = 0;
   try {
-    BulletPool.tick(1, active, header, new Float32Array(SIZE.impacts * 6), SIZE.impacts);
+    impacts = BulletPool.tick(1, active, SIZE.impacts).impactWrite;
   } finally {
     BulletPool.returnToPool = realReturn;
     BulletPool._wasm = null;
   }
-  return { active: Array.from(active.subarray(0, active[0] + 1)), impacts: header[0] };
+  return { active: Array.from(active.subarray(0, active[0] + 1)), impacts };
 }
 
 test('BulletPool.tick moves the live bullets a step and skips the holes of the pool', async () => {

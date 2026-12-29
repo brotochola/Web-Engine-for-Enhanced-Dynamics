@@ -1,9 +1,10 @@
 // E-24 phase verdict over frame-clock samples, for runFramePhase.
 //
 // Bench logic: it lived in src/util/frameClock.js, which every worker imports,
-// so it shipped in the engine bundle (review D4). The rules are unchanged.
+// so it shipped in the engine bundle (review D4).
 
 import { median as benchMedian } from './benchMath.js';
+import { stepsByFrame } from './criticalPath.mjs';
 
 function median(values) {
   return values.length === 0 ? null : benchMedian(values);
@@ -16,11 +17,14 @@ function median(values) {
  * - A worker whose start is more than 100 ms from that sample's mainT0, on a
  *   gen equal to the sample gen or one behind, is not on the shared clock.
  *   One such required worker and the instrument is broken. No phase claim.
- * - A slot-sample whose (end - start) is ≤ 0 or ≥ 40 ms is torn. More than 5%
- *   torn and the instrument is broken.
- * - Per sample, keep slots on the newest gen, plus the previous gen only when
- *   that start is within 12 ms of the newest start (a worker that ran just
- *   before main published, not a stamp left over from the frame before).
+ *   One with no stamp at all is not in the scene (physics: { enabled: false }):
+ *   `absent` names it, and the verdict is the others'.
+ * - A slot-sample whose (end - start) is < 0 or ≥ 40 ms is torn (0: a step of a
+ *   few µs, under the clock's grain). More than 5% torn and the instrument is
+ *   broken.
+ * - The steps that started in one frame are compared, each in the frame it
+ *   started in by the time (criticalPath.mjs's stepsByFrame): a sample's slots
+ *   hold steps of two frames when a quick worker woke before main did.
  * - Median of (max start − min start) over those samples:
  *     ≤ 2 ms  wake-together
  *     ≥ 8 ms  offset (the plan's falsifier: already pipelined)
@@ -47,6 +51,7 @@ export function summarizePhase(samples, opts = {}) {
 
   let torn = 0;
   let stamped = 0;
+  const seen = new Set();
   const clockDeltas = Object.create(null);
   for (const name of required) clockDeltas[name] = [];
 
@@ -56,7 +61,8 @@ export function summarizePhase(samples, opts = {}) {
     for (const slot of sample.slots || []) {
       stamped++;
       const duration = slot.end - slot.start;
-      if (!(duration > 0) || duration >= 40) {
+      seen.add(slot.name);
+      if (!(duration >= 0) || duration >= 40) {
         torn++;
         continue;
       }
@@ -70,7 +76,9 @@ export function summarizePhase(samples, opts = {}) {
   const tornRate = stamped > 0 ? torn / stamped : 1;
   const clocks = {};
   const broken = [];
+  const absent = required.filter((name) => !seen.has(name) && name !== 'main');
   for (const name of required) {
+    if (absent.includes(name)) continue;
     const deltas = clockDeltas[name];
     const med = median(deltas);
     clocks[name] = { n: deltas.length, medianAbsDeltaMs: med };
@@ -83,6 +91,7 @@ export function summarizePhase(samples, opts = {}) {
       tornRate,
       clocks,
       broken,
+      absent,
       reason: tornRate > 0.05
         ? 'more than 5% of stamps were torn or longer than 40 ms'
         : `clock not comparable on ${broken.join(', ')}`,
@@ -90,53 +99,13 @@ export function summarizePhase(samples, opts = {}) {
   }
 
   const spreads = [];
-  let overlapSamples = 0;
   let overlapHits = 0;
-  for (const sample of list) {
-    const usable = [];
-    for (const slot of sample.slots || []) {
-      const duration = slot.end - slot.start;
-      if (!(duration > 0) || duration >= 40) continue;
-      if (slot.name === 'main') continue;
-      usable.push(slot);
-    }
-    if (usable.length < 2) continue;
-    let maxGen = 0;
-    let newest = -Infinity;
-    for (const slot of usable) {
-      if (slot.gen > maxGen) maxGen = slot.gen;
-      if (slot.start > newest) newest = slot.start;
-    }
-    const included = usable.filter((slot) => {
-      if (slot.gen === maxGen) return true;
-      return slot.gen === maxGen - 1 && newest - slot.start <= 12;
-    });
-    if (included.length < 2) continue;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const slot of included) {
-      if (slot.start < lo) lo = slot.start;
-      if (slot.start > hi) hi = slot.start;
-    }
-    spreads.push(hi - lo);
-
-    let first = included[0];
-    let second = included[1];
-    if (second.end - second.start > first.end - first.start) {
-      const swap = first;
-      first = second;
-      second = swap;
-    }
-    for (let i = 2; i < included.length; i++) {
-      const dur = included[i].end - included[i].start;
-      if (dur > first.end - first.start) {
-        second = first;
-        first = included[i];
-      } else if (dur > second.end - second.start) {
-        second = included[i];
-      }
-    }
-    overlapSamples++;
+  for (const steps of stepsByFrame(list).byFrame.values()) {
+    if (steps.size < 2) continue;
+    const all = [...steps.values()];
+    const starts = all.map((s) => s.start);
+    spreads.push(Math.max(...starts) - Math.min(...starts));
+    const [first, second] = all.sort((a, b) => b.end - b.start - (a.end - a.start));
     if (first.start < second.end && second.start < first.end) overlapHits++;
   }
 
@@ -147,7 +116,8 @@ export function summarizePhase(samples, opts = {}) {
       samples: list.length,
       tornRate,
       clocks,
-      reason: 'no sample had two fresh worker stamps',
+      absent,
+      reason: 'no frame had the steps of two workers',
     };
   }
 
@@ -162,6 +132,7 @@ export function summarizePhase(samples, opts = {}) {
     spreadMs,
     tornRate,
     clocks,
-    overlap: overlapSamples > 0 ? overlapHits / overlapSamples : null,
+    absent,
+    overlap: overlapHits / spreads.length,
   };
 }

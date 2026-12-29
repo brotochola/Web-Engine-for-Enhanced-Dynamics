@@ -82,6 +82,8 @@ export async function buildScenery(p) {
         };
         const contact = measureLowestContact(opaque, heightAt, f.w, f.h);
         lutBaseFloats(contact === null ? null : { contact }, out, at + 10);
+        // footprints=1: every other frame has the one footprint below (its row + 1, as writeLutSlot writes it).
+        if (p.footprints && i % 2 === 0 && contact !== null) out[at + 11] += 1;
       }
     });
     return out;
@@ -175,8 +177,9 @@ export async function buildScenery(p) {
     }
   }
 
-  // One empty footprint row (the columns' uFoot: no footprint, nothing swept north).
+  // The columns' uFoot: one row, empty (no footprint, nothing swept north), or with footprints=1 a box of 40 x 32 floor px.
   const foot = new Float32Array(FOOTPRINT_TEXELS * 4);
+  if (p.footprints) foot.set([4, 0, 0, 0, -20, -20, 20, -20, 20, 12, -20, 12]);
 
   return {
     atlas: color.bitmap,

@@ -7,7 +7,6 @@ import { poseBlockFloats, POSE_ROW_FLOATS, staticsTextureHeight } from '../../sr
 import { MAX_ENTITIES_U32 } from '../../src/util/entityIdWidth.js';
 import { layoutRegions, painterStateLayout, painterStateRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
-import { createPainterState, orderPainterSlots } from '../reference/painterJs.mjs';
 
 // DX-ENT1M: the render side of a million sprites. The render queue keeps no entity id (its rows are draw items), so
 // what a million entities reach there is the queue's rows: the painter's order over 1 048 575 rows (painterRadix.wasm,
@@ -36,7 +35,7 @@ function firstDifference(a, b, n) {
   return -1;
 }
 
-test('the painter orders 1 048 575 rows: the stable sort by key first, then the JS painter\'s order after moves', async () => {
+test('the painter orders 1 048 575 rows: the stable sort by key, on every frame that changed', async () => {
   const map = layoutRegions([
     { name: 'guard', bytes: 64, owner: 'test' },
     ...painterStateRegions('painter', N, 'test'),
@@ -51,40 +50,27 @@ test('the painter orders 1 048 575 rows: the stable sort by key first, then the 
   // Y-sort keys across a tall world, on half pixels so many rows tie (the stable order keeps them in row order).
   for (let i = 0; i < N; i++) keysF32[i] = Math.round((rng() * 9000 - 1500) * 2) / 2;
 
-  // The JS painter the kernel replaced (tests/reference/painterJs.mjs), on its own state over the same keys: after a
-  // reinsert a moved row's place among equal keys is the merge's, so the order to match is the painter's, not a sort.
-  const js = createPainterState(N);
-  const check = (label, order) => {
-    const want = orderPainterSlots(js, null, N, keysU32);
+  const check = (label) => {
+    const order = orderPainterSlotsWasm(state, null, N, keysU32);
+    const want = stableOrder(keysU32, N);
     const at = firstDifference(order, want, N);
     if (at >= 0) assert.fail(`${label}: draw slot ${at} holds row ${order[at]}, not ${want[at]}`);
-    const seen = new Uint8Array(N);
-    let prev = 0;
-    for (let k = 0; k < N; k++) {
-      const row = order[k];
-      if (seen[row]) assert.fail(`${label}: row ${row} drawn twice`);
-      seen[row] = 1;
-      const ord = ordOf(keysU32[row]);
-      if (ord < prev) assert.fail(`${label}: draw slot ${k}'s key is below the one before it`);
-      prev = ord;
-    }
   };
-  const first = orderPainterSlotsWasm(state, null, N, keysU32);
-  const stable = stableOrder(keysU32, N);
-  const at = firstDifference(first, stable, N);
-  if (at >= 0) assert.fail(`first sort: draw slot ${at} holds row ${first[at]}, not ${stable[at]}`);
-  check('first sort', first);
+  check('first sort');
+  check('nothing moved');
 
-  // A few keys move (the reinsert), the last rows among them.
+  // One key moves, in the last row; then a few, the last rows among them.
+  keysF32[N - 1] = -700;
+  check('the last row moved');
   for (let k = 0; k < 2000; k++) {
     const i = k < 4 ? N - 1 - k : (rng() * N) | 0;
     keysF32[i] = Math.round((rng() * 9000 - 1500) * 2) / 2;
   }
-  check('2000 moved', orderPainterSlotsWasm(state, null, N, keysU32));
+  check('2000 moved');
 
-  // Most keys move (a full sort again).
+  // Most keys move.
   for (let i = 0; i < N; i++) if (rng() < 0.6) keysF32[i] -= 3.5;
-  check('most moved', orderPainterSlotsWasm(state, null, N, keysU32));
+  check('most moved');
 });
 
 test('at 1 048 575 rows each slot keeps its own depth, and the rows\' textures stay within WebGL 2\'s 2048 rows', () => {

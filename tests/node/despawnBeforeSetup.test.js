@@ -63,7 +63,6 @@ test('the page spawns an entity and despawns it at once; logic0 reads the despaw
   assert.equal(Transform.active[i], 0);
   assert.deepEqual(told, [], 'it never was');
   assert.equal(freeSlots(Crate), POOL, 'its slot is free again');
-  w.logic.processListUpdates();
   assert.deepEqual(liveIndicesOf(Crate), []);
 
   const next = w.spawnFromPage({ x: 1, y: 2, hp: 5 });

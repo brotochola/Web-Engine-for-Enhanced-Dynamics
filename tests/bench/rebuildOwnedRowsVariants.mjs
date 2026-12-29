@@ -81,24 +81,27 @@ export function rebuildCopy() {
   let poseChanged = false;
   let overflow = 0;
 
-  for (let r = 0; r < ownedRowCount; r++) {
-    const row = ownedRows[r];
-    const rowBase = row * gridWidth;
+  // E-720: the still points are in their cells already, and the pass bins the rest.
+  const stills = this._stills;
+  if (stills !== null) overflow = stills.seed(this);
+  else {
+    for (let r = 0; r < ownedRowCount; r++) {
+      const row = ownedRows[r];
+      const rowBase = row * gridWidth;
 
-    for (let col = 0; col < gridWidth; col++) {
-      localCounts[rowBase + col] = 0;
+      for (let col = 0; col < gridWidth; col++) {
+        localCounts[rowBase + col] = 0;
+      }
     }
   }
 
-  const activeEntitiesData = this.activeEntitiesData;
+  const living = this._living.ids;
   // E-471: every array the entity loop indexes is looked at here, before it. Their fields start null (typed any
   // value) or are another module's statics, and the loop is too big for TurboFan to peel, so it checked each one's
   // map (and decoded its data pointer) where the loop first indexed it: at every entity. Looked at here, their maps
-  // are known inside. No active list (a hand-made layout: _rebuildGrid) bins nothing, as before; nor does an array
-  // a worker never sized (none is empty after initialize).
+  // are known inside. An array a worker never sized bins nothing (none is empty after initialize and a look at the list).
   if (
-    activeEntitiesData !== null &&
-    activeEntitiesData.length > 0 &&
+    living.length > 0 &&
     rowOwnership.length > 0 &&
     localCounts.length > 0 &&
     ownedList.length > 0 &&
@@ -106,9 +109,9 @@ export function rebuildCopy() {
     gridEntities.length > 0 &&
     gridCounts.length > 0
   ) {
-    const totalActiveEntities = activeEntitiesData[0];
-    for (let activeIdx = 0; activeIdx < totalActiveEntities; activeIdx++) {
-      const i = activeEntitiesData[1 + activeIdx];
+    const livingCount = living[0];
+    for (let k = 1; k <= livingCount; k++) {
+      const i = living[k];
 
       if (!colliderActive[i] && !spriteRendererActive[i]) continue;
       if (
@@ -227,20 +230,27 @@ export function rebuildCopy() {
     }
   }
 
+  if (stills !== null) overflow += stills.finish(this);
+
   // E-274: a count is written only when it changed. Each cell's count is a cache line of the shared grid (an empty
   // world's cells too); this worker's copy of what it wrote is a dense array, and only the owner writes a count.
   const writtenCounts = this._writtenCounts;
+  // E-586: and each row's load, its counts squared, for the next weighing of the rows' map.
+  const rowLoad = this._rowLoad;
   for (let r = 0; r < ownedRowCount; r++) {
     const row = ownedRows[r];
     const rowBase = row * gridWidth;
+    let load = 0;
     for (let col = 0; col < gridWidth; col++) {
       const cellIndex = rowBase + col;
       const count = localCounts[cellIndex];
+      load += count * count;
       if (writtenCounts[cellIndex] !== count) {
         gridCounts[cellIndex * cellByteSize] = count;
         writtenCounts[cellIndex] = count;
       }
     }
+    rowLoad[row] = load;
   }
   if (poseChanged) this._poseChanged = true;
   this._noBodyCount = noBody;

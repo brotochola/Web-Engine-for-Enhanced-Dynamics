@@ -30,9 +30,13 @@ SwiftShader (`--software-gl`: the VM has no GPU) the scene cycle (`sceneCycleSmo
 `--min-drawn`: neither picture black or empty). A red check means the change does not merge; it measures nothing.
 
 **The nightly** ([`.github/workflows/nightly.yml`](../../.github/workflows/nightly.yml), DX-CI phase 5) needs no request:
-every night at 04:17 UTC, or by hand from the Actions tab, it runs the node suite and six fast kernels (kernelSmoke:
-they load, run and write a report) on main, on Linux x64 and Linux ARM, one VM each. It fails when a test fails or a
-kernel does not run; it measures nothing. GitHub shows a red run and mails the owner.
+every night at 04:17 UTC, or by hand from the Actions tab, on main. On Linux x64 and Linux ARM, one VM each: the node
+suite, five fast kernels (kernelSmoke: they load, run and write a report) and every cross-thread protocol under real
+threads (`raceStress.mjs`, three seconds a case). On a third VM, one capture drawn with WebGPU (`compareCaptures.mjs`, as
+the checks' own, which draw with WebGL alone), in a window on a virtual screen: a headless Chromium there loses its
+WebGPU device at the first frame (`E-671`). It fails when a test fails, a kernel does not run, a protocol hands out a
+mixed record, or the picture is black, empty or not the same both ways; it measures nothing. GitHub shows a red run and
+mails the owner.
 
 ## Machines
 
@@ -62,8 +66,14 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 | `chromeKernel` | [`chromeKernel.mjs`](../../tests/bench/chromeKernel.mjs) | a kernel written for a page (`module`, `args` as JSON text), in Chrome with its workers |
 | `scenes` | [`sceneSmoke.mjs`](../../tests/bench/ci/sceneSmoke.mjs) | does every demo boot, draw and stay quiet in a browser |
 | `sceneAb` | [`sceneAb.mjs`](../../tests/bench/ci/sceneAb.mjs) | scenes of two revisions, each worker's own time, without drawing; `--set all`: every scene both have |
+| `deoptScenes` | [`deoptScenes.mjs`](../../tests/bench/ci/deoptScenes.mjs) | which places of the engine keep leaving V8's optimized code, in every scene (`shards` splits them): loops compiled at once, so no luck of the run |
 | `frameProbe` | [`frameProbe.mjs`](../../tests/bench/ci/frameProbe.mjs) | how many frames each worker runs on that machine, by the way Chromium is started |
 | `bench` | `runIntegratedWorkerBenchmark.mjs` | one scene run, where the machine has a GPU |
+| `script` | any of `tests/bench` or `scripts` (`script`, its path) | whatever it prints: the end of its log is in the page. `browser`: the one it needs; `words`: its arguments without a `--key`; the rest are its own |
+
+What each worker allocates in every scene is a `script` too, 80 s a scene, a job for every 16 or so: `script:
+tests/bench/profileSceneSweep.mjs`, `browser: chromium`, `pass: heap`, `headless: true` (nothing drawn), `only: <names>`,
+`warmup-ms: 70000`, `duration-ms: 8000`, `out: ci-out/<label>`; each scene's `heap.json` comes back.
 
 ## measure:all, two revisions in one page
 

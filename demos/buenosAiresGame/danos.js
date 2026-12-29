@@ -16,6 +16,7 @@ import { explosion } from './explosion.js';
 import { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar, fromPlayer } from './vidaAuto.js';
 import { WANTED_FOR, wanted } from './busqueda.js';
 import { Flama, FLAME_ON, floorFire } from './flamas.js';
+import { healthOf, takeHealth } from './vida.js';
 
 export { DanoState, BULLET_DAMAGE, SMOKES_UNDER, BURNS_UNDER, BURN_PER_S, CAR_BLAST, damageCar };
 
@@ -87,7 +88,7 @@ const _heading = { frontX: 0, frontY: 0, rightX: 0, rightY: 0 };
  * tick (it is gone: a wreck took its place).
  */
 export function carDamageTick(index, deltaMs) {
-  const health = DanoState.health[index];
+  const health = healthOf(DanoState.health, index);
   const speed = RigidBody.speed[index];
   const moving = speed > 12;
   if (health >= SMOKES_UNDER && !moving) return false;
@@ -110,9 +111,7 @@ export function carDamageTick(index, deltaMs) {
     Flama.spawn({ x: bonnetX, y: bonnetY, kind: FLAME_ON.CAR, on: index, along: 0.7, across: 0.35, size: 0.75 });
   }
   if (rng() < 0.5) ParticleEmitter.emitPreset(CAR_FLAMES, bonnetX, bonnetY, undefined, 1);
-  const left = health - (BURN_PER_S / TUNE.carToughness * (deltaMs || 16)) / 1000;
-  DanoState.health[index] = left > 0 ? left : 0;
-  if (left > 0) return false;
+  if (takeHealth(DanoState.health, index, (BURN_PER_S / TUNE.carToughness * (deltaMs || 16)) / 1000) > 0) return false;
   blowUp(index);
   return true;
 }

@@ -20,7 +20,6 @@ import { evictDecorationFacade, clearAllDecorationFacades } from '../util/decora
 import {
   DECORATION_ATTACHED_COUNT,
   DECORATION_ATTACHED_REACH,
-  DECORATION_MAX_REACH,
   DECORATION_PARENTS_EPOCH,
   DecorationSpatial,
 } from './decorationSpatial.js';
@@ -120,8 +119,6 @@ export class DecorationPool extends SharedAtomicPool {
   // Uint16Array, or Uint32Array past 65 535 decorations (E-129), like the attachment table.
   static activeDecorationsData = null;
   static _activeListLock = null;
-  /** N-141: bigAtlas frame sizes by decoration texture id (decorationReach). */
-  static _textureSizes = new Map();
 
   // Entity -> attached decoration indices (SAB, not ECS). Row stride = _maxAttachedPerEntity.
   static _attachedDecorationCount = null; // Uint8Array length entityCount
@@ -177,60 +174,49 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * N-141: slot `i`'s reach from its position to the farthest corner of its sprite: the frame scaled from its anchor
-   * (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. -1 when the texture's size
-   * is not known here.
+   * N-141: slot `i`'s reach from its position to the farthest corner of its sprite, up to a whole px: the frame scaled from
+   * its anchor (as spriteCullReach does for sprites, any rotation or sway inside) plus its draw offset. A shear, its own
+   * (skewX, skewY) or its sway's (swaySkew), slides a corner along one axis by its slope times the corner's place on the
+   * other. -1 when the texture's size is not known here. A whole number, which V8 returns in no box of its own (N-738).
    */
   static decorationReach(i) {
-    const dims = SpriteSheetRegistry.textureSizeOf(DecorationComponent.textureId[i]);
+    const D = DecorationComponent;
+    const dims = SpriteSheetRegistry.textureSizeOf(D.textureId[i]);
     if (!dims) return -1;
-    const ax = DecorationComponent.anchorX[i];
-    const ay = DecorationComponent.anchorY[i];
+    const ax = D.anchorX[i];
+    const ay = D.anchorY[i];
     const mx = ax > 1 - ax ? ax : 1 - ax;
     const my = ay > 1 - ay ? ay : 1 - ay;
-    const rx = dims.w * Math.abs(DecorationComponent.scaleX[i]) * mx;
-    const ry = dims.h * Math.abs(DecorationComponent.scaleY[i]) * my;
-    const ox = DecorationComponent.offsetX[i];
-    const oy = DecorationComponent.offsetY[i];
-    return Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy);
+    const w = dims.w * Math.abs(D.scaleX[i]) * mx;
+    const h = dims.h * Math.abs(D.scaleY[i]) * my;
+    const rx = w + Math.abs(D.sway[i] === SWAY_LOOP_SKEW ? D.swayAmplitude[i] : D.skewX[i]) * h;
+    const ry = h + Math.abs(D.skewY[i]) * w;
+    const ox = D.offsetX[i];
+    const oy = D.offsetY[i];
+    return Math.ceil(Math.sqrt(rx * rx + ry * ry) + Math.sqrt(ox * ox + oy * oy));
   }
 
   /**
-   * N-141: raise the pool's largest reach to slot `i`'s (after a spawn, or a change of its size, anchor or offset).
-   * DX-GPUDECO: an attached one also raises the attached reach (DECORATION_ATTACHED_REACH) to its |local| plus its own
-   * reach (the local's setters through noteLocal).
+   * Slot `i` spawned, or its size, anchor, offset, picture or shear changed: its reach goes in its column, before the mark
+   * that tells the renderer. One that is not known, or is no number (a size divided by zero), is 0.
    */
   static noteReach(i) {
-    const lock = this._activeListLock;
-    if (lock === null || lock.length <= DECORATION_MAX_REACH) return;
     const r = this.decorationReach(i);
-    if (r > 0) raiseHeaderWord(lock, DECORATION_MAX_REACH, Math.ceil(r));
-    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent() || lock.length <= DECORATION_ATTACHED_REACH) return;
-    const lx = DecorationComponent.localX[i];
-    const ly = DecorationComponent.localY[i];
-    const a = Math.sqrt(lx * lx + ly * ly) + (r > 0 ? r : 0);
-    if (a > 0) raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(a));
+    DecorationComponent.reach[i] = r > 0 ? r : 0;
+    this.noteLocal(i);
   }
 
   /**
-   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame): the attached reach raised as noteReach raises
-   * it. Its own reach is read only when the pool's largest (no less than its own: noteReach raised it) could take its
-   * |local| past the word, so a local that moves inside it reads nothing more.
+   * DX-GPUDECO: slot `i`'s local changed (a car's lights, every frame), or its reach: an attached one raises the attached
+   * reach (DECORATION_ATTACHED_REACH) to its |local| plus its own.
    */
   static noteLocal(i) {
+    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
     const lock = this._activeListLock;
     if (lock === null || lock.length <= DECORATION_ATTACHED_REACH) return;
-    if (DecorationComponent.parentEntityIndex[i] === decorationNoParent()) return;
     const lx = DecorationComponent.localX[i];
     const ly = DecorationComponent.localY[i];
-    if (Math.sqrt(lx * lx + ly * ly) + Atomics.load(lock, DECORATION_MAX_REACH) <= Atomics.load(lock, DECORATION_ATTACHED_REACH)) return;
-    this.noteReach(i);
-  }
-
-  /** N-141: the pool's largest reach (px), 0 without the header word. */
-  static maxReach() {
-    const lock = this._activeListLock;
-    return lock !== null && lock.length > DECORATION_MAX_REACH ? Atomics.load(lock, DECORATION_MAX_REACH) : 0;
+    raiseHeaderWord(lock, DECORATION_ATTACHED_REACH, Math.ceil(Math.sqrt(lx * lx + ly * ly) + DecorationComponent.reach[i]));
   }
 
   /** DX-GPUDECO (C3): the attached decorations' largest reach from their parent (px), 0 without the header word. */
@@ -353,19 +339,25 @@ export class DecorationPool extends SharedAtomicPool {
     console.warn(`WeedJS: ${what}: ${why}.`);
   }
 
+  // An entity's attachment row is written under the active list's lock: two threads may despawn two decorations of one
+  // parent at once (a house's windows), or one of them the parent itself.
+
   static pushAttached(entityIdx, decoIdx) {
     const countArr = this._attachedDecorationCount;
     const idxArr = this._attachedDecorationIndices;
     const maxA = this._maxAttachedPerEntity;
     if (!countArr || !idxArr || maxA <= 0) return false;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return false;
+    this._lockActiveList();
     const c = countArr[entityIdx];
-    if (c >= maxA) return false;
-    idxArr[entityIdx * maxA + c] = decoIdx;
-    countArr[entityIdx] = c + 1;
+    if (c < maxA) {
+      idxArr[entityIdx * maxA + c] = decoIdx;
+      countArr[entityIdx] = c + 1;
+    }
+    this._unlockActiveList();
     // DX-GPUDECO: a new parent.
     if (c === 0) this._countParentsChange();
-    return true;
+    return c < maxA;
   }
 
   static removeAttached(entityIdx, decoIdx) {
@@ -375,17 +367,18 @@ export class DecorationPool extends SharedAtomicPool {
     if (!countArr || !idxArr || maxA <= 0) return;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
     const row = entityIdx * maxA;
-    let c = countArr[entityIdx];
-    for (let k = 0; k < c; k++) {
-      if (idxArr[row + k] === decoIdx) {
-        idxArr[row + k] = idxArr[row + c - 1];
-        idxArr[row + c - 1] = 0;
-        countArr[entityIdx] = c - 1;
-        // DX-GPUDECO: a parent no more.
-        if (c === 1) this._countParentsChange();
-        return;
-      }
+    this._lockActiveList();
+    const c = countArr[entityIdx];
+    let k = 0;
+    while (k < c && idxArr[row + k] !== decoIdx) k++;
+    if (k < c) {
+      idxArr[row + k] = idxArr[row + c - 1];
+      idxArr[row + c - 1] = 0;
+      countArr[entityIdx] = c - 1;
     }
+    this._unlockActiveList();
+    // DX-GPUDECO: a parent no more.
+    if (k < c && c === 1) this._countParentsChange();
   }
 
   /**
@@ -398,42 +391,48 @@ export class DecorationPool extends SharedAtomicPool {
     const maxA = this._maxAttachedPerEntity;
     if (!countArr || !idxArr || maxA <= 0) return;
     if (entityIdx < 0 || entityIdx >= this._attachmentEntityCount) return;
+    if (countArr[entityIdx] === 0) return;
+    // The whole row at once (a byte counts it: it fits in one chunk).
     const row = entityIdx * maxA;
+    this._lockActiveList();
     const n = countArr[entityIdx];
-    if (n === 0) return;
+    for (let k = 0; k < n; k++) {
+      batchSlots[k] = idxArr[row + k];
+      idxArr[row + k] = 0;
+    }
     countArr[entityIdx] = 0;
+    this._unlockActiveList();
+    if (n === 0) return;
     // DX-GPUDECO: a parent no more.
     this._countParentsChange();
     // E-650 step 3: they leave as one batch (each lock once), in the order the one-by-one despawns took.
+    const parentOf = DecorationComponent.parentEntityIndex;
     let got = 0;
     for (let k = 0; k < n; k++) {
-      const d = idxArr[row + k];
-      idxArr[row + k] = 0;
-      DecorationComponent.parentEntityIndex[d] = decorationNoParent();
-      if (this._retire(d)) {
-        batchSlots[got] = d;
-        batchAttached[got] = 1;
-        if (++got === BATCH_CHUNK) {
-          this._unlistMany(batchSlots, batchAttached, got);
-          got = 0;
-        }
-      }
+      const d = batchSlots[k];
+      // One that another thread despawned since is not this entity's any more: its slot may be a new decoration's.
+      if (parentOf[d] !== entityIdx || !this._retire(d)) continue;
+      parentOf[d] = decorationNoParent();
+      batchSlots[got] = d;
+      batchAttached[got] = 1;
+      got++;
     }
     if (got > 0) this._unlistMany(batchSlots, batchAttached, got);
   }
 
   /**
-   * E-650 step 3: the first half of a despawn, outside the locks: whether slot `index` is live, and if so it is no longer
-   * (inactive, off screen, its facade gone). The caller then takes it out of the grid and the list (_unlistMany).
+   * E-650 step 3: the first half of a despawn, outside the locks: whether slot `index` was live and this call ended it
+   * (inactive, off screen, its facade gone). One atomic step, as an entity's despawn (GameObject._despawnAt): of two
+   * threads that despawn one decoration, one takes it and the other gets false. So it comes before anything else of the
+   * slot is written; the caller then takes it out of its parent's row, the grid and the list (_unlist, _unlistMany).
    * @param {number} index
    * @returns {boolean}
    */
   static _retire(index) {
     if (!this.initialized || !this.freeList || !this.freeListTop) return false;
-    if (index < 0 || index >= this.maxCount) return false;
-    if (DecorationComponent.active[index] === 0) return false;
+    if (!(index >= 0 && index < this.maxCount)) return false;
+    if (Atomics.compareExchange(DecorationComponent.active, index, 1, 0) !== 1) return false;
     evictDecorationFacade(index);
-    DecorationComponent.active[index] = 0;
     DecorationMarks.mark(index);
     return true;
   }
@@ -496,26 +495,12 @@ export class DecorationPool extends SharedAtomicPool {
   }
 
   /**
-   * Core despawn: inactive + compact list + free list. Does not touch attachment table.
+   * _unlistMany for one _retire'd slot. Does not touch the attachment table.
    * @param {number} index
-   * @param {boolean} [wasAttached] - it had a parent (the caller cleared it): one fewer attached in the list (E-334)
-   * @returns {boolean}
+   * @param {boolean} wasAttached - it had a parent (the caller cleared it): one fewer attached in the list (E-334)
    */
-  static _despawnDecorationCore(index, wasAttached = false) {
-    if (!this.initialized || !this.freeList || !this.freeListTop) {
-      return false;
-    }
-    if (index < 0 || index >= this.maxCount) {
-      return false;
-    }
-    if (DecorationComponent.active[index] === 0) {
-      return false;
-    }
+  static _unlist(index, wasAttached) {
     DecorationSpatial.remove(index);
-    evictDecorationFacade(index);
-    DecorationComponent.active[index] = 0;
-    DecorationMarks.mark(index);
-
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -525,7 +510,6 @@ export class DecorationPool extends SharedAtomicPool {
       }
     }
     this.returnToPool(index);
-    return true;
   }
 
   /**
@@ -595,11 +579,9 @@ export class DecorationPool extends SharedAtomicPool {
     }
 
     const hasParent = this._writeSpawned(i, config, textureId);
-
-    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
-    // N-141: its reach into the pool's largest, before the list shows it to the screen test.
     this.noteReach(i);
 
+    // Add to activeDecorationsData compact list (append at end - O(1), atomic count increment)
     if (this.activeDecorationsData) {
       this._lockActiveList();
       try {
@@ -916,7 +898,7 @@ export class DecorationPool extends SharedAtomicPool {
    * Despawn a decoration by index
    *
    * @param {number} index - The decoration index to despawn
-   * @returns {boolean} - True if despawned, false if invalid index or already inactive
+   * @returns {boolean} - True if despawned, false if invalid index, already inactive or despawned by another thread
    */
   static despawn(index) {
     if (!this.initialized || !this.freeList || !this.freeListTop) {
@@ -924,14 +906,12 @@ export class DecorationPool extends SharedAtomicPool {
       return false;
     }
 
-    if (index < 0 || index >= this.maxCount) {
+    if (!(index >= 0 && index < this.maxCount)) {
       console.warn(`DecorationPool.despawn(): Invalid index ${index}`);
       return false;
     }
 
-    if (DecorationComponent.active[index] === 0) {
-      return false; // Already inactive
-    }
+    if (!this._retire(index)) return false;
 
     const p = DecorationComponent.parentEntityIndex[index];
     const wasAttached = p !== decorationNoParent();
@@ -939,8 +919,8 @@ export class DecorationPool extends SharedAtomicPool {
       this.removeAttached(p, index);
     }
     DecorationComponent.parentEntityIndex[index] = decorationNoParent();
-
-    return this._despawnDecorationCore(index, wasAttached);
+    this._unlist(index, wasAttached);
+    return true;
   }
 
   /**
@@ -965,12 +945,11 @@ export class DecorationPool extends SharedAtomicPool {
     let done = 0;
     for (let k = 0; k < n; k++) {
       const index = ids[k];
-      if (!(index >= 0 && index < this.maxCount) || DecorationComponent.active[index] === 0) continue;
+      if (!this._retire(index)) continue;
       const p = parentOf[index];
       const wasAttached = p !== noParent;
       if (wasAttached) this.removeAttached(p, index);
       parentOf[index] = noParent;
-      this._retire(index);
       slots[got] = index;
       attached[got] = wasAttached ? 1 : 0;
       if (++got === BATCH_CHUNK) {
@@ -1017,11 +996,7 @@ export class DecorationPool extends SharedAtomicPool {
       try {
         this.activeDecorationsData[0] = 0;
         if (DecorationComponent.listPos) DecorationComponent.listPos.fill(0);
-        // N-141: no decoration left, no reach.
-        if (this._activeListLock !== null && this._activeListLock.length > DECORATION_MAX_REACH) {
-          Atomics.store(this._activeListLock, DECORATION_MAX_REACH, 0);
-        }
-        // DX-GPUDECO: nor an attached one's.
+        // DX-GPUDECO: none attached, no reach.
         if (this._activeListLock !== null && this._activeListLock.length > DECORATION_ATTACHED_REACH) {
           Atomics.store(this._activeListLock, DECORATION_ATTACHED_REACH, 0);
         }
@@ -1059,7 +1034,6 @@ export class DecorationPool extends SharedAtomicPool {
     super.reset();
     this.activeDecorationsData = null;
     this._activeListLock = null;
-    this._textureSizes = new Map();
     DecorationMarks.reset();
     clearAllDecorationFacades();
     this._attachedDecorationCount = null;

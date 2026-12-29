@@ -256,16 +256,10 @@ export async function runCase(name, { entities = 30000, frames = 100, rounds = 7
   ];
   lw.registeredClasses = pools.map((p, t) => {
     globalThis.self[p.C.name] = p.C;
-    p.C._activeList = new (EntityIdArray())(1 + p.size); // the active lists' buffer is bound elsewhere in a scene
     return { name: p.C.name, poolSize: p.size, startIndex: p.start, endIndex: p.start + p.size - 1, entityType: t };
   });
+  const versions = GameObject.typeListVersions = new Int32Array(new SharedArrayBuffer(4 * pools.length));
   await quietly(() => lw.createGameObjectInstances());
-  for (const p of pools) {
-    for (let k = 0; k < p.size; k++) {
-      p.C._activeList[1 + k] = p.start + k;
-      Transform.active[p.start + k] = 1;
-    }
-  }
   const ticked = lw.nonDecimatedTypes.length + lw.decimatedTypes.length;
   const batched = lw.tickAllTypes.length + lw.tickAllBucketTypes.length;
   const classified = c.path === 'tick' ? ticked === 2 && batched === 0 : batched === 2 && ticked === 0;
@@ -281,8 +275,13 @@ export async function runCase(name, { entities = 30000, frames = 100, rounds = 7
     lw.frameNumber = ++frameNumber;
     lw.update(16.67, 1, false);
   };
-  const setListed = (n) => {
-    for (const p of pools) p.C._activeList[0] = Math.min(n, p.size);
+  /** The first n entities of each pool alive, the others not: the worker lists them in its next frame. */
+  const setAlive = (n) => {
+    pools.forEach((p, t) => {
+      Transform.active.fill(0, p.start, p.start + p.size);
+      Transform.active.fill(1, p.start, p.start + Math.min(n, p.size));
+      Atomics.add(versions, t, 1);
+    });
   };
   // Each round starts from the same FSM states (--states), nothing pending, and the same frame numbers.
   const reset = () => {
@@ -300,10 +299,10 @@ export async function runCase(name, { entities = 30000, frames = 100, rounds = 7
   };
   if (spread) spreadStates(fsmList, entities);
   if (!check) {
-    setListed(WARM_ENTITIES);
+    setAlive(WARM_ENTITIES);
     await quietly(() => warmNormalCompile(frame, 3000));
   }
-  setListed(entities);
+  setAlive(entities);
   for (let f = 0; f < 50; f++) frame();
 
   const runRound = () => {

@@ -18,8 +18,7 @@ test('a throw during restoreSave still answers, with the error', async () => {
   const prevPost = self.postMessage;
   self.postMessage = (m) => posted.push(m);
   worker.workerIndex = 0;
-  const prevFlush = worker.processListUpdates;
-  worker.processListUpdates = () => {
+  worker._restoreFinish = () => {
     throw new Error('boom in restore');
   };
   try {
@@ -29,7 +28,7 @@ test('a throw during restoreSave still answers, with the error', async () => {
       // The old handler let it escape; the reply below is what matters.
     }
   } finally {
-    worker.processListUpdates = prevFlush;
+    delete worker._restoreFinish;
     self.postMessage = prevPost;
   }
   const reply = posted.find((m) => m && m.msg === 'restoreSaveComplete');

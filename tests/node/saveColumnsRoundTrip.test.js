@@ -206,7 +206,6 @@ test('a player\'s save restores at new indices: every column at its entity\'s ne
   assert.deepEqual(decoded.entities.map((t) => t.typeName), ['Crate', 'Walker', 'Pinned']);
   // Something takes the slots the saved entities had: the load puts them elsewhere.
   for (let k = 0; k < 5; k++) GameObject._spawnAt(Crate, { x: 0, y: 0, _hotRestore: true }, -1, false);
-  logic.processListUpdates();
   const result = await applySavePayloadToScene(scene, decoded);
   assert.equal(result.restored, 59);
   const moved = new Map();

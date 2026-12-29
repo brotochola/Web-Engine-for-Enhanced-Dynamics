@@ -34,8 +34,8 @@ all X values packed together, then all Y values, etc. No per-entity objects on t
 | **Collider**            | `active`, `shapeType` (`ShapeType`: 0=Box, 1=Circle, 2=Polygon, **3=Chain**), `isTrigger` (Uint8); `offsetX`, `offsetY`, `radius`, `width`, `height`, `visualRange`, `friction` (Float32; Box2D fixture μ, pair = min), `restitution` (Float32); `enableHitEvents` (Uint8); `polyCount` (Uint8); `polyCentroidX/Y` (Float32); strided `polyVertexX/Y`, `polyNormalX/Y` (length entityCount×8); `collisionLayer` (Uint8, index 0-31); `collisionMask` (Uint32, bitmask -- 32 collision layers max); `collisionGroupIndex` (Int32, Box2D-style group: 0 = layer/mask only, same negative = never collide, same positive = always collide); `layerMask` (Uint16, bit i = Layer.id); `feedBits` (Uint8, opaque compute flags); `fixtureCount` (Uint16, compound extras). Chain points are a separate pool (`Collider.setChain`, `physics.maxChainPoints`). The physics host imports the same columns from `src/components/colliderLayout.js`. |
 | **SpriteRenderer**      | `active`, `textureId`, animation fields, flip flags, etc.                                                                                                                                                                                                                                                                                   |
 | **MeshRenderer**        | `active`, `tint` (Uint32 0xRRGGBB), `alpha` (Float32), `layerMask` (Uint16, bit = Layer.id), `renderVisible`, `renderDirty`, `textureId` (Uint16, `0xffff` = solid), `tileMode` / `repeatX` / `repeatY` / `tileOffsetU` / `tileOffsetV` (same packing as SpriteRenderer), `visualOutset` (Float32 world px, collider fill only), `paintEpoch` (Uint32[1], bump on tint/tile/texture), `outsetEpoch` (Uint32[1], bump on visualOutset, a mesh entity's setLayer and the shape of a collider a mesh fills). Draw is the explicit mesh in `meshGeomData` when set, else `ColliderFixture` fans or the primary box / makePolygon / display 8-gon on `LAYER_KIND.MESH`. Collider-fill instances are 18 floats/tri. Per-vertex UVs are a second mesh at 24 floats. Pose-only refill does not add SoA fields. |
-| **DecorationComponent** | The engine's (a game changes a decoration with `Decoration`'s setters): `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear)                                                                                                                                                                |
-| **BulletComponent**     | `active`, `startX/Y`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `speed`, `bulletRotC/S`, `damage`, `ownerId` (an entity index: Uint32 at 32-bit ids), `ownerLife`, `shooterEntityType`, `generation`, `reach`, `despawnAsked`. Nothing to draw: the GPU draws each bullet as a particle from its emit                                             |
+| **DecorationComponent** | The engine's (a game changes a decoration with `Decoration`'s setters): `active`, `generation`, `x`, `y`, `offsetX/Y` (draw offset), `textureId`, `scaleX/Y`, `baseRotC/S`, `rotC/S`, `alpha`, `tint`, `anchorX/Y`, `isItOnScreen`, `sway`, `swayAmplitude`, `swayFrequency`, `swayPhase`, `layerMask`, `parentEntityIndex`, `localX/Y`, `inheritParentRotation`, `innerZ`, `sortOffsetY` (sort offset, Float32: 4 bytes a slot), `depthFootDy` (pre-render's: where the painter sorts it less where it is drawn, the foot pixel depth stands it on; Float32), `skewX`, `skewY` (the shear as set, Float32: 8 bytes a slot; what is drawn goes in `baseRotC/S` and `rotC/S`, a cosine in (1.01, 1.99) the sprite shader reads as a shear), `reach` (how far from its position it is drawn at most, whole px, Float32)                                                                                                                                                                |
+| **BulletComponent**     | `active`, `startX/Y`, `x`, `y`, `prevX/Y`, `vx`, `vy`, `speed`, `bulletRotC/S`, `damage`, `ownerId` (an entity index: Uint32 at 32-bit ids), `ownerLife`, `shooterEntityType`, `generation`, `reach`, `despawnAsked`, `hits` (Uint32, a bit per collision layer it hits), `pierce` (Uint16: how many it can still go through, `0x100` once it has gone through one, `0x200` while it waits to hit), `through` (Uint32[8]: whom it has gone through, the kernel's). Nothing to draw: the GPU draws each bullet as a particle from its emit                                             |
 
 | Writer                                                                                                                          | Reader      |
 | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -61,7 +61,7 @@ Bare ctor = length 1, not a mailbox. Unmarked fields are TypedArrays (`WorldGrid
 | Unmarked | Whoever the scene says (typically logic `tick` or `scene.update`) | All threads that imported the class |
 | `atomic: true` / `mailbox: true` | Any thread via `GameState.score.add` / `.load` / `.store` (or `Atomics.*` on `.view`) | Same |
 
-Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker` so a type can return to stride when the last forced instance despawns.
+Workers `import()` the scene module URL from `loadScene`; the SharedResource class must be imported by that file. Scene init **throws** if the class is missing after that import (`bindFromInit`). Pin the single writer with `forceProcessOnLogicWorker` (Int16 SoA; −1 = not pinned). `entityTypeForcedLogicWorkerCount` (Uint16 per type) drives `entityTypeHasForcedLogicWorker`: a type with a `tickInterval` ticks by its countdowns, not its buckets, while one of its entities is pinned.
 
 ---
 
@@ -124,14 +124,12 @@ Every entity gets a visual-range neighbor list (Box2D owns contacts).
 
 ## 3. Active / Visible Index Lists
 
-Compact index lists so workers iterate only alive/visible entities. No scanning full pools.
+Entities have no shared list. Each thread lists the living for itself, `[count, id, id, ...]` in the scene's id width and where no other thread writes (the logic, spatial and pre-render workers in the [`liveList` region](#who-is-alive-liveowner-and-livelist-in-the-render-queue-memory), the others in arrays of their own), by a scan of `Transform.active` over the slots of the types it wants, made again in the frame after one of them had a birth or a death (`typeListVersions`; `src/core/livingList.js`).
 
-Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `entityIdBytes()` equal to 2 or 4. Decoration and bullet lists use their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
+Decorations and bullets have compact lists, `[count, idx0, idx1, ...]`, so workers go through the ones that are alive or visible, in their own pool's width, `slotBytes` below: `Uint16` (2) while the pool holds at most 65535 slots (`decoration.maxDecorations`, `bullet.maxBullets`), `Uint32` (4) past that, up to 1048575. Each pool decides alone, from its own maximum, when the scene builds its buffers; its free list, the decoration spatial hash and attachment table, and the sway kernel's lists follow it.
 
 | Buffer                         | Size                               | Writer                           | Reader                        |
 | ------------------------------ | ---------------------------------- | -------------------------------- | ----------------------------- |
-| `activeEntitiesData`           | `(1 + totalEntityCount) * idBytes` | Logic worker 0 (spawn/despawn)   | Spatial, misc, pre_render     |
-| `perTypeActiveLists[typeName]` | `(1 + poolSize) * idBytes` each    | Logic worker 0                   | All workers                   |
 | `activeDecorationsData`        | `(1 + maxDecorations) * slotBytes` | `Decoration` + misc worker       | Pre_render                    |
 | `visibleDecorationsData`       | `(1 + maxDecorations) * slotBytes` | Misc worker                      | Pre_render                    |
 | `attachedDecorationCount`      | `totalEntityCount` bytes (`Uint8`)  | `addDecoration`, despawns        | Logic workers                 |
@@ -142,19 +140,19 @@ Entity active lists use the scene id width: `[count, idx0, idx1, ...]` with `ent
 
 ## 4. Collision + Impact Buffers
 
-### Box2D contact events (sequenced ring)
+### Box2D contact events (a ring of batches)
 
-Box2D writes its begin/end events into its own memory each step. The physics worker then **publishes** those records into a SharedArrayBuffer **contact ring** with `(kind, a, b, genA, genB)` and a commit sequence. Logic workers with `CollisionListener` drain it, each with its own cursor.
+Box2D writes its begin/end events into its own memory each step. The physics worker then **publishes** those records into a SharedArrayBuffer **contact ring**, five `Int32` words each: `(kind, a, b, genA, genB)`. A step's records are one batch: the ring's header says how far physics may be writing, then how many records are whole. Logic workers with `CollisionListener` drain it, each with its own cursor: they copy up to 64 records at a time and deliver them only if physics did not come round to them meanwhile. Contact hits and joint breaks each have a ring of the same kind (`src/util/eventRing.js`).
 
 ### `impactBuffer` -- Bullet/Projectile Impacts
 
 | Property         | Value                                                                         |
 | ---------------- | ----------------------------------------------------------------------------- |
-| **Size**         | `64 + slots * 24` bytes; `slots` holds 8 frames of `maxImpactsPerFrame`, a power of two, 256 at least. Default 64 impacts = 512 slots, ~12 KB |
+| **Size**         | `16 + slots * 24` bytes; `slots` holds 8 frames of `bullet.maxImpactsPerFrame`, a power of two, 256 at least. By default a frame keeps a quarter of `bullet.maxBullets`, from 64 to 4 096: 2 048 bullets are 512 impacts a frame, 4 096 slots, ~98 KB |
 | **Stride**       | 24 bytes (6 floats): `[targetId, damage, hitX, hitY, ownerId, shooterType + 256 * (the target's life & 0xffff)]`; an impact on a life that ended is skipped |
-| **Layout**       | A ring (`src/util/impactRing.js`): a 64-byte header whose word 0 counts the impacts ever published, then the records |
-| **Typed arrays** | `Int32Array` (the header), `Float32Array` (the records, at byte 64)           |
-| **Sync**         | The misc worker writes a frame's impacts after the last ones, then publishes the count (Atomics); each logic worker reads from where it stopped up to the count, so each impact is handled once whatever the two frame rates. One more than the ring behind loses the oldest, and warns |
+| **Layout**       | A ring (`src/util/impactRing.js`, on `src/util/eventRing.js` as physics' contacts, hits and broken joints): Int32 `[impacts published, slots, times a reader was lapped, impacts the misc worker may be writing]`, then the records |
+| **Typed arrays** | `Int32Array` and `Float32Array` over the whole buffer: the records begin at word 4 |
+| **Sync**         | A frame's impacts are one batch: the misc worker says how far it may write, writes them after the last ones, then says they are whole (Atomics, a fence a batch). Each logic worker reads from where it stopped, whatever the two frame rates: it copies 64 at a time into its own memory, checks that the misc worker cannot have come round to them meanwhile, and runs `onGotShot` from the copy, so each impact is heard whole and once. One further behind than 7 frames of the most loses the oldest, and warns |
 
 | Writer          | Reader        |
 | --------------- | ------------- |
@@ -399,6 +397,23 @@ walks it in JavaScript. Layout: `src/core/childWalkLayout.js`.
 | **Writer** | the logic worker composing the trees (`childLinks.js` rebuild and walk, `childComposeClient.js`) |
 | **Reader** | the same; no other worker |
 
+### Who is alive (`liveOwner` and `liveList`, in the render-queue memory)
+
+The lists of the living that a thread makes again in the frame after a birth or a death, for the threads that do it every
+frame: each logic worker, each spatial worker and pre-render. `liveList` holds the table of the scan's kernel
+(`wasm/liveList.c`: 16 slots a step), written once, and a slice for each of those threads, a line apart, with room for a
+list of each entity type, `[count, id, id, ...]` (with several logic workers, for two: of a worker's own entities and of
+everyone's; a list that finds no room left is an array of its own). `liveOwner` is the column of `liveOwnerData` (below), here because the
+kernel reads it, as it reads `Transform.active`. Only in a scene with the collect's regions; elsewhere, and in the threads
+that seldom make a list, the lists are arrays of their own and the scan is JavaScript (`src/util/liveList.js`). Layout:
+`src/core/liveListLayout.js`.
+
+| Property   | Value |
+| ---------- | ----- |
+| **Size**   | `liveOwner`: a byte an entity with two or more logic workers, else none. `liveList`: `liveListBytes(spec)`, the table (2 KB), then for each of the threads the bytes of every entity's id and 128 a type, twice with several logic workers |
+| **Writer** | `liveOwner`: whoever spawns or despawns the entity. `liveList`: each thread its own slice |
+| **Reader** | `liveOwner`: the logic workers. `liveList`: the thread that wrote the slice |
+
 ### The lighting worker's regions
 
 The kernels the lighting worker runs (the pack kernel's caster scan, the shadow stamp, and with `lighting.walls` the visibility gather and sweep) write only these regions, and it is their one writer; no other thread reads them. The memory maps name it as their owner (`src/util/renderQueueMemory.js`, `src/util/wasmMemoryMap.js`).
@@ -612,6 +627,8 @@ O(1) lock-free pool allocation via a Treiber stack with an ABA tag (`src/util/at
 
 A decoration or bullet pool past 65535 slots (up to 1048575) takes the FL4 stack instead, like entity pools at `entityIdWidth` 32: `Uint32Array` links (`poolSize * 4` bytes) and a 16-byte `Int32Array[4]` head, `[0]` = `(tag << 20) | (localIndex + 1)` with a 12-bit tag, `[2]` the free count. `SharedAtomicPool.initializeFreeList` binds the pool's stack once, from its maximum.
 
+An entity type's pool is shared out among the logic workers, a stretch of slots each (`src/core/entityPool.js`). With several, each stretch has a stack of its own on the same links: `freeListTop` holds a head a worker, a cache line (64 bytes) apart. Any thread takes from any and gives back to any; a spawn takes from the stretch with the fewest alive, or from its pin's.
+
 Pops and pushes retry a `compareExchange` on the packed head; the 16-bit tag is bumped on every successful operation, which defeats ABA. The previous counter+array design raced (a pop's payload read vs. a concurrent push's payload write on the same slot), so indices could be handed out twice. Entity pool links store LOCAL slot indices; pops translate to global indices via the pool's `startIndex`.
 
 **Applied to:**
@@ -690,16 +707,9 @@ One writer per slot, so slots need no cross-writer lock. Readers use `readFrame`
 
 ---
 
-## 12. Query System Buffers
+## 12. Queries
 
-| Buffer                | Size | Layout |
-| --------------------- | ---- | ------ |
-| `queryResultsSAB`     | `numQueries * (16 + 3 * (1+N) * idBytes)` | Per query: Int32 header `[publishedSnapshot, publishedCount, publishedFrame, reserved]` + **3** snapshots of `[count, entityIndices…]`. `idBytes` is 2 or 4. `N` is the scene entity capacity (65535 at width 16, 1048575 at width 32). Triple buffering avoids torn reads when a reader lags one publish. |
-| `queryVersionSAB`     | `4` | `[activeQueryVersion: Int32]` bumped whenever logic 0 mutates active/query lists |
-
-| Writer                                                                                                   | Reader                    |
-| -------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Logic worker 0 (incremental active-query maintenance on list updates), main thread (metadata/cache init) | Main thread + all workers |
+A query has no buffer of its own. Each thread finds the types that have the asked components once, and lists their living entities for itself (section 3), a list per combination.
 
 ---
 
@@ -792,7 +802,10 @@ The worklet stores assets in a `Map<id, { ch, len, nCh }>`. Only slot state trav
 | `syncData`         | 20 bytes (5 × Int32)        | `Int32Array[5]`                                                                        | Main thread               | All workers               |
 | `nextTickData`     | `totalEntityCount * 2` bytes | `Uint16` per entity (tick decimation countdown)                                       | Logic workers             | Logic workers             |
 | `screenVisibilityData` | `totalEntityCount` bytes, when a type lists `CameraInOutListener` | 1 byte/entity: on screen when a logic worker last looked; 0 at each spawn | Logic workers | Logic workers (`onScreenEnter` / `onScreenExit`) |
-| `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = stride `slot % workerCount` | Logic spawn/despawn | Logic tick |
+| `forceProcessOnLogicWorkerData` | `totalEntityCount * 2` | Int16 per entity; −1 = not pinned | Logic spawn/despawn | Logic tick |
+| `logicOwnerData` | `totalEntityCount` bytes | Uint8 per entity: the logic worker that runs its code (its pin, or what its index says) | Scene init, logic spawn/despawn of a pinned one | Logic workers |
+| `liveOwnerData` | `totalEntityCount` bytes, with two or more logic workers (the render-queue memory's `liveOwner` region in a scene with the collect's regions) | Uint8 per entity: that worker + 1 while it is alive, else 0 | Whoever spawns or despawns it | Logic workers (their own lists, their tick loops) |
+| `typeListVersions` | `entity types * 4` | Int32 per entity type, moved by its births and deaths (by a logic worker's once a frame) | Whoever spawns or despawns | Every thread that keeps a list of the living |
 | `entityTypeHasForcedLogicWorker` | 256 bytes | Uint8 flag per entityType; 1 while any live instance is forced | Logic spawn/despawn | Logic tick |
 | `entityTypeForcedLogicWorkerCount` | 512 bytes | Uint16 live forced count per entityType | Logic spawn/despawn | Logic (via the flag) |
 
@@ -809,8 +822,7 @@ The big picture. Who writes what, who reads what.
 | Neighbor lists (`neighborData`)               | Spatial workers (owned entities)                                                             | Logic, the lighting worker (the walls' gather), `Ray` |
 | Position cache (`entityPosData`)              | Spatial workers                                                                              | Spatial workers                              |
 | Cell sleeping (`cellSleepingBuffer`)          | Misc worker                                                                                  | All workers                                  |
-| Active entity lists                           | Logic worker 0                                                                               | Spatial, misc, pre_render                    |
-| Per-type active lists                         | Logic worker 0                                                                               | All workers                                  |
+| Who is alive (`Transform.active`, `typeListVersions`) | The thread that spawns or despawns                                                 | Every thread, for its own lists              |
 | Active/visible decoration lists               | Misc worker + `Decoration`                                                                   | Pre_render                                   |
 | Active/visible bullet lists                   | Logic (active), misc (visible)                                                               | Pre_render                                   |
 | Box2D contact/sensor events (contact ring)    | Physics worker (after each step) | Logic workers (`CollisionListener`) |

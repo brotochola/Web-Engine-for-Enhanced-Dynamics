@@ -30,7 +30,6 @@ test('a logic worker binds the scene config when it registers its types, before 
   lw.workerIndex = 0;
   lw.registeredClasses = [{ name: 'Static', poolSize: PER_TYPE, startIndex: 0, endIndex: PER_TYPE - 1, entityType: 0 }];
   globalThis.self.Static = Static;
-  Static._activeList = new (EntityIdArray())(1 + PER_TYPE);
   await quietly(() => lw.createGameObjectInstances());
   assert.ok(GameObject.instances.every((x) => x === null), 'no instance made');
   assert.equal(GameObject.config, config, 'GameObject.config is the scene config');

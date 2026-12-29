@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from './benchChromium.mjs';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { refuseOption } from './microbenchHelpers.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -41,7 +42,7 @@ function parseCli(argv) {
     else if (arg === '--resize') opts.resize = parseSize(next(), '--resize');
     else if (arg === '--headless') opts.headless = true;
     else if (arg === '--json') opts.json = next();
-    else throw new Error(`renderTargetProbe: unknown argument ${arg}`);
+    else refuseOption(arg);
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('renderTargetProbe: --scene and --scene-export are required');
   return opts;

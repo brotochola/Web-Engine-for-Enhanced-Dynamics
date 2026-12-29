@@ -23,9 +23,7 @@ function kept(file, reason, ...names) {
 }
 
 // Box2D's modules (both sides import them).
-for (const file of ['box2dContactHitRing.js', 'box2dContactRing.js', 'box2dJointBreakRing.js']) {
-  kept(`box2d/${file}`, SCRATCH, '_drainResult');
-}
+kept('box2d/box2dCommandRing.js', SCRATCH, 'marksPassed');
 kept('box2d/box2dQueryAabb.js', PHYSICS, 'capacityWarned');
 kept('box2d/box2dQueryRingCore.js', CONSTANT, 'views');
 kept('box2d/box2dSyncSlot.js', PHYSICS, 'inWake');
@@ -94,7 +92,6 @@ kept('core/staticScenery.js', `${LOAD_BINDING} (transform.js hands it over)`, 'T
 // Render.
 kept('render/atlasPages.js', 'a 1x1 white texture source every renderer uploads for itself, as Pixi\'s Texture.WHITE', 'whiteAtlas');
 kept('render/colliderFillBatch.js', SCRATCH, '_instanceEntity', '_packEntity', '_packOutU32', '_zeroZ', '_uvIndexCount');
-kept('render/gpuQueueLayout.js', WEAK_BY_SCENE, '_identityRows');
 kept('render/instancedSpriteBatch.js', WEAK_BY_SCENE, 'LUT_TEXELS', 'LUT_SOLID', 'LUT_RECTS');
 kept('render/meshTriangulate.js', SCRATCH, '_prev', '_next');
 kept('render/sharedCopy.js', `${REALM_CACHE} (the copy kernel)`, 'copyModule');
@@ -124,6 +121,7 @@ kept('workers/pixiWorker.js', `${REALM_CACHE} (the bundle's shader sources)`, 'e
  */
 const KEPT_AFTER_A_SCENE = new Map([
   ['src/core/spawningHere.js spawning', 'the spawn stack\'s entries past its depth (0 between spawns) mean nothing'],
+  ['src/core/spawningHere.js kicked', 'the spawn stack\'s entries past its depth (0 between spawns) mean nothing'],
   ['src/util/loadMarks.js marks', 'the load waterfall\'s marks since the last take: the next scene\'s page marks start before the old scene ends (GameEngine.loadScene)'],
   ['src/workers/logicWorker.js TICK_ARGS', SCRATCH],
   ['src/core/tween.js EASED', SCRATCH],

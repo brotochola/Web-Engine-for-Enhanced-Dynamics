@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEMOS, SCENE_EXPORTS, STRESS } from '../profileSceneSweep.mjs';
+import { DEMOS, SCENE_CLASS, SCENE_EXPORTS, STRESS } from '../profileSceneSweep.mjs';
 
 /**
  * Scenes whose default load is far past four threads (or draws nothing without a knob): the load they run at here.
@@ -29,7 +29,7 @@ export function exportedScene(root, file) {
   const full = path.join(root, file);
   if (!fs.existsSync(full)) return null;
   const src = fs.readFileSync(full, 'utf8');
-  const names = [...src.matchAll(/export\s+class\s+(\w*Scene\w*)\s+extends\b/g)].map((m) => m[1]);
+  const names = [...src.matchAll(new RegExp(SCENE_CLASS, 'g'))].map((m) => m[1]);
   const pinned = SCENE_EXPORTS[sceneName(file)];
   if (pinned && names.includes(pinned)) return pinned;
   return names[0] ?? null;

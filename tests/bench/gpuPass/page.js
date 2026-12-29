@@ -10,7 +10,7 @@
  *   backend=webgl|webgpu  passes=a,b (passes.js names)  width, height (1920 x 1080)  res (light pass and G-buffer,
  *   0.5)  shadowRes (sun map, 1)  lights (32)  cones (the first lights made cones, 0)  maxLights (MAX_LIGHTS and the light texture's width, 256)
  *   silhouettes (sprites and sun cards, 2000)  renders (sun columns casters, 200)  cards (card rows among the columns'
- *   instances, which cast none: 0)  lamps (48)  casters (a lamp, 64)
+ *   instances, which cast none: 0)  footprints (1: every other render has one, its columns swept to it; 0)  lamps (48)  casters (a lamp, 64)
  *   tile (a lamp's tile texels, 256)  steps (self-shadow steps, 6)  rays (1)  march (the self-shadow's walk, E-423:
  *   steps or everyCell; steps)  format (the shadow maps' target: rgba8,
  *   r16f, r32f, rgba16f; rgba8)  mapDepth (the maps' depth buffer: 24, as Pixi's depth-stencil, or 16)  night (1: no sun term)  intBits (WebGPU i32 uniforms: 'exact', as the vendored
@@ -53,6 +53,7 @@ export function readParams(search) {
     silhouettes: int('silhouettes', 2000, 1),
     renders: int('renders', 200, 1),
     cards: int('cards', 0, 0),
+    footprints: q.get('footprints') === '1',
     lamps: int('lamps', 48, 1),
     casters: int('casters', 64, 1),
     tile: int('tile', 256, 8),
@@ -237,6 +238,8 @@ async function run() {
       try {
         const r = p.capacity ? await capacityPass(backend, h, p) : await timePass(backend, h, p);
         const image = p.capacity ? null : await imageHash(backend, h.spec.targets[0]);
+        // N-729: a pass that draws nothing is no measurement (null: a target that is not RGBA8 is not read back).
+        if (!p.capacity && (await coverage(backend, h.spec.targets[0])) === 0) throw new Error(`it drew nothing: its ${h.spec.targets[0]} target is empty`);
         const missing = (NEEDS[name] || []).filter((n) => !handles[n]);
         out.passes[name] = {
           label: pass.label,

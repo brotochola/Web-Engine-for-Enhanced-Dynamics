@@ -20,9 +20,14 @@ var HDR_CAP = 2;
 var HDR_SEQ = 3;
 var HDR_I32 = 4;
 
+/** Slots of a block of the list, which copyMovedBodies copies whole. */
+var LIST_BLOCK = 1024;
+
 var movedSab = null;
 var hdrI32 = null;
 var movedList = null;
+/** movedList a block at a time: views made once, so that a copy makes none. */
+var listBlocks = [];
 var movedBits = null;
 var fellAsleep = null;
 var entityCapacity = 0;
@@ -63,6 +68,7 @@ function viewsFromSab(sab) {
 function bindMovedBodies(sab) {
   movedSab = sab || null;
   var v = viewsFromSab(sab);
+  listBlocks = [];
   if (!v) {
     hdrI32 = null;
     movedList = null;
@@ -76,6 +82,7 @@ function bindMovedBodies(sab) {
   movedBits = v.movedBits;
   fellAsleep = v.fellAsleep;
   entityCapacity = v.entityCapacity;
+  for (var at = 0; at < entityCapacity; at += LIST_BLOCK) listBlocks.push(movedList.subarray(at, at + LIST_BLOCK));
   return v;
 }
 
@@ -131,6 +138,43 @@ function getMovedBodiesViews() {
   };
 }
 
+// The loops over the list, each alone in its function: when a scene's first step moves thousands of bodies V8 compiles the
+// loop before what follows it has ever run, and then leaves that code again at every step (E-668). They hold the module's
+// arrays in locals: V8 reads a module's variable again at each turn.
+
+/** The slots Box2D moved, each once, from the list's start; returns how many. */
+function listMoved(slots, slotsFellAsleep, n) {
+  var cap = entityCapacity;
+  var bits = movedBits;
+  var list = movedList;
+  var asleep = fellAsleep;
+  var count = 0;
+  for (var i = 0; i < n; i++) {
+    var slot = slots[i] | 0;
+    if (slot < 0 || slot >= cap || bits[slot] !== 0) continue;
+    bits[slot] = 1;
+    list[count] = slot;
+    if (slotsFellAsleep !== null) asleep[count] = slotsFellAsleep[i];
+    count++;
+  }
+  return count;
+}
+
+/** The slots a teleport moved that are not in the list's `count` yet; returns how many it holds now. */
+function listTeleported(slots, n, count) {
+  var cap = entityCapacity;
+  var bits = movedBits;
+  var list = movedList;
+  for (var t = 0; t < n && count < cap; t++) {
+    var slot = slots[t] | 0;
+    if (slot < 0 || slot >= cap || bits[slot] !== 0) continue;
+    bits[slot] = 1;
+    list[count] = slot;
+    count++;
+  }
+  return count;
+}
+
 /**
  * Clear and rewrite mover set for this step. Single writer (physics).
  * @param {Int32Array|null} wasmSlots dense entity slots from WASM
@@ -151,40 +195,12 @@ function publishMovedBodies(
   if (!hdrI32 || !movedList || !movedBits) return 0;
   Atomics.add(hdrI32, HDR_SEQ, 1);
   memoryFence();
-  var cap = entityCapacity;
   movedBits.fill(0);
   if (fellAsleep) fellAsleep.fill(0);
 
   var count = 0;
-  var n = wasmCount | 0;
-  if (wasmSlots && n > 0) {
-    if (n > cap) n = cap;
-    for (var i = 0; i < n; i++) {
-      var slot = wasmSlots[i] | 0;
-      if (slot < 0 || slot >= cap) continue;
-      if (movedBits[slot]) continue;
-      movedBits[slot] = 1;
-      movedList[count] = slot | 0;
-      if (fellAsleep && wasmFellAsleep) {
-        fellAsleep[count] = wasmFellAsleep[i] | 0;
-      }
-      count++;
-    }
-  }
-
-  var tn = teleportCount | 0;
-  if (teleportList && tn > 0) {
-    for (var t = 0; t < tn; t++) {
-      var e = teleportList[t] | 0;
-      if (e < 0 || e >= cap) continue;
-      if (movedBits[e]) continue;
-      movedBits[e] = 1;
-      movedList[count] = e | 0;
-      if (fellAsleep) fellAsleep[count] = 0;
-      count++;
-      if (count >= cap) break;
-    }
-  }
+  if (wasmSlots) count = listMoved(wasmSlots, wasmFellAsleep, wasmCount < entityCapacity ? wasmCount | 0 : entityCapacity);
+  if (teleportList) count = listTeleported(teleportList, teleportCount | 0, count);
 
   Atomics.store(hdrI32, HDR_COUNT, count);
   Atomics.add(hdrI32, HDR_GEN, 1);
@@ -203,9 +219,10 @@ function publishMovedBodies(
 function markMovedForCapture(moved, turned) {
   if (!hdrI32 || !movedList) return 0;
   var count = Atomics.load(hdrI32, HDR_COUNT) | 0;
+  var list = movedList;
   var cap = moved.length < turned.length ? moved.length : turned.length;
   for (var i = 0; i < count; i++) {
-    var e = movedList[i];
+    var e = list[i];
     if (e < cap) {
       moved[e] = 1;
       turned[e] = 1;
@@ -235,15 +252,17 @@ function readMovedBodiesHeader(out) {
 
 /**
  * E-126. Copy the first `count` entries of the list into `dst` and say whether they are the
- * publish readMovedBodiesHeader saw at sequence `seq` (no publish started since).
- * @param {Int32Array|Uint32Array} dst length >= count
+ * publish readMovedBodiesHeader saw at sequence `seq` (no publish started since). Whole blocks,
+ * so what `dst` holds past them is not the list's.
+ * @param {Int32Array|Uint32Array} dst as long as the list: an entry an entity
  * @param {number} count out[1] of readMovedBodiesHeader
  * @param {number} seq out[2] of readMovedBodiesHeader
  * @returns {boolean}
  */
 function copyMovedBodies(dst, count, seq) {
-  if (!hdrI32 || !movedList || seq < 0 || count > dst.length || count > entityCapacity) return false;
-  for (var i = 0; i < count; i++) dst[i] = movedList[i];
+  if (!hdrI32 || !movedList || seq < 0 || count > entityCapacity || dst.length < entityCapacity) return false;
+  // The browser's own copy: a loop here ran its first 16 000 calls, four minutes, in code 3 to 5 times slower (N-735).
+  for (var k = 0, at = 0; at < count; k++, at += LIST_BLOCK) dst.set(listBlocks[k], at);
   memoryFence();
   return (Atomics.load(hdrI32, HDR_SEQ) | 0) === seq;
 }

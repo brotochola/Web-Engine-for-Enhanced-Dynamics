@@ -8,11 +8,11 @@ import fs from 'node:fs';
 export const SHIPPED_ARGS = Object.freeze({
   bulletTickWasmMicrobench: ['--variant wasm_lean'],
   meshCornersWasmMicrobench: ['--variant wasm'],
-  painterRadixWasmMicrobench: ['--variant simd_inplace'],
+  painterRadixWasmMicrobench: ['--variant shipped'],
   preRenderCollectWasmMicrobench: ['--variant wasm'],
   preRenderEmitAdobeMicrobench: ['--variant wasm'],
   preRenderEmitWasmMicrobench: ['', '--variant wasmKeyedSkip'],
-  preRenderPersistWasmMicrobench: ['--variant wasm', '--variant keyed'],
+  preRenderPersistWasmMicrobench: ['--variant wasm', '--variant keyed', '--variant keyed --animated 1'],
   solidSegmentsWasmMicrobench: ['--variant shipped'],
   spatialGatherWasmMicrobench: ['--variant ordered'],
   spatialGridMoversMicrobench: ['--variant auto'],

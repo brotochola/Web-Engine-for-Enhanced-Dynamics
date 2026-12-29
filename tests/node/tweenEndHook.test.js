@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { bindLogicOwners } from '../helpers/logicOwners.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
@@ -55,7 +56,7 @@ class Blinker extends GameObject {
 
 /**
  * A logic worker with `classes` registered in PER_TYPE pools from index 0, every entity live with a sprite, `inboxes`
- * logic workers' inboxes and a tween pool bound, nothing tweening.
+ * logic workers' inboxes (of two, the odd entities' owner is logic1) and a tween pool bound, nothing tweening.
  */
 async function setup(classes, inboxes = 2) {
   const n = classes.length * PER_TYPE;
@@ -78,11 +79,8 @@ async function setup(classes, inboxes = 2) {
   lw.directionalTypes = [];
   lw.screenTypes = [];
   lw._drainSpawnCommandRing = () => {};
-  lw.processListUpdates = () => {};
-  lw.sendListUpdatesToLogic0 = () => {};
   lw.registeredClasses = classes.map((C, t) => {
     globalThis.self[C.name] = C;
-    C._activeList = new (EntityIdArray())(1 + PER_TYPE);
     return { name: C.name, poolSize: PER_TYPE, startIndex: t * PER_TYPE, endIndex: (t + 1) * PER_TYPE - 1, entityType: t };
   });
   await quietly(() => lw.createGameObjectInstances());
@@ -92,12 +90,14 @@ async function setup(classes, inboxes = 2) {
     SpriteRenderer.alpha[i] = 1;
   }
   Messages.bind(Messages.createBuffers(inboxes, 64, n), false);
+  bindLogicOwners(Array.from({ length: n }, (_, i) => i % inboxes));
   Tween.bind(new SharedArrayBuffer(tweenBufferBytes(SLOTS, n)), SLOTS, n);
   heard = [];
   return lw;
 }
 
 function teardown() {
+  bindLogicOwners(null);
   Messages.unbind();
   Tween.unbind();
   Tween.endHookByType.fill(0);
@@ -196,9 +196,6 @@ test('one onTweenEnd for an xy + paint pair, with the slot Tween.to returned; no
 test('on a frame: the tween ends in its worker\'s Tween.tick and the hook runs after it, before the ticks', { concurrency: false }, async () => {
   const lw = await setup([Blinker], 1);
   try {
-    const list = Blinker._activeList;
-    list[0] = PER_TYPE;
-    for (let k = 0; k < PER_TYPE; k++) list[1 + k] = k;
     const slot = Tween.to(2, { alpha: 0 }, 10);
     lw.frameNumber = 1;
     lw.update(16.67, 1, false);

@@ -7,7 +7,6 @@ const { Component } = WEED;
 export const CONSTRAINT_BOX_DEFAULTS = {
     size: 100,
     constraintStiffness: 0.9,
-    angularDamping: 1, // 0–1: fraction of tangential velocity removed per tick
 };
 
 export class ConstraintBoxComponent extends Component {
@@ -18,7 +17,6 @@ export class ConstraintBoxComponent extends Component {
         size: Float32Array,
         constraintStiffness: Float32Array,
         angle: Float32Array,
-        angularDamping: Float32Array,
 
         part0Index: Uint16Array,
         part1Index: Uint16Array,

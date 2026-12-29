@@ -26,7 +26,9 @@ import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import {
   BOX2D_CONTACT_KIND,
   bindContactRing,
+  closeContactBatch,
   createContactRingSab,
+  openContactBatch,
   publishContactEvent,
 } from '../../src/box2d/box2dContactRing.js';
 
@@ -123,7 +125,6 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
   lw.workerIndex = 0;
   const Crowd = crowdClass(c.form, c.stay);
   globalThis.self.Crowd = Crowd;
-  Crowd._activeList = new (EntityIdArray())(1 + n); // the active lists' buffer is bound elsewhere in a scene
   lw.registeredClasses = [{ name: 'Crowd', poolSize: n, startIndex: 0, endIndex: n - 1, entityType: 0 }];
   await quietly(() => lw.createGameObjectInstances());
   for (let i = 0; i < n; i++) Transform.active[i] = 1;
@@ -149,6 +150,12 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
     if (swap[p]) publishContactEvent(kind, a + 1, a, 0, 0);
     else publishContactEvent(kind, a, a + 1, 0, 0);
   };
+  /** A step in which `count` pairs begin, `pairAt(k)` each. */
+  const beginStep = (count, pairAt) => {
+    openContactBatch(count);
+    for (let k = 0; k < count; k++) publish(BEGIN, pairAt(k));
+    closeContactBatch();
+  };
   const BEGIN = BOX2D_CONTACT_KIND.CONTACT_BEGIN;
   const END = BOX2D_CONTACT_KIND.CONTACT_END;
 
@@ -158,23 +165,25 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
   let cursor = 0;
   let prev = -1;
   const frame = () => {
+    openContactBatch(2 * churn);
     if (prev >= 0) for (let k = 0; k < churn; k++) publish(BEGIN, (prev + k) % live);
     for (let k = 0; k < churn; k++) publish(END, (cursor + k) % live);
+    closeContactBatch();
     prev = cursor;
     cursor = (cursor + churn) % live;
     lw.processCollisionCallbacks();
   };
 
-  for (let p = 0; p < live; p++) publish(BEGIN, p);
+  beginStep(live, (k) => k);
   lw.processCollisionCallbacks();
   await quietly(() => warmNormalCompile(frame, 3000));
 
   // The full set: the warm pairs settle (the last frame's ends begin again), then every other pair begins, in batches
   // the ring holds.
-  for (let k = 0; k < churn; k++) publish(BEGIN, (prev + k) % live);
+  beginStep(churn, (k) => (prev + k) % live);
   lw.processCollisionCallbacks();
   for (let p0 = live; p0 < pairs; p0 += 30000) {
-    for (let p = p0; p < Math.min(pairs, p0 + 30000); p++) publish(BEGIN, p);
+    beginStep(Math.min(pairs - p0, 30000), (k) => p0 + k);
     lw.processCollisionCallbacks();
   }
   live = pairs;
@@ -186,7 +195,7 @@ export async function runCase(name, { entities = 40000, frames = 200, rounds = 7
   // Each round starts from the same pair state (the last round's ends begin again first), so it makes the same calls.
   const runRound = () => {
     if (prev >= 0) {
-      for (let k = 0; k < churn; k++) publish(BEGIN, (prev + k) % live);
+      beginStep(churn, (k) => (prev + k) % live);
       lw.processCollisionCallbacks();
     }
     cursor = 0;

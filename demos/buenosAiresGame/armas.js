@@ -16,7 +16,7 @@
 import { PersonaState } from '../buenosAiresScene/town.js';
 import { MUZZLE_FLASH } from './effects.js';
 import { explosion } from './explosion.js';
-import { BandoState, byPlayerSide, playerIndex } from './busqueda.js';
+import { BandoState, LAYER, byPlayerSide, playerIndex } from './busqueda.js';
 import { AutoState } from '../buenosAiresScene/town.js';
 import { ignite } from './quemados.js';
 import { floorFire } from './flamas.js';
@@ -27,10 +27,20 @@ const {
   GameObject, Component, RigidBody, Collider, CollisionListener, SpriteRenderer, Transform, BulletPool, Flash, Grid, ParticleEmitter, rng,
 } = WEED;
 
-/** A pistol's, an AK-47's or an M16's bullet: it flies 0.9 s (about 1 300 px). */
-export const RIFLE_BULLET = BulletPool.define({ damage: 1, lifespan: 900, speedFactor: { min: 0.95, max: 1.05 } });
+/**
+ * The layers a bullet hits, by its shooter's: the player's and the allies' fly through their own side, the police's through the
+ * whole town, an armed neighbour's through nobody.
+ */
+const HITS = [];
+HITS[LAYER.TOWN] = [LAYER.THINGS, LAYER.TOWN, LAYER.POLICE, LAYER.PLAYER];
+HITS[LAYER.POLICE] = [LAYER.THINGS, LAYER.PLAYER];
+HITS[LAYER.PLAYER] = [LAYER.THINGS, LAYER.TOWN, LAYER.POLICE];
+/** A gun's bullet: a preset for each side, by the shooter's layer. */
+const bulletOf = (look) => HITS.map((hits) => BulletPool.define({ ...look, hits }));
+/** A pistol's, an AK-47's or an M16's: it flies 0.9 s (about 1 300 px). */
+const RIFLE_BULLET = bulletOf({ damage: 1, lifespan: 900, speedFactor: { min: 0.95, max: 1.05 } });
 /** A shotgun's pellet: it flies 0.3 s (about 400 px). */
-export const PELLET = BulletPool.define({ damage: 1, lifespan: 300, speedFactor: { min: 0.8, max: 1.1 } });
+const PELLET = bulletOf({ damage: 1, lifespan: 300, speedFactor: { min: 0.8, max: 1.1 } });
 
 /**
  * The weapons in their keys' order (key 1 is the first). In the shop (tienda.js, facu's prices of 2026-12-17, halved the same night: "todo más barato"): `price`
@@ -77,11 +87,12 @@ export function fire(weapon, fromX, fromY, height, ux, uy, owner) {
     return;
   }
   const angle = Math.atan2(uy, ux);
+  const bullet = weapon.bullet[Collider.collisionLayer[owner]];
   for (let k = 0; k < weapon.pellets; k++) {
     const a = angle + (rng() * 2 - 1) * weapon.spread;
     const vx = Math.cos(a) * weapon.speed;
     const vy = Math.sin(a) * weapon.speed;
-    BulletPool.spawnPreset(weapon.bullet, fromX, fromY, height, vx, vy, owner);
+    BulletPool.spawnPreset(bullet, fromX, fromY, height, vx, vy, owner);
   }
   Flash.spawnPreset(MUZZLE_FLASH, fromX + ux * 6, fromY + uy * 6, height);
 }

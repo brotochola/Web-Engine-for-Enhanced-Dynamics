@@ -77,7 +77,6 @@ export class WeldBreakBox extends GameObject {
     this.rigidBody.linearDamping = 0.01;
     this.rigidBody.angularDamping = 0.05;
     this.rigidBody.angularVelocity = 0;
-    this.rigidBody.sleeping = 0;
 
     // Heavy dropper: area mass scales with size; extra mass for impact
     if (spawnConfig.mass != null) {

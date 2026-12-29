@@ -11,6 +11,7 @@ import { neighborAggregateTableBytes } from './neighborAggregatesSpec.js';
 import { PAINTER_SLOTS } from '../wasm/kernelTables.js';
 import { CAPTURE_HEADER_BYTES, captureLocalBytes, captureSlotBytes } from './logicCapture.js';
 import { childWalkBytes } from '../core/childWalkLayout.js';
+import { liveListBytes } from '../core/liveListLayout.js';
 import { logicScanBytes } from '../core/logicScanLayout.js';
 import { childPlaceBytes } from '../core/childPlaceLayout.js';
 import { layChannels, nextColumnByte } from './schemaLayout.js';
@@ -201,8 +202,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // was emitted in, so one entering the view is marked (preRenderEmit.c K_CHANGE_WORDS, CHANGE_WORDS: u32 each).
       { name: 'emitKeyChange', owner: 'pre-render', bytes: emit.pixiKeyed ? e * 12 : 0 },
       // DX-GPUANIM phase 6: what each entity's piece root last emitted as one keyed row (EMIT_ROOT_KEYED_BYTES: its
-      // record's two words, its scale, alpha, tint and anchor, the frame it was last one row in), for a scene with
-      // piece components.
+      // record's two words, its scale, alpha, tint and anchor), for a scene with piece components.
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
     );
@@ -331,7 +331,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'bulletImpacts', owner: 'misc', bytes: (b.impacts | 0) * 6 * 4 },
         { name: 'bulletReturned', owner: 'misc', bytes: (b.bullets | 0) * 4 },
         { name: 'bulletTable', owner: 'misc', bytes: BULLET_TABLE_SLOTS * 4 },
-        { name: 'bulletResults', owner: 'misc', bytes: 16 },
+        { name: 'bulletResults', owner: 'misc', bytes: 32 },
       );
     }
     // The rest of the colliders' shapes, for the kernels that cast at them.
@@ -362,6 +362,10 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       // N-714, WS-7: the local poses each logic frame's capture copies of the children under a body (logicCapture.js
       // bindCaptureLocals, the scene's buffers.captureLocals), which the children passes' kernel reads.
       { name: 'captureLocals', owner: 'logic writes; pre-render reads (logicCapture.js)', bytes: captureLocalBytes(e) },
+      // E-726: with several logic workers, which of them runs each living entity (GameObject._liveOwner), and the ids of the
+      // lists of the living, a slice a thread (liveListLayout.js), where wasm/liveList.c reads and writes them.
+      { name: 'liveOwner', owner: 'whoever spawns or despawns writes; logic reads', bytes: (collect.logicWorkers | 0) > 1 ? e : 0 },
+      { name: 'liveList', owner: 'logic, spatial, pre-render (each its slice: liveListLayout.js)', bytes: collect.liveList ? liveListBytes(collect.liveList) : 0 },
     );
   }
   if (painter) {
@@ -397,7 +401,7 @@ const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
  */
 export function painterStateRegions(prefix, rows, owner) {
   const n = Math.max(1, rows | 0);
-  const bytes = (slot) => (slot === 'slotMoved' ? n : slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
+  const bytes = (slot) => (slot === 'hist' ? PAINTER_HIST_WORDS * 4 : n * 4);
   return [
     ...PAINTER_SLOTS.map((slot) => ({ name: `${prefix}${capitalized(slot)}`, owner, bytes: bytes(slot) })),
     { name: `${prefix}Table`, owner, bytes: PAINTER_SLOTS.length * 4 },
@@ -510,7 +514,7 @@ export const EMIT_PARAM_DOUBLES = 8;
 export const CUSTOM_COLLECTOR_ROW_BYTES = 29;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
-export const EMIT_ADOBE_ASSET_BYTES = 48;
+export const EMIT_ADOBE_ASSET_BYTES = 16;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
 const PIXI_KEYED_ROW_BYTES = 64;
 
@@ -525,7 +529,7 @@ const PIXI_KEYED_ROW_BYTES = 64;
 export const PIXI_INSTANCE_FLOATS = 5;
 
 /** DX-GPUANIM phase 6: the bytes of a keyed piece root's record (preRenderEmit.c ROOT_KEYED_WORDS u32). */
-const EMIT_ROOT_KEYED_BYTES = 36;
+const EMIT_ROOT_KEYED_BYTES = 32;
 
 /** E-188, E-194: the bytes of a keyed LiquidFun particle's record (preRenderEmit.c KEYED_RECORD_WORDS u32). */
 export const EMIT_KEYED_RECORD_BYTES = 32;

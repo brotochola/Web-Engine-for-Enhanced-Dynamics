@@ -52,7 +52,7 @@ const check = (ok, what) => {
 
 /** In the page: counts every bullet impact by its target's class, and answers where the fight stands. */
 async function installWatcher() {
-  const [{ default: WEED }, { bindImpactRing, IMPACT_FLOATS }, { Destination }, { Civilian }, { MySoldier }] = await Promise.all([
+  const [{ default: WEED }, { drainImpacts, newestImpact, IMPACT_FLOATS }, { Destination }, { Civilian }, { MySoldier }] = await Promise.all([
     import('/src/index.js'),
     import('/src/util/impactRing.js'),
     import('/demos/predatorScene/gameObjects/destination.js'),
@@ -60,16 +60,18 @@ async function installWatcher() {
     import('/demos/predatorScene/gameObjects/mySoldier.js'),
   ]);
   const { GameObject, Transform, Collider, Mouse } = WEED;
-  const { buffers, config } = window.scene;
-  const ring = bindImpactRing(buffers.impactBuffer, config.bullet.maxImpactsPerFrame);
-  let read = Atomics.load(ring.header, 0);
+  const ring = new Int32Array(window.scene.buffers.impactBuffer);
+  let read = newestImpact(ring);
   let hits = {};
-  setInterval(() => {
-    for (const end = Atomics.load(ring.header, 0); read !== end; read = (read + 1) | 0) {
-      const target = ring.data[(read & ring.mask) * IMPACT_FLOATS] | 0;
+  const count = (impacts, words) => {
+    for (let w = 0; w < words; w += IMPACT_FLOATS) {
+      const target = impacts[w] | 0;
       const name = GameObject.classByType[Transform.entityType[target]]?.name ?? 'none';
       hits[name] = (hits[name] || 0) + 1;
     }
+  };
+  setInterval(() => {
+    read = drainImpacts(ring, read, count).nextCursor;
   }, 4);
   window.__play = {
     forget: () => { hits = {}; },

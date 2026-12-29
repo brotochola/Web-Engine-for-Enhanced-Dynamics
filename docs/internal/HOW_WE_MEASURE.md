@@ -135,7 +135,10 @@ GPU process, the load waterfall and the frame's critical path each opened a run 
    (E-210, the runner's default `--restore auto`): every run plays the same moment of one battle. Two A/As of the
    mixed battle on 2026-11-21 read up to 7.0 % and 3.6 % on a worker from fresh battles, 1.6 % from one save (the
    load matched: NEUTRAL). `--fresh` is for a change to the scene's start or to spawning; the save is a later
-   phase of the fight, lighter than its first seconds. The fight still drifts from the save: physics' awake bodies
+   phase of the fight, lighter than its first seconds. By now it is nearly over there (0.24.169: 409 of 17 443 bodies
+   awake; 573 of 38 050 with crowd 2.5), so a change to what moving bodies cost needs the thick of it: a save made 3 s in
+   (`sceneSaveMaker.mjs --seconds 3 --query …`, then `--restore <file>`; 20 000 awake with crowd 2.5). E-726 read −12 %
+   of the CPU from the late save and +3 % from the early one. The fight still drifts from the save: physics' awake bodies
    read 2 660 to 13 596 in one A/A of identical code (N-674, 2026-12-15) and physics' own step followed them. The
    runner reads `AWAKE_COUNT` per pair; when the two sides' medians are more than 25 % apart, physics and spatial
    are reported, not judged ("the battles differ"), and the other workers keep their verdict.
@@ -261,10 +264,11 @@ pair for a claim near the bar.
 | **Replay** (`replayWorker.mjs`) | Is this worker's own work cheaper on the same frames? A real scene's inputs, recorded once, replayed into the worker's real code in Node or d8, two revisions alternated: minutes, no browser. | One thread runs it: no traffic between cores, no contention. It records the spatial worker only. |
 | **Multi-arm** (`runMultiArm.mjs`, N-239) | Which of several changes pay in one scene? Each round runs the base and every arm once in a rotated order: k changes cost k + 1 runs a round, not 2k. `--arm-queries` makes the arms switches of one build. | Three or four arms at most; no `--append`, no `--early`. |
 | **Capacity** (`runCapacity.mjs`; `scripts/nightlyCapacity.mjs` keeps a history) | How many entities does the scene hold at 60 frames presented and drawn, with every worker's p99 inside 16.7 ms? It names the worker that breaks first. | One search moves about 10 % between sittings: a verdict needs several a side. No night runs it on its own yet. |
-| **Frame phase and critical path** (`runFramePhase.mjs`, `criticalPath.mjs`, E-223) | Which worker finishes last in each frame, and by how much over the next? The one to make cheaper. | A reading of one run, not a pair. |
+| **The lighting worker's limit** (`lightingWorkerLimit.mjs`, N-753) | In which situations does its step pass 16 ms? Lamps, sprites and walls turned up one at a time in lightingLimitStressScene. | One worker, one scene: what a game's own light costs is read in the game. |
+| **Frame phase and critical path** (`runFramePhase.mjs`, `criticalPath.mjs`, E-223) | Which worker finishes last in each frame, and by how much over the next? The one to make cheaper. A frame whose step the page read too late is `not seen`; `skipped` is a worker still in its previous step. | A reading of one run, not a pair. |
 | **Load waterfall** (`loadWaterfall.mjs`) | Where does the time to the first drawn frame go? ([Load time](#load-time)) | Nothing about the frames after it. |
 | **measure:all** (`npm run measure:all`, [CI_MEASURE.md](./CI_MEASURE.md)) | What moved between two revisions, kernel by kernel and scene by scene, on CPUs we do not have? Run for every release and merged performance commit, and kept (`scripts/measures.mjs`). | No GPU: its scenes run without drawing. It says which way and where to look; the size wants a window on a GPU (R-2021). |
-| **Soak** (`soak.mjs`, M16) | What does each thread still hold after minutes of play, 60 resizes or 12 cycles of scene changes with the workers kept (SST-9)? Live GL, WebGPU and shared-memory objects, heap bytes and the GPU process's memory, after a collection, each cycle's row printed; it reports only what grew in both halves of a phase. | Not who holds it: `--snapshots`, then `heapSnapshotDiff.mjs`. Nothing under 4 KB a resize, 192 KB or 1 MB of GPU memory a cycle. |
+| **Soak** (`soak.mjs`, M16) | What does each thread still hold after minutes of play, 60 resizes or 12 cycles of scene changes with the workers kept (SST-9)? Live GL, WebGPU and shared-memory objects, heap bytes and the GPU process's memory, after a collection, each cycle's row printed; it reports only what grew in both halves of a phase. The objects are counted in a heap snapshot of each thread: DevTools' own query for the live objects of a class finds no ArrayBuffer and no SharedArrayBuffer in Chrome 159. | Not who holds it: `--snapshots`, then `heapSnapshotDiff.mjs`. Nothing under 4 KB a resize, 192 KB or 1 MB of GPU memory a cycle. |
 | **The GPU's recorders and benches** | [GPU work](#gpu-work). | |
 
 ## Kernels
@@ -306,7 +310,8 @@ timed function only ever ran as OSR.
 A kernel can also be **bimodal from run to run** when the timed function is a whole frame's pass around one long loop
 (E-179, E-178, R-0780): called back to back, V8 can keep entering the loop's cached OSR code and deopt at the first
 statement after the loop on every call ("Insufficient type feedback ..."), 2 to 3 times slower than the runs that got a
-normal compile. A frame's single call does not do it (no scene showed it in Chrome). Read such a kernel's rounds side
+normal compile. A frame's single call does it too, when the function's first call was a long one (N-735: the
+`deoptScenes` task of [CI_MEASURE.md](./CI_MEASURE.md) lists where, scene by scene). Read such a kernel's rounds side
 by side, not only its median, and count `--trace-deopt` bailouts of the function when the rounds split.
 
 Two things change what a kernel measures, apart from the code under test:
@@ -369,9 +374,11 @@ The two sides of a comparison differ only in the change.
   pairs), and other sessions were editing it during gates.
 - **An A/A** is `--vs <rev> --hyp-rev <rev>`: two directories, one commit.
 - **A side takes `src/` from its revision and the rest from the runner's tree** (the demos, the stress scenes,
-  `dist/`). A change that lives in a scene, or one bundle against another, needs `--full-rev`: each side then checks
-  out its whole revision. The runner stops and asks for it when a side differs from its own tree in the scene's
-  folder (N-278: the barrio's arms would have run the runner's neighbourhood).
+  `dist/`). A change that lives in a scene needs `--full-rev`: each side then checks out its whole revision. The runner
+  stops and asks for it when a side differs from its own tree in the scene's folder (N-278: the barrio's arms would have
+  run the runner's neighbourhood).
+- **One bundle against another** is not `--full-rev`: no commit since N-164 holds `dist/`. GitHub's `sceneAb` with
+  `"bundle": "weed.prod.bundle.esm.min.js"` builds both sides' (CI_MEASURE.md); here, each side needs a tree of its own with `npm run make_bundle` run in it.
 - **See that side B ran the change, before the pairs.** Four sittings compared code with itself and read a tie: two
   shortcuts whose path no scene took (2026-10-25), a keyed pack that found no keyed row and fell back every frame
   (2026-11-01), a B worktree that was never made, so B ran A's code (E-551), and a demo's change that neither side
@@ -663,13 +670,33 @@ and benches ([GPU work](#gpu-work)) and measure:all on GitHub's machines ([CI_ME
 
 CPU samples say where time goes; they are never a speed verdict.
 
+**First, does the tool still read right?** Most of these read text that V8 and Chrome print for people, and a new version
+changes it without a word: the tool goes on, and answers less. In December 2026 the kernels' tier audit said "ok" of every
+kernel under Node 24, whatever its tier, and the reader of TurboFan's traces, right with Chrome 157, dropped each function
+that indexes an array in Chrome 159. After a new Chrome, Node or d8, and after a change to a tool, `node
+tests/bench/toolTruthCheck.mjs` (ten minutes) runs each of them on work whose cost is known beforehand and says which
+answers are wrong. A new tool gets its question there.
+
+**And can the check hear a fault?** The engine draws from a worker. What the GPU refuses it, a WebGL call or a WebGPU
+command, goes to that worker's log in DevTools and nowhere else, so a check that listens with Playwright's
+`page.on('console')` passes a frame that was never drawn. `watchFaults` and `pageFaults` (`tests/bench/pageFaults.mjs`)
+hear both: a check that opens a scene uses one of them.
+
 - **Trace:** `pnpm bench:headed:trace-cpu --scene <path> --scene-export <Class>` records a CPU-only trace;
   `pnpm trace:summary <engine_trace.json>` writes busy time and GC per thread, self and inclusive time,
   the hottest source lines and callers (`--from-ms` skips warm-up; `--vs <other cpu-summary.json>` prints
   the delta per function).
+  V8 looks about every half millisecond on Windows: a function of 2 ms a frame reads within 10 %, a worker's total within 3. On
+  4 cores (GitHub's machines) it comes late to workers that wake together, and what a worker runs first in its frame reads 0.1 to
+  0.3 ms short. A trace holds lines and no text: one of another tree, or of this one before an edit, is read with `--root <that
+  tree>`, or a wait counts as work; the summary names the files that are not the ones that ran.
 - **Inlining:** the profiler maps inlined code back to its source function, so a helper in the list may
   well be inlined; `--trace-turbo-inlining` says. Compare **inclusive** times when work moves into or out
   of an inlined callee (E-62: self time alone said −60 % where the merge as a whole went −33 %).
+  `functionSizes.mjs` counts bytecode in Node, whose lengths are Chrome's or up to 12 % longer: near the 460-byte limit, the
+  sweep's `--pass code` reads Chrome's own.
+- **What a hot function still does that costs, by line:** `summarizeTurboSites.mjs` over TurboFan's own trace (its header
+  has the flags): what it allocates, the accesses it could not specialize, the calls it left out.
 - **Deopts:** `--js-flags="--log-deopt --log-ic" --v8-log-dir <dir>`, then `node
   tests/bench/summarizeV8Deopt.mjs <dir>` (steady state against warm-up), or `pnpm trace:deopts <dir>
   --trace <engine_trace.json>`, ranked by count times self time.
@@ -685,7 +712,8 @@ CPU samples say where time goes; they are never a speed verdict.
   inlined, so a source-size test alone does not prove a function stays inlined; a bundle's sizes can differ
   from the source's (N-234).
 - **Busy is not CPU.** A thread blocked in `Atomics.wait` samples as busy on Windows (Box2D's pool threads
-  read 1000 ms/s each); for a worker that blocks, use the operating system's process time.
+  read 1000 ms/s each): the CPU summary puts that time apart (`waits`). For a worker that blocks in another way, use the
+  operating system's process time.
 - **The GPU's side.** A worker's profile stops at the GL or WebGPU call. What Chrome's GPU process spends on the
   command stream is `gpuProcessTrace.mjs`; what a frame asks of the GPU, call by call, and each pass's time, is
   `glFrameRecorder.mjs` or `webgpuFrameRecorder.mjs` ([GPU work](#gpu-work)).
@@ -781,7 +809,9 @@ The engine marks every phase of the start on the page and in each worker (`loadM
 the one clock `performance.timeOrigin + performance.now()`); the runner prints each thread's timeline after the
 page's `loadScene`, the load's critical path (the asset branch the workers' init waited for, the worker the start
 waited for and its longest phase, the renderer's first draw) and each worker's longest own step from the start to
-`--settle-ms` after the first draw. A new phase worth seeing gets its own `loadMark`; none goes in per-frame code.
+`--settle-ms` after the first draw. A new phase worth seeing gets its own `loadMark`; none goes in per-frame code. Each run opens a browser of its own, so its
+`cold` visit is a player's first one: a second page of the same browser finds the GPU's programs made (Predator's first frame:
+2.5 s in the first visit, 1.3 in the two that followed it).
 
 - **Per change (the owner's light protocol, 2026-11-17):** the suites, then one quick waterfall of the scene the change
   targets, a few runs a side; the number goes in the commit message and the record. No sitting per change.
@@ -793,6 +823,8 @@ waited for and its longest phase, the renderer's first draw) and each worker's l
 
 ## Commands
 
+`--help` tells how a tool is used and runs nothing; a tool that ends well names the options it was given and never read.
+
 ```bash
 # Kernels
 node tests/bench/<name>Microbench.mjs --output <file>
@@ -802,6 +834,9 @@ node tests/bench/runKernelsVsRev.mjs --vs <rev> [--changed]
 # A kernel in Chrome's V8 (d8 release: its timing) and under Bun (JavaScriptCore, Safari's engine) beside Node.
 # A Bun/Node gap says nothing about Chrome until d8 has run the kernel (Node's V8 is older than Chrome's).
 WEED_D8=<d8.exe> node tests/bench/d8/runD8.mjs --release --kernels tests/bench/<kernel>.mjs
+# The machine code of a kernel that runs a real worker (--native), one of its cases, of the functions named
+WEED_D8_DEBUG=<v8-debug.exe> node tests/bench/d8/runD8.mjs --native --filter "_onHitRingEvent|_tells" \
+  --kernels tests/bench/logicOwnerMicrobench.mjs+--case+hits-1
 WEED_BUN=D:/perf-tools/bun/bun-windows-x64/bun.exe node tests/bench/bun/runBun.mjs --node \
   --kernels tests/bench/<kernel>.mjs[+--arg+value] [--rounds 3] --output <file>
 # The node:test files under Bun (1.4: only through `bun test`, the ./ is needed; the Box2D helper's gc() and
@@ -829,6 +864,7 @@ node tests/bench/runPredatorAbab.mjs --name gate-batch --vs <rev-before-the-batc
 # Several changes in one scene against one base; a scene's capacity; a worker's recorded frames, two revisions
 node tests/bench/runMultiArm.mjs --name batch1 --vs main --hyp-revs <rev1>,<rev2> --owner spatial --pairs 4 --pool
 node tests/bench/runCapacity.mjs --scene predator [--rev main --pool capacity]
+node tests/bench/lightingWorkerLimit.mjs [--only walls,terrain]
 node tests/bench/replayWorker.mjs --replay <dir> --vs <base> --rev <rev> --pairs 4
 
 # GPU: the real frame's draws (WebGL, WebGPU), one pass between two revisions, Chrome's GPU process
@@ -851,7 +887,11 @@ node tests/bench/runFramePhase.mjs --query "crowd=2.5&light3d=1&hour=22"
 
 # What a long session leaves behind (M16): minutes of play, resizes and scene changes, what each thread still holds
 MSYS_NO_PATHCONV=1 node tests/bench/soak.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene   --query "light3d=1&hour=22" --resizes 60 --switches 12 --snapshots <dir> --output <file>
-node tests/bench/heapSnapshotDiff.mjs <dir>/reload-start.heapsnapshot <dir>/reload-end.heapsnapshot [--retainers "<class>"]
+node tests/bench/heapSnapshotDiff.mjs <dir>/play-start.pixiWorker.js.heapsnapshot <dir>/play-end.pixiWorker.js.heapsnapshot [--retainers "<class>"]
+
+# One entity's code on one logic worker, 1 to 4 of them, while thousands are born and die a frame: a tick a frame each,
+# and every shot, contact and letter told, on that worker (counts, not times: exit 1 when one is off)
+node tests/bench/fixedOwnerCheck.mjs [--logic 1,2,3,4] [--mode tickAll|tick|both] [--query churn=0]
 
 # Engine-wide: this PC, then two revisions on GitHub's machines
 pnpm bench:scoreboard --vs <rev>
@@ -861,6 +901,9 @@ npm run measure:all -- --a v0.15.0 --b HEAD
 pnpm bench:headed:trace-cpu --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
 pnpm trace:summary tests/results/<dir>/engine_trace.json
 node tests/bench/profileSceneSweep.mjs [--pass heap --only bulletStressScene,predatorScene]
+
+# Do the tools above still read right? (after a new Chrome, Node or d8)
+node tests/bench/toolTruthCheck.mjs [--pass cpu,deopt,code,heap,turbo,phase,soak,load,warnings,d8,node]
 
 # The record
 node scripts/hypotheses.mjs find <words>

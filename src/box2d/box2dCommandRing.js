@@ -5,10 +5,11 @@
 //
 // Sequence-slot MPSC: HDR_WRITE/HDR_READ are monotonic claim counters.
 // Per-slot seq at base+0; payload at base+1..6; base+7 the life of the entity (bindCommandRing). Init seq[i]=i.
-// Publish stores claim+1; consumer frees with read+cap.
+// Publish stores claim+1. The consumer frees slots by moving READ past them, every 32 commands and at its end, and writes
+// nothing in them: the last lap's seq (claim+1-cap) is not the one it waits for.
 // A writer never waits for its slot (F13): it claims count W only while W - READ < cap, so the slot's last command
-// (W - cap) is behind READ, and the consumer frees a slot (seq = W) before it moves READ past it. The consumer never
-// waits either: it stops at the first slot not yet published and takes it on its next drain.
+// (W - cap) is behind READ. The consumer never waits either: it stops at the first slot not yet published and takes it
+// on its next drain.
 // N-484: the counters and sequences are Int32 and wrap past 2^31 - 1 (about 66 hours at Predator's 9 000 commands a
 // second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the wrap, and every
 // comparison of two counts goes through | 0.
@@ -19,7 +20,7 @@ import { POSE_WORK, POSE_WORK_RING } from '../core/poseWork.js';
 var BOX2D_CMD = Object.freeze({
   SET_TRANSFORM: 1, // entity, x, y, rotC, rotS
   SET_VELOCITY: 2, // entity, vx, vy (NaN: an axis the setter did not write, the body's)
-  SET_ROT_CS: 3, // entity, rotC, rotS
+  SET_ROT_CS: 3, // entity, rotC, rotS, angleToo (1: the setter did not write Transform.rotation)
   SET_ANGULAR_VELOCITY: 4, // entity, w
   SET_FIXED_ROTATION: 5, // entity, flag (0|1)
   EXPLODE: 6, // maskBits as entity, x, y, radius, impulsePerLength (falloff=0.5*radius)
@@ -295,12 +296,17 @@ function enqueueAdjustVelocity(entity, dvx, dvy, factor) {
   return enqueue(BOX2D_CMD.ADJUST_VELOCITY, entity, dvx, dvy, factor, 0);
 }
 
-/** @param {number} rotC cosθ @param {number} rotS sinθ */
-function enqueueSetRotCS(entity, rotC, rotS) {
+/**
+ * @param {number} entity
+ * @param {number} rotC cosθ
+ * @param {number} rotS sinθ
+ * @param {number} [angleToo] 1 when the setter wrote no angle (setRotationCS): physics writes Transform.rotation (N-747)
+ */
+function enqueueSetRotCS(entity, rotC, rotS, angleToo) {
   var c = rotC == null ? 1 : rotC;
   var s = rotS == null ? 0 : rotS;
   checkRotCS(c, s);
-  return enqueue(BOX2D_CMD.SET_ROT_CS, entity, c, s, 0, 0);
+  return enqueue(BOX2D_CMD.SET_ROT_CS, entity, c, s, angleToo ? 1 : 0, 0);
 }
 
 function enqueueSetAngularVelocity(entity, w) {
@@ -657,14 +663,12 @@ function warnCommandRingOverflow(i32, cap) {
 }
 
 /**
- * SST-17: the ring's write position now (every command claimed so far is below it). A producer writes the columns a
- * command carries before it claims the command's slot, so a reader that loads this and then reads those columns sees
- * at least what every command below it carries.
- * @param {Int32Array} i32
- * @returns {number}
+ * What a body command carries for an entity in its life `life` (Transform.life), beside its opcode and its floats. Never 0,
+ * the stamp of a command sent with no lives bound.
+ * @param {number} life
  */
-function commandRingWritePosition(i32) {
-  return i32 ? Atomics.load(i32, HDR_WRITE) | 0 : 0;
+function lifeStamp(life) {
+  return (life << 1) | 1;
 }
 
 /**
@@ -679,23 +683,43 @@ function enqueueFrameMark(time) {
   return enqueueBits(BOX2D_CMD.FRAME_MARK, -1, time | 0);
 }
 
+/** The frame marks the last drain passed: no commands. */
+var marksPassed = 0;
+
 /**
  * @param {Int32Array} i32
  * @param {Float32Array} f32
- * @param {object} handlers
- * @param {Int32Array|null} [entityLives] Transform.life: a body command of an entity that died since is left out
+ * @param {object} handlers a function for each command, by its name here
  * @param {number} [limit] N-701: a poseTimeOf time; the drain stops at the mark of a logic frame that began at it or
  *   after (the mark and what follows wait for the next drain). 0 (or none): every mark is passed.
+ * @param {Int32Array} [bodyLives] N-744: the life each entity's body was made for. A body command (BODY_COMMANDS) sent in
+ *   that life is handled, and so is every one with none given. Of any other handlers.takeBodyCommand(entity, stamp) says
+ *   (stamp: its lifeStamp): 1 it is handled, 0 it is left out (its entity died since), -1 it waits for the next drain, and
+ *   so does every command after it.
  * @returns {number} the commands taken (a frame mark is not one)
  */
-function drainCommandRing(i32, f32, handlers, entityLives, limit) {
+function drainCommandRing(i32, f32, handlers, limit, bodyLives) {
   if (!i32 || !f32 || !handlers) return 0;
   var cap = i32[HDR_CAP] | 0;
   if (!(cap > 0)) return 0;
   warnCommandRingOverflow(i32, cap);
-  var n = 0;
+  marksPassed = 0;
+  var from = Atomics.load(i32, HDR_READ);
+  var to = takeCommands(i32, f32, handlers, limit, bodyLives, cap, from);
+  // An empty ring is only looked at: READ is in the line where the writers take their counts.
+  if (to !== from) Atomics.store(i32, HDR_READ, to);
+  // The marks out of it: the count is what the drain changed (a paused frame whose ring held only marks has nothing to
+  // publish).
+  return ((to - from) | 0) - marksPassed;
+}
+
+/**
+ * drainCommandRing's loop, alone in its function (N-735), from count `read` on. Returns the count of the first command
+ * left. An Atomics call costs 7 to 10 ns: one a command, its seq. READ, which only this thread moves, is a local, stored
+ * every 32 commands: the writers find room while a long drain runs.
+ */
+function takeCommands(i32, f32, handlers, limit, bodyLives, cap, read) {
   for (;;) {
-    var read = Atomics.load(i32, HDR_READ);
     var base = BOX2D_CMD_HEADER_I32 + (read & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
     if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
     var op = i32[base + 1] | 0;
@@ -706,14 +730,19 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
     var b = f32[base + 4];
     var c = f32[base + 5];
     var d = f32[base + 6];
-    var life = i32[base + 7] | 0;
     // N-701: a logic frame too new for this step: it and every command after it wait.
     if (op === BOX2D_CMD.FRAME_MARK && limit && ((aI - limit) << 2) >= 0) break;
-    if (entityLives && BODY_COMMANDS[op] === 1 && life !== 0 && ((entityLives[entity] << 1) | 1) !== life) op = 0;
+    if (BODY_COMMANDS[op] === 1 && bodyLives) {
+      var stamp = i32[base + 7] | 0;
+      if (lifeStamp(bodyLives[entity]) !== stamp) {
+        var taken = handlers.takeBodyCommand(entity, stamp);
+        if (taken < 0) break;
+        if (taken === 0) op = 0;
+      }
+    }
     switch (op) {
       case BOX2D_CMD.SET_TRANSFORM:
-        // The command's ring position last (SST-17: weedjsPost skips the ones a body made since already reflects).
-        if (handlers.setTransform) handlers.setTransform(entity, a, b, c, d, read);
+        if (handlers.setTransform) handlers.setTransform(entity, a, b, c, d);
         break;
       case BOX2D_CMD.SET_VELOCITY:
         if (handlers.setVelocity) handlers.setVelocity(entity, a, b);
@@ -722,7 +751,7 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
         if (handlers.adjustVelocity) handlers.adjustVelocity(entity, a, b, c);
         break;
       case BOX2D_CMD.SET_ROT_CS:
-        if (handlers.setRotCS) handlers.setRotCS(entity, a, b);
+        if (handlers.setRotCS) handlers.setRotCS(entity, a, b, c);
         break;
       case BOX2D_CMD.SET_ANGULAR_VELOCITY:
         if (handlers.setAngularVelocity) handlers.setAngularVelocity(entity, a);
@@ -854,18 +883,16 @@ function drainCommandRing(i32, f32, handlers, entityLives, limit) {
         if (handlers.setRadialGravity) handlers.setRadialGravity(a, b, c);
         break;
       case BOX2D_CMD.FRAME_MARK:
-        // N-701: a logic frame's start, passed: not a command (the count is what the drain changed; a paused frame
-        // whose ring held only marks has nothing to publish).
-        n--;
+        // N-701: a logic frame's start, passed: not a command.
+        marksPassed++;
         break;
       default:
         break;
     }
-    Atomics.store(i32, base, read + cap);
-    Atomics.store(i32, HDR_READ, read + 1);
-    n++;
+    read = (read + 1) | 0;
+    if ((read & 31) === 0) Atomics.store(i32, HDR_READ, read);
   }
-  return n;
+  return read;
 }
 
 export {
@@ -927,7 +954,7 @@ export {
   enqueueSetParticleUserDataList,
   drainCommandRing,
   readCommandRingOverflow,
-  commandRingWritePosition,
+  lifeStamp,
   enqueueFrameMark,
 };
 

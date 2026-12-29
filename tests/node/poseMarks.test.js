@@ -10,6 +10,7 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Tween } from '../../src/core/tween.js';
 import { bindCommandRing } from '../../src/box2d/box2dCommandRing.js';
 import { bindStaticTypes, staticSceneryGen } from '../../src/core/staticScenery.js';
+import { atEachBirth } from '../helpers/living.mjs';
 import { STATIC_TYPE, entity, nextFloat32, withWorld } from '../helpers/setterWorld.mjs';
 
 const N = 4;
@@ -199,25 +200,14 @@ test('E-692: a tween\'s x and y mark the entity, immediate or eased', () => {
 test('E-692: a spawn marks its entity before it goes active, both groups', () => {
   withMarks((w, moved, turned) => {
     let markedWhenActive = -1;
-    const active = new Uint8Array(N);
-    Transform.active = new Proxy(active, {
-      set(target, key, value) {
-        if (key === '3' && value === 1) markedWhenActive = moved[3] & turned[3];
-        target[key] = value;
-        return true;
-      },
-      get(target, key) {
-        const v = target[key];
-        return typeof v === 'function' ? v.bind(target) : v;
-      },
-    });
+    Transform.active.fill(0);
     class Spawned {}
     try {
-      GameObject._activateSpawn(Spawned, 3, {});
+      atEachBirth((i) => { markedWhenActive = moved[i] & turned[i]; }, () => GameObject._activateSpawn(Spawned, 3, {}));
     } catch {
       // What runs after the activation needs more of a scene than this; the activation came first.
     }
-    assert.equal(active[3], 1);
+    assert.equal(Transform.active[3], 1);
     assert.equal(markedWhenActive, 1, 'marked before active');
   });
 });

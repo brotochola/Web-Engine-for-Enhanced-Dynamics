@@ -165,7 +165,7 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
     let calls = 0;
     const kernel = cl.painter.kernel;
     const wrapped = { ...kernel };
-    for (const name of ['painterOrder', 'reinsert']) {
+    for (const name of ['order', 'sameFrame']) {
       wrapped[name] = (...a) => {
         calls++;
         return kernel[name](...a);

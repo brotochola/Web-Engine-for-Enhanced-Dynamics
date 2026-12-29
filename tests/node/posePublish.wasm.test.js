@@ -26,8 +26,21 @@ const bitsOf = (f) => new Int32Array(f.buffer, f.byteOffset, f.length);
 /** The ring's slots by letter: A, B, … */
 const RING = Array.from({ length: POSE_SLOTS }, (_, s) => String.fromCharCode(65 + s));
 
-/** Entity i's body: kinematic, no shape, at (3i, -i) turned `angle`, moving at (5 + i, -2); every third one turning. */
-const body = (i, angle = i * 0.02) => (e) => {
+/**
+ * The first angle from `angle` on whose cosine and sine, as floats, are a unit to the bit: Box2D normalises the rotation
+ * a body is made at, and keeps the bits of these (the columns stay as logic wrote them, N-747).
+ */
+function unitAngle(angle) {
+  const f = Math.fround;
+  const length = (c, s) => f(Math.sqrt(f(f(c * c) + f(s * s))));
+  let a = angle;
+  while (length(f(Math.cos(a)), f(Math.sin(a))) !== 1) a += 1e-4;
+  return a;
+}
+
+/** Entity i's body: kinematic, no shape, at (3i, -i) turned about `at`, moving at (5 + i, -2); every third one turning. */
+const body = (i, at = i * 0.02) => (e) => {
+  const angle = unitAngle(at);
   RigidBody.active[e] = 1;
   RigidBody.static[e] = 0;
   RigidBody.kinematic[e] = 1;

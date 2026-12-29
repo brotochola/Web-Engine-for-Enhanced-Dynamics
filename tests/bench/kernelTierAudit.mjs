@@ -10,7 +10,7 @@
  *
  *   node tests/bench/kernelTierAudit.mjs                     # every *Microbench.mjs
  *   node tests/bench/kernelTierAudit.mjs angularSweep compoundSolid   # names containing these
- *   node tests/bench/kernelTierAudit.mjs --jobs 4 --output audit.json
+ *   node tests/bench/kernelTierAudit.mjs --jobs 4 --shard 1/4 --output audit.json   # one kernel in four
  *
  * Reported: a function some src/ file defines, that the bench does not define
  * itself, whose TurboFan code was only ever OSR, and that no normally compiled
@@ -23,6 +23,10 @@
  * function compiled with Liftoff whose TurboFan code was not installed before
  * that marker was timed (in part or all) in Liftoff, which Chrome leaves after
  * the first frames. Those are reported as `wasm Liftoff`.
+ *
+ * It reads what V8 prints for people, which changes with V8 (TURBOFAN became
+ * TURBOFAN_JS, and every kernel read as ok): it starts with a script whose
+ * tiers are known (stressScenes/toolTruth/knownTiers.mjs), and stops when it reads them wrong.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,10 +40,12 @@ const repoRoot = path.resolve(benchDir, '../..');
 const argv = process.argv.slice(2);
 let jobs = 4;
 let output = null;
+let shard = [1, 1];
 const filters = [];
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--jobs') jobs = Math.max(1, Number(argv[++i]) || 1);
   else if (argv[i] === '--output') output = argv[++i];
+  else if (argv[i] === '--shard') shard = argv[++i].split('/').map(Number);
   else filters.push(argv[i]);
 }
 
@@ -64,11 +70,20 @@ function srcFunctionNames() {
   return names;
 }
 
-const COMPILE_RE = /\[compiling method [^<]*<JSFunction ([^ >]+)[^>]*> \(target (TURBOFAN|MAGLEV)\)( OSR)?/;
+const COMPILE_RE = /\[compiling method [^<]*<JSFunction (?!\(sfi)([^ >]+)[^>]*> \(target (TURBOFAN|MAGLEV)(?:_JS)?\)( OSR)?/;
 const INLINE_RE = /^Inlining .*<SharedFunctionInfo ([^>]+)>.* into .*<SharedFunctionInfo ([^>]+)>/;
-// "Compiled function 000002E35EAE0730#0 using TurboFan, …": native module address, function index.
-const WASM_COMPILE_RE = /^Compiled function ([0-9A-Fa-f]+#\d+) using (Liftoff|TurboFan)/;
+// "Compiled function 000002E35EAE0730#0 using TurboFan, …": native module address (0x… but on Windows), function index.
+const WASM_COMPILE_RE = /^Compiled function ((?:0x)?[0-9A-Fa-f]+#\d+) using (Liftoff|TurboFan)/;
 const WASM_TIMING_MARKER = '[wasm-kernel] timing starts';
+
+// V8 writes through C's buffer and console.log goes past it: the marker came out ahead of what V8 had written before it,
+// and a line of V8's came out cut in two. In the audited process only V8 writes: the marker through it, the rest nowhere.
+const ONLY_V8_WRITES = `data:text/javascript,${encodeURIComponent(`
+  const print = new Function('text', '%DebugPrint(text)');
+  process.stdout.write = (text) => {
+    if (String(text).startsWith('${WASM_TIMING_MARKER}')) print('${WASM_TIMING_MARKER}');
+    return true;
+  };`)}`;
 
 /** Names the bench file defines itself: they shadow any src function of that name. */
 function benchLocalNames(file) {
@@ -82,7 +97,8 @@ function benchLocalNames(file) {
 function auditOne(file) {
   return new Promise((resolve) => {
     const out = path.join(os.tmpdir(), `kernel-tier-${process.pid}-${path.basename(file)}.json`);
-    const child = spawn(process.execPath, ['--trace-opt', '--trace-turbo-inlining', '--trace-wasm-compilation-times', file, '--output', out], { cwd: repoRoot });
+    const child = spawn(process.execPath, ['--allow-natives-syntax', '--import', ONLY_V8_WRITES,
+      '--trace-opt', '--trace-turbo-inlining', '--trace-wasm-compilation-times', file, '--output', out], { cwd: repoRoot });
     const tiers = new Map();
     // Inlined into a normal (non-OSR) TurboFan compile: the timed code may well be that one.
     const inlinedNormal = new Set();
@@ -97,7 +113,7 @@ function auditOne(file) {
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
-        if (line.startsWith(WASM_TIMING_MARKER)) {
+        if (line.includes(WASM_TIMING_MARKER)) {
           timing = true;
           continue;
         }
@@ -135,11 +151,30 @@ function auditOne(file) {
   });
 }
 
+/** What a run says of the known script; throws when it is not what the script did. */
+async function checkOwnReading() {
+  const r = await auditOne(path.join(benchDir, 'stressScenes', 'toolTruth', 'knownTiers.mjs'));
+  const told = {
+    exit: r.code,
+    calledOften: r.tiers.get('calledOften'),
+    calledOnce: r.tiers.get('calledOnce'),
+    inlined: r.inlinedNormal.has('goesInside'),
+    // warm (#1) has its TurboFan code when the timing starts, late (#0) has none.
+    timing: r.timing,
+    wasm: Object.fromEntries([...r.wasm].map(([id, f]) => [id.split('#')[1], f.liftoff && !f.turbofanBeforeTiming ? 'liftoff' : 'turbofan'])),
+  };
+  const right = told.exit === 0 && told.calledOften?.normal > 0 && told.calledOnce?.osr > 0 && told.calledOnce.normal === 0 && told.inlined &&
+    told.timing && told.wasm[0] === 'liftoff' && told.wasm[1] === 'turbofan';
+  if (!right) throw new Error(`kernelTierAudit reads V8 ${process.versions.v8} wrong: ${JSON.stringify(told)} of knownTiers.mjs`);
+}
+
+await checkOwnReading();
 const srcNames = srcFunctionNames();
 const files = fs.readdirSync(benchDir)
   .filter((f) => f.endsWith('Microbench.mjs'))
   .filter((f) => filters.length === 0 || filters.some((x) => f.includes(x)))
   .sort()
+  .filter((f, i) => i % shard[1] === shard[0] - 1)
   .map((f) => path.join(benchDir, f));
 
 const results = [];

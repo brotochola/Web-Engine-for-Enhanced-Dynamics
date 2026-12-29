@@ -270,7 +270,6 @@ export interface SceneComponentDataBuffers {
 
 export interface SceneBuffers {
   neighborData: SharedArrayBuffer | null;
-  activeEntitiesData: SharedArrayBuffer | null;
   inputData: SharedArrayBuffer | null;
   cameraData: SharedArrayBuffer | null;
   debugData: SharedArrayBuffer | null;
@@ -286,8 +285,6 @@ export interface SceneBuffers {
   logicStats: SharedArrayBuffer | null;
   /** The lighting worker's stats block; null in a scene without the lighting worker. */
   lightingStats: SharedArrayBuffer | null;
-  queryResults: SharedArrayBuffer | null;
-  queryVersion: SharedArrayBuffer | null;
   bodyDirtyFlags: SharedArrayBuffer | null;
   bodyDirtyWords: SharedArrayBuffer | null;
   bodyGeneration: SharedArrayBuffer | null;
@@ -824,10 +821,6 @@ export interface QuerySystemPrecomputeComponentMap {
   Grab: typeof Grab;
 }
 
-export interface QuerySystemSharedBuffersResult {
-  queryResultsSAB: SharedArrayBuffer;
-  queryVersionSAB: SharedArrayBuffer;
-}
 
 export interface DebugUIOptions {
   updateInterval?: number;
@@ -1768,6 +1761,16 @@ export interface BulletPresetConfig {
   lifespan?: number;
   /** Each shot's speed times this (1 by default), or a number drawn from { min, max } per shot. */
   speedFactor?: number | { min?: number; max?: number };
+  /**
+   * The collision layers it hits (`Collider.collisionLayer`, 0 to 31): it flies through a collider of any other. Every
+   * layer by default; an empty list is none.
+   */
+  hits?: readonly number[];
+  /**
+   * How many targets it hits and goes through before the one that stops it, 0 to 255 (0 by default). Each hears its
+   * onGotShot once. A wall stops it whatever is left: a chain and, with physics, a static body or a collider with no body.
+   */
+  pierce?: number;
   /** '_tracer' (the engine's tracer) by default; a texture or animation name, or a list (one drawn per shot). */
   texture?: string | string[];
   /** The streak's length in ms of flight: 100 by default; 0 draws the picture at its own size, facing its flight. */
@@ -2051,14 +2054,14 @@ export declare class GameObject {
    */
   static isStatic: boolean;
   /**
-   * After initializeArrays: Int16 per entity. Worker index that must run this
-   * entity’s logic. −1 means stride.
+   * After initializeArrays: Int16 per entity. The logic worker the entity is
+   * pinned to, which runs its logic; −1: not pinned.
    * Not the LogicWorker instance (`this.logicWorker`).
    */
   static forceProcessOnLogicWorker: Int16Array | null;
   static entityTypeHasForcedLogicWorker: Uint8Array | null;
   static entityTypeForcedLogicWorkerCount: Uint16Array | null;
-  /** Each entity type's active list version, bumped on every edit of the list (shared; logic workers stamp their tickInterval buckets with it). */
+  /** Each entity type's version (shared): it moves when one of its entities is born or dies, and a thread that lists the type's living entities lists them again. */
   static typeListVersions: Int32Array | null;
   static writeForceProcessOnLogicWorker(
     entityIndex: number,
@@ -2437,6 +2440,8 @@ export declare class GameObject {
    * its index (callbacks give indices). On a class, only its entities (subclasses count);
    * GameObject.despawn takes any. On the page it is sent to logic0 (true = sent). False when it is
    * not an entity of the class or, in a worker, not alive. An entity ends itself with this.despawn().
+   * Of two logic workers that despawn it at once, one gets true: if (Coin.despawn(coin)) this.score++
+   * counts a coin that two players touch once.
    */
   static despawn(entity: number | GameObject): boolean;
   /** The entity at a global index, on any thread (the page holds one instance per slot too). */
@@ -2574,38 +2579,22 @@ export interface QueryEntityMetadataEntry {
 
 export interface QueryPrecomputedDefinition {
   name: string;
-  componentClasses: (typeof Component)[];
   queryMask: bigint;
-  typeMask: bigint;
-  resultOffset: number;
 }
 
 /** The type of `scene.querySystem`: the package exports no such class, so it is no value to import. */
 export interface QuerySystem {
   entityMetadata: QueryEntityMetadataEntry[];
-  queryToTypeMask: Map<bigint, bigint>;
   precomputedQueries: QueryPrecomputedDefinition[];
-  queryMaskToIndex: Map<bigint, number>;
-  queryResultsSAB: SharedArrayBuffer | null;
-  queryVersionSAB: SharedArrayBuffer | null;
   queryMaskCache: Map<string, bigint>;
   queryMaskByClasses: WeakMap<object, bigint>;
-  entityMetadataView: Uint16Array | null;
-  queryCacheView: DataView | Uint8Array | null;
-  queryVersionData: Int32Array | null;
-  queryResultViews: unknown[];
-  _fallbackActiveQueryCache: Map<bigint, unknown>;
-  _queryResultBuffer: Uint16Array | null;
   buildQueries(registeredClasses: SceneRegisteredClassEntry[]): void;
   definePrecomputedQueries(
     componentClasses: QuerySystemPrecomputeComponentMap,
     sceneQueries?: ReadonlyArray<SceneQueryTuple>
   ): void;
-  createSharedBuffers(): QuerySystemSharedBuffersResult;
   query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  publishPrecomputedActiveQueries(frameNumber?: number): void;
   serialize(): Record<string, unknown>;
   getPrecomputedQueryCount(): number;
 }
@@ -2619,17 +2608,12 @@ export declare class Query {
     componentClasses: QuerySystemPrecomputeComponentMap,
     sceneQueries?: ReadonlyArray<SceneQueryTuple>
   ): void;
-  static createSharedBuffers(): QuerySystemSharedBuffersResult;
   static serialize(): Record<string, unknown>;
-  static readonly queryResultViews: unknown[] | undefined;
-  static readonly queryEntityCapacity: number;
   static getPrecomputedQueryCount(): number;
-  /** Entity indices, Uint32Array with 32-bit entity ids (shared: do not modify). */
+  /** Entity indices, Uint32Array with 32-bit entity ids (do not modify). */
   static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
+  /** The living entities with these components, by index, going up: this thread's list, the same for the whole of its frame. The combination is one the scene declares in its static queries, or one component of the engine. */
   static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  /** Logic frame that last published this precomputed active query. -1 if unknown. */
-  static queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
-  static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
 }
 
 /** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits` (defaults 1 and 0xFFFFFFFF; a 0 in either finds nothing, as Ray's mask 0). */
@@ -4931,7 +4915,7 @@ export declare class RigidBody extends Component {
    * pushes the dynamic bodies it meets. Static and kinematic exclude each other.
    */
   static kinematic: Uint8Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading: physics writes it, in its memory, and does not read it (set it with `setVelocity`, `setVx`, `addVelocity`...). */
   static vx: Float32Array;
   static vy: Float32Array;
   static ax: Float32Array;
@@ -4939,7 +4923,7 @@ export declare class RigidBody extends Component {
   static px: Float32Array;
   static py: Float32Array;
   static pRotation: Float32Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading, as `vx` (set it with `setAngularVelocity`). */
   static angularVelocity: Float32Array;
   static angularAccel: Float32Array;
   static mass: Float32Array;
@@ -4954,7 +4938,7 @@ export declare class RigidBody extends Component {
    * type sets `static deriveSpeed = true`, else 0.
    */
   static speed: Float32Array;
-  /** In the physics engine's memory once physics has loaded. */
+  /** For reading, as `vx`: 1 for a body Box2D has asleep (`setAwake` wakes it or puts it to sleep). */
   static sleeping: Uint8Array;
   static sleepThreshold: Float32Array;
   static syncMassFromCollider(index: number): boolean;
@@ -6094,6 +6078,9 @@ export declare class BulletComponent extends Component {
     generation: typeof Uint32Array;
     reach: typeof Float32Array;
     despawnAsked: typeof Uint8Array;
+    hits: typeof Uint32Array;
+    pierce: typeof Uint16Array;
+    through: { type: typeof Uint32Array; length: 8 };
   };
   static active: Uint8Array;
   static startX: Float32Array;
@@ -6121,6 +6108,12 @@ export declare class BulletComponent extends Component {
   static reach: Float32Array;
   /** BulletPool.despawn from a thread that is not the misc worker: that worker ends it at its next tick. */
   static despawnAsked: Uint8Array;
+  /** The collision layers it hits, a bit each. */
+  static hits: Uint32Array;
+  /** How many it can still go through, in the low byte, 0x100 once it has gone through one, 0x200 while it waits to hit. */
+  static pierce: Uint16Array;
+  /** Whom it has gone through, eight values a bullet: the tick's own. */
+  static through: Uint32Array;
   static bulletCount: number;
 }
 

@@ -1,40 +1,38 @@
 #!/usr/bin/env node
 /**
- * Kernel (E-76 W10): the painter sort in WASM (wasm/painterRadix.c, in src/wasm/engine.wasm) against the
- * JS radixPainterOrder and reinsertChangedSlots (src/util/sortIndexByKey.js), on the bytes both read: the
- * float32 sort key columns live in one shared WebAssembly.Memory (as in the render-queue memory, where
- * pre-render writes them), the JS keeps its createPainterState arrays and its own copy of the slot list, the
- * kernel its state in the memory (src/render/painterRadixClient.js; the workers bind PAINTER_VARIANT there).
+ * Kernel (E-76 W10, N-740): the painter's order of one frame, as packSpriteLayer asks for it: orderPainterSlotsWasm
+ * (src/render/painterRadixClient.js) on wasm/painterRadix.c, against the JS orderPainterSlots
+ * (tests/reference/painterJs.mjs). The float32 sort key columns live in one shared WebAssembly.Memory (as in the
+ * render-queue memory, where pre-render writes them); the JS keeps its createPainterState arrays, the kernel its state
+ * in the memory.
  *
- * Cases, one op each (keys are spriteYSortKey(foot y, 128) as pre-render writes them):
- *   predator-rebuild    radixPainterOrder on Predator's queue: the first 13 000 active entities of the
- *                       Predator fixture in slot order, a glow row after each light (left out of the slot
- *                       list, as the main queue's type filter leaves glow out); their keys bail out of the
- *                       runs, so it is the full radix
- *   predator-reinsert   reinsertChangedSlots frame after frame on that queue. The fixture is one frame, so
- *                       the motion is a model: the Person classes (Civilian and MySoldier, entity types 5
- *                       and 11) walk a periodic path of 16 frames, 2 to 6 px from their pose, 0.8 to 2.4 px
- *                       a frame; the rest stands still
- *   stress-rebuild      radixPainterOrder on painterSortStressScene's 300 000 rows (400 columns, rows 22 px
- *                       apart, five scales of the 14 px ball anchored at its centre: the runs bail, a full
- *                       radix)
- *   stress-static       reinsertChangedSlots on those rows, nothing moving (the scene's steady state: the
- *                       scan, no slot changed)
- *   stress-move         reinsertChangedSlots on painterMoveStressScene's rows: every tenth swings 24 px on
- *                       sin(phase + 0.35 a frame), here a period of 18 frames (0.349 a frame) so the frames
- *                       repeat; about 29 000 slots change a frame (Predator's model: about 8 200 of 13 000)
+ * Cases, one op each: a frame's order, the frames in turn. What changes from a frame to the next:
+ *   predator-joins   a row more, then a row less: every row is sorted
+ *   predator-moves   the walkers' keys (about 8 200 rows): the camera still, Predator's people walking
+ *   predator-one     one row's key
+ *   predator-still   nothing
+ *   stress-moves     every tenth row's key (about 29 000): painterMoveStressScene, whose rows swing 24 px on
+ *                    sin(phase + 0.35 a frame), here a period of 18 frames (0.349 a frame) so the frames repeat
+ *   stress-still     nothing: painterSortStressScene's steady state
+ *   roam             nearly every key, as many rows as before: the camera moves along a world of sprites on 1 080 foot
+ *                    lines, each slot three sprites further on; about 90 rows share each line
+ * Keys are spriteYSortKey(foot y, 128) as pre-render writes them. predator-*: the first 13 000 active entities of the
+ * Predator fixture in slot order, a glow row after each light, left out of the list of rows as the main queue's glow
+ * split leaves them. The fixture is one frame, so the motion is a model: the Person classes (Civilian and MySoldier,
+ * entity types 5 and 11) walk a periodic path of 16 frames, 2 to 6 px from their pose, 0.8 to 2.4 px a frame; the rest
+ * stands still. stress-*: 300 000 rows in 400 columns, rows 22 px apart, five scales of the 14 px ball anchored at its
+ * centre. roam: 100 000 rows. stress-* and roam have no glow rows: the pack orders every row, without a list (E-216, N-740).
  *
  * Variants, one per process (runKernelVariants.mjs rejects a variant whose checksum differs from base's):
- *   base       the shipped JS
- *   scalar, kv8, kv11, adaptive, simd, inplace, simd_inplace   the kernel's exports (painter_order_* for the
- *              rebuilds, reinsert_* for the reinserts; inplace is the scalar rebuild with reinsert_inplace,
- *              simd_inplace the simd rebuild with reinsert_simd_inplace: simd's radix, inplace's merge)
- * The checksum: each case from a fresh state, the rebuild once and the reinsert one period plus a frame,
- * the order (and what reinsert returned) after each, then (E-338) each slot's prevKey and the state's ready. JS warms with warmNormalCompile, WASM with warmWasm,
- * both through short calls on the first 64 rows of each case. --check prints the checksum and exits.
+ *   base       the JS
+ *   shipped    what the workers bind (PAINTER_VARIANT), from engine.wasm
+ *   scalar, kv8, kv11, adaptive, simd   the kernel's radixes (wasm/test/painterRadixVariants.c)
+ * The checksum: each case from a fresh state, its frames once round and one more, the order after each. JS warms with
+ * warmNormalCompile, WASM with warmWasm, both through short calls on the first 64 rows of each case. --check prints the
+ * checksum and exits.
  *
- *   node tests/bench/runKernelVariants.mjs --script tests/bench/painterRadixWasmMicrobench.mjs --variants base,scalar,kv8,kv11,adaptive,simd,inplace,simd_inplace --rounds 5
- *   node tests/bench/painterRadixWasmMicrobench.mjs --variant kv8 [--check] [--cases a,b] [--stress-rows N] [--output path]
+ *   node tests/bench/runKernelVariants.mjs --script tests/bench/painterRadixWasmMicrobench.mjs --variants base,scalar,kv8,kv11,adaptive,simd --rounds 5
+ *   node tests/bench/painterRadixWasmMicrobench.mjs --variant shipped [--check] [--cases a,b] [--stress-rows N] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/painterRadixWasmMicrobench.mjs [--args '{"rounds":7}']
  *
  * In Chrome (`run(args)`, browser-safe) every variant runs in one page, alternating rounds, each sample at
@@ -43,19 +41,25 @@
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { layoutRegions, NULL_GUARD_BYTES, painterStateLayout, painterStateRegions } from '../../src/util/wasmMemoryMap.js';
 import { mulberry32 } from './benchMath.js';
-import { wasmPainterState } from '../../src/render/painterRadixClient.js';
+import {
+  PAINTER_VARIANT, loadPainterRadix, orderPainterSlotsWasm, painterRadixVariant as shippedShape, wasmPainterState,
+} from '../../src/render/painterRadixClient.js';
 import { VARIANTS, loadPainterVariants, painterRadixVariant } from '../reference/painterVariants.mjs';
-import { createPainterState, radixPainterOrder, reinsertChangedSlots } from '../reference/painterJs.mjs';
+import { createPainterState, orderPainterSlots } from '../reference/painterJs.mjs';
 
 export const SEED = 0x9a1e7;
 export const PREDATOR_ROWS = 13000;
 export const STRESS_ROWS = 300000;
 const PREDATOR_FRAMES = 16;
 const MOVE_FRAMES = 18;
+const ROAM_ROWS = 100000;
+const ROAM_FRAMES = 16;
 const WARM_ROWS = 64;
 const WARM_CAP = 1024;
-export const CASES = ['predator-rebuild', 'predator-reinsert', 'stress-rebuild', 'stress-static', 'stress-move'];
-export const SIDES = ['base', ...VARIANTS];
+/** The memory's largest size, as the engine's modules import it. */
+const ENGINE_PAGES = 32768;
+export const CASES = ['predator-joins', 'predator-moves', 'predator-one', 'predator-still', 'stress-moves', 'stress-still', 'roam'];
+export const SIDES = ['base', 'shipped', ...VARIANTS];
 /** Civilian and MySoldier in the Predator fixture (Scene registers each Person class after its parents). */
 const PREDATOR_MOVERS = new Set([5, 11]);
 
@@ -143,13 +147,18 @@ export function moveKeys(rows, frames) {
   return keys;
 }
 
+/** The camera moves along a world of sprites on 1 080 foot lines: each frame's queue starts three sprites further on. */
+export function roamKeys(rows, frames, seed) {
+  const rng = mulberry32(seed);
+  const world = Float32Array.from({ length: rows + 3 * frames }, () => spriteYSortKey(1080 * rng(), 128));
+  return Array.from({ length: frames }, (_, f) => world.slice(3 * f, 3 * f + rows));
+}
+
 /** A painter state (either side's) as createPainterState leaves it: every array 0, cold. */
 function resetState(st) {
   for (const value of Object.values(st)) if (ArrayBuffer.isView(value)) value.fill(0);
-  st.ready = false;
   st.n = 0;
-  st.gen = 0;
-  st.frame = 0;
+  st.listed = false;
 }
 
 function fnv(h, v) {
@@ -163,182 +172,132 @@ function hashOrder(h, order, n) {
 
 /**
  * Every case's data in one memory, both sides' states, and the kernel. `side(name)` gives each case's
- * prepare (fresh state; a reinsert case rebuilt on its first frame), op, short (the warm-up call),
- * checksum and the export it times.
+ * prepare (a fresh state, on its first frame), op (the next frame's order), short (the same on 64 rows, the
+ * warm-up call), checksum and the exports it times.
  */
 export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS, predatorRows = PREDATOR_ROWS, cases = CASES, url } = {}) {
   for (const c of cases) if (!CASES.includes(c)) throw new Error(`painterRadix bench: no case ${c}`);
   const fx = parsePredatorFixture(fixtureBytes);
   const pred = predatorQueue(fx, predatorRows, PREDATOR_FRAMES, SEED);
-  const stress = stressKeys(stressRows);
-  const move = cases.includes('stress-move') ? moveKeys(stressRows, MOVE_FRAMES) : [];
-  const stressList = Uint32Array.from({ length: stressRows }, (_, i) => i);
+  const first = pred.keys[0];
+  // One row, in the middle of the list, a foot line lower.
+  const one = first.slice();
+  one[pred.idxE[pred.idxE.length >> 1]] += 128;
+  const wants = (prefix) => cases.some((c) => c.startsWith(prefix));
+  const stress = wants('stress') ? stressKeys(stressRows) : null;
+  const move = cases.includes('stress-moves') ? moveKeys(stressRows, MOVE_FRAMES) : [];
+  const roam = wants('roam') ? roamKeys(ROAM_ROWS, ROAM_FRAMES, SEED) : [];
 
-  /** Per case: rows (slots), the slot list (null: dense), each frame's keys, rebuild or reinsert. */
+  /** Per case: the queue's rows, the list of them the pack hands over (null: none, every row), each frame's keys, and how
+   * many rows the frame leaves out at the end. */
   const spec = {
-    'predator-rebuild': { rows: pred.rows, list: pred.idxE, frames: [pred.keys[0]], reinsert: false },
-    'predator-reinsert': { rows: pred.rows, list: pred.idxE, frames: pred.keys, reinsert: true },
-    'stress-rebuild': { rows: stressRows, list: stressList, frames: [stress], reinsert: false },
-    'stress-static': { rows: stressRows, list: stressList, frames: [stress], reinsert: true },
-    'stress-move': { rows: stressRows, list: stressList, frames: move, reinsert: true },
+    'predator-joins': { rows: pred.rows, list: pred.idxE, frames: pred.keys, out: (f) => f % 2 },
+    'predator-moves': { rows: pred.rows, list: pred.idxE, frames: pred.keys },
+    'predator-one': { rows: pred.rows, list: pred.idxE, frames: [first, one] },
+    'predator-still': { rows: pred.rows, list: pred.idxE, frames: [first] },
+    'stress-moves': { rows: stressRows, list: null, frames: move },
+    'stress-still': { rows: stressRows, list: null, frames: [stress] },
+    roam: { rows: ROAM_ROWS, list: null, frames: roam },
   };
   const regions = [{ name: 'guard', owner: 'nobody: offset 0 is null', bytes: NULL_GUARD_BYTES }];
   for (const c of cases) {
     const s = spec[c];
     regions.push({ name: `${c}.keys`, owner: 'pre-render writes the sort keys', bytes: s.frames.length * s.rows * 4 });
-    regions.push({ name: `${c}.list`, owner: 'the type-filtered slot list', bytes: s.list.length * 4 });
+    regions.push({ name: `${c}.list`, owner: 'the type-filtered slot list', bytes: Math.max(4, (s.list ? s.list.length : 0) * 4) });
     regions.push(...painterStateRegions(`${c}.`, s.rows, 'the case\'s kernel state'));
   }
   regions.push(...painterStateRegions('warm.', WARM_CAP, 'the warm-up calls\' kernel state'));
   const layout = layoutRegions(regions);
-  const memory = new WebAssembly.Memory({ initial: layout.pages, maximum: layout.pages, shared: true });
+  const memory = new WebAssembly.Memory({ initial: layout.pages, maximum: ENGINE_PAGES, shared: true });
   const buffer = memory.buffer;
   const R = layout.regions;
-  // Every variant: the test module (N-303 CR-11), unless the caller names one.
+  // Every variant: the test module (N-303 CR-11), unless the caller names one; what ships, from engine.wasm.
   const kernel = await loadPainterVariants(memory, url);
+  const shipped = shippedShape(await loadPainterRadix(memory), PAINTER_VARIANT, buffer);
 
   const data = {};
   for (const c of cases) {
     const s = spec[c];
-    const keyBytes = s.frames.map((_, f) => R[`${c}.keys`].byte + f * s.rows * 4);
     const keyViews = s.frames.map((k, f) => {
-      const v = new Uint32Array(buffer, keyBytes[f], s.rows);
+      const v = new Uint32Array(buffer, R[`${c}.keys`].byte + f * s.rows * 4, s.rows);
       v.set(new Uint32Array(k.buffer, k.byteOffset, s.rows));
       return v;
     });
-    new Uint32Array(buffer, R[`${c}.list`].byte, s.list.length).set(s.list);
-    const warmList = s.list.subarray(0, WARM_ROWS);
-    for (let i = 0; i < warmList.length; i++) if (warmList[i] >= WARM_CAP) throw new Error(`${c}: warm slot ${warmList[i]}`);
+    let list = null;
+    if (s.list) {
+      list = new Uint32Array(buffer, R[`${c}.list`].byte, s.list.length);
+      list.set(s.list);
+      for (let i = 0; i < WARM_ROWS; i++) if (s.list[i] >= WARM_CAP) throw new Error(`${c}: warm slot ${s.list[i]}`);
+    }
     data[c] = {
-      ...s,
-      ne: s.list.length,
-      keyBytes,
+      frames: s.frames.length,
+      rows: s.rows,
+      listed: s.list !== null,
       keyViews,
-      listByte: R[`${c}.list`].byte,
-      listJs: Uint32Array.from(s.list),
-      warmListJs: Uint32Array.from(warmList),
-      // Shared by every WASM variant (they leave the same state), and the JS's own.
+      counts: s.frames.map((_, f) => (s.list ? s.list.length : s.rows) - (s.out ? s.out(f) : 0)),
+      list,
+      listJs: s.list,
+      // Shared by every WASM variant, and the JS's own.
       wasmState: wasmPainterState(buffer, painterStateLayout(R, `${c}.`, s.rows)),
       jsState: null,
-      wasmFrame: { f: 0 },
-      jsFrame: { f: 0 },
     };
   }
   const warmWasmState = wasmPainterState(buffer, painterStateLayout(R, 'warm.', WARM_CAP));
   const warmJsState = createPainterState(WARM_CAP);
 
-  function jsCase(d) {
-    if (!d.jsState) d.jsState = createPainterState(d.rows);
-    const st = d.jsState;
-    const fr = d.jsFrame;
-    const F = d.frames.length;
-    const rebuild = (f) => radixPainterOrder(st, d.listJs, d.ne, d.keyViews[f]);
-    const reinsert = (f) => {
-      const c = reinsertChangedSlots(st.order, d.ne, d.keyViews[f], st.prevKey, st.slotMoved, st.moved, st.merge, st.scratch, st.hist);
-      if (c < 0) radixPainterOrder(st, d.listJs, d.ne, d.keyViews[f]);
-      return c;
-    };
-    const w = warmJsState;
-    let wf = 0;
+  /** A case on one side: `order(state, list, rows, keys)` is the side's function, `v` its kernel (null: the JS). */
+  function makeCase(d, order, v) {
+    const st = v ? d.wasmState : (d.jsState ??= createPainterState(d.rows));
+    const warm = v ? warmWasmState : warmJsState;
+    const list = v ? d.list : d.listJs;
+    const last = d.frames - 1;
+    const { keyViews, counts } = d;
+    let f = 0;
+    let w = 0;
     return {
-      order: () => st.order,
+      frame: () => f,
       state: () => st,
       prepare() {
         resetState(st);
-        fr.f = 0;
-        if (d.reinsert) rebuild(0);
+        st.kernel = v;
+        f = 0;
+        order(st, list, counts[0], keyViews[0]);
       },
-      op: d.reinsert
-        ? () => {
-          fr.f = fr.f + 1 === F ? 0 : fr.f + 1;
-          return reinsert(fr.f);
-        }
-        : () => {
-          rebuild(0);
-          return 0;
-        },
-      short: d.reinsert
-        ? () => {
-          wf = wf + 1 === F ? 0 : wf + 1;
-          const c = reinsertChangedSlots(w.order, WARM_ROWS, d.keyViews[wf], w.prevKey, w.slotMoved, w.moved, w.merge, w.scratch, w.hist);
-          if (c < 0) radixPainterOrder(w, null, WARM_ROWS, d.keyViews[wf]);
-        }
-        : () => radixPainterOrder(w, d.warmListJs, d.warmListJs.length, d.keyViews[0]),
+      op() {
+        f = f === last ? 0 : f + 1;
+        return order(st, list, counts[f], keyViews[f]);
+      },
       warmPrepare() {
-        wf = 0;
-        if (d.reinsert) radixPainterOrder(w, null, WARM_ROWS, d.keyViews[0]);
+        resetState(warm);
+        warm.kernel = v;
+        w = 0;
       },
-      fn: null,
-    };
-  }
-
-  function wasmCase(d, v) {
-    const st = d.wasmState;
-    const fr = d.wasmFrame;
-    const F = d.frames.length;
-    const rebuild = (f) => v.painterOrder(st, d.listByte, d.ne, d.keyBytes[f]);
-    const reinsert = (f) => {
-      const c = v.reinsert(st.table, d.ne, d.keyBytes[f]);
-      if (c < 0) rebuild(f);
-      return c;
-    };
-    const w = warmWasmState;
-    let wf = 0;
-    return {
-      order: () => st.order,
-      state: () => st,
-      prepare() {
-        resetState(st);
-        fr.f = 0;
-        if (d.reinsert) rebuild(0);
+      // Another number of rows now and then, so that both of the kernel's functions are called whatever the case does.
+      short() {
+        w = w >= last ? 0 : w + 1;
+        order(warm, list, WARM_ROWS, keyViews[w]);
+        order(warm, list, WARM_ROWS, keyViews[w]);
+        order(warm, list, WARM_ROWS - 1, keyViews[w]);
       },
-      op: d.reinsert
-        ? () => {
-          fr.f = fr.f + 1 === F ? 0 : fr.f + 1;
-          return reinsert(fr.f);
-        }
-        : () => {
-          rebuild(0);
-          return 0;
-        },
-      short: d.reinsert
-        ? () => {
-          wf = wf + 1 === F ? 0 : wf + 1;
-          if (v.reinsert(w.table, WARM_ROWS, d.keyBytes[wf]) < 0) v.painterOrder(w, 0, WARM_ROWS, d.keyBytes[wf]);
-        }
-        : () => v.painterOrder(w, d.listByte, WARM_ROWS, d.keyBytes[0]),
-      warmPrepare() {
-        wf = 0;
-        if (d.reinsert) v.painterOrder(w, 0, WARM_ROWS, d.keyBytes[0]);
-      },
-      fn: d.reinsert ? v.reinsert : v.order,
+      fns: v ? [v.order, v.sameFrame] : [],
     };
   }
 
   /** One side's cases. */
   function side(name) {
     if (!SIDES.includes(name)) throw new Error(`painterRadix bench: no variant ${name}`);
-    const v = name === 'base' ? null : painterRadixVariant(kernel, name, buffer);
+    const v = name === 'base' ? null : name === 'shipped' ? shipped : painterRadixVariant(kernel, name, buffer);
     const out = {};
     for (const c of cases) {
       const d = data[c];
-      const k = v ? wasmCase(d, v) : jsCase(d);
-      /** From a fresh state: the rebuild once, or the reinsert for a period and a frame; the order after each. */
+      const k = makeCase(d, v ? orderPainterSlotsWasm : orderPainterSlots, v);
+      /** From a fresh state, the case's frames once round and one more: the order after each. */
       k.checksum = () => {
         k.prepare();
-        let h = 2166136261;
-        let changed = 0;
-        const ops = d.reinsert ? d.frames.length + 1 : 1;
-        for (let i = 0; i < ops; i++) {
-          const ret = k.op();
-          changed += ret;
-          h = hashOrder(fnv(h, ret), k.order(), d.ne);
-          // E-338: what the rebuild leaves for the next reinsert, which moves its writes.
-          const st = k.state();
-          h = hashOrder(fnv(h, st.ready ? 1 : 0), st.prevKey, d.rows);
-        }
+        let h = hashOrder(2166136261, k.state().order, d.counts[0]);
+        for (let i = 0; i <= d.frames; i++) h = hashOrder(h, k.op(), d.counts[k.frame()]);
         k.prepare();
-        return { checksum: h, meanChanged: d.reinsert ? changed / ops : null };
+        return h;
       };
       out[c] = k;
     }
@@ -348,19 +307,22 @@ export async function setupPainterBench({ fixtureBytes, stressRows = STRESS_ROWS
   const regimes = {};
   for (const c of cases) {
     const d = data[c];
-    regimes[c] = { rows: d.rows, slotList: d.ne, frames: d.frames.length, op: d.reinsert ? 'reinsertChangedSlots' : 'radixPainterOrder' };
+    // The rows whose key a frame changes, over the case's frames.
+    let changed = 0;
+    for (let f = 0; f < d.frames; f++) {
+      const a = d.keyViews[f];
+      const b = d.keyViews[f === 0 ? d.frames - 1 : f - 1];
+      for (let i = 0; i < d.rows; i++) if (a[i] !== b[i]) changed++;
+    }
+    regimes[c] = { rows: d.rows, drawn: d.counts[0], listed: d.listed, frames: d.frames, changedRows: Math.round(changed / d.frames) };
   }
   return { cases, regimes, side, memoryPages: layout.pages };
 }
 
 /** Every case's checksum into one. */
-function combinedChecksum(sideCases, cases, regimes) {
+function combinedChecksum(sideCases, cases) {
   let h = 2166136261;
-  for (const c of cases) {
-    const r = sideCases[c].checksum();
-    h = fnv(h, r.checksum);
-    if (r.meanChanged != null) regimes[c].meanChanged = r.meanChanged;
-  }
+  for (const c of cases) h = fnv(h, sideCases[c].checksum());
   return h;
 }
 
@@ -398,7 +360,7 @@ export async function run(args = {}) {
   const minMs = Number(args.minMs ?? 20);
   const bench = await setupPainterBench({ fixtureBytes, stressRows: Number(args.stressRows ?? STRESS_ROWS), cases });
   const all = Object.fromEntries(sides.map((s) => [s, bench.side(s)]));
-  const checksums = Object.fromEntries(sides.map((s) => [s, combinedChecksum(all[s], cases, bench.regimes)]));
+  const checksums = Object.fromEntries(sides.map((s) => [s, combinedChecksum(all[s], cases)]));
   const base = sides[0];
   for (const s of sides) {
     for (const c of cases) {
@@ -463,7 +425,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
     if (!fs.existsSync(PREDATOR_FIXTURE_PATH)) throw new Error('missing tests/fixtures/predator-frame.bin (run capturePredatorFixture.mjs)');
     const bench = await setupPainterBench({ fixtureBytes: fs.readFileSync(PREDATOR_FIXTURE_PATH), stressRows, cases });
     const side = bench.side(variant);
-    const checksum = combinedChecksum(side, cases, bench.regimes);
+    const checksum = combinedChecksum(side, cases);
     if (args.check) {
       console.log(`checksum ${checksum} variant ${variant} cases ${cases.join(',')} stress rows ${stressRows}`);
       for (const c of cases) console.log(`  ${c}: ${JSON.stringify(bench.regimes[c])}`);
@@ -473,7 +435,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
       for (const c of cases) {
         side[c].warmPrepare();
         if (variant === 'base') warmNormalCompile(side[c].short);
-        else tiers[c] = await warmWasm(side[c].fn, side[c].short);
+        else tiers[c] = (await Promise.all(side[c].fns.map((fn) => warmWasm(fn, side[c].short)))).join(' ');
       }
       console.log(TIMING_MARKER);
       const out = {};
@@ -485,7 +447,7 @@ if (typeof process !== 'undefined' && process.versions?.node) {
       const report = {
         feature: 'painter-radix-wasm',
         variant,
-        functions: ['radixPainterOrder', 'reinsertChangedSlots', 'radixSortIndicesBySortKey', 'painterRadix.painter_order_*', 'painterRadix.reinsert_*'],
+        functions: ['orderPainterSlots', 'orderPainterSlotsWasm', 'painterRadix.painter_order_*', 'painterRadix.painter_same_frame'],
         n: stressRows,
         seed: SEED,
         checksum,

@@ -6,6 +6,7 @@ import { Scene } from '../../src/core/scene.js';
 import { Transform } from '../../src/components/transform.js';
 import { SpriteRenderer, DEFAULT_ANIMATION_SPEED } from '../../src/components/spriteRenderer.js';
 import { resetFreeList } from '../../src/util/atomicFreeList.js';
+import { bindLiving } from '../helpers/living.mjs';
 
 // N-52: Enemy.spawn / Enemy.despawn are the same calls in the scene and in
 // entities, and spawn returns the entity there too (N-55: the page holds an
@@ -184,9 +185,10 @@ test('the page builds one instance per slot and resets no shared state', { concu
   assert.deepEqual([...Transform.active], [1, 1, 1, 1], 'workers own the slots');
   assert.deepEqual([...Transform.entityType], [7, 7, 7, 7]);
 
-  Crate._activeList = new Uint16Array([2, 2, 0]);
-  assert.equal(Crate.getFirstActiveInstance(), Crate.instances[2]);
-  assert.deepEqual(Crate.getAllActiveInstances(), [Crate.instances[2], Crate.instances[0]]);
+  Transform.active[1] = 0;
+  bindLiving([Crate], [{ entityType: 0, startIndex: 0, poolSize: 3 }]);
+  assert.equal(Crate.getFirstActiveInstance(), Crate.instances[0]);
+  assert.deepEqual(Crate.getAllActiveInstances(), [Crate.instances[0], Crate.instances[2]]);
 });
 
 test('a page instance takes writes through accessors; a plain field throws', { concurrency: false }, () => {

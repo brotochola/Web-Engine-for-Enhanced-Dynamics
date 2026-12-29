@@ -59,6 +59,10 @@ import { ChainPoints } from '../core/chainPoints.js';
 import { SoundManager } from '../core/soundManager.js';
 import { QuerySystem } from '../core/querySystem.js';
 import { Query } from '../core/query.js';
+import { bindLivingRoom, loadLivingKernel } from '../core/liveListClient.js';
+import { liveOwnerView } from '../core/liveListLayout.js';
+import { bindEntityPool } from '../core/entityPool.js';
+import { bindLivingLists, livingOf, newLivingFrame } from '../core/livingList.js';
 import { Box2d } from '../core/box2d.js';
 import { Decal } from '../core/decal.js';
 import { bindSpawnCommandRing } from '../util/spawnCommandRing.js';
@@ -194,7 +198,6 @@ export class AbstractWorker {
     this._frameChain = null;
     this.cameraData = null;
     this.neighborData = null;
-    this.activeEntitiesData = null; // Compact list of active entity indices [count, idx0, idx1, ...]
     this.frameRateData = null; // Real-time FPS tracking for all workers
     this.frameRateIndex = -1; // Index into frameRateData array (different from workerIndex used by logic workers!)
     this.frameRateStride = 1; // Float stride between worker FPS slots in frameRateData
@@ -221,8 +224,6 @@ export class AbstractWorker {
     // Registered entity classes information (set during initialization)
     this.registeredClasses = [];
     this._noParent = 0xffff;
-
-    this.queryVersionData = null; // Shared version for active query result invalidation
 
     // MessagePorts for direct worker-to-worker communication
     this.workerPorts = new Map(); // Map<workerName, MessagePort>
@@ -466,6 +467,7 @@ export class AbstractWorker {
    */
   _runFrame(resuming = false) {
     this.frameNumber++;
+    this._beginLivingFrame();
     // Two clock reads a frame, its start and its end (N-158: each performance.now() returns a new heap number, and the
     // frame read it five times). updateFrameTiming reads the start and leaves it in lastFrameTime; the idle gap, the
     // frame clock's stamp and STEP_MS all start from it.
@@ -511,6 +513,11 @@ export class AbstractWorker {
 
     // Reset per-frame diagnostics after subclasses publish them.
     this.messageTimeThisFrame = 0;
+  }
+
+  /** Who is alive, asked in this frame, is looked at again (livingList.js). A logic worker does it later in its frame. */
+  _beginLivingFrame() {
+    newLivingFrame();
   }
 
   /**
@@ -685,6 +692,9 @@ export class AbstractWorker {
       data.buffers?.entityTypeForcedLogicWorkerCount,
       data.gridMetadata?.neighborByte | 0,
       data.buffers?.typeListVersions,
+      data.buffers?.logicOwnerData,
+      data.config?.logic?.numberOfLogicWorkers || 1,
+      liveOwnerView(data.renderQueueMemory, data.renderQueueLayout?.collect, this.globalEntityCount) ?? data.buffers?.liveOwnerData ?? null,
     );
 
     // Initialize DecorationComponent arrays (separate decoration pool system)
@@ -915,26 +925,6 @@ export class AbstractWorker {
       );
     }
 
-    // Initialize active entities list (for load-balanced processing)
-    // Layout: [count, entityIdx0, entityIdx1, ...]
-    // Maintained incrementally by spawn/despawn, consumed by all workers
-    // Uses Uint16 since max entities = 65535 (fits in 16 bits)
-    if (data.buffers?.activeEntitiesData) {
-      this.activeEntitiesData = new (EntityIdArray())(data.buffers.activeEntitiesData);
-      // Also set on GameObject for static access via GameObject.getAllActive()
-      GameObject.activeEntitiesData = this.activeEntitiesData;
-    }
-
-    if (data.buffers?.queryVersion) {
-      this.queryVersionData = new Int32Array(data.buffers.queryVersion);
-    }
-
-    // Per-type active entity lists (SABs for O(1) type-specific queries)
-    // These are attached to EntityClass in createGameObjectInstances()
-    if (data.buffers?.perTypeActiveLists) {
-      this.perTypeActiveLists = data.buffers.perTypeActiveLists;
-    }
-
     // Entity free lists (SABs for atomic spawn/despawn from any worker)
     // These are attached to EntityClass later after scripts load
     if (data.buffers?.entityFreeLists) {
@@ -981,26 +971,10 @@ export class AbstractWorker {
     // Store registered classes (used by logic worker and potentially others)
     this.registeredClasses = data.registeredClasses || [];
 
-    // Initialize query system for component-based entity filtering (SAB-based only)
-    if (data.queries && data.buffers?.queryResults) {
-      // N-303 CR-26: the page's QuerySystem class, made from its serialized data over the shared snapshots.
-      const querySystem = QuerySystem.fromSerialized(
-        data.queries,
-        { queryResultsSAB: data.buffers.queryResults },
-        this.activeEntitiesData,
-        this.queryVersionData
-      );
-
-      this._publishPrecomputedActiveQueries = (frameNumber) => querySystem.publishPrecomputedActiveQueries(frameNumber);
-      this._precomputedQueries = querySystem.precomputedQueries;
-
-      Query.bindSystem(querySystem);
-
-      this.reportLog(
-        `initialized query system with ${this._precomputedQueries?.length || 0} pre-computed queries`
-      );
-    } else if (data.queries) {
-      throw new Error('Query system requires its SAB (queryResults)');
+    // N-303 CR-26: the queries by component, in the page's QuerySystem class, made from its serialized data.
+    if (data.queries) {
+      Query.bindSystem(QuerySystem.fromSerialized(data.queries));
+      this.reportLog(`initialized query system with ${Query.getPrecomputedQueryCount()} pre-computed queries`);
     }
 
     if (data.adobeAnimateMetadata) {
@@ -1036,17 +1010,12 @@ export class AbstractWorker {
       this._weedPoseBound = false;
     }
 
-    // Attach per-type active list views to EntityClasses
-    // Now that scripts are loaded and components initialized, EntityClasses are on self
-    // This gives ALL workers access to EntityClass._activeList for O(1) getAllActive()
-    if (this.perTypeActiveLists && this.registeredClasses) {
-      for (const registration of this.registeredClasses) {
-        const EntityClass = self[registration.name];
-        const sab = this.perTypeActiveLists[registration.name];
-        if (EntityClass && sab) {
-          EntityClass._activeList = new (EntityIdArray())(sab);
-        }
-      }
+    // Who is alive, as this thread lists it (livingList.js): each class's own list, for getAllActive(), and the queries'.
+    const slice = this._livingSliceOf(data);
+    if (slice >= 0) bindLivingRoom(data.renderQueueMemory, data.renderQueueLayout.collect, slice);
+    bindLivingLists(this.registeredClasses);
+    for (const { name, entityType } of this.registeredClasses) {
+      if (self[name]) self[name]._living = livingOf(entityType);
     }
 
     // Attach entity free lists (SAB-backed) to EntityClasses
@@ -1056,10 +1025,7 @@ export class AbstractWorker {
         const EntityClass = self[registration.name];
         const freeListSAB = this.entityFreeLists[registration.name];
         const freeListTopSAB = this.entityFreeListTops[registration.name];
-        if (EntityClass && freeListSAB && freeListTopSAB) {
-          EntityClass.freeList = new (EntityIdArray())(freeListSAB);
-          EntityClass.freeListTop = new Int32Array(freeListTopSAB);
-        }
+        if (EntityClass && freeListSAB && freeListTopSAB) bindEntityPool(EntityClass, freeListSAB, freeListTopSAB);
       }
     }
 
@@ -1369,6 +1335,7 @@ export class AbstractWorker {
         debugWorkerLog(`[${this.constructor.name}] Common buffers initialized, setting up worker ports...`);
         this.initializeWorkerPorts(e.data.workerPorts); // Initialize direct worker communication
         debugWorkerLog(`[${this.constructor.name}] Worker ports initialized, calling worker-specific initialize()...`);
+        if (this._livingSliceOf(e.data) >= 0) await loadLivingKernel(e.data.renderQueueMemory, e.data.renderQueueLayout.collect);
         await this.initialize(e.data);
         // SST-1: a boot that failed fails the init (a subclass's initialize may have waited for it already).
         if (this._bootPromise !== null) await this._bootPromise;
@@ -1646,6 +1613,19 @@ export class AbstractWorker {
   // ==========================================
   // ABSTRACT METHODS - Must be implemented by subclasses
   // ==========================================
+
+  /**
+   * E-726: this thread's slice of the engine block for its lists of the living (liveListLayout.js), -1 for a thread that
+   * seldom makes one, or without the block: the logic workers, the spatial workers and pre-render say theirs.
+   */
+  _livingSliceOf(data) {
+    const spec = data.renderQueueMemory ? data.renderQueueLayout?.collect?.liveList : null;
+    return spec ? this._livingSlice(spec, data) : -1;
+  }
+
+  _livingSlice(_spec, _data) {
+    return -1;
+  }
 
   /**
    * Initialize the worker with data from Scene
