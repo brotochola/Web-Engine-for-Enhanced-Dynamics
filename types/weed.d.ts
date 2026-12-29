@@ -2595,8 +2595,6 @@ export interface QuerySystem {
   ): void;
   query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
   queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
   serialize(): Record<string, unknown>;
   getPrecomputedQueryCount(): number;
 }
@@ -2614,11 +2612,8 @@ export declare class Query {
   static getPrecomputedQueryCount(): number;
   /** Entity indices, Uint32Array with 32-bit entity ids (do not modify). */
   static query(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  /** The living entities with these components, by index, going up: this thread's list, the same for the whole of its frame. */
+  /** The living entities with these components, by index, going up: this thread's list, the same for the whole of its frame. The combination is one the scene declares in its static queries, or one component of the engine. */
   static queryActiveEntities(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
-  /** This thread's frame in which it last made the list queryActiveEntities gives. -1 if the query is not precomputed. */
-  static queryPublishedFrame(componentClasses: ReadonlyArray<typeof Component>): number;
-  static queryActiveEntitiesSlow(componentClasses: ReadonlyArray<typeof Component>): Uint16Array | Uint32Array;
 }
 
 /** Box2D's collision filter for a query: only fixtures whose category passes `maskBits` and whose mask holds `categoryBits` (defaults 1 and 0xFFFFFFFF; a 0 in either finds nothing, as Ray's mask 0). */

@@ -391,7 +391,7 @@ Flash.spawn({
 // Queries inside worker/entity code
 const allEnemies = Query.query([RigidBody, EnemyComponent]);
 const activeBodies = Query.queryActiveEntities([RigidBody]);
-const activeEnemies = Query.queryActiveEntitiesSlow([RigidBody, EnemyComponent]);
+const activeEnemies = Query.queryActiveEntities([RigidBody, EnemyComponent]); // a combination: in the scene's static queries
 ```
 
 ---

@@ -113,9 +113,8 @@ export class LivingList {
     this.seen = new Int32Array(types.length);
     /** [count, id, id, ...], going up; empty until it is first made (or reserve()). */
     this.ids = new (EntityIdArray())(0);
-    /** How many times it was made, and the thread's frame it was made in last. */
+    /** How many times it was made. */
     this.made = 0;
-    this.madeIn = 0;
     this._frame = -1;
     this._view = this.ids;
     this._viewOf = 0;
@@ -188,7 +187,6 @@ export class LivingList {
     }
     ids[0] = n;
     this.made++;
-    this.madeIn = frame;
   }
 
   /** despawnAll() ended these, of this list's one class. A list of several classes shows it in the next frame. */
@@ -203,7 +201,6 @@ export class LivingList {
     }
     ids[0] = n;
     this.made++;
-    this.madeIn = frame;
   }
 }
 

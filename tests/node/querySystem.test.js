@@ -243,12 +243,10 @@ test('query mask caches by componentClasses array identity', () => {
   assert.equal(equivalent, first);
 });
 
-test('queryActiveEntities takes the declared queries, queryActiveEntitiesSlow any, on the page and in a worker', () => {
+test('queryActiveEntities takes the declared queries alone, on the page and in a worker, and says where to declare one', () => {
   livingScene([7, 1500]);
   for (const system of pageAndWorker([])) {
-    assert.throws(() => system.queryActiveEntities(BOTH), /queryActiveEntities\(\[QueryTestComponentA, QueryTestComponentB\]\) is not precomputed/);
-    assert.equal(system.queryPublishedFrame(BOTH), -1);
-    assert.deepEqual([...system.queryActiveEntitiesSlow(BOTH)], [7, 1500]);
+    assert.throws(() => system.queryActiveEntities(BOTH), /queryActiveEntities\(\[QueryTestComponentA, QueryTestComponentB\]\) is not precomputed\. Declare it in the scene class's static queries/);
   }
 });
 
@@ -257,32 +255,27 @@ test('a query gives the living entities of its types, the same list until a fram
   for (const which of [0, 1]) {
     livingScene([2, 7, 999, 1001, 1500, 2001, 2050]);
     const system = pageAndWorker([3n, 1n])[which];
-    for (const ask of ['queryActiveEntities', 'queryActiveEntitiesSlow']) {
-      const first = system[ask](BOTH);
-      assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
-      change(1, [4, 1002]);
-      change(0, [7]);
-      assert.strictEqual(system[ask](BOTH), first, 'the frame it is of goes on');
-      assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
+    const first = system.queryActiveEntities(BOTH);
+    assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
+    change(1, [4, 1002]);
+    change(0, [7]);
+    assert.strictEqual(system.queryActiveEntities(BOTH), first, 'the frame it is of goes on');
+    assert.deepEqual([...first], [2, 7, 999, 1001, 1500]);
 
-      newLivingFrame();
-      const second = system[ask](BOTH);
-      assert.deepEqual([...second], [2, 4, 999, 1001, 1002, 1500]);
-      assert.notStrictEqual(second, first, 'another object: a copy of the list is told by it');
-      assert.deepEqual([...system[ask]([QueryTestComponentA])], [2, 4, 999, 1001, 1002, 1500, 2001, 2050]);
-      const madeIn = system.queryPublishedFrame(BOTH);
+    newLivingFrame();
+    const second = system.queryActiveEntities(BOTH);
+    assert.deepEqual([...second], [2, 4, 999, 1001, 1002, 1500]);
+    assert.notStrictEqual(second, first, 'another object: a copy of the list is told by it');
+    assert.deepEqual([...system.queryActiveEntities([QueryTestComponentA])], [2, 4, 999, 1001, 1002, 1500, 2001, 2050]);
 
-      newLivingFrame();
-      change(1, [2500]);
-      newLivingFrame();
-      assert.strictEqual(system[ask](BOTH), second, 'a type it does not have');
-      assert.equal(system.queryPublishedFrame(BOTH), madeIn);
-      change(0, [4, 1002, 2500]);
-      change(1, [7]);
-      newLivingFrame();
-      assert.deepEqual([...system[ask](BOTH)], [2, 7, 999, 1001, 1500]);
-      assert.ok(system.queryPublishedFrame(BOTH) > madeIn);
-    }
+    newLivingFrame();
+    change(1, [2500]);
+    newLivingFrame();
+    assert.strictEqual(system.queryActiveEntities(BOTH), second, 'a type it does not have');
+    change(0, [4, 1002, 2500]);
+    change(1, [7]);
+    newLivingFrame();
+    assert.deepEqual([...system.queryActiveEntities(BOTH)], [2, 7, 999, 1001, 1500]);
   }
 });
 

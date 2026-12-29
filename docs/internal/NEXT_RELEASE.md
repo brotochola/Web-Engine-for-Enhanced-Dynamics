@@ -118,6 +118,10 @@ In the next release (since v0.24.0):
   sprites) lists them for itself in the frame after a birth or a death, 16 slots a step in WebAssembly on the threads that do it every frame.
   A list holds for the whole frame of the thread, so a loop over it may spawn and despawn; a newborn shows in it from the next frame.
   `active = false` takes an entity out of the lists, the queries and the spatial grid from the next frame, and `true` puts it back.
+- **`Query.queryActiveEntitiesSlow()` and `Query.queryPublishedFrame()` are gone** (E-726). Every query of the living is a list of the
+  thread that asks, made the same way, so there is one call: `Query.queryActiveEntities([A, B])`, with the combination in the scene's
+  `static queries = [[A, B]]`. One component of the engine (`[RigidBody]`) needs no declaring. To know whether the list changed, compare it
+  with the one you had: it is another object when it did.
 - With `onCollisionStay` in the scene, an entity born in a slot in the frame its last one died in, that touches what that one was touching,
   hears its `onCollisionEnter`: it was lost.
 - **Two sprites with their feet on one line keep who is in front** (N-740). With `renderer.ySort` and the camera moving, they could swap

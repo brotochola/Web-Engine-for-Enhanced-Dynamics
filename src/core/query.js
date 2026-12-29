@@ -48,15 +48,6 @@ export class Query {
   static queryActiveEntities(componentClasses) {
     return this._system ? this._system.queryActiveEntities(componentClasses) : EMPTY;
   }
-
-  /** This thread's frame in which it last made the list queryActiveEntities() gives. -1 if the query is not precomputed. */
-  static queryPublishedFrame(componentClasses) {
-    return this._system?.queryPublishedFrame ? this._system.queryPublishedFrame(componentClasses) : -1;
-  }
-
-  static queryActiveEntitiesSlow(componentClasses) {
-    return this._system ? this._system.queryActiveEntitiesSlow(componentClasses) : EMPTY;
-  }
 }
 
 // N-666: the scene ends, and its query system (its classes, its lists) goes with it.

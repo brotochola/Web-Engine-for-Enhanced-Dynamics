@@ -40,7 +40,7 @@ Every scene defines:
 - `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
 - `static audios` (optional: each sound once, with its channel, volume, pitch and recordings; see "Sound")
 - `static entities = [[EntityClass, poolSize], ...]`
-- `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
+- `static queries = [[ComponentClass, ...], ...]` (the combinations `Query.queryActiveEntities()` is asked for)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
 - `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame's path; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
 
@@ -969,8 +969,8 @@ Tag components participate in the query system like any other component:
 
 ```javascript
 const listeners = Query.query([CollisionListener]); // all matching slots, including inactive pooled ones
-const listenerSlots = Query.queryActiveEntities([CameraInOutListener]); // the living ones, a declared combination
-const visibleListeners = Query.queryActiveEntitiesSlow([CameraInOutListener, SpriteRenderer]); // the living ones, any combination
+const listenerSlots = Query.queryActiveEntities([CameraInOutListener]); // the living ones
+const visibleListeners = Query.queryActiveEntities([CameraInOutListener, SpriteRenderer]); // a combination: declared in the scene's static queries
 ```
 
 ### TypeScript and your own components
@@ -2228,11 +2228,11 @@ WEED.BulletPool.spawnPreset(RIFLE_BULLET, this.x, this.y, 30, aimX * 800, aimY *
 
 // Query (same call from Scene and GameObject). Box2d.queryAABB is fixtures; Query.query is ECS.
 const all = Query.query([WEED.Transform, WEED.Collider]); // all matching slots, active or inactive
-const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // the living ones, a declared combination
-const customActive = Query.queryActiveEntitiesSlow([WEED.Transform, WEED.SpriteRenderer]); // the living ones, any combination
+const activeSprites = Query.queryActiveEntities([WEED.SpriteRenderer]); // the living ones
+const customActive = Query.queryActiveEntities([WEED.RigidBody, MyCustomComponent]); // a combination: declared in the scene's static queries
 ```
 
-These single-component queries are declared by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Add scene-specific hot combinations with `static queries = [[ComponentA, ComponentB], ...]`. The living ones of a query are the thread's own list, made at its first look of a frame after one of its types had a birth or a death, and the same for the whole frame: a loop over it may spawn and despawn. `Query.queryActiveEntities()` only accepts declared combinations; `Query.queryActiveEntitiesSlow()` takes any, and keeps its list the same way.
+These single-component queries are declared by the engine: `Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `AdobeAnimComponent`, `LpcAnimComponent`, `LightEmitter`, `ShadowCaster`, `FlashComponent`, `CameraInOutListener`, `CollisionListener` and `Grab`. One of a component no entity of the scene has finds nothing. Any other combination is declared by the scene, with `static queries = [[ComponentA, ComponentB], ...]`: `Query.queryActiveEntities()` throws for one that is not. The living ones of a query are the thread's own list, made at its first look of a frame after one of its types had a birth or a death, and the same for the whole frame: a loop over it may spawn and despawn.
 
 ```javascript
 // Public utility helpers intentionally exposed on WEED

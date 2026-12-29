@@ -106,8 +106,6 @@ export class QuerySystem {
     this.precomputedQueries = [];
     /** Their living entities as this thread lists them, by queryMask; null until one is asked. @type {Map<bigint, LivingList|null>} */
     this._declaredLists = new Map();
-    /** And those of the queries only queryActiveEntitiesSlow() took. */
-    this._otherLists = new Map();
 
     /**
      * Cache for queryMask generation to avoid repeated BigInt allocations
@@ -446,7 +444,7 @@ export class QuerySystem {
 
   /**
    * The living entities with these components, as this thread lists them in this frame.
-   * Takes the queries a scene declared (definePrecomputedQueries); queryActiveEntitiesSlow() takes any.
+   * Takes the queries a scene declared (definePrecomputedQueries).
    *
    * @param {Array} componentClasses - Array of component classes
    * @returns {Uint16Array|Uint32Array} their indices, going up (do not modify): another object when the list changed
@@ -454,40 +452,21 @@ export class QuerySystem {
   queryActiveEntities(componentClasses) {
     const queryMask = this._generateQueryMask(componentClasses);
     const living = this._declaredLists.get(queryMask);
-    if (living !== undefined) return (living ?? this._listOf(queryMask, this._declaredLists)).look().view;
+    if (living !== undefined) return (living ?? this._listOf(queryMask)).look().view;
     // A component no entity type of this scene has (_generateQueryMask's bit past every id): it finds nothing, as query().
     if (queryMask >= ABSENT_COMPONENT_BIT) return EMPTY_QUERY_RESULT;
 
     throw new Error(
       `[QuerySystem] queryActiveEntities([${getQueryComponentNames(componentClasses)}]) is not precomputed. ` +
-      `Declare it as a scene query or call queryActiveEntitiesSlow() explicitly.`
+      `Declare it in the scene class's static queries.`
     );
   }
 
-  /** This thread's frame in which it last made the list of a declared query. -1 if that query is not declared. */
-  queryPublishedFrame(componentClasses) {
-    const queryMask = this._generateQueryMask(componentClasses);
-    const living = this._declaredLists.get(queryMask);
-    return living === undefined ? -1 : (living ?? this._listOf(queryMask, this._declaredLists)).look().madeIn;
-  }
-
-  /**
-   * queryActiveEntities() of any components, declared or not.
-   *
-   * @param {Array} componentClasses - Array of component classes
-   * @returns {Uint16Array|Uint32Array} their indices, going up (do not modify)
-   */
-  queryActiveEntitiesSlow(componentClasses) {
-    const queryMask = this._generateQueryMask(componentClasses);
-    const lists = this._declaredLists.has(queryMask) ? this._declaredLists : this._otherLists;
-    return (lists.get(queryMask) ?? this._listOf(queryMask, lists)).look().view;
-  }
-
-  /** The list of a query asked for the first time on this thread, into `lists`. @private */
-  _listOf(queryMask, lists) {
+  /** The list of a declared query asked for the first time on this thread. @private */
+  _listOf(queryMask) {
     const types = new Set(Array.from(this._typeIndicesForQuery(queryMask), (i) => this.entityMetadata[i].entityType));
     const living = livingOfTypes((type) => types.has(type.entityType));
-    lists.set(queryMask, living);
+    this._declaredLists.set(queryMask, living);
     return living;
   }
 
