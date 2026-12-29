@@ -8,12 +8,13 @@
 
 import { ARM, HULL_FLOOR, VEHICLES, hullOnFloor } from './units.js';
 import { BLAST_SPARKS, explode, strikeSteel } from './arms.js';
+import { EMBERS, SMOKE, feedFlames, trailFlames } from './flames.js';
 import { watched } from './fog.js';
 import { HEIGHT_Y, SIDE_NAMES, WRECK_LAYER } from './params.js';
 import { WRECK } from './tuning.js';
 
 const {
-  Camera, Collider, Component, Decal, DirectionalSprite, Flash, GameObject, LightEmitter, PARTICLE_EASE, ParticleEmitter, RigidBody, ShadowCaster,
+  Camera, Collider, Component, Decal, DirectionalSprite, Flash, GameObject, LightEmitter, ParticleEmitter, RigidBody, ShadowCaster,
   SoundManager, SpriteRenderer, Time, Transform, rng,
 } = WEED;
 
@@ -25,38 +26,11 @@ const MAN_MASS = Math.PI * 6 * 6;
 
 // ---- the fire and the smoke ----
 
-/** What glows, and what lasts: the misty field's layers, which its fires use too (mist.js). */
-const FIRE_LAYER = 'sparks';
-const SMOKE_LAYER = 'mistBanks';
 /** The blasts' smoke. */
 const SHORT_SMOKE_LAYER = 'vapour';
-const GLOW_LAYER = 'glow';
 const ANY_TURN = { min: 0, max: TAU };
 
-// Unshaded: the night's light would turn a fire blue.
-const FLAMES = ParticleEmitter.define({
-  layer: FIRE_LAYER, unshaded: true, texture: 'smokePuff', count: 2, x: { min: -6, max: 6 }, y: { min: -3, max: 3 }, z: { min: 0, max: 5 }, vz: { min: 34, max: 100 },
-  gravity: 0, delay: { min: 0, max: 60 }, lifespan: { min: 300, max: 780 }, rotation: ANY_TURN, scale: { from: { min: 0.1, max: 0.22 }, to: 0.03 },
-  tint: { from: 0xff9a3c, to: 0xd02806 }, alpha: { from: 0.62, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-});
-/** Black at its foot, grey as it opens. The wind takes it to the right, as the fires' (mist.js). */
-const SMOKE = ParticleEmitter.define({
-  layer: SMOKE_LAYER, texture: 'smokePuff', x: { min: -9, max: 9 }, y: { min: -3, max: 3 }, z: { min: 6, max: 18 }, vx: { min: 3, max: 20 },
-  vz: { min: 32, max: 60 }, gravity: 0, lifespan: { min: 3200, max: 6000 }, rotation: ANY_TURN, angularVelocity: { min: -0.35, max: 0.35 },
-  scale: { from: { min: 0.1, max: 0.18 }, to: { min: 0.75, max: 1.2 } }, tint: { from: 0x1a1613, to: 0x5a5652 }, alpha: { from: 0.42, to: 0 },
-});
-/** Sparks that a fire lets go of, and that a blast leaves in the air. */
-const EMBERS = ParticleEmitter.define({
-  layer: GLOW_LAYER, texture: '_white', x: { min: -12, max: 12 }, y: { min: -5, max: 5 }, angleXY: ANY_TURN, speed: { min: 6, max: 110 },
-  vz: { min: 60, max: 280 }, gravity: 110, drag: 0.9, lifespan: { min: 700, max: 2300 }, scale: { min: 0.1, max: 0.22 },
-  tint: { from: 0xffd878, to: 0xff3000 }, alpha: { from: 1, to: 0, ease: PARTICLE_EASE.QUAD_IN },
-});
 /** Behind whatever flies burning. */
-const TRAIL_FIRE = ParticleEmitter.define({
-  layer: FIRE_LAYER, unshaded: true, texture: 'smokePuff', count: 2, x: { min: -2, max: 2 }, y: { min: -1, max: 1 }, z: { min: -2, max: 2 }, vz: { min: 0, max: 30 },
-  gravity: 0, lifespan: { min: 160, max: 420 }, rotation: ANY_TURN, scale: { from: { min: 0.06, max: 0.12 }, to: 0.015 },
-  tint: { from: 0xffb458, to: 0xe03408 }, alpha: { from: 0.75, to: 0 },
-});
 const TRAIL_SMOKE = ParticleEmitter.define({
   layer: SHORT_SMOKE_LAYER, texture: 'smokePuff', x: { min: -2, max: 2 }, y: { min: -1, max: 1 }, vx: { min: -5, max: 8 }, vz: { min: 4, max: 18 },
   gravity: 0, lifespan: { min: 500, max: 1200 }, rotation: ANY_TURN, scale: { from: { min: 0.05, max: 0.08 }, to: { min: 0.17, max: 0.3 } },
@@ -201,8 +175,8 @@ function smoulder(i, age, ms, size) {
   const py = y + s * along * HULL_FLOOR + before;
   const up = before / HEIGHT_Y;
   if (fire > 0 && (WreckState.flameMs[i] -= ms) <= 0) {
-    WreckState.flameMs[i] = 24 + (1 - fire) * 60;
-    ParticleEmitter.withScaleFactor(size * (0.6 + 0.6 * fire)).emitPreset(FLAMES, px, py, up + 9 * size, undefined);
+    WreckState.flameMs[i] = 34 + (1 - fire) * 60;
+    feedFlames(px, py, up + 13 * size, size * (0.45 + 0.5 * fire));
     if (rng() < 0.06) ParticleEmitter.emitPreset(EMBERS, px, py, up + 14, 2);
   }
   if ((WreckState.smokeMs[i] -= ms) > 0) return;
@@ -318,7 +292,7 @@ export class LooseTurret extends GameObject {
       const x = Transform.x[i];
       const y = Transform.y[i];
       if (!watched(x, y, 320)) continue;
-      ParticleEmitter.withScaleFactor(1.5).emitPreset(TRAIL_FIRE, x, y, Transform.z[i], undefined);
+      trailFlames(x, y, Transform.z[i], 0.75);
       ParticleEmitter.withScaleFactor(1.5).emitPreset(TRAIL_SMOKE, x, y, Transform.z[i], 1);
     }
   }
@@ -366,7 +340,7 @@ function burnDown(i, ms) {
   const before = 48 * size;
   const px = x + (rng() - 0.5) * 34 * size;
   const py = y + (rng() - 0.5) * 14 * size + before;
-  if (fire > 0 && rng() < ms * 0.05) ParticleEmitter.withScaleFactor(size * (0.35 + 0.75 * fire)).emitPreset(FLAMES, px, py, before / HEIGHT_Y, undefined);
+  if (fire > 0 && rng() < ms * 0.03) feedFlames(px, py, before / HEIGHT_Y, size * (0.35 + 0.55 * fire));
   if (rng() < ms * (0.002 + 0.006 * fire)) ParticleEmitter.withScaleFactor(size * 0.6).emitPreset(SMOKE, px, py, before / HEIGHT_Y, 1);
 }
 
@@ -430,7 +404,7 @@ export class Piece extends GameObject {
       if (Thrown.lies[i] === 1) burnOut(i, ms);
       else if (soar(i, s)) touchDown(i);
       else if (watched(Transform.x[i], Transform.y[i], 300)) {
-        ParticleEmitter.emitPreset(TRAIL_FIRE, Transform.x[i], Transform.y[i], Transform.z[i], undefined);
+        trailFlames(Transform.x[i], Transform.y[i], Transform.z[i], 0.42);
         if (rng() < 0.6) ParticleEmitter.emitPreset(TRAIL_SMOKE, Transform.x[i], Transform.y[i], Transform.z[i], 1);
       }
     }
@@ -457,7 +431,7 @@ function burnOut(i, ms) {
   const y = Transform.y[i];
   if ((Thrown.burnMs[i] -= ms) > 0) {
     if (rng() < ms * 0.018 && watched(x, y, 60)) {
-      ParticleEmitter.withScaleFactor(1.2).emitPreset(TRAIL_FIRE, x, y, 3, undefined);
+      feedFlames(x, y + 4, 4 / HEIGHT_Y, 0.36);
       if (rng() < 0.3) ParticleEmitter.emitPreset(TRAIL_SMOKE, x, y, 8, 1);
     }
     return;

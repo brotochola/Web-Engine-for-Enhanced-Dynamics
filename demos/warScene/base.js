@@ -2,14 +2,14 @@
 // where (commander.js); each stands for itself here.
 
 import { Fog, shown, watched } from './fog.js';
-import { feedFire } from '../mistyFieldScene/mist.js';
 import { flatten } from '../survivorsScene/crops.js';
 import { ROCKET_SMOKE } from '../survivorsScene/effects.js';
 import { ROLL, barrier, line, pick } from './aim.js';
 import { SHOT, cannonFire, explode, fireStraight, lightning, setFire, shoot, takeBullet } from './arms.js';
 import { BUILDINGS } from './buildings.js';
+import { feedFire } from './flames.js';
 import { heedKnobs } from './knobs.js';
-import { BLUE, SIDE_NAMES, baseLayer } from './params.js';
+import { BLUE, HEIGHT_Y, SIDE_NAMES, baseLayer } from './params.js';
 import { mark } from './watch.js';
 import { ORDER, Unit, enlist, gapTo, isEnemy } from './unit.js';
 import { ARM, ARMOR, FIRST_BUILDING, GOODS, OIL } from './units.js';
@@ -206,22 +206,27 @@ function mount(i, b) {
   Transform.setZ(turret.index, b.muzzle[1] - 29);
 }
 
+/** Where a building burns, shares of its width and of its height over its foot: one place more as it gets worse. */
+const BURNS = [[0.1, 0.5], [-0.27, 0.36], [0.31, 0.28]];
 /** Out of the power plant's towers; and, once it is hurt, out of the roof, then with flames. */
 function smoke(i, b) {
   const x = Transform.x[i];
   const y = Transform.y[i];
   const worn = Unit.health[i] / Unit.full[i];
+  if (worn < 0.36 && rng() < 0.45 && watched(x, y, 220)) {
+    const [across, up] = BURNS[Math.floor(rng() * Math.ceil((0.36 - worn) / 0.12))];
+    feedFire(x + across * b.wide + (rng() - 0.5) * 16, y + 4, (up * (b.size[1] - b.rise) * b.scale) / HEIGHT_Y, 0.75 + b.wide / 400, 0.12);
+  }
   if (b.key !== 'power' && worn > 0.62) return;
   if (rng() > 0.12 || !watched(x, y, 220)) return;
   if (b.key === 'power') {
     const tower = rng() < 0.5 ? -4 : 38;
     ParticleEmitter.withScaleFactor(1.4).emitPreset(ROCKET_SMOKE, x + tower + (rng() - 0.5) * 12, y, 158, 1, 0.25, -0.2);
   }
-  if (worn > 0.62) return;
+  if (worn > 0.62 || worn < 0.36) return;
   const fx = x + (rng() - 0.5) * b.wide * 0.8;
   const fy = y + (rng() - 0.5) * b.deep * 0.5;
-  if (worn < 0.36) feedFire(fx, fy - 20 - rng() * 60 * b.scale * 2, 0.3);
-  else ParticleEmitter.withScaleFactor(1.5).emitPreset(ROCKET_SMOKE, fx, fy, 60, 1, 0.2, -0.3);
+  ParticleEmitter.withScaleFactor(1.5).emitPreset(ROCKET_SMOKE, fx, fy, 60, 1, 0.2, -0.3);
 }
 
 function defend(i, b, ms) {

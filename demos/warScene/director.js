@@ -1,7 +1,7 @@
 // director.js: what nobody commands: the fields that grow back, who is where (watch.js), and what the players ask of the sky. One
 // entity, on one logic worker.
 
-import { feedFire, lightFireflies } from '../mistyFieldScene/mist.js';
+import { lightFireflies } from '../mistyFieldScene/mist.js';
 import { SHOT, Shot, explode, setFire } from './arms.js';
 import { ROLL } from './aim.js';
 import { POWERS } from './buildings.js';
@@ -121,4 +121,3 @@ export class Director extends GameObject {
     });
   }
 }
-export { feedFire };

@@ -6,6 +6,20 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 29 December 2026 (evening) — A Fire That Looks Drawn
+
+**The want.** The fire of the burnt tanks did not convince me: soft orange balls, one on another. I have a drawn one I like, fifteen pictures with
+curls at the tips, but it is always the same fire. I wanted something between the two.
+
+**So a flame is a particle that plays its own life** (`demos/warScene/flames.js`). A drop, that stretches, curls at the tip, leaves the ground,
+breaks and is a curl in the air: eight pictures. There are five of those tongues, drawn by a script, either way round, each of its own size and pace.
+The orange ones stand behind and the yellow ones before them, and as they are solid, where some overlap they are one flame with one edge. A
+soft glow round them is what is left of the old one. Tanks, turrets, pieces, buildings and napalm all burn with it, and the engine needed nothing: a
+particle could already run through a list of pictures as it gets older.
+
+**What I learned.** Solid and drawn from the first try was too much of a cartoon, and round feet looked like drops hanging. What brought it to the
+middle was little: an edge one pixel softer, a narrow foot, and each tongue redder towards its tip.
+
 ## Tuesday 29 December 2026 (afternoon) — A Tank Should Not Just Disappear
 
 **The want.** In Red Harvest a tank that died was a puff of smoke and a dark picture on the grass. I wanted it to blow up: the turret flying

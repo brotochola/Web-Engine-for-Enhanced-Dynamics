@@ -243,6 +243,7 @@ and as deep · `?zoom=0.4` · `?bias=0` · `?side=red` · `?level=0` to `4` · `
 | `war.js`, `unit.js` | the war's numbers in shared memory; what a soldier, a tank and a building have in common |
 | `soldier.js`, `vehicle.js`, `base.js` | the three of them at work |
 | `wreck.js` | a tank's end: the burnt hull, the turret that flies off, the pieces on fire |
+| `flames.js` | every fire: tongues of flame that look drawn, each one a particle |
 | `aim.js` | whom to fight |
 | `watch.js` | who is where, on a coarse map: for the fog, and for whoever has a tank or a building near |
 | `arms.js` | the weapons, what a bullet does where it hits, the blasts and the fires |
@@ -271,5 +272,5 @@ The APC is the owner's (Facundo Saiegh's), painted in two colours; the other tur
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
 maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe and the menders' hammer in
 their hands (LPC's; the files credit them). The buildings, the gold and the title were drawn by Gemini; the bridge, the water and
-the walls, with their heights (`tools/walls.py`), the tanks' heights (`tools/tanks.py`) and what is left of them (`tools/burnt.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
+the walls, with their heights (`tools/walls.py`), the tanks' heights (`tools/tanks.py`) what is left of them (`tools/burnt.py`) and the flames (`tools/flames.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.

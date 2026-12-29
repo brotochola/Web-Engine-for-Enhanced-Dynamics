@@ -7,12 +7,12 @@
 import { BUILDINGS } from './buildings.js';
 import { watched } from './fog.js';
 import { bigBlast } from '../bigBlastScene/bigBlast.js';
-import { feedFire } from '../mistyFieldScene/mist.js';
 import { flatten } from '../survivorsScene/crops.js';
 import {
   BLUE as SPARK_BLUE, DRIP, GLOW, JET, JET_CORE, JET_LIGHT, LEAST_BLOOD, ROCKET_FLAME, ROCKET_SMOKE, bleed, drawBeam,
 } from '../survivorsScene/effects.js';
 import { BLUE, FLOOR_Y, HEIGHT_Y, MEN_MASK, QUERY_BIT, RED, SIDE_MASK, WRECK_LAYER, WRECK_MASK } from './params.js';
+import { feedFire } from './flames.js';
 import { onKnobs } from './knobs.js';
 import { GUNS } from './tuning.js';
 import { CAUSE, Unit, hurt } from './unit.js';
@@ -403,7 +403,7 @@ export class FireState extends Component {
   };
 }
 const FIRE_HURTS_MS = 250;
-const FEED_MS = 190;
+const FEED_MS = 110;
 
 /** Flames on the floor: they burn the enemies of whoever set them. */
 export class Fire extends GameObject {
@@ -447,7 +447,7 @@ function burn(i, ms) {
   LightEmitter.brightness[i] = strength * (0.75 + Math.sin(t * 11) * 0.1 + Math.sin(t * 27) * 0.05);
   if ((FireState.feedMs[i] -= ms) <= 0) {
     FireState.feedMs[i] = FEED_MS;
-    if (rng() < strength && watched(x, y, 150)) feedFire(x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 6, 0.15);
+    if (rng() < strength && watched(x, y, 150)) feedFire(x + (rng() - 0.5) * 12, y + (rng() - 0.5) * 6, 0, 0.5 + 0.4 * strength, 0.09);
   }
   const { damage } = { damage: FireState.damage[i] };
   if (damage <= 0 || (FireState.hurtMs[i] -= ms) > 0) return;
