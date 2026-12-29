@@ -12,7 +12,7 @@ const { Camera, Transform } = WEED;
 
 const STEPS = ARMIES.length > 0 ? ARMIES : COMPARE ? [4, 2, 1].map((part) => Math.round(ARMY / part)) : [500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 50000, 75000, 100000].filter((n) => n <= ARMY);
 /** ?compare=1: what each turn of the page adds to its address. */
-const WAYS = [['As now', {}], ['Box2D', { bodies: '1' }], ['pixelDepth', { depth: '1' }], ['As now, again', {}]];
+const WAYS = [['As now', {}], ['Box2D', { bodies: '1' }], ['No pixelDepth', { depth: '0' }], ['As now, again', {}]];
 const KEPT = 'rh-compare';
 /** Ms from the start of a battle till it is thick; to get used to a view; and measured. */
 const WARM_MS = 5000;

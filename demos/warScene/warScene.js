@@ -117,7 +117,7 @@ export class WarScene extends Scene {
       },
     },
     // No autoQuality: at half the pixels the crops' stalks go, and the fields turn lighter as one zooms out.
-    // No pixelDepth, which the walls' heights would turn on: they are cut by the cell, and the painter does.
+    // With pixelDepth a tank by a wall, or among people, is before or behind each of them where it should.
     // A linear atlas has mip levels; the engine reads them a whole level sharper, which leaves a crowd from far too grainy.
     renderer: { backend: BACKEND, ySort: true, atlasScaleMode: 'linear', mipmapBias: MIP_BIAS, autoQuality: false, pixelDepth: DEPTH, noLimitFPS: COMPARE },
     camera: { floorScaleY: FLOOR_Y, heightScaleY: HEIGHT_Y },
@@ -183,12 +183,15 @@ export class WarScene extends Scene {
   static assets = {
     spritesheets: {
       ...farmAssets.spritesheets,
-      ...sheets('apc', 'apc'),
-      ...sheets('turret_apc', 'turret_apc'),
+      // How high each pixel of a tank is (tools/tanks.py): by it the renderer knows what stands before what, pixel by pixel.
+      ...sheets('apc', 'apc', { heightMap: `${IMG}apc_h.png` }),
+      ...sheets('turret_apc', 'turret_apc', { heightMap: `${IMG}turret_apc_h.png` }),
       // With how high each pixel is, a wall casts the solid it shows, in one piece with its neighbours. The engine takes a sheet's
       // pictures for solids when there are eight directions or more: here, the sixteen ways to join.
       ...sheets('walls', 'walls', { heightMap: `${IMG}walls_h.png`, directions: { joined: { count: 16, anims: 'wood_{i}' } } }),
-      ...Object.assign({}, ...['light', 'heavy', 'titan', 'rockets'].map((name) => sheets('turret', `turret_${name}`))),
+      ...Object.assign({}, ...['light', 'heavy', 'titan', 'rockets'].map((name) => sheets('turret', `turret_${name}`, { heightMap: `${IMG}turret_${name}_h.png` }))),
+      // A bunker's, on a roof and not on a hull: it stands whole where the bunker does.
+      ...Object.fromEntries(SIDE_NAMES.map((side) => [`turret_bunker_${side}`, { json: `${IMG}turret.json`, png: `${IMG}turret_heavy_${side}.png` }])),
     },
     textures: {
       ...farmAssets.textures,

@@ -293,8 +293,8 @@ export function inTheWay(x, y, wide, deep, node) {
   return false;
 }
 
-/** Px before a building where grass would hide its foot; and how much more a crop would. */
-const BEFORE = 15;
+/** Px before a building where grass, as tall as that, would hide its foot; and how much more a crop would. */
+const BEFORE = 30;
 const TALLER = 20;
 /**
  * The floor `wide` by `deep` round (x, y) is cleared for a building (on the page): the grass and the crops that would stand
@@ -417,23 +417,31 @@ export function regrow(node) {
   }
 }
 
+/** Whether a tuft at (x, y) would stand on the rock of a gold deposit, or hide its foot: its picture's half width, and px down from its point. */
+const GOLD_HALF = 71;
+const GOLD_FOOT = 28;
+const onGold = (x, y) => GOLD_SPOTS.some(([gx, gy]) => Math.abs(x - gx) < GOLD_HALF + 6 && y > gy - 26 && y < gy + GOLD_FOOT + BEFORE);
+
 const GRASSES = ['grass1', 'grass2', 'grass3', 'grass4', 'grass7', 'grass8'];
-/** Grass everywhere but in the fields, on the roads and in the bases, thicker in some places than in others. */
+/** The tall ones, as the picture is; and how many px behind its foot a tuft is sorted: so none under a tank comes out through its roof. */
+const TALL = 0.7;
+const GRASS_BACK = 12;
+/** Grass everywhere but in the fields, on the roads, on the gold and in the bases, thicker in some places than in others. */
 function sowGrass() {
   const random = seeded(77);
   for (let k = 0, tries = 0; k < TUFTS && tries < TUFTS * 3; tries++) {
     const x = random() * WORLD_W;
     const y = random() * WORLD_H;
-    if (inField(x, y, 4) || byRiver(x, y, 6)) continue;
+    if (inField(x, y, 4) || byRiver(x, y, 6) || onGold(x, y)) continue;
     const thick = Math.sin(x * 0.0041 + 1.3) * Math.sin(y * 0.0053 + 0.4) + Math.sin((x + y) * 0.0021);
     if (random() > 0.5 + thick * 0.42) continue;
     if (STARTS.some((s) => (x - s.x) ** 2 + ((y - s.y) / FLOOR_Y) ** 2 < 270 ** 2) && random() < 0.9) continue;
     if (ROADS.some((road) => offRoad(road, x, y) < 34)) continue;
     k++;
     const tall = random() < 0.015 + Math.max(0, thick - 0.4) * 0.12;
-    const scale = 0.72 + random() * 0.42;
+    const scale = (0.72 + random() * 0.42) * (tall ? TALL : 1);
     Decoration.spawn({
-      x, y, texture: GRASSES[tall ? 3 + Math.floor(random() * 3) : Math.floor(random() * 3)],
+      x, y, sortOffsetY: -GRASS_BACK, texture: GRASSES[tall ? 3 + Math.floor(random() * 3) : Math.floor(random() * 3)],
       scaleX: scale, scaleY: scale, anchorX: 0.5, anchorY: 1,
       sway: true, swaySkew: true, swayAmplitude: 0.04 + random() * 0.04, swayFrequency: 1 + random() * 2,
     });

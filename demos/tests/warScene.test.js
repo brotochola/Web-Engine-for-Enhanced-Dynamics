@@ -31,6 +31,7 @@ const { CELLS, Watch, showSteel } = await import('../warScene/watch.js');
 const { ARMY, BlueSoldier, RedSoldier } = await import('../warScene/soldier.js');
 const { ROOM, ROOMS_X, ROOMS_Y, mazeWalls, roomAt } = await import('../warScene/maze.js');
 const { PLANTS } = await import('../survivorsScene/crops.js');
+const { decodePng } = await import('../lightBenchScene/tools/png.mjs');
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -377,6 +378,39 @@ test('every piece of wall is drawn, whole and broken, for each way it can be joi
     const { heightMap, directions } = WarScene.assets.spritesheets[`walls_${side}`];
     assert.ok(existsSync(root + heightMap.slice(1)));
     for (let k = 0; k < directions.joined.count; k++) assert.ok(animations[directions.joined.anims.replace('{i}', k)], `${k}`);
+  }
+});
+
+test('every tank has its turret, both know how high each of their pixels is, and the turret is over the hull whichever way they point', () => {
+  const { spritesheets } = WarScene.assets;
+  for (const { turret } of [...VEHICLES, ...BUILDINGS.filter((b) => b.turret)]) for (const side of ['blue', 'red']) assert.ok(spritesheets[`turret_${turret}_${side}`], `${turret} ${side}`);
+  const CELL_PX = 144;
+  /** By pixel of a cell: the lowest and the highest that any picture of the sheet has there; every one that is drawn has a height. */
+  const measure = (name) => {
+    const { png, heightMap } = spritesheets[name];
+    const { width, height, data } = decodePng(readFileSync(root + png));
+    const map = decodePng(readFileSync(root + heightMap));
+    assert.deepEqual([map.width, map.height], [width, height], name);
+    const low = new Float32Array(CELL_PX * CELL_PX).fill(Infinity);
+    const high = new Float32Array(CELL_PX * CELL_PX).fill(-Infinity);
+    let bare = 0;
+    for (let p = 0; p < width * height; p++) {
+      if (data[p * 4 + 3] < 128) continue;
+      const up = (map.data[p * 4] * 256 + map.data[p * 4 + 1]) / 64;
+      const at = (Math.floor(p / width) % CELL_PX) * CELL_PX + (p % width) % CELL_PX;
+      low[at] = Math.min(low[at], up);
+      high[at] = Math.max(high[at], up);
+      if (up === 0) bare++;
+    }
+    return { low, high, bare };
+  };
+  const hull = measure('apc_blue');
+  // Only the wheels touch the floor.
+  assert.ok(hull.bare < 128 * 60, `${hull.bare} on the floor`);
+  for (const { turret } of VEHICLES) {
+    const { low, bare } = measure(`turret_${turret}_blue`);
+    assert.equal(bare, 0, turret);
+    assert.ok(low.every((up, at) => !Number.isFinite(up) || !Number.isFinite(hull.high[at]) || up > hull.high[at] + 1), turret);
   }
 });
 

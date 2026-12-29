@@ -166,8 +166,7 @@ the cloud machine, 20 000 a side from far (`?zoom=0.35`, 6 s): 40.7 with the pie
 
 ## Box2D, or the separation
 
-`?bodies=1` makes the soldiers circles and the tanks kinematic hulls of Box2D's, in place of the separation; `?depth=1` turns the
-renderer's `pixelDepth` on. A battle as the two armies march and meet, no pixels drawn, 2 cores (so Box2D has one thread), 27
+`?bodies=1` makes the soldiers circles and the tanks kinematic hulls of Box2D's, in place of the separation. A battle as the two armies march and meet, no pixels drawn, 2 cores (so Box2D has one thread), 27
 December 2026, ms a frame, the mean of three runs:
 
 | Soldiers in all | Spatial, now → Box2D | Logic (2 workers together) | Physics |
@@ -182,9 +181,6 @@ The spatial worker saves nothing: each soldier still looks for its nearest enemi
 tenths of a second; backwards 3.0 → 4.8 % and 1.9 → 10.2 %; walkers that get nowhere 1.7 → 3.8 % and 0.6 → 9.6 %. With Box2D nobody
 walks through a tank that stands (`tools/tankWalk.js`: 0 of 60; now, 35). It is a first version: the bodies' size, their damping and
 how they steer were not tuned.
-
-`pixelDepth` puts the people round a tank in their order, and costs the renderer's CPU nothing; but the grass comes out over the
-walls, the tanks and the gold (`tools/tankOrder.js`).
 
 On the owner's laptop (Ryzen 7 4800H, GTX 1650, Chrome, 1536 × 738), 28 and 29 December 2026, each way run there and back
 (`tools/compare.mjs`). `?maze=1` fills the world with a maze (`maze.js`), `?armies=` says how many a side, `?substeps=` and
@@ -247,6 +243,13 @@ renderer's ms are its wait for the GPU (22 to 63); with the cap they are 6 from 
   the floor each piece takes, so the sun's shadow of a line of them is one, and a gate's goes down with it. When each piece
   cast a block of its own, turned to the sun, the shadow was a saw.
 
+- **What stands before what is worked out pixel by pixel** (`renderer.pixelDepth`; `?depth=0`, whole pictures by their feet). The
+  tanks' sheets bring how high each pixel is (`img/apc_h.png`, `img/turret_*_h.png`): `tools/tanks.py` cuts the shape out of a block
+  by the sixteen outlines of its pictures. So a wall hides a tank's wheels and not its gun, and people stand before and behind it.
+  A bunker's turret has no heights: it stands on a roof. No grass is sown on the gold, and the tall one is low enough not to come out
+  through a tank's roof; the corn does. `tools/tankWalls.js` and `tools/tankOrder.js` set it all up to be looked at.
+  With 20 000 soldiers on the owner's laptop, there and back, the renderer takes 5.4 → 5.6 ms from near and 13.5 → 14.2 from far.
+
 ## The page's parameters
 
 `?mode=base`, `?mode=battle` or `?mission=bridge` starts at once, `?mode=bench` measures · `?army=10000` a side, in the battle · `?size=2` as wide
@@ -287,5 +290,5 @@ The APC is the owner's (Facundo Saiegh's), painted in two colours; the other tur
 his generator, [characters.lpc](https://github.com/brotochola/characters.lpc) (each file holds its LPC credits), without their light
 maps and flattened by `tools/flatten_lpc.py`, which also puts the workers' pickaxe, axe and scythe and the menders' hammer in
 their hands (LPC's; the files credit them). The buildings, the gold and the title were drawn by Gemini; the bridge, the water and
-the walls, with their heights (`tools/walls.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
+the walls, with their heights (`tools/walls.py`), and the tanks' heights (`tools/tanks.py`), by scripts. `sounds/` was made with a script. The farm, the crops, the
 trees and the blasts are other demos'.
