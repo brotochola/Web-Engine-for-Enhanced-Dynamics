@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Balls multiplayer</title>
+  <meta name="description" content="One table of balls and boxes, and a hand for each player: physics over the network, from browser to browser." />
+  <script>
+    // As demos/index.html: below the site root (GitHub Pages) the engine is the debug bundle.
+    if (!location.pathname.startsWith('/demos/')) {
+      const map = document.createElement('script');
+      map.type = 'importmap';
+      map.textContent = JSON.stringify({
+        imports: { '/src/index.js': new URL('../../dist/weed.bundle.esm.min.js', location.href).href },
+      });
+      document.currentScript.after(map);
+    }
+  </script>
+  <link rel="stylesheet" href="../network/room.css" />
+  <link rel="icon" href="../favicon.ico" />
+</head>
+<body>
+  <script type="module" src="play.js"></script>
+</body>
+</html>

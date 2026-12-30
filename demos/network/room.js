@@ -1,122 +1,118 @@
-// The room of the games for two: make one, join one, and what goes between the two pages while they play.
-//   ?join=<code>   straight into a room; &db=<url> with the Firebase database its pages meet in
-//   ?scene=armies|balls|dig|battle&size=<n>&kbps=<n>   what the form starts with
-//   ?debug, ?log   the engine's debug bar; each step of the connection in the console
+// The room of a demo for several (ballsMultiplayerScene, destructibleTerrainMultiplayerScene): its form, to make one or to go into
+// one, and what goes between the pages while they play. The engine, with its network, is each demo's own: its play.js.
+
 import WEED from '/src/index.js';
 
 const { Network } = WEED;
 
-const at = (path) => new URL(path, import.meta.url).href;
 const query = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
+/** Two tabs of this browser, with no Firebase. */
+const TABS_ONLY = query.get('signaling') === 'local';
+const ON_LOCALHOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
-/** What two pages of this one can play: the same list on both (GameEngine's network.scenes). */
-const GAMES = [
-  {
-    id: 'armies', name: 'Two Armies', url: at('../twoArmiesScene/twoArmiesScene.js'), param: 'units',
-    says: 'Send thousands of soldiers across the field. Each player has a side.',
-    controls: 'Click: your army forms up there. Drag from some of yours: those go. Wheel and WASD: the view.',
-    sizes: [1000, 4000, 10000, 20000, 50000, 100000, 200000], size: 4000, unit: 'soldiers',
-  },
-  {
-    id: 'balls', name: 'Push the Balls', url: at('../pushBallsScene/pushBallsScene.js'), param: 'balls',
-    says: 'One table, two hands. The physics runs on the host alone.',
-    controls: 'Hold the button: pull. The right button: push. Wheel and WASD: the view.',
-    sizes: [200, 600, 1500, 3000, 6000], size: 600, unit: 'balls and boxes',
-  },
-  {
-    id: 'dig', name: 'Dig Together', url: at('../digTogetherScene/digTogetherScene.js'), param: 'mine',
-    says: 'A mine that everyone digs. Only what is dug goes over the network.',
-    controls: 'WASD: walk. The mouse aims; hold its button to dig.',
-    sizes: [160, 240, 480, 960, 2000], size: 240, unit: 'cells wide',
-  },
-  {
-    id: 'battle', name: 'Battle', url: at('../battleScene/battleScene.js'), param: 'units',
-    says: 'Two armies, two headquarters. Whoever loses theirs loses.',
-    controls: 'Drag: take soldiers (E: all). The right button: go there, or at the enemy under it. Wheel and WASD: the view.',
-    sizes: [100, 300, 600, 1200, 3000, 6000, 12000], size: 600, unit: 'soldiers',
-  },
-];
+const FORM = `
+  <main id="room">
+    <h1></h1>
+    <p class="lead"></p>
 
-// Saved by hand here and nowhere else; a page that cannot keep it works without.
-const DB_KEY = 'weed-demos-firebase-url';
-const saved = {
-  get db() {
-    try {
-      return localStorage.getItem(DB_KEY) || '';
-    } catch {
-      return '';
-    }
-  },
-  set db(url) {
-    try {
-      localStorage.setItem(DB_KEY, url);
-    } catch { /* a private window */ }
-  },
-};
+    <form id="create">
+      <div class="row">
+        <label>How many <select id="size"></select></label>
+        <label>Network limit
+          <select id="kbps">
+            <option value="1000">1 Mbit/s</option>
+            <option value="3000" selected>3 Mbit/s</option>
+            <option value="10000">10 Mbit/s</option>
+            <option value="1000000">None</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="debug" /> The engine's debug bar: frames a second, and what each worker takes</label>
+      <button class="main">Create a room</button>
+    </form>
 
-const chosen = () => GAMES.find((g) => g.id === new FormData($('create')).get('scene')) || GAMES[0];
+    <form id="join">
+      <label for="code">Or join one</label>
+      <div class="row">
+        <input id="code" placeholder="K7F2-Q9MX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" />
+        <button>Join</button>
+      </div>
+    </form>
 
-function fillSizes(size) {
-  const game = chosen();
-  $('size').replaceChildren(...game.sizes.map((n) => new Option(`${n.toLocaleString('en')} ${game.unit}`, n, false, n === (size || game.size))));
+    <p id="problem" role="alert"></p>
+    <a class="back" href="../">All the demos</a>
+  </main>
+
+  <aside id="panel" hidden>
+    <header>
+      <strong id="panel_code"></strong>
+      <span id="panel_who"></span>
+    </header>
+    <div id="invite">
+      <a id="open_other" target="_blank" rel="opener">Open another player here</a>
+      <button id="copy" type="button">Copy the link</button>
+      <p id="reach"></p>
+    </div>
+    <dl id="numbers"></dl>
+    <p id="controls"></p>
+    <a class="back" href="./">Leave</a>
+  </aside>`;
+
+/**
+ * The form, and the room it leads to.
+ * @param {InstanceType<typeof WEED.GameEngine>} game made with a `network` that has `scene` in its scenes
+ * @param {{ scene: string, name: string, says: string, controls: string, param: string, sizes: number[], size: number, unit: string }} demo
+ *   `param`: the parameter of the scene that says how many; `sizes` of them to choose from, `size` at first, each a `unit`
+ */
+export function openRoom(game, demo) {
+  document.body.insertAdjacentHTML('beforeend', FORM);
+  document.querySelector('#room h1').textContent = demo.name;
+  document.querySelector('#room .lead').textContent = demo.says;
+  $('controls').textContent = demo.controls;
+  const size = Number(query.get('size')) || demo.size;
+  $('size').append(...demo.sizes.map((n) => new Option(`${n.toLocaleString('en')} ${demo.unit}`, n, false, n === size)));
+  if (query.has('kbps')) $('kbps').value = query.get('kbps');
+  $('code').value = query.get('join') ?? '';
+  // Over the game the engine keeps the right button for itself; here it pastes a code.
+  $('room').addEventListener('contextmenu', (event) => event.stopPropagation());
+
+  // An engine has its debug bar or not from the start: another page, then.
+  $('debug').checked = query.has('debug');
+  $('debug').addEventListener('change', () => {
+    query.delete('debug');
+    if ($('debug').checked) query.set('debug', '1');
+    for (const id of ['size', 'kbps']) query.set(id, $(id).value);
+    location.search = query;
+  });
+
+  $('create').addEventListener('submit', (event) => {
+    event.preventDefault();
+    during(event.target, async () => {
+      await Network.createRoom();
+      enter();
+      await game.loadScene(demo.scene, { params: { [demo.param]: $('size').value, kbps: $('kbps').value } });
+    });
+  });
+
+  $('join').addEventListener('submit', (event) => {
+    event.preventDefault();
+    during(event.target, async () => {
+      await Network.joinRoom($('code').value); // the host's scene loads here by itself
+      enter();
+    });
+  });
+
+  Network.onError((error) => problem(error.message));
+  Network.onConnectionStateChanged(showWho);
+  setInterval(() => showNumbers(game), 1000);
+
+  if (query.has('join')) $('join').requestSubmit();
 }
-
-for (const game of GAMES) {
-  const label = document.createElement('label');
-  label.className = 'scene';
-  const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'scene', value: game.id });
-  radio.checked = game.id === (query.get('scene') || GAMES[0].id);
-  const name = Object.assign(document.createElement('b'), { textContent: game.name });
-  const says = Object.assign(document.createElement('span'), { textContent: game.says });
-  label.append(radio, name, says);
-  label.addEventListener('change', () => fillSizes());
-  $('scenes').append(label);
-}
-fillSizes(Number(query.get('size')));
-if (query.has('kbps')) $('kbps').value = query.get('kbps');
-$('debug').checked = query.has('debug');
-$('code').value = query.get('join') || '';
-$('db').value = query.get('db') || saved.db;
-
-function sayWhere() {
-  $('where').textContent = $('db').value
-    ? 'Anywhere: the two pages meet in the database below.'
-    : 'In another tab or window of this browser. For two computers, give both the address of a Firebase database (a free project has one):';
-}
-sayWhere();
-$('db').addEventListener('change', () => {
-  saved.db = $('db').value.trim();
-  sayWhere();
-});
 
 const problem = (text) => {
   $('problem').textContent = text;
 };
-
-/** @type {InstanceType<typeof WEED.GameEngine> | null} */
-let game = null;
-
-/** The engine, made once there is a room to go to: its network needs to know where the pages meet. */
-function makeGame() {
-  if (game) return game;
-  const db = $('db').value.trim();
-  game = new WEED.GameEngine({
-    autoResize: true,
-    debug: $('debug').checked,
-    isolationServiceWorker: at('../../weed-sw.js'),
-    network: {
-      scenes: GAMES.map((g) => g.url),
-      ...(db ? { firebase: { databaseURL: db } } : { signaling: 'local' }),
-      log: query.has('log'),
-    },
-  });
-  window.game = game;
-  Network.onError((error) => problem(error.message));
-  Network.onConnectionStateChanged(showWho);
-  setInterval(showNumbers, 1000);
-  return game;
-}
 
 /** A button of the form at work: what it does, and what went wrong said where it can be read. */
 async function during(form, work) {
@@ -129,9 +125,7 @@ async function during(form, work) {
   try {
     await work();
   } catch (error) {
-    const alone = !$('db').value && form.id === 'join' ? ' Without a database (below), a room is only for tabs of the browser it was made in.' : '';
-    problem(`${error?.message ?? error}${alone}`);
-    if (alone) $('far').open = true;
+    problem(String(error?.message ?? error));
     $('room').hidden = false;
     $('panel').hidden = true;
   } finally {
@@ -140,35 +134,16 @@ async function during(form, work) {
   }
 }
 
-$('create').addEventListener('submit', (event) => {
-  event.preventDefault();
-  during(event.target, async () => {
-    const played = chosen();
-    makeGame();
-    await Network.createRoom();
-    enter(played);
-    await game.loadScene(played.url, { params: { [played.param]: $('size').value, kbps: $('kbps').value } });
-  });
-});
-
-$('join').addEventListener('submit', (event) => {
-  event.preventDefault();
-  during(event.target, async () => {
-    makeGame();
-    await Network.joinRoom($('code').value);
-    enter(null);
-  });
-});
-
-/** In the room: the panel in the form's place. The host's game is known; a client's is whatever comes. */
-function enter(played) {
+/** In the room: the panel in the form's place. */
+function enter() {
   $('room').hidden = true;
   $('panel').hidden = false;
   $('panel_code').textContent = Network.roomCode;
   const link = new URL(location.pathname, location.origin);
   link.searchParams.set('join', Network.roomCode);
-  if ($('db').value) link.searchParams.set('db', $('db').value.trim());
+  if (TABS_ONLY) link.searchParams.set('signaling', 'local');
   $('open_other').href = link.href;
+  $('reach').textContent = TABS_ONLY ? 'For another tab of this browser.' : ON_LOCALHOST ? 'A link to localhost opens on this computer alone. On another one, open this demo there and type the code.' : '';
   $('copy').onclick = async () => {
     await navigator.clipboard.writeText(link.href);
     $('copy').textContent = 'Copied';
@@ -176,26 +151,25 @@ function enter(played) {
       $('copy').textContent = 'Copy the link';
     }, 1500);
   };
-  if (played) $('controls').textContent = played.controls;
   showWho();
 }
 
 function showWho() {
-  const hosting = Network.connectionState === 'hosting';
+  const state = Network.connectionState;
+  const hosting = state === 'hosting';
   const together = Network.playerCountInRoom > 1;
   $('invite').hidden = !hosting || together;
-  $('panel_who').textContent = Network.connectionState === 'disconnected' ? 'the host left' : Network.connectionState === 'waiting' ? 'waiting for the host' : !hosting ? `player ${Network.myPlayerId + 1} of ${Network.playerIds.length}` : together ? `hosting, ${Network.playerCountInRoom} here` : 'waiting for another';
+  $('panel_who').textContent = state === 'disconnected' ? 'the host left' : state === 'waiting' ? 'waiting for the host' : !hosting ? `player ${Network.myPlayerId + 1} of ${Network.playerIds.length}` : together ? `hosting, ${Network.playerCountInRoom} here` : 'waiting for another';
 }
 
 /** What the last second took, from the counts since the scene began. */
 let last = null;
-async function showNumbers() {
+async function showNumbers(game) {
   // Under the debug bar, where there is one.
   const bar = document.querySelector('.debug-ui-header');
   if (bar) document.body.style.setProperty('--bar', `${Math.ceil(bar.getBoundingClientRect().bottom)}px`);
   const scene = game.currentScene;
   if (!scene || $('panel').hidden) return;
-  if (!$('controls').textContent) $('controls').textContent = GAMES.find((g) => g.url === scene.constructor.scriptUrl)?.controls ?? '';
   showWho();
   const now = performance.now();
   const stats = await Network.getStats();
@@ -227,5 +201,3 @@ async function showNumbers() {
     Object.assign(document.createElement('dd'), { textContent: value }),
   ]));
 }
-
-if (query.has('join')) $('join').requestSubmit();

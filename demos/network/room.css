@@ -24,13 +24,18 @@ canvas {
   touch-action: none;
 }
 
+/* Over the canvas, which the engine puts in the page as it is made, and with a scroll of its own: the engine's page has none. */
 #room {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
   box-sizing: border-box;
-  max-width: 460px;
-  margin: 0 auto;
-  padding: max(7vh, 24px) 20px 40px;
+  padding: max(7vh, 24px) max(20px, calc(50% - 210px)) 40px;
   display: grid;
+  align-content: start;
   gap: 18px;
+  background: var(--ground);
 }
 
 #room[hidden],
@@ -61,9 +66,9 @@ canvas {
 }
 
 :where(#room, #panel) .lead,
-:where(#room, #panel) details,
 :where(#room, #panel) .back,
 #controls,
+#reach,
 #panel_who {
   color: var(--quiet);
 }
@@ -78,45 +83,9 @@ canvas {
   border-top: 1px solid var(--line);
 }
 
-:where(#room, #panel) fieldset {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-:where(#room, #panel) legend,
 :where(#room, #panel) label {
   color: var(--quiet);
   font-size: 13px;
-}
-
-:where(#room, #panel) .scene {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 12px;
-  align-items: center;
-  padding: 12px 14px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  cursor: pointer;
-}
-
-:where(#room, #panel) .scene:has(input:checked) {
-  border-color: var(--mine);
-}
-
-:where(#room, #panel) .scene b {
-  color: var(--ink);
-  font-size: 16px;
-}
-
-:where(#room, #panel) .scene span {
-  grid-column: 2;
-  font-size: 14px;
-  line-height: 1.4;
 }
 
 :where(#room, #panel) .row {
@@ -130,7 +99,7 @@ canvas {
   gap: 5px;
 }
 
-:where(#room, #panel) input:not([type="radio"], [type="checkbox"]),
+:where(#room, #panel) input:not([type="checkbox"]),
 :where(#room, #panel) select,
 :where(#room, #panel) button,
 #open_other {
@@ -157,23 +126,6 @@ canvas {
   min-width: 0;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-}
-
-:where(#room, #panel) details input {
-  width: 100%;
-  margin: 6px 0 10px;
-}
-
-:where(#room, #panel) details {
-  font-size: 14px;
-}
-
-:where(#room, #panel) details p {
-  margin: 10px 0;
-}
-
-:where(#room, #panel) summary {
-  cursor: pointer;
 }
 
 :where(#room, #panel) button,
@@ -246,6 +198,7 @@ canvas {
   gap: 8px;
 }
 
+#reach:empty,
 #invite[hidden] {
   display: none;
 }

@@ -1,4 +1,4 @@
-// Dig Together: a mine for as many as come, over the network (demos/network/), or for one on its own page. WASD walks, the mouse
+// Destructible terrain multiplayer: a mine for as many as come, over the network (play.js), or for one alone. WASD walks, the mouse
 // aims, its button digs. ?mine= the cells of its width, ?kbps= the most the host sends each one.
 //
 // What the network asks of it: `networkSync` on the Digger (which fields go besides where it is) and on the Earth (which of its
@@ -131,7 +131,7 @@ export class Pick extends GameObject {
   }
 }
 
-export class DigTogetherScene extends Scene {
+export class DestructibleTerrainMultiplayerScene extends Scene {
   static config = {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
@@ -154,7 +154,7 @@ export class DigTogetherScene extends Scene {
     network: { maxKbps: number('kbps', 3000, 100, 1000000) },
   };
 
-  static assets = { shaders: { earth: '/demos/digTogetherScene/earth.frag' } };
+  static assets = { shaders: { earth: '/demos/destructibleTerrainMultiplayerScene/earth.frag' } };
 
   static sharedResources = [[Earth, Earth.schema]];
 

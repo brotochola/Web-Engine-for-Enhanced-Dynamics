@@ -1,4 +1,4 @@
-// Push the Balls: physics for two over the network (demos/network/), or for one on its own page. Hold the button to pull what
+// Balls multiplayer: physics for as many as come, over the network (play.js), or for one alone. Hold the button to pull what
 // is around your hand, the right one to push it. Box2D runs on the host's page alone; the other's has no physics, and draws
 // where the host has each ball and box. A hand's PlayerInput has its player's mouse, wherever that player
 // is. ?balls= how many, ?kbps= the most the host sends.
@@ -107,7 +107,7 @@ export class Wall extends GameObject {
   }
 }
 
-export class PushBallsScene extends Scene {
+export class BallsMultiplayerScene extends Scene {
   static config = {
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,

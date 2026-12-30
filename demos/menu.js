@@ -77,9 +77,15 @@ const scenes = [
 const sceneSortName = (entry) => entry.name.replace(/^[^\p{L}\p{N}]+/u, '');
 scenes.sort((a, b) => Number(!!b.game) - Number(!!a.game) ||
   sceneSortName(a).localeCompare(sceneSortName(b), 'en', { sensitivity: 'base' }));
+/** Demos with a page of their own: the engine there is made with a network, and there is a room to make or to join. */
+const MULTIPLAYER = [
+  { name: '🌐 Balls multiplayer', page: 'ballsMultiplayerScene/' },
+  { name: '🌐 Destructible terrain multiplayer', page: 'destructibleTerrainMultiplayerScene/' },
+];
 /** The start page's sections, each a heading and a grid of buttons. */
 const SECTIONS = [
   { id: 'games_grid', title: 'Games', scenes: scenes.filter((entry) => entry.game) },
+  { id: 'multiplayer_grid', title: 'Multiplayer', scenes: MULTIPLAYER },
   { id: 'scene_grid', title: 'Technical demos', scenes: scenes.filter((entry) => !entry.game) },
 ];
 
@@ -181,7 +187,7 @@ function layoutSceneList() {
   for (const part of list.children) if (part !== grid) taken += part.offsetHeight + parseFloat(getComputedStyle(part).marginTop) + rowGap;
   const availW = Math.max(0, Math.floor(list.clientWidth - padX) - 1);
   const availH = Math.max(0, Math.floor(list.clientHeight - padY - taken) - 1);
-  const picked = pickSceneGrid(SECTIONS[1].scenes.length, availW, availH);
+  const picked = pickSceneGrid(SECTIONS.find((section) => section.id === 'scene_grid').scenes.length, availW, availH);
 
   grid.style.gap = SCENE_BTN_GAP + 'px';
   grid.style.width = (picked.cols * picked.w + SCENE_BTN_GAP * (picked.cols - 1)) + 'px';
@@ -237,17 +243,13 @@ if (direct) {
       button.className = 'scene_chooser_button';
       button.textContent = scene.name;
       button.title = scene.name;
-      button.onclick = () => startScene(scene);
+      button.onclick = () => {
+        if (scene.page) location.href = scene.page;
+        else startScene(scene);
+      };
       grid.appendChild(button);
     }
   }
-
-  // Its own page: the engine there is made with a network, and there is a room to make or to join.
-  const forTwo = document.createElement('a');
-  forTwo.id = 'for_two';
-  forTwo.href = 'network/';
-  forTwo.textContent = '🌐 For two, over the network';
-  document.getElementById('games_grid').after(forTwo);
 
   layoutSceneList();
   window.addEventListener('resize', layoutSceneList);

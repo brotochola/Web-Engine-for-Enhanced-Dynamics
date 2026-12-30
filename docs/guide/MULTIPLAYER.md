@@ -2,7 +2,7 @@
 
 Two or more pages play the same scene, connected to one another by WebRTC: there is no game server to run. One of the players **hosts**: the game runs on that page, and the others send what they press and see what happens there. A game for one becomes a game for several by saying three things: which classes the others see, which player drives each thing, and what a player may ask for.
 
-Try it: `npm run dev` and open `/demos/network/` in two tabs.
+Try it: `npm run dev`, open [`/demos/ballsMultiplayerScene/`](../../demos/ballsMultiplayerScene/play.js) or [`/demos/destructibleTerrainMultiplayerScene/`](../../demos/destructibleTerrainMultiplayerScene/play.js), make a room, and go into it from another tab or another computer. Each one's `play.js` is its whole set-up.
 
 ## In a minute
 
@@ -226,6 +226,8 @@ const game = new GameEngine({
   network: { scenes: [sceneUrl], firebase: { databaseURL: 'https://my-game-default-rtdb.firebaseio.com' } },
 });
 ```
+
+The demos do it in their `play.js` with a database of theirs, which is for them: a game of yours needs its own.
 
 `signaling` may also be a store of your own, with the methods of `src/core/network/signalingStore.js`.
 
