@@ -99,7 +99,7 @@ const ready = async (page) => {
   await page.evaluate(setup);
 };
 const enter = async (code) => {
-  const { page, link } = await pages.client(`/demos/warScene/index.html?src=1&join=${code}`);
+  const { page, link } = await pages.client(`/demos/warScene/index.html?src=1&signaling=local&join=${code}`);
   await ready(page);
   Object.assign(link, { delay: 30, loss: 0.01 });
   await until(page, () => window.__about().phase === 1 && !window.__about().catching && window.__about().screen === '', 60000);
@@ -108,7 +108,7 @@ const enter = async (code) => {
 };
 
 try {
-  const host = await pages.host(`/demos/warScene/index.html?src=1&room=new&mode=battle&army=${army}${steel}&grass=20000`);
+  const host = await pages.host(`/demos/warScene/index.html?src=1&signaling=local&room=new&mode=battle&army=${army}${steel}&grass=20000`);
   await ready(host);
   await shot(host, 'room');
   const code = await host.evaluate(async () => (await import('/src/index.js')).default.Network.roomCode);

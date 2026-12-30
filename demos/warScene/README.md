@@ -82,8 +82,8 @@ By touch: a tap selects or sends, a drag moves the view, a held finger draws a b
 
 *Two players* in the title, or `?room=new&mode=battle&army=2000`. Whoever makes the room plays the blue, and the war runs on that
 computer; the other opens the link, or types the code, and leads the red. No server runs the game: the two pages talk to each other
-([MULTIPLAYER.md](../../docs/guide/MULTIPLAYER.md)). Two pages of one browser find each other with nothing set up; two computers
-need a Firebase database to meet in, with `?db=`.
+([MULTIPLAYER.md](../../docs/guide/MULTIPLAYER.md)). They find each other through a Firebase database, whose address is in `play.js`;
+`?signaling=local` does without it, for two tabs of one browser.
 
 | | |
 |---|---|

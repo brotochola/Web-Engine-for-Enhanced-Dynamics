@@ -27,7 +27,7 @@
 //                      other way: how many get there, and when
 //   ?steel=0           a battle with no tanks
 //   ?room=new          a war for two over the network: this page makes a room and plays blue (room.js); ?join=<code>, another's page goes into
-//                      it and plays red; ?db=<url> the Firebase database where two computers' pages find each other (play.js)
+//                      it and plays red
 //   ?depth=0           no pixelDepth in the renderer: whole pictures sorted by their feet, not each pixel by its place on the floor
 //   ?grass=<n>         tufts of grass; ?shadows=0; ?backend=webgpu
 
