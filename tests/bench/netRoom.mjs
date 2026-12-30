@@ -32,7 +32,7 @@ const until = (page, fn, value, what, timeout = 15000) => page.waitForFunction(f
 try {
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.createRoom());
+  const code = await host.evaluate(() => net.createRoom());
   await host.evaluate(() => net.load());
   await until(host, () => net.scene().heard.some(([what, id]) => what === 'join' && id === 0), null, "the host's own player joins");
 

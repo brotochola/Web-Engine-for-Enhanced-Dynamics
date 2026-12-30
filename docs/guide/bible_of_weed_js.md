@@ -3199,6 +3199,7 @@ const game = new GameEngine({
   injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true; false with a container)
   presentWhenHidden: false,  // skip GPU present while the tab/window is not in front (default)
   keepWorkers: true,         // a scene change keeps the engine workers for the next scene (default; false: new ones)
+  scenes: [MenuScene, '/game/level1.js'], // the game's scenes: the debug bar's Scene tab, and a room's pages, choose from them
   debug: true,
 });
 

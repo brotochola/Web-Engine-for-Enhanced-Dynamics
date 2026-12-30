@@ -118,6 +118,39 @@ export function pickSceneClass(ns, exportName, SceneBase) {
   throw new Error(`Scene module exports multiple Scene classes (${names}); pass { export: 'Name' }`);
 }
 
+const fileName = (url) => url.split(/[?#]/)[0].split('/').pop().replace(/\.m?js$/i, '');
+
+/**
+ * GameEngine's `scenes` as entries, each with a name: the one it was given, or its class's or its file's. A room's pages say
+ * which scene they load by it (networkPage.js), so no two are the same.
+ * @param {(string | Function | { name?: string, url?: string, export?: string, class?: Function, load?: () => Promise<Function> | Function })[]} scenes
+ * @returns {{ name: string, url?: string, export?: string, class?: Function, load?: () => Promise<Function> | Function }[]}
+ */
+export function sceneEntries(scenes) {
+  const shape = "GameEngine scenes: a list of the game's scenes, each its class, its module's URL, or { name, url }";
+  if (!Array.isArray(scenes)) throw new TypeError(shape);
+  const names = new Set();
+  return scenes.map((scene, i) => {
+    const entry = typeof scene === 'string' ? { url: scene } : typeof scene === 'function' ? { class: scene } : { ...scene };
+    if (typeof entry.url !== 'string' && typeof entry.class !== 'function' && typeof entry.load !== 'function') {
+      throw new TypeError(`${shape}, { name, class } or { name, load }; scenes[${i}] is none of them`);
+    }
+    entry.name ??= entry.class?.name || (entry.url ? fileName(entry.url) : '');
+    if (typeof entry.name !== 'string' || entry.name === '') throw new TypeError(`GameEngine scenes[${i}] has no name: { name: 'Battle', … }`);
+    if (names.has(entry.name)) throw new Error(`GameEngine scenes: two are called ${entry.name}. Give each a name of its own: { name, url }`);
+    names.add(entry.name);
+    return entry;
+  });
+}
+
+/** The entry of `entries` (sceneEntries) that a scene is, by its class or by its module's URL; null for one that is not there. */
+export function sceneEntryOf(entries, SceneClass, scriptUrl, origin = '') {
+  const byClass = entries.find((entry) => entry.class === SceneClass);
+  if (byClass || !scriptUrl) return byClass ?? null;
+  const ofThatModule = entries.filter((entry) => entry.url && toAbsoluteScriptUrl(entry.url, origin) === scriptUrl);
+  return ofThatModule.find((entry) => entry.export === SceneClass.name) ?? ofThatModule[0] ?? null;
+}
+
 /**
  * Hang entity / parent / SharedResource classes on globalRef.
  * Scene module export is the Scene class only — Bunny lives on static.entities.

@@ -16,7 +16,7 @@ export const NET_MSG = Object.freeze({
 });
 
 /** Bumped when a message or a state packet changes: two pages with different ones say so instead of playing wrong. */
-export const NET_PROTOCOL_VERSION = 3;
+export const NET_PROTOCOL_VERSION = 4;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

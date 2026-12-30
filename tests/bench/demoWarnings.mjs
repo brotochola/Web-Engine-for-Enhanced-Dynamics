@@ -29,7 +29,7 @@ import { sceneExport } from './profileSceneSweep.mjs';
 export function menuScenes(root = repoRoot) {
   const src = fs.readFileSync(path.join(root, 'demos/menu.js'), 'utf8');
   const out = [];
-  for (const m of src.matchAll(/\{\s*name:\s*'[^']*',\s*url:\s*'([^']+)'(?:,\s*export:\s*'([^']+)')?(?:,\s*game:\s*true)?\s*\}/g)) {
+  for (const m of src.matchAll(/\{\s*name:\s*'[^']*',\s*url:\s*'([^']+)'(?:,\s*export:\s*'([^']+)')?(?:,\s*(?:game:\s*true|multiplayer:\s*\{[^}]*\}))?,?\s*\}/g)) {
     out.push({ file: m[1], exportName: m[2] || sceneExport(m[1]) });
   }
   if (out.length === 0) throw new Error('no scene found in demos/menu.js');

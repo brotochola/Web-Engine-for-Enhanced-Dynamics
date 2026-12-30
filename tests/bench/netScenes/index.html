@@ -18,7 +18,8 @@
         debug: false,
         canvasWidth: 480,
         canvasHeight: 270,
-        network: { signaling: 'local', scenes: [PlayedScene], log: page.has('log'), maxPlayers: Number(page.get('players')) || 2 },
+        scenes: [PlayedScene],
+        network: { signaling: 'local', log: page.has('log') },
       });
       const errors = [];
       WEED.Network.onError((e) => errors.push(e.message));
@@ -108,6 +109,7 @@
         scene: () => game.currentScene,
         module,
         Network: WEED.Network,
+        createRoom: () => WEED.Network.createRoom({ maxPlayers: Number(page.get('players')) || 2 }),
         errors,
         record,
         frames: () => history.length,

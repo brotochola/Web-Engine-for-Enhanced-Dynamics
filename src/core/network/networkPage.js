@@ -1,9 +1,10 @@
 // networkPage.js: the page's side of Network, in a game made with a `network`: the room, who sits where, and the scenes the
 // room plays (docs/internal/MULTIPLAYER_PLAN.md). One page hosts: it runs the game, and its loadScene loads the scene on the
-// others too. The connection itself (roomConnection.js) loads with the first createRoom() or joinRoom().
+// others too, when it is one for the whole room (isPlayedByAll). The connection itself (roomConnection.js) loads with the first
+// createRoom() or joinRoom().
 //
 // A scene's start for a client, whether it was in the room when the host loaded it or came later:
-//   host    'scene': which one of `scenes` it is, with its data and params
+//   host    'scene': its name in GameEngine's `scenes`, with its data and params
 //   client  loads the same one, with no physics, and answers what it is made of (sceneFingerprint)
 //   host    with its own up and the same one there, opens the scene's state channel; each page hands its end to its misc
 //           worker in the task that brought it. The units come, and the player plays: onPlayerJoined
@@ -12,17 +13,27 @@ import { NET_ROLE } from './netStateLayout.js';
 import { Network, TOLD } from './network.js';
 import { AWAY, SEATS, SEAT, Seats, createSeats } from './networkPlayers.js';
 import { warnOnce } from '../../util/dxWarn.js';
-import { toAbsoluteScriptUrl } from '../../util/sceneScript.js';
+import { sceneEntryOf } from '../../util/sceneScript.js';
+import { sceneParams } from '../sceneParams.js';
+import { declaredSceneConfig } from '../scene.js';
 import { SharedResource } from '../sharedResource.js';
 
-const nameOf = (scene) => (typeof scene === 'string' ? scene : scene.name);
-/** Players a room takes, its host among them: what the config says, or this many. */
+/** Players a room takes, its host among them: what createRoom was asked, or this many. */
 const DEFAULT_PLAYERS = 4;
 const MOST_PLAYERS = 64;
 /** Pages past a full room that are let in to be told so. */
 const AT_THE_DOOR = 4;
 /** Once seen again, a client has this long (ms) to hear from its host before it says that it waits. */
 const BACK_MS = 1500;
+
+/**
+ * Whether a scene is played by the whole room: something of it travels (`static networkSync`), or its config has a `network`, as
+ * one that plays by messages alone. Any other is of each page.
+ */
+export function isPlayedByAll(SceneClass) {
+  const rows = [...(SceneClass.entities ?? []), ...(SceneClass.sharedResources ?? [])];
+  return rows.some((row) => Boolean(row?.[0]?.networkSync)) || declaredSceneConfig(SceneClass).network !== undefined;
+}
 
 /**
  * @typedef {object} Sitter a client in a seat of the host's room
@@ -38,17 +49,13 @@ export class NetworkPage {
    * @param {object} config GameEngineConfig.network
    */
   constructor(game, config) {
-    const { scenes, maxPlayers = DEFAULT_PLAYERS } = config;
-    if (!Array.isArray(scenes) || scenes.length === 0 || scenes.some((s) => typeof s !== 'string' && typeof s !== 'function')) {
-      throw new TypeError('GameEngine network.scenes: the scenes played over the network, classes or module URLs: [BattleScene]');
-    }
-    if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MOST_PLAYERS) {
-      throw new RangeError(`GameEngine network.maxPlayers: from 2 to ${MOST_PLAYERS}, the host among them; not ${maxPlayers}`);
+    if (game.scenes.length === 0) {
+      throw new TypeError("GameEngine: a game with a network says its scenes, the same on every page: new GameEngine({ scenes: [BattleScene], network: { signaling: 'local' } })");
     }
     this._game = game;
     this._config = config;
-    this._scenes = scenes;
-    this.maxPlayers = maxPlayers;
+    /** The room's: a host's, what its createRoom said; a client's, what its host did. */
+    this.maxPlayers = DEFAULT_PLAYERS;
     /** @type {import('./roomConnection.js').RoomConnection | null} the connection, from the first createRoom() or joinRoom() */
     this._net = null;
     this._connecting = null;
@@ -56,11 +63,11 @@ export class NetworkPage {
     this._sync = null;
     /** Which load of a scene this is: the pages and the state packets name it (a byte; 0: none yet). */
     this._load = 0;
-    /** The host's: what it told the clients to load, or null outside one of `scenes`; and that its own is up. */
+    /** The host's: what it told the clients to load, or null outside a scene of the whole room; and that its own is up. */
     this._told = null;
     this._up = false;
     /** The host's: who sits in each seat. Its own is 0. @type {(Sitter | null)[]} */
-    this._sitters = new Array(maxPlayers).fill(null);
+    this._sitters = [];
     /** The host's: seats whose player left, and the game has not heard it yet: nobody sits there before it does. */
     this._leaving = new Set();
     /** How many pages are in the room, the host's among them; and a client's joinRoom() until the host has said yes or no. */
@@ -77,8 +84,9 @@ export class NetworkPage {
     this._hidden = globalThis.document?.visibilityState === 'hidden';
     this._seenAt = -Infinity;
     this._toldState = 'alone';
-    /** The role of the scene being made. */
+    /** The role of the scene being made, and whether it is one for the whole room, in one or not. */
     this._role = 0;
+    this.sceneIsPlayedByAll = false;
     /** @type {Seats | null} the scene's */
     this._seats = null;
     Network._page = this;
@@ -146,9 +154,17 @@ export class NetworkPage {
     return this._net !== null && this._net.isClient;
   }
 
-  async host(options) {
+  async host({ roomCode, maxPlayers = DEFAULT_PLAYERS } = {}) {
+    if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MOST_PLAYERS) {
+      throw new RangeError(`Network.createRoom: maxPlayers is from 2 to ${MOST_PLAYERS}, the host among them; not ${maxPlayers}`);
+    }
     const net = await this._connection();
-    return net.host(options);
+    // In a room already, net.host() says so, and that one stays as it is.
+    if (net.role === null) {
+      this.maxPlayers = maxPlayers;
+      this._sitters = new Array(maxPlayers).fill(null);
+    }
+    return net.host({ code: roomCode, maxPeers: maxPlayers - 1 + AT_THE_DOOR });
   }
 
   async join(code) {
@@ -172,7 +188,7 @@ export class NetworkPage {
     this._told = null;
     this._toLoad = null;
     if (this._net) await this._net.leave();
-    for (let seat = 1; seat < this.maxPlayers; seat++) this._standUp(seat);
+    for (let seat = 1; seat < this._sitters.length; seat++) this._standUp(seat);
     this._inRoom = 1;
   }
 
@@ -202,13 +218,14 @@ export class NetworkPage {
     if (this._net) return this._net;
     this._connecting ??= import('./roomConnection.js').then(({ RoomConnection }) => {
       const { signaling, firebase, iceServers, iceTransportPolicy, joinTimeoutMs, log } = this._config;
-      const net = new RoomConnection({ signaling, firebase, iceServers, iceTransportPolicy, joinTimeoutMs, log, maxPeers: this.maxPlayers - 1 + AT_THE_DOOR });
+      const net = new RoomConnection({ signaling, firebase, iceServers, iceTransportPolicy, joinTimeoutMs, log });
       net.on('state', () => this._tellState());
       net.on('peerJoined', (id) => this._peerJoined(id));
       net.on('peerLeft', (id) => this._peerLeft(id));
       net.on('rtt', (id, ms) => this._heardRtt(id, ms));
-      net.onMessage('welcome', (_, { seat }) => {
+      net.onMessage('welcome', (_, { seat, maxPlayers }) => {
         this._seat = seat | 0;
+        this.maxPlayers = maxPlayers | 0;
         if (this._hidden) this._seen(false);
         this._welcome?.resolve();
       });
@@ -279,36 +296,42 @@ export class NetworkPage {
 
   // --- The scenes (GameEngine.loadScene calls _loadBegins, _sceneMade and _loadEnded) ---
 
-  /** The place in `scenes` of what loadScene was given; -1 when it is not played over the network. */
-  _indexOf(source) {
-    const href = (s) => toAbsoluteScriptUrl(s, location.origin);
-    return this._scenes.findIndex((s) => s === source || (typeof s === 'string' && typeof source === 'string' && href(s) === href(source)));
-  }
-
   /**
-   * A load begins: its role, and on the host the clients told.
-   * @param {string | Function} source
-   * @param {{ data?: unknown }} options loadScene's
-   * @param {string} params what WEED.params reads in it
+   * A load begins, its module in and the scene that was still up: its role, and on the host the clients told.
+   * @param {Function} SceneClass
+   * @param {string | null} scriptUrl its module's
+   * @param {{ data?: unknown, _told?: boolean }} options loadScene's; `_told`: the host said to load it
    */
-  _loadBegins(source, options, params) {
+  _loadBegins(SceneClass, scriptUrl, options) {
+    const { name } = SceneClass;
+    const told = options._told === true;
+    const byAll = told || isPlayedByAll(SceneClass);
+    if (this.isClient && byAll && !told) {
+      throw new Error(`loadScene(${name}): on a client the host's scenes load by themselves, when the host loads them`);
+    }
+    const entry = this.isHost && byAll ? sceneEntryOf(this._game.scenes, SceneClass, scriptUrl, location.origin) : null;
+    if (this.isHost && byAll && entry === null) {
+      throw new Error(`loadScene(${name}): the others in the room look for it in the game's scenes, and it is not there: new GameEngine({ scenes: [${name}] })`);
+    }
+    this.sceneIsPlayedByAll = byAll;
     this._role = 0;
     this._up = false;
-    const index = this._net && this._net.role ? this._indexOf(source) : -1;
     if (this.isClient) {
-      if (index < 0) return;
-      if (!this._loading) {
-        throw new Error(`loadScene(${nameOf(source)}): on a client the host's scenes load by themselves, when the host loads them`);
-      }
-      this._role = NET_ROLE.CLIENT;
+      if (told) this._role = NET_ROLE.CLIENT;
       return;
     }
     this._told = null;
     for (const sitter of this._sitters) if (sitter !== null) sitter.ready = null;
-    if (index < 0) return;
+    if (!this.isHost) return;
+    if (!byAll) {
+      if (this._inRoom > 1) {
+        warnOnce(name, 'own-scene', `${name} is this page's alone, and the others in the room stay where they are: it has nothing in networkSync. For one that plays by messages alone: static config = { network: {} }`);
+      }
+      return;
+    }
     this._role = NET_ROLE.HOST;
     this._load = (this._load & 255) === 255 ? 1 : this._load + 1;
-    this._told = { index, load: this._load, data: options.data ?? null, params };
+    this._told = { name: entry.name, load: this._load, data: options.data ?? null, params: sceneParams().toString() };
     this._net.broadcast('scene', this._told);
   }
 
@@ -329,12 +352,17 @@ export class NetworkPage {
     return this._role;
   }
 
+  /** How many may play in it (config.network.players). */
+  get scenePlayers() {
+    return this._role === 0 ? 1 : this.maxPlayers;
+  }
+
   /**
    * The scene is made and not started: its networkSync checked, on a page alone too, so a wrong name shows before there is
    * another player; and on a client the ticks of the classes the host thinks for taken out (its logic workers do the same).
    */
   async _sceneMade(scene) {
-    if (this._sync === null && this._scenes.every((s) => s !== scene.constructor && typeof s !== 'string')) return;
+    if (!this.sceneIsPlayedByAll) return;
     this._sync ??= await import('./netSync.js');
     const classes = scene.registeredClasses.map((r) => r.class);
     for (const EntityClass of classes) this._sync.networkSyncFields(EntityClass);
@@ -390,7 +418,7 @@ export class NetworkPage {
       return;
     }
     this._sitters[seat] = { peerId: id, ready: null, plays: false, hidden: false };
-    this._net.send(id, 'welcome', { seat });
+    this._net.send(id, 'welcome', { seat, maxPlayers: this.maxPlayers });
     this._countRoom();
     if (this._told) this._net.send(id, 'scene', this._told);
   }
@@ -399,7 +427,7 @@ export class NetworkPage {
     this._welcome?.reject(new Error('Network.joinRoom: the host left'));
     if (this.isHost) this._standUp(this._seatOf(id));
     // A client's host is gone: onConnectionStateChanged says so, and nobody else plays.
-    else if (this._seats !== null) for (let seat = 0; seat < this.maxPlayers; seat++) if (seat !== this._seat && this._seats.present(seat)) this._seats.seat(seat, false);
+    else if (this._seats !== null) for (let seat = 0; seat < this._seats.players; seat++) if (seat !== this._seat && this._seats.present(seat)) this._seats.seat(seat, false);
   }
 
   /** The player of a seat is gone: the game hears it on its next frame, and then the seat is free. */
@@ -408,9 +436,8 @@ export class NetworkPage {
     if (!sitter) return;
     this._sitters[seat] = null;
     if (this.isHost) this._countRoom();
-    const scene = this._game.currentScene;
-    if (scene && this._seats !== null) scene.workers?.misc?.postMessage({ msg: 'networkGone', seat });
     if (!sitter.plays || this._seats === null) return;
+    this._game.currentScene?.workers?.misc?.postMessage({ msg: 'networkGone', seat });
     this._seats.seat(seat, false);
     this._leaving.add(seat);
     this._tellPlayers();
@@ -463,7 +490,7 @@ export class NetworkPage {
 
   _hearPlayers({ load, present, hidden }) {
     if (!this.isClient || this._seats === null || load !== this._load) return;
-    for (let seat = 0; seat < this.maxPlayers; seat++) {
+    for (let seat = 0; seat < this._seats.players; seat++) {
       const here = seat === this._seat || present.includes(seat);
       if (this._seats.present(seat) !== here) this._seats.seat(seat, here);
     }
@@ -471,13 +498,14 @@ export class NetworkPage {
   }
 
   _hide(hidden) {
-    for (let seat = 0; seat < this.maxPlayers; seat++) this._seats.setAway(seat, AWAY.HIDDEN, hidden.includes(seat));
+    for (let seat = 0; seat < this._seats.players; seat++) this._seats.setAway(seat, AWAY.HIDDEN, hidden.includes(seat));
   }
 
   _heardRtt(peerId, ms) {
     if (this._seats === null) return;
     const seat = this.isHost ? this._seatOf(peerId) : this._seat;
-    if (seat >= 0) this._seats.floats[this._seats.at(seat) + SEAT.PING] = ms;
+    // A scene of the room before this one may have fewer seats.
+    if (seat >= 0 && seat < this._seats.players) this._seats.floats[this._seats.at(seat) + SEAT.PING] = ms;
   }
 
   /** The host's: the seats whose player left since the last call, which are free from now on; null when none. */
@@ -495,9 +523,9 @@ export class NetworkPage {
   /** Load what the host loads. A newer one that comes meanwhile is loaded after. */
   async _hearScene(told) {
     if (!this.isClient) return;
-    const source = this._scenes[told?.index];
-    if (source === undefined) {
-      this._fail(new Error(`network: the host loads scene ${told?.index} of its network.scenes, and this page has ${this._scenes.length}`));
+    const entryOf = (said) => this._game.scenes.find((entry) => entry.name === said?.name);
+    if (!entryOf(told)) {
+      this._fail(new Error(`network: the host plays ${told?.name}, and this page's game has no scene with that name (new GameEngine({ scenes }))`));
       return;
     }
     this._toLoad = told;
@@ -507,7 +535,7 @@ export class NetworkPage {
       while (this._toLoad !== null) {
         const next = this._toLoad;
         this._toLoad = null;
-        const loaded = await this._game.loadScene(this._scenes[next.index], { data: next.data ?? undefined, params: next.params });
+        const loaded = await this._game._loadEntry(entryOf(next), { data: next.data ?? undefined, params: next.params, _told: true });
         if (!loaded) {
           // Another load was under way (a menu's): this one after it.
           this._toLoad ??= next;
@@ -522,7 +550,7 @@ export class NetworkPage {
         this._net.send(this._net.hostId, 'ready', { load: next.load, fingerprint: this._sync.sceneFingerprint(this._game.currentScene) });
       }
     } catch (error) {
-      this._net.send(this._net.hostId, 'refused', `player ${this._seat}'s page could not load ${nameOf(source)}: ${error?.message ?? error}`);
+      this._net.send(this._net.hostId, 'refused', `player ${this._seat}'s page could not load ${told.name}: ${error?.message ?? error}`);
       this._fail(error);
     } finally {
       this._loading = false;

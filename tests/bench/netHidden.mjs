@@ -90,7 +90,7 @@ try {
   const address = `http://localhost:${port}/tests/bench/netScenes/index.html?scene=roomNetScene&players=3`;
   const host = await protocol.tab(address);
   await host.until('window.ready === true', "the host's page");
-  const code = await host.evaluate('net.Network.createRoom()');
+  const code = await host.evaluate('net.createRoom()');
   await host.evaluate('net.load()');
   const client = await protocol.tab(address);
   await client.until('window.ready === true', "the client's page");

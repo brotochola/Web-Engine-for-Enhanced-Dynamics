@@ -30,7 +30,7 @@ try {
   const url = `/tests/bench/netScenes/index.html?scene=roomNetScene&players=3${argv.includes('--log') ? '&log' : ''}`;
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.createRoom());
+  const code = await host.evaluate(() => net.createRoom());
   await host.evaluate(() => net.load());
   const { page: client, link } = await pages.client(url);
   await client.waitForFunction(() => window.ready === true);

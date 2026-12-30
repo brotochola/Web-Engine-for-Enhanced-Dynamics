@@ -73,9 +73,6 @@ export class DebugOverlay {
     this.openSection = options.defaultOpen ?? DEBUG_DEFAULTS.defaultOpen;
     this.sections = {};
 
-    // Registered scenes for the scene-switcher panel
-    this.registeredScenes = [];
-
     // DOM root
     this.container = null;
 
@@ -107,16 +104,6 @@ export class DebugOverlay {
   // ========================================
   // PUBLIC API (called by GameEngine)
   // ========================================
-
-  /**
-   * Scene switcher entries. `{ name, url }` preferred (workers import that module).
-   * Also `{ name, class }` or `{ name, load }`.
-   * @param {{ name: string, url?: string, export?: string, class?: Function, load?: () => Promise<Function>|Function }[]} scenes
-   */
-  registerScenes(scenes) {
-    this.registeredScenes = scenes;
-    this.panels.scene.updateSceneList();
-  }
 
   attach(gameEngine, scene) {
     this.gameEngine = gameEngine;
@@ -281,10 +268,10 @@ export class DebugOverlay {
       nav: !!cfg?.navigation?.enabled,
       lighting: cfg?.lighting?.enabled === true,
       joints: physics && (cfg?.physics?.maxJoints | 0) > 0,
-      network: Boolean(this.gameEngine?._network),
+      network: Boolean(this.gameEngine?._network?.sceneIsPlayedByAll),
     };
     this._applyNavTabCap();
-    // Only in a game with GameEngine's network: any other has no use for it.
+    // Only in a scene for a whole room (networkPage.js isPlayedByAll): any other has no use for it.
     if (this.sections?.network?.tab) this.sections.network.tab.style.display = this.caps.network ? '' : 'none';
   }
 

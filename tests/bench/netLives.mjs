@@ -64,7 +64,7 @@ async function same(host, page, who) {
 try {
   const host = await pages.host(url);
   await host.waitForFunction(() => window.ready === true);
-  const code = await host.evaluate(() => net.Network.createRoom());
+  const code = await host.evaluate(() => net.createRoom());
   const clients = [];
   const join = async (who, more = '') => {
     const { page, link } = await pages.client(url + more, who);

@@ -25,18 +25,20 @@ try {
   const scene = new URL('./warScene.js', import.meta.url).href;
   const joins = params.get('join');
   const makes = params.get('room') === 'new';
-  // A game for one has no network, and loads none of it.
-  const network = joins || makes ? {
-    scenes: [scene],
-    maxPlayers: 2,
-    // Where the two pages find each other, by the code of their room. Nothing of the war goes through it: that goes straight from one
-    // browser to the other. This database is the demos'; for a game of yours make one, which is free: docs/guide/MULTIPLAYER.md.
-    firebase: { databaseURL: 'https://webrtc-5c119-default-rtdb.firebaseio.com' },
-    signaling: params.get('signaling') ?? 'firebase',
-  } : undefined;
-  const game = new WEED.GameEngine({ autoResize: false, debug: false, isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href, ...(network ? { network } : {}) });
+  const game = new WEED.GameEngine({
+    autoResize: false,
+    debug: false,
+    isolationServiceWorker: new URL('../../weed-sw.js', import.meta.url).href,
+    scenes: [{ name: 'Red Harvest', url: scene, export: 'WarScene' }],
+    network: {
+      // Where the two pages find each other, by the code of their room. Nothing of the war goes through it: that goes straight from one
+      // browser to the other. This database is the demos'; for a game of yours make one, which is free: docs/guide/MULTIPLAYER.md.
+      firebase: { databaseURL: 'https://webrtc-5c119-default-rtdb.firebaseio.com' },
+      signaling: params.get('signaling') ?? 'firebase',
+    },
+  });
   window.game = game;
-  if (network) WEED.Network.onError((error) => fail(error.message));
+  WEED.Network.onError((error) => fail(error.message));
   if (joins) {
     word.textContent = 'Going into the room';
     await WEED.Network.joinRoom(joins).catch((error) => {
@@ -46,7 +48,7 @@ try {
     // The host's war comes by itself.
     while (!game.currentScene?.room) await new Promise((resolve) => { setTimeout(resolve, 100); });
   } else {
-    if (makes) await WEED.Network.createRoom();
+    if (makes) await WEED.Network.createRoom({ maxPlayers: 2 });
     await game.loadScene(scene, {
       export: 'WarScene',
       onProgress: (done, total) => { bar.style.width = `${4 + (96 * done) / total}%`; },

@@ -128,11 +128,12 @@ export class Network {
 
   /**
    * Make a room and run the game for everyone in it. Resolves with its code, for the others to joinRoom().
-   * @param {{ roomCode?: string }} [options] a code of one's own
+   * @param {{ maxPlayers?: number, roomCode?: string }} [options] how many play in it, the host among them (2 to 64; 4 by default),
+   *   and a code of one's own
    * @returns {Promise<string>} as K7F2-Q9MX
    */
   static createRoom(options) {
-    return this._room('createRoom').host({ code: options?.roomCode });
+    return this._room('createRoom').host(options);
   }
 
   /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load here by themselves. */
@@ -307,7 +308,7 @@ export class Network {
   static _room(call) {
     if (this._page !== null) return this._page;
     if (this._post !== null) throw new Error(`Network.${call}: the page's, not a worker's`);
-    throw new Error(`Network.${call}: the game was made with no network: new GameEngine({ network: { scenes: [MyScene], signaling: 'local' } })`);
+    throw new Error(`Network.${call}: the game was made with no network: new GameEngine({ scenes: [MyScene], network: { signaling: 'local' } })`);
   }
 
   static _go(name, data, how, to) {

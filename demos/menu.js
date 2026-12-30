@@ -1,21 +1,21 @@
 // The scene picker of demos/index.html. '/src/index.js' is the engine's source, or on GitHub Pages the debug bundle
 // (index.html's import map).
+//   ?scene=<name>       straight to a demo
+//   ?join=<code>        straight into a room: the demo is the one that its host plays
+//   ?debug=0            without the engine's debug bar
+//   ?log                each step of a room's connection in the console
+//   ?signaling=local    rooms for two tabs of one browser, with no Firebase: the tests
 import WEED from '/src/index.js';
+import { openRoom, showControls } from './network/room.js';
 
 const { GameEngine } = WEED;
 const params = new URLSearchParams(location.search);
 const SCENE_BTN_GAP = 8;
 
-const game = new GameEngine({
-  autoResize: true,
-  debug: params.get('debug') !== '0',
-  hotReload: !WEED.BUNDLE_MODE, // npm run dev: a file change reloads the scene with its state
-  // The site root's: it covers both pages, and on GitHub Pages it also serves the demos' /demos/… paths.
-  isolationServiceWorker: new URL('../weed-sw.js', import.meta.url).href,
-});
-window.game = game;
-
-/** `game: true`: one of the whole games, listed apart from the technical demos. */
+/**
+ * `game: true`: one of the whole games, listed apart from the technical demos. `multiplayer`: for several players, each on a page:
+ * it opens on a form to make a room or to join one (network/room.js), and here is how many play and what the form says and asks.
+ */
 const scenes = [
   { name: '🦴 Adobe Animate', url: '/demos/adobeAnimateScene/adobeAnimateScene.js' },
   { name: '🐜 Ants', url: '/demos/bichosScene/bichosScene.js' },
@@ -69,44 +69,82 @@ const scenes = [
   { name: '🐍 U Chain', url: '/demos/uChainScene/uChainScene.js' },
   { name: '💧 Water & Boxes', url: '/demos/waterAndBoxesScene/waterAndBoxesScene.js' },
   { name: 'Weld Break', url: '/demos/weldBreakScene/weldBreakScene.js' },
+  {
+    name: '🌐 Balls multiplayer', url: '/demos/ballsMultiplayerScene/ballsMultiplayerScene.js', multiplayer: {
+      maxPlayers: 4,
+      says: 'One table, and a hand for each player. The physics runs on the page of whoever makes the room.',
+      controls: 'Hold the button: pull. The right button: push. Wheel and WASD: the view.',
+      param: 'balls', sizes: [200, 600, 1500, 3000, 6000], size: 600, unit: 'balls and boxes',
+    },
+  },
+  {
+    name: '🌐 Destructible terrain multiplayer', url: '/demos/destructibleTerrainMultiplayerScene/destructibleTerrainMultiplayerScene.js', multiplayer: {
+      maxPlayers: 4,
+      says: 'A mine that everyone digs. Only what is dug goes over the network.',
+      controls: 'WASD: walk. The mouse aims; hold its button to dig.',
+      param: 'mine', sizes: [160, 240, 480, 960, 2000], size: 240, unit: 'cells wide',
+    },
+  },
   { name: 'Y-sort overlay (cpu / Z / bitonic)', url: '/tests/bench/stressScenes/ySortOverlayScene.js', export: 'YSortOverlayScene' },
   { name: '🔬 Zenithal Particles', url: '/demos/zenithalParticleTestScene/zenithalParticleTestScene.js' },
 ];
-// The games first, then the technical demos, each alphabetical by name, its emoji aside, wherever a new entry goes above:
-// the start page and the debug UI's scene row both list them in this order.
+// The games first, then those for several, then the technical demos, each alphabetical by name, its emoji aside, wherever a new
+// entry goes above: the start page and the debug bar's Scene tab both list them in this order.
 const sceneSortName = (entry) => entry.name.replace(/^[^\p{L}\p{N}]+/u, '');
-scenes.sort((a, b) => Number(!!b.game) - Number(!!a.game) ||
+const sceneRank = (entry) => (entry.game ? 0 : entry.multiplayer ? 1 : 2);
+scenes.sort((a, b) => sceneRank(a) - sceneRank(b) ||
   sceneSortName(a).localeCompare(sceneSortName(b), 'en', { sensitivity: 'base' }));
-/** Demos with a page of their own: the engine there is made with a network, and there is a room to make or to join. */
-const MULTIPLAYER = [
-  { name: '🌐 Balls multiplayer', page: 'ballsMultiplayerScene/' },
-  { name: '🌐 Destructible terrain multiplayer', page: 'destructibleTerrainMultiplayerScene/' },
-];
 /** The start page's sections, each a heading and a grid of buttons. */
 const SECTIONS = [
-  { id: 'games_grid', title: 'Games', scenes: scenes.filter((entry) => entry.game) },
-  { id: 'multiplayer_grid', title: 'Multiplayer', scenes: MULTIPLAYER },
-  { id: 'scene_grid', title: 'Technical demos', scenes: scenes.filter((entry) => !entry.game) },
+  { id: 'games_grid', title: 'Games', scenes: scenes.filter((entry) => sceneRank(entry) === 0) },
+  { id: 'multiplayer_grid', title: 'Multiplayer', scenes: scenes.filter((entry) => sceneRank(entry) === 1) },
+  { id: 'scene_grid', title: 'Technical demos', scenes: scenes.filter((entry) => sceneRank(entry) === 2) },
 ];
 
-// Every scene load hides the start page and keeps the scene in the URL, so a reload (or a hot reload) comes back to
-// it: the list's buttons, the debug bar's Scene menu and game.loadScene from the console all come through here. Only
-// the buttons did, and a scene picked from the debug bar ran under the list.
+const game = new GameEngine({
+  autoResize: true,
+  debug: params.get('debug') !== '0',
+  hotReload: !WEED.BUNDLE_MODE, // npm run dev: a file change reloads the scene with its state
+  // The site root's: it covers both pages, and on GitHub Pages it also serves the demos' /demos/… paths.
+  isolationServiceWorker: new URL('../weed-sw.js', import.meta.url).href,
+  // The debug bar's Scene tab lists them; and who joins a room finds here the scene that its host plays.
+  scenes,
+  network: {
+    // Where the players' pages find each other, by the code of their room. Nothing of the game goes through it: that goes straight from
+    // one browser to the other. This database is the demos'; for a game of yours make one, which is free: docs/guide/MULTIPLAYER.md.
+    firebase: { databaseURL: 'https://webrtc-5c119-default-rtdb.firebaseio.com' },
+    signaling: params.get('signaling') ?? 'firebase',
+    log: params.has('log'),
+  },
+});
+window.game = game;
+
+/** The start page away, and the demo in the URL: a reload (or a hot reload) comes back to it. */
+function leaveStartPage(entry) {
+  document.getElementById('scene_list').style.display = 'none';
+  const key = entry ? sceneKeys(entry).values().next().value : null;
+  if (!key || params.get('scene') === key) return;
+  params.set('scene', key);
+  params.delete('save');
+  history.replaceState(null, '', `${location.pathname}?${params}`);
+}
+
+// Every scene load comes through here: the list's buttons, the debug bar's Scene tab, the scene of a room's host, and
+// game.loadScene from the console. Only the buttons did, and a scene picked from the debug bar ran under the list.
 const engineLoadScene = game.loadScene.bind(game);
 game.loadScene = (source, options) => {
-  document.getElementById('scene_list').style.display = 'none';
   const entry = typeof source === 'string' ? scenes.find((s) => s.url === source) : null;
-  const key = entry ? sceneKeys(entry).values().next().value : null;
-  if (key && params.get('scene') !== key) {
-    params.set('scene', key);
-    params.delete('save');
-    history.replaceState(null, '', `${location.pathname}?${params}`);
-  }
+  leaveStartPage(entry);
+  showControls(entry);
   return engineLoadScene(source, options);
 };
 
+/** A demo from the start page or the URL: one for several begins by its room. */
 async function startScene(entry) {
-  await game.loadScene(entry.url, { export: entry.export });
+  if (entry.multiplayer) {
+    leaveStartPage(entry);
+    openRoom(game, entry);
+  } else await game.loadScene(entry.url, { export: entry.export });
 }
 
 function sceneKeys(entry) {
@@ -209,11 +247,10 @@ async function startSaved(entry, slot) {
   }
 }
 
-// The debug bar's Scene tab: the overlay loads with the first scene, and the engine hands it the list then. The start
-// page shows no debug bar and loads no scene.
-game.registerScenes(scenes);
-
-if (direct) {
+if (params.has('join')) {
+  leaveStartPage(null);
+  openRoom(game, null, params.get('join'));
+} else if (direct) {
   if (params.has('save')) startSaved(direct, params.get('save'));
   else startScene(direct);
 } else {
@@ -243,10 +280,7 @@ if (direct) {
       button.className = 'scene_chooser_button';
       button.textContent = scene.name;
       button.title = scene.name;
-      button.onclick = () => {
-        if (scene.page) location.href = scene.page;
-        else startScene(scene);
-      };
+      button.onclick = () => startScene(scene);
       grid.appendChild(button);
     }
   }

@@ -307,13 +307,15 @@ createNewGame({ level }) {
 
 Import **the scene you are about to run**. Do not barrel every level in `main`. A menu should only `import()` / `loadScene` the URL for the level you click.
 
-Several scenes in the debug overlay: register `{ name, url }` (same shape as `demos/index.html`).
+A game of several scenes may give their list to the engine: the debug bar's Scene tab has a button for each, and in a [multiplayer](https://github.com/brotochola/Web-Engine-for-Enhanced-Dynamics/blob/main/docs/guide/MULTIPLAYER.md) game the others find in it the scene that the host loads. Nothing loads until `loadScene`.
 
 ```javascript
-game.registerScenes([
-  { name: 'Dungeon', url: new URL('./scenes/dungeonScene.js', import.meta.url).href },
-  { name: 'Town', url: new URL('./scenes/townScene.js', import.meta.url).href },
-]);
+const game = new GameEngine({
+  scenes: [
+    { name: 'Dungeon', url: new URL('./scenes/dungeonScene.js', import.meta.url).href },
+    { name: 'Town', url: new URL('./scenes/townScene.js', import.meta.url).href },
+  ],
+});
 ```
 
 ESM modules already visited stay in the heap until reload. `destroy()` on a scene switch frees workers, shared buffers, and GPU resources — not the JS class. Cross-folder imports inside **your** scene (one level pulling entities from another) still load that subgraph; that is game code, not the catalog.

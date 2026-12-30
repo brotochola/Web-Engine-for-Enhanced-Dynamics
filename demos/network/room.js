@@ -1,14 +1,13 @@
-// The room of a demo for several (ballsMultiplayerScene, destructibleTerrainMultiplayerScene): its form, to make one or to go into
-// one, and what goes between the pages while they play. The engine, with its network, is each demo's own: its play.js.
+// The room of a demo for several players (the `multiplayer` ones of ../menu.js): its form, to make one or to join one, and the panel
+// that is over the game while they play. The engine, with its network, is the menu's.
 
 import WEED from '/src/index.js';
 
 const { Network } = WEED;
 
-const query = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 /** Two tabs of this browser, with no Firebase. */
-const TABS_ONLY = query.get('signaling') === 'local';
+const TABS_ONLY = new URLSearchParams(location.search).get('signaling') === 'local';
 const ON_LOCALHOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 const FORM = `
@@ -18,7 +17,7 @@ const FORM = `
 
     <form id="create">
       <div class="row">
-        <label>How many <select id="size"></select></label>
+        <label id="how_many">How many <select id="size"></select></label>
         <label>Network limit
           <select id="kbps">
             <option value="1000">1 Mbit/s</option>
@@ -28,20 +27,19 @@ const FORM = `
           </select>
         </label>
       </div>
-      <label class="check"><input type="checkbox" id="debug" /> The engine's debug bar: frames a second, and what each worker takes</label>
       <button class="main">Create a room</button>
     </form>
 
     <form id="join">
-      <label for="code">Or join one</label>
+      <label for="code" id="code_label">Or join one</label>
       <div class="row">
         <input id="code" placeholder="K7F2-Q9MX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" />
         <button>Join</button>
       </div>
     </form>
 
-    <p id="problem" role="alert"></p>
-    <a class="back" href="../">All the demos</a>
+    <p class="problem" role="alert"></p>
+    <a class="back" href="./">All the demos</a>
   </main>
 
   <aside id="panel" hidden>
@@ -54,6 +52,7 @@ const FORM = `
       <button id="copy" type="button">Copy the link</button>
       <p id="reach"></p>
     </div>
+    <p class="problem" role="alert"></p>
     <dl id="numbers"></dl>
     <p id="controls"></p>
     <a class="back" href="./">Leave</a>
@@ -61,37 +60,32 @@ const FORM = `
 
 /**
  * The form, and the room it leads to.
- * @param {InstanceType<typeof WEED.GameEngine>} game made with a `network` that has `scene` in its scenes
- * @param {{ scene: string, name: string, says: string, controls: string, param: string, sizes: number[], size: number, unit: string }} demo
- *   `param`: the parameter of the scene that says how many; `sizes` of them to choose from, `size` at first, each a `unit`
+ * @param {InstanceType<typeof WEED.GameEngine>} game made with `scenes` and a `network`
+ * @param {{ name: string, url: string, export?: string, multiplayer: { maxPlayers: number, says?: string, controls?: string, param?: string,
+ *   sizes?: number[], size?: number, unit?: string } } | null} entry the demo (../menu.js). `param`: the parameter of its scene that says
+ *   how many; `sizes` of them to choose from, `size` at first, each a `unit`. null: only to join a room, whose host says which it is
+ * @param {string} [code] straight into that room
  */
-export function openRoom(game, demo) {
+export function openRoom(game, entry, code = '') {
   document.body.insertAdjacentHTML('beforeend', FORM);
-  document.querySelector('#room h1').textContent = demo.name;
-  document.querySelector('#room .lead').textContent = demo.says;
-  $('controls').textContent = demo.controls;
-  const size = Number(query.get('size')) || demo.size;
-  $('size').append(...demo.sizes.map((n) => new Option(`${n.toLocaleString('en')} ${demo.unit}`, n, false, n === size)));
-  if (query.has('kbps')) $('kbps').value = query.get('kbps');
-  $('code').value = query.get('join') ?? '';
+  document.querySelector('#room h1').textContent = entry ? entry.name.replace(/^[^\p{L}]+/u, '') : 'Join a room';
+  $('create').hidden = entry === null;
+  if (entry) fillForm(entry.multiplayer);
+  else $('code_label').textContent = 'Its code';
+  $('code').value = code;
   // Over the game the engine keeps the right button for itself; here it pastes a code.
   $('room').addEventListener('contextmenu', (event) => event.stopPropagation());
-
-  // An engine has its debug bar or not from the start: another page, then.
-  $('debug').checked = query.has('debug');
-  $('debug').addEventListener('change', () => {
-    query.delete('debug');
-    if ($('debug').checked) query.set('debug', '1');
-    for (const id of ['size', 'kbps']) query.set(id, $(id).value);
-    location.search = query;
-  });
 
   $('create').addEventListener('submit', (event) => {
     event.preventDefault();
     during(event.target, async () => {
-      await Network.createRoom();
+      const { maxPlayers, param } = entry.multiplayer;
+      await Network.createRoom({ maxPlayers });
       enter();
-      await game.loadScene(demo.scene, { params: { [demo.param]: $('size').value, kbps: $('kbps').value } });
+      // Whoever joins loads this scene too, with these same parameters.
+      const params = { kbps: $('kbps').value };
+      if (param) params[param] = $('size').value;
+      await game.loadScene(entry.url, { export: entry.export, params });
     });
   });
 
@@ -103,20 +97,32 @@ export function openRoom(game, demo) {
     });
   });
 
-  Network.onError((error) => problem(error.message));
+  Network.onError((error) => sayProblem(error.message));
   Network.onConnectionStateChanged(showWho);
   setInterval(() => showNumbers(game), 1000);
 
-  if (query.has('join')) $('join').requestSubmit();
+  if (code) $('join').requestSubmit();
 }
 
-const problem = (text) => {
-  $('problem').textContent = text;
-};
+function fillForm({ says = '', sizes, size, unit }) {
+  document.querySelector('#room .lead').textContent = says;
+  $('how_many').hidden = !sizes;
+  if (sizes) $('size').append(...sizes.map((n) => new Option(`${n.toLocaleString('en')} ${unit}`, n, false, n === size)));
+}
+
+/** In the panel, how the demo that begins is played. */
+export function showControls(entry) {
+  if ($('controls')) $('controls').textContent = entry?.multiplayer?.controls ?? '';
+}
+
+/** In the form and in the panel: whichever is there. */
+function sayProblem(text) {
+  for (const place of document.querySelectorAll('#room .problem, #panel .problem')) place.textContent = text;
+}
 
 /** A button of the form at work: what it does, and what went wrong said where it can be read. */
 async function during(form, work) {
-  problem('');
+  sayProblem('');
   const buttons = document.querySelectorAll('#room button');
   const button = form.querySelector('button');
   const text = button.textContent;
@@ -125,7 +131,8 @@ async function during(form, work) {
   try {
     await work();
   } catch (error) {
-    problem(String(error?.message ?? error));
+    await Network.leaveRoom();
+    sayProblem(String(error?.message ?? error));
     $('room').hidden = false;
     $('panel').hidden = true;
   } finally {
@@ -143,7 +150,7 @@ function enter() {
   link.searchParams.set('join', Network.roomCode);
   if (TABS_ONLY) link.searchParams.set('signaling', 'local');
   $('open_other').href = link.href;
-  $('reach').textContent = TABS_ONLY ? 'For another tab of this browser.' : ON_LOCALHOST ? 'A link to localhost opens on this computer alone. On another one, open this demo there and type the code.' : '';
+  $('reach').textContent = TABS_ONLY ? 'For another tab of this browser.' : ON_LOCALHOST ? 'A link to localhost opens on this computer alone. On another one, open the demos there and type the code.' : '';
   $('copy').onclick = async () => {
     await navigator.clipboard.writeText(link.href);
     $('copy').textContent = 'Copied';
@@ -167,7 +174,7 @@ let last = null;
 async function showNumbers(game) {
   // Under the debug bar, where there is one.
   const bar = document.querySelector('.debug-ui-header');
-  if (bar) document.body.style.setProperty('--bar', `${Math.ceil(bar.getBoundingClientRect().bottom)}px`);
+  if (bar) $('panel').style.setProperty('--bar', `${Math.ceil(bar.getBoundingClientRect().bottom)}px`);
   const scene = game.currentScene;
   if (!scene || $('panel').hidden) return;
   showWho();

@@ -11,7 +11,6 @@ export class DebugUI {
   }
 
   constructor() {}
-  registerScenes() {}
   attach() {}
   detach() {}
   start() {}

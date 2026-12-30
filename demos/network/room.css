@@ -1,4 +1,6 @@
-:root {
+/* A demo's room (room.js), over the menu's page: its form, and the panel while they play. */
+#room,
+#panel {
   color-scheme: dark;
   --ink: #e9ecf1;
   --quiet: #98a1b0;
@@ -7,21 +9,8 @@
   --raised: #161b23;
   --mine: #4aa3ff;
   --theirs: #ff6152;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-html,
-body {
-  margin: 0;
-  min-height: 100%;
-  background: var(--ground);
   color: var(--ink);
-}
-
-canvas {
-  position: fixed;
-  inset: 0;
-  touch-action: none;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 /* Over the canvas, which the engine puts in the page as it is made, and with a scroll of its own: the engine's page has none. */
@@ -39,8 +28,9 @@ canvas {
 }
 
 #room[hidden],
-#panel[hidden] {
-  display: none;
+#panel[hidden],
+:where(#room, #panel) [hidden] {
+  display: none !important;
 }
 
 /* The room's own and the panel's: the engine's debug bar has buttons in this page too. */
@@ -78,7 +68,7 @@ canvas {
   gap: 12px;
 }
 
-#join {
+#create:not([hidden]) + #join {
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
@@ -99,7 +89,7 @@ canvas {
   gap: 5px;
 }
 
-:where(#room, #panel) input:not([type="checkbox"]),
+:where(#room, #panel) input,
 :where(#room, #panel) select,
 :where(#room, #panel) button,
 #open_other {
@@ -112,13 +102,6 @@ canvas {
   border-radius: 8px;
   font: inherit;
   font-size: 15px;
-}
-
-:where(#room, #panel) .check {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  cursor: pointer;
 }
 
 :where(#room, #panel) .row > input {
@@ -157,7 +140,7 @@ canvas {
   outline-offset: 2px;
 }
 
-#problem:not(:empty) {
+:where(#room, #panel) .problem:not(:empty) {
   padding: 12px 14px;
   background: #2b1614;
   border: 1px solid var(--theirs);
@@ -199,7 +182,7 @@ canvas {
 }
 
 #reach:empty,
-#invite[hidden] {
+:where(#room, #panel) .problem:empty {
   display: none;
 }
 

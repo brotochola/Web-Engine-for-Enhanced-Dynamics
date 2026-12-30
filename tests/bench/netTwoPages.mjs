@@ -42,7 +42,7 @@ try {
   const host = await pages.host(url);
   const { page: client, link } = await pages.client(url, 'client');
   for (const page of [host, client]) await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
-  const code = await host.evaluate(() => net.Network.createRoom());
+  const code = await host.evaluate(() => net.createRoom());
   await client.evaluate((c) => net.Network.joinRoom(c), code);
   check(await client.evaluate(() => net.Network.connectionState === 'connected'), `the client joined ${code}`);
   await host.evaluate(() => net.load());

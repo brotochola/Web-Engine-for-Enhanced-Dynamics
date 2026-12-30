@@ -24,6 +24,7 @@ import {
   isSceneClass,
   pickSceneClass,
   nativeImport,
+  sceneEntries,
   sceneClassesWithoutScript,
   toAbsoluteScriptUrl,
 } from '../util/sceneScript.js';
@@ -100,7 +101,13 @@ class GameEngine {
     this.canvas = null;
     this.currentScene = null;
 
-    /** Network's room and scenes (config.network); null in a game without one. */
+    /**
+     * The game's scenes (config.scenes), each with a name: the debug bar's Scene tab has a button for each, and a room's pages
+     * find in it, by its name, the scene that the host loads.
+     */
+    this.scenes = sceneEntries(config.scenes ?? []);
+
+    /** Network's room (config.network); null in a game without one. */
     this._network = config.network ? new NetworkPage(this, config.network) : null;
 
     // State management
@@ -120,8 +127,6 @@ class GameEngine {
       updateInterval: config.debugUpdateInterval ?? DEBUG_DEFAULTS.updateInterval,
       defaultOpen: config.debugDefaultOpen ?? DEBUG_DEFAULTS.defaultOpen,
     };
-    /** The debug overlay's scene switcher entries (registerScenes): kept here, the overlay loads with the first scene. */
-    this.registeredScenes = [];
     /**
      * N-301: a GPU loss being recovered: { scene, backend, save (the world's save, a promise), timer (WebGL: the wait
      * for the context's restore) }; null otherwise.
@@ -410,22 +415,17 @@ class GameEngine {
           return;
         }
         this.debugUI = overlay;
-        overlay.registerScenes(this.registeredScenes);
       })
       .catch((error) => console.warn('[GameEngine] the debug UI did not load:', error));
     this._debugUILoad = load;
     return load;
   }
 
-  /**
-   * The scenes the debug overlay's Scene tab offers, one button each. `{ name, url, export? }` (workers import that
-   * module), or `{ name, class }` / `{ name, load }`. Call it any time: the overlay loads with the first scene
-   * (SST-14) and takes the list when it is in.
-   * @param {{ name: string, url?: string, export?: string, class?: Function, load?: () => Promise<Function>|Function }[]} scenes
-   */
-  registerScenes(scenes) {
-    this.registeredScenes = scenes;
-    if (this.debugUI) this.debugUI.registerScenes(scenes);
+  /** loadScene of one of `scenes`. */
+  async _loadEntry(entry, options = {}) {
+    if (entry.url) return this.loadScene(entry.url, { ...options, export: entry.export });
+    entry.class ??= await entry.load();
+    return this.loadScene(entry.class, options);
   }
 
   /**
@@ -466,8 +466,6 @@ class GameEngine {
     try {
       // Before the import: a scene module may read WEED.params at its top level.
       setSceneParams(options.params !== undefined ? options.params : pageQuery());
-      // The host's: the other page loads this scene too, side by side.
-      if (this._network) this._network._loadBegins(source, options, sceneParams().toString());
       const origin = typeof location !== 'undefined' ? location.origin : '';
       let SceneClass;
       let sceneScriptUrl = null;
@@ -506,6 +504,9 @@ class GameEngine {
       if (sceneScriptUrl && !SceneClass.scriptUrl) {
         SceneClass.scriptUrl = sceneScriptUrl;
       }
+
+      // The host's: the other pages of its room load this scene too, side by side.
+      if (this._network) this._network._loadBegins(SceneClass, sceneScriptUrl, options);
 
       // A hot reload of this very scene: restore what was running (once).
       let hotRestore = false;

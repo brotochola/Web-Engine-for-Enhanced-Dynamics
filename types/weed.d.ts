@@ -151,7 +151,25 @@ export type SpawnConfig = Record<string, any> & {
   localZ?: number;
 };
 
+/**
+ * One of a game's scenes, by its module's URL (the workers import it too; `export`, when it has several), its class, or what
+ * gives the class. Without a `name`, its class's or its file's.
+ */
+export interface SceneEntry {
+  name?: string;
+  url?: string;
+  export?: string;
+  class?: typeof Scene;
+  load?: () => Promise<typeof Scene> | typeof Scene;
+}
+
 export interface GameEngineConfig {
+  /**
+   * The game's scenes: classes, module URLs, or entries with a name, no two the same. The debug bar's Scene tab has a button for
+   * each, and in a room the clients find here, by its name, the scene that the host loads: they load nothing else, whatever it says.
+   * A game with a `network` needs it, the same list on every page; loadScene takes any scene, listed or not.
+   */
+  scenes?: ReadonlyArray<typeof Scene | string | SceneEntry>;
   autoResize?: boolean;
   preventContextMenu?: boolean;
   preventDefaultKeys?: boolean;
@@ -190,19 +208,12 @@ export interface GameEngineConfig {
    * workers load from /src/). The first visit reloads once. false never registers one.
    */
   isolationServiceWorker?: string | false;
-  /** A game of several pages, through {@link Network}. */
+  /** A game of several pages, through {@link Network}: where they meet. */
   network?: GameNetworkConfig;
 }
 
 /** A room over WebRTC: one of its pages hosts and runs the game, the others draw it ({@link Network}). */
 export interface GameNetworkConfig {
-  /**
-   * The scenes played over the network, classes or module URLs, the same list on every page: a client loads nothing
-   * else, whatever the host says.
-   */
-  scenes: ReadonlyArray<typeof Scene | string>;
-  /** The most who may play, the host among them (4; at most 64). */
-  maxPlayers?: number;
   /**
    * Where the pages find each other: 'firebase' (the default with `firebase`), 'local' (tabs of one browser, to develop
    * and to test), or a store of one's own.
@@ -259,8 +270,12 @@ export type NetworkConnectionState = 'alone' | 'connecting' | 'hosting' | 'conne
  * calls are a game for one.
  */
 export declare class Network {
-  /** Make a room and host it; resolves with its code. From then on loadScene loads the scene on every page. The page's. */
-  static createRoom(options?: { roomCode?: string }): Promise<string>;
+  /**
+   * Make a room and host it; resolves with its code. From then on loadScene loads the scene on every page, when something of it has
+   * `networkSync` or its config has a `network`; any other is this page's alone. `maxPlayers`: how many may play, the host among
+   * them (4; at most 64). The page's.
+   */
+  static createRoom(options?: { maxPlayers?: number; roomCode?: string }): Promise<string>;
   /** Join the room of a code (case, spaces and dashes do not matter). The host's scenes load by themselves. The page's. */
   static joinRoom(roomCode: string): Promise<void>;
   /** Leave the room. The scene stays as it is. The page's. */
@@ -2724,11 +2739,9 @@ export declare class GameEngine {
   debugEnabled: boolean;
   /** The debug overlay, once it is in (it loads with the first loadScene); null before that and with debug off. */
   debugUI: DebugUI | null;
-  /** What registerScenes was given. */
-  registeredScenes: DebugSceneEntry[];
+  /** The game's scenes (GameEngineConfig.scenes), each with its name. */
+  readonly scenes: ReadonlyArray<SceneEntry & { name: string }>;
   constructor(config?: GameEngineConfig);
-  /** The scenes the debug overlay's Scene tab offers, one button each; any time, before or after the overlay loads. */
-  registerScenes(scenes: DebugSceneEntry[]): void;
   /**
    * data: handed to the scene as scene.data and as the argument of preload / create / createNewGame. params: what
    * WEED.params reads on every thread, in place of the page's query. Resolves once the scene runs (false: another load was
@@ -3321,15 +3334,6 @@ export declare class DebugFlags {
   getState(): DebugFlagsStateSnapshot;
 }
 
-/** A debug overlay scene switcher entry: a module URL (workers import it), a class, or a loader. */
-export interface DebugSceneEntry {
-  name: string;
-  url?: string;
-  export?: string;
-  class?: typeof Scene;
-  load?: () => Promise<typeof Scene> | typeof Scene;
-}
-
 export declare class DebugUI {
   scene: Scene | null;
   debugFlags: DebugFlags | null;
@@ -3337,15 +3341,12 @@ export declare class DebugUI {
   updateInterval: number;
   openSection: string | null;
   sections: Record<string, { tab: HTMLElement; panel?: HTMLElement }>;
-  registeredScenes: DebugSceneEntry[];
   container: HTMLDivElement | null;
   stats: unknown;
   canvas: unknown;
   tools: unknown;
   panels: Record<string, unknown>;
   constructor(options?: DebugUIOptions);
-  /** GameEngine.registerScenes hands its list here when the overlay is in. */
-  registerScenes(scenes: DebugSceneEntry[]): void;
   attach(gameEngine: GameEngine, scene: Scene): void;
   detach(): void;
   start(): void;

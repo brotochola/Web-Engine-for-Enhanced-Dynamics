@@ -2,36 +2,10 @@
 
 import { createPanel, createRow, createStat, createButton, elem } from '../ui/debugDom.js';
 import { sceneParams } from '../../sceneParams.js';
+import { sceneEntryOf } from '../../../util/sceneScript.js';
 import { AtlasSection } from './atlasSection.js';
 import { CameraSection } from './cameraSection.js';
 import { DebugPanel } from '../ui/debugPanel.js';
-
-function sceneEntryIsActive(scene, entry) {
-  if (!scene) return false;
-  if (entry.class && scene.constructor === entry.class) return true;
-  if (entry.url && scene.sceneScriptUrl) {
-    return scene.sceneScriptUrl.includes(entry.url) || entry.url.includes(scene.sceneScriptUrl);
-  }
-  return false;
-}
-
-async function loadRegisteredScene(gameEngine, entry) {
-  if (entry.url) {
-    await gameEngine.loadScene(entry.url, { export: entry.export });
-    entry.class = gameEngine.currentScene && gameEngine.currentScene.constructor;
-    return;
-  }
-  if (entry.class) {
-    await gameEngine.loadScene(entry.class);
-    return;
-  }
-  if (typeof entry.load === 'function') {
-    entry.class = await entry.load();
-    await gameEngine.loadScene(entry.class);
-    return;
-  }
-  throw new Error(`registerScenes: "${entry.name}" needs url, class, or load()`);
-}
 
 export class ScenePanel extends DebugPanel {
   constructor(debugUI) {
@@ -102,19 +76,13 @@ export class ScenePanel extends DebugPanel {
     container.innerHTML = '';
     container.appendChild(createStat('Scene:'));
 
-    const registeredScenes = this.debugUI.registeredScenes;
-    const scene = this.debugUI.scene;
-
-    for (const sceneConfig of registeredScenes) {
-      const btn = elem('button', 'debug-ui-btn scene-btn', sceneConfig.name);
-      if (sceneEntryIsActive(scene, sceneConfig)) {
-        btn.classList.add('active');
-      }
-      btn.onclick = async () => {
-        if (!this.debugUI.gameEngine) return;
-        if (sceneEntryIsActive(this.debugUI.scene, sceneConfig)) return;
-        await loadRegisteredScene(this.debugUI.gameEngine, sceneConfig);
-      };
+    const { gameEngine, scene } = this.debugUI;
+    if (!gameEngine) return;
+    const running = scene ? sceneEntryOf(gameEngine.scenes, scene.constructor, scene.sceneScriptUrl, location.origin) : null;
+    for (const entry of gameEngine.scenes) {
+      const btn = elem('button', 'debug-ui-btn scene-btn', entry.name);
+      if (entry === running) btn.classList.add('active');
+      btn.onclick = () => entry !== running && gameEngine._loadEntry(entry);
       container.appendChild(btn);
     }
 

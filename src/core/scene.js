@@ -211,7 +211,7 @@ let warnedIntegratedGpu = false;
  * @param {Function} SceneClass
  * @returns {object}
  */
-function declaredSceneConfig(SceneClass) {
+export function declaredSceneConfig(SceneClass) {
   for (let C = SceneClass; C && C !== SceneCore; C = Object.getPrototypeOf(C)) {
     if (Object.hasOwn(C, 'config')) return C.config;
   }
@@ -1041,7 +1041,7 @@ class Scene extends SceneCore {
 
     // The host has the physics: the client's units go where it says.
     this.config.network.role = this.game?._network?.sceneRole ?? 0;
-    this.config.network.players = this.game?._network?.maxPlayers ?? 1;
+    this.config.network.players = this.game?._network?.scenePlayers ?? 1;
     if (this.config.network.role === NET_ROLE.CLIENT) this.config.physics.enabled = false;
 
     // particle: its decal tile in px

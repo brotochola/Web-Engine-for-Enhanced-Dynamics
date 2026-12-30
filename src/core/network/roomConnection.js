@@ -89,7 +89,6 @@ export class RoomConnection {
    * @param {RTCIceServer[]} [config.iceServers] STUN and TURN; Google's STUN by default, none for 'local'
    * @param {'all' | 'relay'} [config.iceTransportPolicy] 'relay': through the TURN server alone, to try it
    * @param {number} [config.joinTimeoutMs]
-   * @param {number} [config.maxPeers] how many may join a host
    * @param {boolean} [config.log] each step of the connection to the console
    */
   constructor(config = {}) {
@@ -99,7 +98,8 @@ export class RoomConnection {
     this._iceServers = config.iceServers ?? (config.signaling === 'local' ? [] : DEFAULT_ICE_SERVERS);
     this._icePolicy = config.iceTransportPolicy ?? 'all';
     this._joinTimeoutMs = config.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
-    this._maxPeers = Math.max(1, config.maxPeers ?? 1);
+    /** How many may join the room that this page hosts. */
+    this._maxPeers = 1;
     this._log = config.log === true;
     // A page that closes says so: else the other one waits ten seconds and more for the link to be given up.
     this._onPageHide = () => {
@@ -160,13 +160,14 @@ export class RoomConnection {
 
   /**
    * Make a room and host it.
-   * @param {{ code?: string }} [options] a code of one's own instead of a random one
+   * @param {{ code?: string, maxPeers?: number }} [options] a code of one's own instead of a random one; how many may join (1)
    * @returns {Promise<string>} the code, as XXXX-XXXX
    */
   async host(options = {}) {
     this._assertIdle();
     const code = normalizeRoomCode(options.code || generateRoomCode());
     if (!code) throw new Error(`Network.createRoom: "${options.code}" is not a room code (8 letters and digits, like K7F2-Q9MX)`);
+    this._maxPeers = Math.max(1, options.maxPeers ?? 1);
     this.role = 'host';
     this.roomCode = code;
     this.hostId = this.myId;

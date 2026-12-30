@@ -1,4 +1,4 @@
-// Destructible terrain multiplayer: a mine for as many as come, over the network (play.js), or for one alone. WASD walks, the mouse
+// Destructible terrain multiplayer: a mine for as many as come, over the network (../network/room.js), or for one alone. WASD walks, the mouse
 // aims, its button digs. ?mine= the cells of its width, ?kbps= the most the host sends each one.
 //
 // What the network asks of it: `networkSync` on the Digger (which fields go besides where it is) and on the Earth (which of its

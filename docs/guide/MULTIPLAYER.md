@@ -2,7 +2,7 @@
 
 Two or more pages play the same scene, connected to one another by WebRTC: there is no game server to run. One of the players **hosts**: the game runs on that page, and the others send what they press and see what happens there. A game for one becomes a game for several by saying three things: which classes the others see, which player drives each thing, and what a player may ask for.
 
-Try it: `npm run dev`, open [`/demos/ballsMultiplayerScene/`](../../demos/ballsMultiplayerScene/play.js) or [`/demos/destructibleTerrainMultiplayerScene/`](../../demos/destructibleTerrainMultiplayerScene/play.js), make a room, and go into it from another tab or another computer. Each one's `play.js` is its whole set-up.
+Try it: `npm run dev`, open `/demos/`, choose [Balls multiplayer](../../demos/ballsMultiplayerScene/ballsMultiplayerScene.js) or [Destructible terrain multiplayer](../../demos/destructibleTerrainMultiplayerScene/destructibleTerrainMultiplayerScene.js), make a room, and open its link in another tab or on another computer. [`demos/menu.js`](../../demos/menu.js) has the engine's set-up, and [`demos/network/room.js`](../../demos/network/room.js) the form.
 
 ## In a minute
 
@@ -12,15 +12,16 @@ The page:
 import WEED from '@weed.js/engine';
 const { GameEngine, Network } = WEED;
 
+const meadow = new URL('./meadowScene.js', import.meta.url).href;
 const game = new GameEngine({
   autoResize: true,
-  // The scenes played over the network, the same list on every page. 'local': tabs of one browser, to develop.
-  network: { scenes: [new URL('./meadowScene.js', import.meta.url).href], signaling: 'local' },
+  scenes: [meadow], // all the game's scenes, the same list on every page
+  network: { signaling: 'local' }, // tabs of one browser, to develop
 });
 
 hostButton.onclick = async () => {
-  codeLabel.textContent = await Network.createRoom(); // 'K7F2-Q9MX', to give to the others
-  await game.loadScene(new URL('./meadowScene.js', import.meta.url).href);
+  codeLabel.textContent = await Network.createRoom({ maxPlayers: 4 }); // 'K7F2-Q9MX', to give to the others
+  await game.loadScene(meadow);
 };
 joinButton.onclick = () => Network.joinRoom(codeInput.value); // the host's scene loads here by itself
 ```
@@ -61,13 +62,25 @@ export class MeadowScene extends Scene {
 
 A page that is in no room plays the same scene alone: `Network.playerIds` is `[0]`, `Network.isHost` is true, and `onPlayerJoined` is told of that one. There is no second version of the game to write.
 
+## Which scenes the room plays
+
+A game has one `GameEngine` and one list of `scenes`, those for one player and those for several together. When the host calls `loadScene`, the engine looks at the scene:
+
+| The scene | |
+|---|---|
+| has something in `networkSync` (an entity's class or a `SharedResource`) | the whole room plays it: the others load it by themselves, with the host's `data` and `params`, and so does whoever comes later |
+| has nothing in it | it is that page's alone, and the others stay where they are |
+| has nothing in it and plays by messages alone, as chess might | `static config = { network: {} }` says that it is for the whole room |
+
+The others find it in their own `scenes` by its name, and load nothing else, whatever the host's page says. The name is the class's or the file's, or one of yours: `scenes: [MenuScene, '/game/meadowScene.js', { name: 'The war', url: '/game/war.js', export: 'WarScene' }]`.
+
 ## `Network`
 
 One static class, read from any thread, as `Camera` and `Mouse` are.
 
 | | |
 |---|---|
-| `await Network.createRoom()` | makes a room; gives its code. `Network.createRoom({ roomCode: 'ABCD-2345' })` for one of your own |
+| `await Network.createRoom({ maxPlayers })` | makes a room for that many, the host among them (4 if it is not said, 64 at most); gives its code. `roomCode: 'ABCD-2345'` for one of your own |
 | `await Network.joinRoom(roomCode)`, `await Network.leaveRoom()` | |
 | `Network.isHost` | whether this page runs the game |
 | `Network.myPlayerId`, `Network.playerIds` | this page's player, and everyone who plays: numbers. 0 is the host's; one who comes takes the lowest that is free and keeps it |
@@ -223,11 +236,12 @@ Two pages need somewhere to find each other, for a moment. The engine uses a Fir
 
 ```javascript
 const game = new GameEngine({
-  network: { scenes: [sceneUrl], firebase: { databaseURL: 'https://my-game-default-rtdb.firebaseio.com' } },
+  scenes: [meadow],
+  network: { firebase: { databaseURL: 'https://my-game-default-rtdb.firebaseio.com' } },
 });
 ```
 
-The demos do it in their `play.js` with a database of theirs, which is for them: a game of yours needs its own.
+The demos do it in [`demos/menu.js`](../../demos/menu.js) with a database of theirs, which is for them: a game of yours needs its own.
 
 `signaling` may also be a store of your own, with the methods of `src/core/network/signalingStore.js`.
 
@@ -235,7 +249,6 @@ The demos do it in their `play.js` with a database of theirs, which is for them:
 
 ```javascript
 network: {
-  scenes: [sceneUrl],
   firebase: { databaseURL },
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
