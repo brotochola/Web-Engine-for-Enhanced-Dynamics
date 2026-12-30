@@ -46,6 +46,9 @@ export class FirebaseStore {
     const existing = app
       .getApps()
       .find((a) => a.options && a.options.databaseURL === this.config.databaseURL);
+    // Its other way, long polling, is blocked by the page's COEP. The SDK goes to it for good, in that browser, once a page was closed or
+    // reloaded while it connected, as a first visit is (weed-sw.js). Before the database is opened, or it is late.
+    if (!existing) database.forceWebSockets();
     const fbApp = existing || app.initializeApp(this.config, `weed-net-${app.getApps().length}`);
     this.sdk = database;
     this.db = database.getDatabase(fbApp);
