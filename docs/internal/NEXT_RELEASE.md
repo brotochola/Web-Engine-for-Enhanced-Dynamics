@@ -12,12 +12,14 @@ In the next release (since v0.25.0):
   by a lamp past the edge too. A scene with shadows has a few more rows for it (Predator 2.7 %) and pre-render costs 0.1 to 0.15 ms
   more a frame (Buenos Aires 1.10 → 1.25 ms, Predator 1.91 → 2.01); one without shadows costs as before. One case is still short:
   in a camera from above, a caster by its height map that is much taller than its picture. No API change.
-- **Multiplayer**, new and optional: `new GameEngine({ network: { scenes, … } })` and the static class
+- **Multiplayer**, new and optional: `new GameEngine({ scenes, network: { … } })` and the static class
   `Network`. One player's page hosts and runs the game, the others are connected to it by WebRTC. On a class, `static networkSync`
   (its entities are on every page); on a `SharedResource`, `networkSync` and `changed(field)`, which works in any scene. The guide's
   `MULTIPLAYER.md`, and two demos: Balls multiplayer and Destructible terrain multiplayer. A game with no `network` runs as before.
 - **Red Harvest for two** (a demo): *Two players* in its title makes a room, and whoever opens its link leads the red. It is the battle;
-  the war with bases is for one. The pages meet in the demos' Firebase database, whose address each demo writes in its `play.js`.
+  the war with bases is for one. The pages meet in the demos' Firebase database, whose address is in `demos/menu.js` and in the war's `play.js`.
+- **`new GameEngine({ scenes: [...] })`**: the game's scenes, each a class, a module's URL, or `{ name, url }`. The debug bar's Scene tab
+  lists them, and a room's pages find in it the scene that their host loads. `registerScenes` is gone: this is what it did.
 - **`PlayerInput`**, a new component: which player drives an entity (`Sheep.spawn({ playerId })`) and what that player presses
   (`this.playerInput.keyboard`). In a game for one the player is 0 and the keyboard this computer's. Over the network one's own answers
   at once (`config.network.predictOnClient`).

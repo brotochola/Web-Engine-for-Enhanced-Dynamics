@@ -93,11 +93,11 @@ its number, always called `playerId`. One static class for connecting, players a
 
 | | |
 |---|---|
-| `await Network.createRoom({ roomCode })` | makes a room; its code, `'K7F2-Q9MX'` |
+| `await Network.createRoom({ maxPlayers, roomCode })` | makes a room for that many (4, the host among them); its code, `'K7F2-Q9MX'` |
 | `await Network.joinRoom(roomCode)`, `Network.leaveRoom()` | |
 | `Network.isHost` | whether this page runs the game |
 | `Network.isCatchingUp` | on a client, until it has all that there was when it came |
-| `Network.myPlayerId` | this page's player: 0 the host's; the lowest free one when it came, the same until it leaves (`maxPlayers`, 4) |
+| `Network.myPlayerId` | this page's player: 0 the host's; the lowest free one when it came, the same until it leaves |
 | `Network.playerIds` | the numbers of everyone who plays, oneself too |
 | `Network.connectionState`, `roomCode`, `playerCountInRoom` | for the page's menu |
 | `Network.isPlayerConnected(playerId)`, `isPlayerAway(playerId)`, `getPlayerPing(playerId)` | |
@@ -110,7 +110,8 @@ its number, always called `playerId`. One static class for connecting, players a
 | `Network.onConnectionStateChanged((connectionState, playerCountInRoom) => {})`, `onError((error) => {})` | |
 | `Network.getStats()` | what the debug UI's tab shows |
 
-`static networkSync` stays on the entity's class, and the rooms' signaling and scenes in `GameEngine`'s `network`.
+`static networkSync` stays on the entity's class, the rooms' signaling in `GameEngine`'s `network`, and its `scenes` are all the game's: the
+room plays those with something in `networkSync` (30 December 2026).
 
 ```js
 class Sheep extends GameObject {
@@ -375,3 +376,5 @@ Left out for now: fog of war against a client that cheats, a host that changes, 
 | The API again | 27 Dec 2026 | Names that say what they are, `PlayerInput` for a component that each game wrote and for `networkPredict`, `tickOnAllScreens` for `clientTick`. One's own circle in `pushBallsScene` moves on its own page: 16 to 18 ms from the hand, at 0 and at 100 ms there and back (84 to 99 and 200 to 216 before). `netOwn.mjs` at 100 ms with 1 % lost: the same frame, 0.15 px from the host's at the end. d8 16.2, the engine's own files, 10 000 entities of 4 players, the median of 3: `Keyboard.d` 2.6 ns an entity, `this.playerInput.keyboard.d` 5.7, four keys 6.7, the mouse 11.3; nothing given up by V8 once warm and no collection. A `for...of` over the players in a `tick` makes an iterator an entity there: the guide says by index, the players outside. |
 | With v0.25.0 | 29 Dec 2026 | Main brought in: each logic worker lists its own living entities (E-726), so the network's frame goes before they list them, and `tickOnAllScreens` runs on each worker's lists. **Two faults mended.** A client was not told of the units born since the last death: a birth moves `Transform.life` now (N-751), and a capture keeps the number from before it, so the host read a newborn's life as the one its client had (`capturedLife`, `logicCapture.js`). And `despawnAll()` of a class with `networkSync`, on a client, ended the host's units on that page alone; it does nothing and says so. The six checks in a browser pass (`netRoom`, `netLives`, `netOwn`, `netTwoPages`, `netCut`, `netHidden`), and the four demos played between two pages at 60 ms with 1 % lost end the same on both. |
 | Demos apart | 30 Dec 2026 | The page of `demos/network/` is gone: `pushBallsScene` is `ballsMultiplayerScene` and `digTogetherScene` is `destructibleTerrainMultiplayerScene`, each with its page and a `play.js` that writes the demos' Firebase database, as `warScene/play.js` does; `twoArmiesScene` and `battleScene` are deleted, as Red Harvest for two does their work. The three through the real database, between two browser contexts of one machine: they connect, play and end the same, and the room is removed. The rules are published there: the root and the list of rooms are refused. Not yet two computers. |
+| First visits | 30 Dec 2026 | On GitHub Pages 6 of 8 first visits by a room's link never got an answer: the page reloads once for its headers, and Firebase's SDK, cut while it connected, goes over to long polling for good in that browser, which COEP blocks. `FirebaseStore` asks for WebSockets alone (`forceWebSockets()`, before the database is opened): 0 of 8. |
+| One list of scenes | 30 Dec 2026 | `scenes` went from `network` to `GameEngine` itself and took the place of `registerScenes`; `maxPlayers` went to `createRoom`. The class of the scene says whether the room plays it (`isPlayedByAll`: `networkSync`, or a `network` in its config), so the host tells the others once its module is in, by the scene's name. The two demos are entries of `demos/menu.js` with a `multiplayer`, on the one engine it has; an invitation is `/demos/?join=CODE`, whichever the demo. Through the real database, between two contexts: the one who comes makes its scene once; the host goes from the mine to the balls and back with the room open and the other follows; Boids it plays alone. |

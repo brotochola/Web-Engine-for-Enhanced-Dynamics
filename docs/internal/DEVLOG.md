@@ -6,6 +6,27 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 30 December 2026 (later) — One Menu, One Engine
+
+**The want.** Two demos for several players had asked for two pages, two set-ups and two copies of the same address, because a multiplayer game was
+an engine made another way: with the list of what it plays over the network, and with how many play. The menu could not hold them. I wanted
+another multiplayer game to be one more line in the menu's list, like any other.
+
+**So the game has one list of scenes, and the room looks at the scene.** `scenes` is an option of the engine, the games for one and the games for
+several together; it took the place of the list the debug bar had for itself. A scene that has something in `networkSync` is for the whole room, and
+the engine sees that by itself; Boids has nothing in it, so whoever hosts plays it alone. How many play is said when the room is made, which is when it
+is known. The menu has one engine and one address, a demo for several opens its form right there, and an invitation is the same link whichever
+the demo is. The two pages and their set-ups are gone.
+
+**The first idea was worse.** The scene was going to say all of it, and then the page of whoever joins had to load the scene to know how to join it, and
+load it again with the host's parameters. Work done twice. Now the one who comes makes its scene once, and a test page counts it.
+
+**And the link did not work.** On the published site six first visits of eight stayed waiting forever. The page reloads once, the first time, to get
+its headers; Firebase, cut in the middle of connecting, decides that WebSockets do not work in that browser and goes over for good to its old way, which
+those same headers block. On my machine the page never reloads, so it never happened. One line, asking for WebSockets alone, and none of eight.
+
+**What I learned.** To try what is published, as somebody who never came before: a browser with nothing in it.
+
 ## Wednesday 30 December 2026 — Send Somebody A Link
 
 **The want.** To play from two houses, not from two tabs. The games for two lived together behind one form, which asked for the address of a
