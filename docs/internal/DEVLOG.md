@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 30 December 2026 — Send Somebody A Link
+
+**The want.** To play from two houses, not from two tabs. The games for two lived together behind one form, which asked for the address of a
+database that nobody has at hand, and without it they only worked in one browser. Red Harvest too.
+
+**So each demo has its own page and writes its own address.** Balls multiplayer and Destructible terrain multiplayer are on the menu, each with a
+`play.js` that is its whole set-up: the engine, its scene, and the Firebase database where the players' pages find each other. It is written in the
+three of them on purpose, Red Harvest the third, and not in a file they share: whoever opens one to learn sees all it takes in one place. The two demos
+of soldiers are gone, as Red Harvest does the same and better.
+
+**It is the first time it goes through the real database.** Two pages with nothing in common but the code of a room found each other there in some
+four seconds, in the three games. The second player gathered the balls, 54 round the hand on both pages, and dug a tunnel of the same 1 442 cells
+on both. When the host leaves, nothing of the room is left in the database, and nobody can list the rooms.
+
+**What I learned.** My first check said that the second player's hand did nothing. It had pressed while the game was still loading on that page, and a press
+on a game that is not there yet is nobody's.
+
+**What is left.** Two computers in two houses. And the networks that block a direct connection need a server in between, which we do not have.
+
 ## Tuesday 29 December 2026 (night) — The War, Against Somebody
 
 **The want.** Red Harvest against a person and not against the machine: thousands of soldiers, one of us the blue and the other the red.
